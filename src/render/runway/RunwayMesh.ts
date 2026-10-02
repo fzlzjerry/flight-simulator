@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RUNWAY } from '../../world/runway';
 import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
+import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
 import type { Sky } from '../sky/Sky';
 
 const PX_PER_M = 8;
@@ -122,6 +123,7 @@ export class RunwayMesh {
         uv.setXY(i, u, v * repeat);
       }
       const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
       mesh.userData.u = (u0 + u1) / 2;
       this.group.add(mesh);
     };
@@ -133,17 +135,20 @@ export class RunwayMesh {
 
   private makeMaterial(sky: Sky, map: THREE.Texture): THREE.ShaderMaterial {
     const m = new THREE.ShaderMaterial({
-      uniforms: { ...sky.shared, uMap: { value: map } },
+      uniforms: { ...shadowUniforms(), ...sky.shared, uMap: { value: map } },
+      lights: true,
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
         varying vec2 vUv;
         varying vec3 vRel;
+        ${SHADOW_VERTEX_PARS}
         ${CURVATURE_GLSL}
         void main() {
           vUv = uv;
           vec4 wp = curve(modelMatrix * vec4(position, 1.0));
           vRel = wp.xyz;
+          ${SHADOW_VERTEX('wp', 'normal')}
           gl_Position = projectionMatrix * viewMatrix * wp;
           #include <logdepthbuf_vertex>
         }`,
@@ -153,6 +158,7 @@ export class RunwayMesh {
         #include <logdepthbuf_pars_fragment>
         ${SKY_SAMPLE_GLSL}
         uniform sampler2D uMap;
+        ${SHADOW_FRAGMENT_PARS}
         varying vec2 vUv;
         varying vec3 vRel;
         void main() {
@@ -160,7 +166,7 @@ export class RunwayMesh {
           vec3 albedo = texture2D(uMap, vUv).rgb;
           vec3 N = vec3(0.0, 1.0, 0.0);
           float ndl = max(dot(N, uSunDir), 0.0);
-          vec3 lit = albedo * (uSunColor * ndl + uAmbientUp);
+          vec3 lit = albedo * (uSunColor * ndl * getShadowMask() + uAmbientUp);
           float dist = length(vRel);
           vec3 T;
           vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, 15.0, T);

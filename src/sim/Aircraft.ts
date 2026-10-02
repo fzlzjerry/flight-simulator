@@ -403,6 +403,12 @@ export class Aircraft implements FcsPlant {
    * aero + thrust. On the wheels the ground reactions are included, so the incremental inversion keeps adding
    * deflection while the nose gear absorbs it (rotation starts when the nose actually unloads).
    */
+  /** Current thrust direction of engine `i` (body axes, unit; the exhaust leaves along −dir), incl. TVC. */
+  thrustDirection(i: number, out: Vec3): Vec3 {
+    const tv = this.tvc[i];
+    return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, tv.yaw >= 0 ? this.effPos[tv.yaw] : 0, out);
+  }
+
   forceMomentFor(eff: Float64Array, outF: Vec3, outM: Vec3): void {
     this.gearInForces = this.wow > 0;
     this.computeForces(this.state, eff, this.fmScratch, null);

@@ -13,14 +13,23 @@ for (const id of allAircraftIds()) {
   if (!data.geometry.planform) continue;
   describe(`procedural model (${id})`, () => {
     const { object, nodes } = buildProceduralAircraft(data);
-    it('size matches the data file (length, span)', () => {
+    it('size matches the planform (nose, length, span)', () => {
+      const pf = data.geometry.planform!;
       const box = new THREE.Box3().setFromObject(object);
-      // nose at the datum, length and span within 5 %
-      expect(Math.abs(box.max.x)).toBeLessThan(0.5);
-      expect(box.max.x - box.min.x).toBeGreaterThan(0.95 * data.geometry.length_m);
-      expect(box.max.x - box.min.x).toBeLessThan(1.08 * data.geometry.length_m);
-      expect(box.max.y - box.min.y).toBeGreaterThan(0.95 * data.geometry.span_m);
-      expect(box.max.y - box.min.y).toBeLessThan(1.05 * data.geometry.span_m);
+      // the datum may be anywhere: compare with the planform itself (catalogue spans may include tip rails)
+      const xs = pf.fuselage.stations.map((s) => s.x_m);
+      const xNose = Math.max(...xs),
+        len = xNose - Math.min(...xs);
+      const span = Math.max(
+        ...pf.surfaces.filter((s) => s.kind !== 'vtail' && s.kind !== 'ventral').map((s) => 2 * (Math.abs(s.rootLE_m[1]) + s.span_m * Math.cos((s.dihedral_deg * Math.PI) / 180))),
+      );
+      expect(Math.abs(box.max.x - xNose)).toBeLessThan(0.5);
+      expect(box.max.x - box.min.x).toBeGreaterThan(0.97 * len);
+      expect(box.max.x - box.min.x).toBeLessThan(1.15 * len);
+      expect(box.max.y - box.min.y).toBeGreaterThan(0.97 * span);
+      expect(box.max.y - box.min.y).toBeLessThan(1.05 * span);
+      // and the planform itself is consistent with the catalogue length (within 10 %)
+      expect(len).toBeGreaterThan(0.9 * data.geometry.length_m);
     });
     it('every control effector has a node whose hinge gives the documented rotation sense', () => {
       for (const s of data.geometry.planform!.surfaces)

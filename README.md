@@ -7,7 +7,9 @@ Aircraft: **F-16C Block 50** (NASA TP-1538 wind-tunnel data), **Su-27S** (switch
 **F-22A** (2-D pitch thrust vectoring, supercruise, 60° AoA), **F-35A**, **Su-57** (3-D TVC, LEVCONs, all-moving
 fins, switchable limiter), **J-20** (canard delta, all-moving fins). All but the F-16 are estimated from geometry
 and public performance figures (marked `estimated` in the data). Start in the air or on the runway (gear,
-brakes, nose-wheel steering, take-off and landing).
+brakes, nose-wheel steering, take-off and landing). Afterburner plumes with shock diamonds, wing vapour,
+transonic vapour cones and wingtip vortex trails follow the flight state (humidity in the debug panel); the
+aircraft cast shadows and reflect the physical sky.
 
 ```
 npm install
@@ -18,6 +20,7 @@ npm run build        # type-check + production bundle
 npx tsx tools/build-aircraft.ts [id…]   # rebuild estimated aircraft from data/specs
 npx tsx tools/calibrate.ts <id>         # fit calibration knobs to the level-A targets
 npx tsx tools/aero-backtest.ts --write  # estimator vs NASA F-16 → docs/reports/aero-backtest.md
+npx tsx tools/fetch-textures.ts         # (re)fetch the CC0 terrain textures (SHA-256 verified)
 ```
 
 ## Controls
@@ -45,8 +48,9 @@ Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `
   The motion state is private: only force/moment integration (`step`) and initial conditions (`spawn`) change it.
 * `src/control/` — Mouse-Aim aim state and instructor (headless, tested).
 * `src/world/` — deterministic terrain height function + runway (shared by physics, terrain worker, renderer).
-* `src/render/` — three.js: floating origin, sky (single-scattering LUT), terrain LOD (workers), ocean, runway,
-  aircraft visual (GLB + node map + hinge pivots), camera rig.
+* `src/render/` — three.js: floating origin, sky (single-scattering LUT + image-based lighting), terrain LOD
+  (workers, CC0 detail textures), ocean, runway, aircraft visual (GLB + node map + hinge pivots, procedural
+  builder), effects (afterburner, vapour, vortices), shadows, camera rig.
 * `src/ui/` — HUD (Canvas 2D), debug panel (lil-gui), start menu. `src/app/` — wiring and main loop.
 * `data/aircraft/<id>.json` — **one file per aircraft** (geometry, mass/inertia, engines, aero tables, FCS,
   effector limits, gear, model path + node mapping, performance targets). New aircraft = new JSON (+ GLB).

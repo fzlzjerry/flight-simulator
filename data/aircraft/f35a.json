@@ -1888,6 +1888,24 @@
         "range": [0, 1],
         "angle_deg": 35
       }
+    },
+    "petals": {
+      "nodes": [
+        "NozzlePetal.009",
+        "NozzlePetal.013",
+        "NozzlePetal.014",
+        "NozzlePetal.015",
+        "NozzlePetal.016",
+        "NozzlePetal.017",
+        "NozzlePetal.018",
+        "NozzlePetal.019",
+        "NozzlePetal.020",
+        "NozzlePetal.021",
+        "NozzlePetal.022",
+        "NozzlePetal.023"
+      ],
+      "openDeg": 9,
+      "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
     }
   },
   "effects": { "wingtips_m": [[-10.7886, -5.35, -0.28], [-10.7886, 5.35, -0.28]] },

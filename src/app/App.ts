@@ -20,12 +20,14 @@ import { AimState } from '../control/AimState';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
 import { Sky } from '../render/sky/Sky';
+import { SkyEnvironment } from '../render/sky/SkyEnvironment';
 import { TerrainLOD } from '../render/terrain/TerrainLOD';
-import { createTerrainMaterial } from '../render/terrain/TerrainMaterial';
+import { createTerrainMaterial, updateTerrainDetail } from '../render/terrain/TerrainMaterial';
 import { Ocean } from '../render/ocean/Ocean';
 import { RunwayMesh } from '../render/runway/RunwayMesh';
 import { CameraRig, VIEW_MODES } from '../render/camera/CameraRig';
 import { AircraftVisual } from '../render/aircraft/AircraftVisual';
+import { AircraftEffects } from '../render/effects/AircraftEffects';
 import { Hud } from '../ui/Hud';
 import { DebugPanel } from '../ui/DebugPanel';
 import { Menu, type SpawnChoice } from '../ui/Menu';
@@ -38,6 +40,7 @@ export class App {
   readonly camera: THREE.PerspectiveCamera;
   readonly origin = new FloatingOrigin();
   readonly sky = new Sky();
+  readonly skyEnv: SkyEnvironment;
   readonly terrain: TerrainLOD;
   readonly ocean: Ocean;
   readonly runway: RunwayMesh;
@@ -50,9 +53,11 @@ export class App {
   readonly menu: Menu;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 3);
   private readonly hemi = new THREE.HemisphereLight(0xa0c0ff, 0x404030, 0.6);
+  private readonly sunCentre = new THREE.Vector3();
   ac: Aircraft | null = null;
   sim: Simulation | null = null;
   visual: AircraftVisual | null = null;
+  effects: AircraftEffects | null = null;
   rig: CameraRig | null = null;
   mode: Mode = 'mouseAim';
   private lastSpawn: SpawnChoice | null = null;
@@ -67,6 +72,10 @@ export class App {
   private gMax = 1;
   private fps = 60;
   private frameTimes: number[] = [];
+  /** dynamic resolution: drawing-buffer scale between 0.6× and 1× of the device pixel ratio (≤ 2) */
+  private basePixelRatio = 1;
+  private pixelRatio = 1;
+  private resTimer = 0;
   private lastT = performance.now();
   private readonly interp = newBodyState();
   private readonly aimDir = new Vec3();
@@ -74,7 +83,7 @@ export class App {
   private readonly velDir = new Vec3();
   private time = 0;
   /** exposed for automated performance checks */
-  readonly stats = { frameMsP95: 0, frameMsAvg: 0, physicsMs: 0, terrainChunks: 0, drawCalls: 0, triangles: 0 };
+  readonly stats = { frameMsP95: 0, frameMsAvg: 0, physicsMs: 0, terrainChunks: 0, drawCalls: 0, triangles: 0, pixelRatio: 1 };
 
   constructor(
     container: HTMLElement,
@@ -86,17 +95,31 @@ export class App {
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
     }
     this.renderer = renderer;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.basePixelRatio = Math.min(window.devicePixelRatio, 2);
+    this.pixelRatio = this.basePixelRatio;
+    renderer.setPixelRatio(this.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.5;
+    // aircraft shadows (self-shadowing + on the runway/terrain): the sun's shadow camera is a tight box
+    // re-centred on the aircraft every frame, so the map resolves centimetres; the aircraft is the only caster
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    // three r186's PCF lookup adds the bias without regard to a reversed depth buffer (compare = GreaterEqual
+    // there), so the bias must point toward the light in that convention: + with reversed Z, − otherwise
+    this.sun.shadow.bias = renderer.capabilities.reversedDepthBuffer ? 0.0002 : -0.0002;
+    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.radius = 2;
     container.appendChild(renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(CONTROLS.camera.fov, window.innerWidth / window.innerHeight, 0.3, 2.0e6);
     this.scene.add(this.camera);
     this.scene.add(this.sky.background);
-    this.scene.add(this.sun, this.hemi);
-    this.terrain = new TerrainLOD(createTerrainMaterial(this.sky));
+    this.skyEnv = new SkyEnvironment(renderer, this.sky);
+    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.terrain = new TerrainLOD(createTerrainMaterial(this.sky, import.meta.env.BASE_URL));
     this.scene.add(this.terrain.group);
     this.ocean = new Ocean(this.sky);
     this.scene.add(this.ocean.mesh);
@@ -134,9 +157,14 @@ export class App {
       this.visual = new AircraftVisual(data);
       await this.visual.load(import.meta.env.BASE_URL);
       this.scene.add(this.visual.root);
+      const humidity = this.effects?.humidity;
+      this.effects?.dispose();
+      this.effects = new AircraftEffects(this.ac, this.visual, this.sky, this.scene);
+      if (humidity !== undefined) this.effects.humidity = humidity;
+      this.effects.precompile(this.renderer, this.scene, this.camera, this.visual.root);
       this.rig = new CameraRig(data.geometry.length_m, Vec3.from(data.geometry.pilotEye_m));
       this.rig.aimLag = CONTROLS.camera.aimLag;
-      this.debug.bind(this.ac, this.sim, this.instructor);
+      this.debug.bind(this.ac, this.sim, this.instructor, this.effects);
     }
     this.spawn(c);
     this.input.requestPointerLock();
@@ -329,6 +357,7 @@ export class App {
       rig.applyTo(this.camera);
       visual.update(ac, s, this.origin);
       visual.root.visible = rig.view !== 'cockpit';
+      this.effects?.update(ac, this.camera, this.origin, this.time);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
@@ -346,8 +375,12 @@ export class App {
     }
     const camAlt = -this.origin.d;
     this.sky.update(this.renderer, this.camera, camAlt, dtReal);
+    if (this.skyEnv.update(this.renderer, camAlt, this.sky.shared.uSunDir.value, dtReal)) this.scene.environment = this.skyEnv.texture;
     this.updateLights();
-    if (this.terrain.material instanceof THREE.ShaderMaterial) (this.terrain.material.uniforms.uOriginNE.value as THREE.Vector2).set(this.origin.n, this.origin.e);
+    if (this.terrain.material instanceof THREE.ShaderMaterial) {
+      (this.terrain.material.uniforms.uOriginNE.value as THREE.Vector2).set(this.origin.n, this.origin.e);
+      updateTerrainDetail(this.terrain.material, this.origin.n, this.origin.e);
+    }
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
     this.ocean.update(this.time, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     this.runway.update(this.origin.n, this.origin.e, this.origin.d);
@@ -382,8 +415,25 @@ export class App {
   /** three.js lights in the same radiometric units as the sky (BRDF_Lambert divides by π). */
   private updateLights(): void {
     const sh = this.sky.shared;
-    this.sun.position.copy(sh.uSunDir.value).multiplyScalar(1000);
-    this.sun.target.position.set(0, 0, 0);
+    // directional light along the sun, its shadow box centred on the aircraft (camera-relative three space)
+    const v = this.visual;
+    const centre = this.sunCentre.set(0, 0, 0);
+    if (v && this.ac) {
+      centre.copy(v.root.position);
+      const R = 0.6 * Math.max(this.ac.data.geometry.length_m, this.ac.data.geometry.span_m) + 2;
+      const cam = this.sun.shadow.camera;
+      if (cam.right !== R) {
+        cam.left = -R;
+        cam.right = R;
+        cam.top = R;
+        cam.bottom = -R;
+        cam.near = 1;
+        cam.far = 250;
+        cam.updateProjectionMatrix();
+      }
+    }
+    this.sun.target.position.copy(centre);
+    this.sun.position.copy(sh.uSunDir.value).multiplyScalar(100).add(centre);
     const E = this.sky.sunIrradiance;
     const m = Math.max(E.x, E.y, E.z, 1e-6);
     this.sun.color.setRGB(E.x / m, E.y / m, E.z / m);
@@ -393,12 +443,37 @@ export class App {
     this.hemi.color.setRGB(au.x / ma, au.y / ma, au.z / ma);
     const ah = sh.uAmbientHorizon.value;
     this.hemi.groundColor.setRGB(ah.x * 0.35, ah.y * 0.32, ah.z * 0.25).multiplyScalar(1 / ma);
-    this.hemi.intensity = ma * Math.PI;
+    // with the sky environment map the aircraft gets its sky light from image-based lighting instead
+    this.hemi.intensity = this.scene.environment ? 0 : ma * Math.PI;
+  }
+
+  /**
+   * Dynamic-resolution fallback: if frames take clearly longer than a 60 Hz refresh for ~2 s, render fewer
+   * pixels (down to 0.6× the device ratio); recover in steps once frames are back at the refresh rate.
+   * Stalls (hidden tab, > 100 ms) are ignored.
+   */
+  private adaptResolution(dt: number): void {
+    if (dt > 0.1) return;
+    this.resTimer += dt;
+    if (this.resTimer < 2) return;
+    this.resTimer = 0;
+    const recent = this.frameTimes.slice(-90);
+    const avg = recent.reduce((a, b) => a + b, 0) / Math.max(recent.length, 1);
+    let next = this.pixelRatio;
+    if (avg > 19) next = Math.max(this.pixelRatio * 0.85, 0.6 * this.basePixelRatio);
+    else if (avg < 17.2 && this.pixelRatio < this.basePixelRatio) next = Math.min(this.pixelRatio / 0.85, this.basePixelRatio);
+    if (Math.abs(next - this.pixelRatio) > 1e-3) {
+      this.pixelRatio = next;
+      this.renderer.setPixelRatio(next);
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    this.stats.pixelRatio = this.pixelRatio;
   }
 
   private trackFps(dt: number): void {
     this.frameTimes.push(dt * 1000);
     if (this.frameTimes.length > 240) this.frameTimes.shift();
+    this.adaptResolution(dt);
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.fps = 1000 / Math.max(avg, 1e-3);
     const sorted = [...this.frameTimes].sort((a, b) => a - b);

@@ -343,6 +343,11 @@ export const ModelS = z.object({
   }),
   nodes: z.record(z.string(), ModelNodeS),
   hide: z.array(z.string()).optional().describe('nodes to hide (e.g. cockpit interior, pilot, external stores)'),
+  /**
+   * nozzle petals without authored hinges: each listed node is hinged at load on its forward edge about the
+   * ring tangent and opens outward by `openDeg` with the nozzle-area drive (0 = MIL-closed … 1 = full AB)
+   */
+  petals: z.object({ nodes: z.array(z.string()), openDeg: Num, source: z.string().optional() }).optional(),
 });
 
 const SurfaceS = z.object({

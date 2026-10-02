@@ -1997,6 +1997,27 @@
           "items": {
             "type": "string"
           }
+        },
+        "petals": {
+          "type": "object",
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "openDeg": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "nodes",
+            "openDeg"
+          ]
         }
       },
       "required": [

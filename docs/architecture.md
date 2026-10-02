@@ -128,3 +128,37 @@ licensable model (J-20), a procedural model built from the data file's planform 
 superellipse fuselage, NACA-00xx surface slabs with the control surfaces split out on their hinge lines under the
 standard node names, nozzles, intakes, canopy, retractable gear). The visual root is the body frame at the data
 datum (state position − R·CG); stowed gear is hidden.
+
+## Effects, shadows, image-based lighting (Phase 3)
+* Effects (`src/render/effects/`, visual only — nothing feeds back into the sim). Strength laws are pure functions
+  in `laws.ts` (tested for their physical trends):
+  * **Afterburner plume** per engine, parented at the nozzle exit and aligned with the actual (vectored) exhaust
+    direction (`Aircraft.thrustDirection`). The fragment shader intersects the view ray with the plume's bounding
+    cylinder and integrates (20 steps) a blue potential core, shock diamonds and a turbulent orange outer flame,
+    so it reads correctly from any angle including straight up the axis. Diamond spacing ≈ 1.22·D·√(M_j² − 1)
+    with M_j from the nozzle pressure ratio (static NPR × ram); the plume lengthens and widens as ambient pressure
+    falls. Radiance is in the sky's units relative to E_TOA/π, tone-mapped, blended additively.
+  * **Wing / LEX vapour** sheets over the planform's upper surfaces (strength from α, q̄, humidity, Mach),
+    **transonic vapour cone** around the fuselage (M ≈ 0.88–1.03), **wingtip vortex trails** (Nz, q̄, humidity):
+    trail points are kept in world NED (float64) and the camera-facing ribbon is rebuilt relative to the
+    floating origin every frame. Condensation needs humidity: sea-level relative humidity (debug panel) falling
+    with altitude. Droplets are lit with the sky's sun (Henyey–Greenstein forward lobe) and ambient terms.
+  * Effect shaders are compiled when an aircraft loads (no hitch the first time an effect appears).
+* **Shadows**: the sun's shadow camera is a tight orthographic box re-centred on the aircraft every frame
+  (≈ 1 cm texels); the aircraft is the only caster. Aircraft materials self-shadow; the terrain and runway
+  ShaderMaterials receive through `shadowGlsl.ts` (`lights: true` + the r186 shadow chunks), multiplying only
+  their direct sun term. three r186's PCF lookup adds the bias without regard to a reversed depth buffer, so the
+  bias sign is flipped when reversed-Z is in use.
+* **Image-based lighting**: `SkyEnvironment` renders the sky LUT (sky above, sunlit ground albedo below, no sun
+  disk) into a 64 px cube map and PMREM-filters it into `scene.environment`, refreshed on altitude/sun changes or
+  every 3 s; it replaces the hemisphere fill light for the aircraft. Converted models get a PBR pass (painted
+  skin near-dielectric semi-matte, exhaust hardware metal, glazing smooth glass).
+* **Terrain detail**: four CC0 aerial textures (Poly Haven; grass, rock, sand, snow) modulate the procedural
+  albedo near the camera as texture/mean (the 1×1 mip), weighted by the same biome mixes as the albedo, at two
+  scales (one rotated) to break tiling, fading out by ~5 km. Texture coordinates use the origin reduced modulo
+  each tile size in double precision on the CPU (no float32 jitter far from the world origin).
+* **Performance**: aircraft data files are separate chunks fetched in parallel at start-up (main bundle
+  0.9 MB / 255 kB gzip); a dynamic-resolution fallback lowers the drawing-buffer scale (down to 0.6×) when frames
+  stay above ~19 ms and restores it when they are back at the refresh rate; `app.benchmark(n)` measures full
+  frames including GPU completion.
+

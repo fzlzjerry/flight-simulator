@@ -14,8 +14,8 @@ type Surface = Planform['surfaces'][number];
 type V3 = [number, number, number];
 
 const materials = () => ({
-  paint: new THREE.MeshStandardMaterial({ color: 0x6f7782, metalness: 0.3, roughness: 0.5, side: THREE.DoubleSide }),
-  panel: new THREE.MeshStandardMaterial({ color: 0x636b75, metalness: 0.3, roughness: 0.55, side: THREE.DoubleSide }),
+  paint: new THREE.MeshStandardMaterial({ color: 0x6f7782, metalness: 0.08, roughness: 0.55, side: THREE.DoubleSide }),
+  panel: new THREE.MeshStandardMaterial({ color: 0x636b75, metalness: 0.08, roughness: 0.6, side: THREE.DoubleSide }),
   dark: new THREE.MeshStandardMaterial({ color: 0x24272b, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide }),
   metal: new THREE.MeshStandardMaterial({ color: 0x8a8378, metalness: 0.85, roughness: 0.35, side: THREE.DoubleSide }),
   glass: new THREE.MeshStandardMaterial({ color: 0x9a7a2a, metalness: 0.6, roughness: 0.08, transparent: true, opacity: 0.75 }),

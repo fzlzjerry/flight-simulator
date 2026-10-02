@@ -8,6 +8,7 @@ import type { Aircraft } from '../sim/Aircraft';
 import type { Simulation } from '../sim/Simulation';
 import type { Instructor } from '../control/Instructor';
 import type { Sky } from '../render/sky/Sky';
+import type { AircraftEffects } from '../render/effects/AircraftEffects';
 import { RAD } from '../sim/units';
 
 export class DebugPanel {
@@ -36,7 +37,7 @@ export class DebugPanel {
   }
 
   /** (Re)build aircraft-dependent folders. */
-  bind(ac: Aircraft, sim: Simulation, instructor: Instructor): void {
+  bind(ac: Aircraft, sim: Simulation, instructor: Instructor, effects?: AircraftEffects | null): void {
     for (const f of this.acFolders) f.destroy();
     this.acFolders = [];
     const L = this.live;
@@ -82,6 +83,12 @@ export class DebugPanel {
     ph.add(this.sky, 'sunAzimuth', 0, 6.283, 0.01).name('sun azimuth (rad)');
     ph.add(this.sky, 'sunIntensity', 5, 60, 0.5);
     this.acFolders.push(state, co, fm, ef, fc, en, ins, kn, ph);
+    if (effects) {
+      const fx = this.gui.addFolder('Effects');
+      fx.add(effects, 'humidity', 0, 1, 0.01).name('humidity (sea level)');
+      for (const k of Object.keys(effects.level)) fx.add(effects.level, k as keyof typeof effects.level).listen().disable();
+      this.acFolders.push(fx);
+    }
   }
 
   update(ac: Aircraft, instructor: Instructor | null): void {

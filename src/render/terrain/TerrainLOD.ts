@@ -116,6 +116,7 @@ export class TerrainLOD {
     geo.setIndex(this.index);
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.material);
+    mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = true;
     mesh.visible = false;
     mesh.userData.chunk = c;

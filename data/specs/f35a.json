@@ -424,6 +424,24 @@
     "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
     "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
-    "nodesFile": "data/raw/f35a-model-nodes.json"
+    "nodesFile": "data/raw/f35a-model-nodes.json",
+    "petals": {
+      "nodes": [
+        "NozzlePetal.009",
+        "NozzlePetal.013",
+        "NozzlePetal.014",
+        "NozzlePetal.015",
+        "NozzlePetal.016",
+        "NozzlePetal.017",
+        "NozzlePetal.018",
+        "NozzlePetal.019",
+        "NozzlePetal.020",
+        "NozzlePetal.021",
+        "NozzlePetal.022",
+        "NozzlePetal.023"
+      ],
+      "openDeg": 9,
+      "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
+    }
   }
 }

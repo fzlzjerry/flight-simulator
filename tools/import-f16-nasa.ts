@@ -399,6 +399,8 @@ const aircraft: AircraftInput = {
     { id: 'mason-f16', title: 'W. H. Mason, Virginia Tech F-16 notes (climb 50 000 ft/min)', url: 'https://archive.aoe.vt.edu/mason/Mason_f/F16S04.pdf' },
   ],
   geometry: {
+    // planform (estimated from three-views and the FG model): estimator back-test, procedural model, vapour effects
+    planform: (({ notes: _notes, ...pf }) => pf)(JSON.parse(readFileSync('data/raw/f16c-planform.json', 'utf8'))),
     length_m: 15.06,
     span_m: 9.96,
     height_m: 4.88,

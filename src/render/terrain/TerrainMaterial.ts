@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import type { Sky } from '../sky/Sky';
+import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
+import { TERRAIN_TEXTURES } from './terrainTextures';
 
 export const NOISE_GLSL = /* glsl */ `
 float hash12(vec2 p) {
@@ -26,25 +28,68 @@ const float R_EARTH_VIS = 6371000.0;
 vec4 curve(vec4 wp) { wp.y -= (wp.x * wp.x + wp.z * wp.z) / (2.0 * R_EARTH_VIS); return wp; }
 `;
 
-export function createTerrainMaterial(sky: Sky): THREE.ShaderMaterial {
+/** Near-range CC0 detail textures (grass, rock, sand, snow) — see terrainTextures.ts. */
+function detailUniforms(baseUrl: string) {
+  const loader = new THREE.TextureLoader();
+  const u: Record<string, THREE.IUniform> = {
+    uTexOff: { value: TERRAIN_TEXTURES.map(() => new THREE.Vector2()) },
+    uTexOff2: { value: TERRAIN_TEXTURES.map(() => new THREE.Vector2()) },
+    uTexTile: { value: new THREE.Vector4(...TERRAIN_TEXTURES.map((t) => t.tile_m)) },
+  };
+  TERRAIN_TEXTURES.forEach((t, i) => {
+    const tex = loader.load(baseUrl + t.file);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 8;
+    u[`uTex${i}`] = { value: tex };
+  });
+  return u;
+}
+
+/** scale of the second (anti-tiling) detail layer relative to the texture's own tile */
+const DETAIL_SCALE2 = 3.3;
+
+/**
+ * Texture coordinates of the detail textures stay precise far from the world origin: the origin's position is
+ * reduced modulo each tile size in double precision here, the shader adds the small camera-relative offset.
+ */
+export function updateTerrainDetail(material: THREE.ShaderMaterial, originN: number, originE: number): void {
+  const off = material.uniforms.uTexOff?.value as THREE.Vector2[] | undefined;
+  const off2 = material.uniforms.uTexOff2?.value as THREE.Vector2[] | undefined;
+  if (!off || !off2) return;
+  TERRAIN_TEXTURES.forEach((t, i) => {
+    const m = (x: number, tile: number) => x - Math.floor(x / tile) * tile;
+    off[i].set(m(originN, t.tile_m), m(originE, t.tile_m));
+    // second, larger and rotated copy (anti-tiling): tile × DETAIL_SCALE2, axes swapped
+    const t2 = t.tile_m * DETAIL_SCALE2;
+    off2[i].set(m(originE, t2), m(-originN, t2));
+  });
+}
+
+export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...sky.shared, uOriginNE: { value: new THREE.Vector2() } },
+    uniforms: { ...shadowUniforms(), ...sky.shared, ...detailUniforms(baseUrl), uOriginNE: { value: new THREE.Vector2() } },
+    lights: true,
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
+      ${SHADOW_VERTEX_PARS}
       uniform vec2 uOriginNE;
       varying vec3 vRel;
       varying vec3 vNormal;
       varying float vHeight;
       varying vec2 vNE;
+      varying vec2 vRelNE;
       ${CURVATURE_GLSL}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vHeight = position.y;
         vNormal = normal;
-        vNE = vec2(-wp.z, wp.x) + uOriginNE;
+        vRelNE = vec2(-wp.z, wp.x);
+        vNE = vRelNE + uOriginNE;
         wp = curve(wp);
         vRel = wp.xyz;
+        ${SHADOW_VERTEX('wp', 'normal')}
         gl_Position = projectionMatrix * viewMatrix * wp;
         #include <logdepthbuf_vertex>
       }`,
@@ -54,10 +99,23 @@ export function createTerrainMaterial(sky: Sky): THREE.ShaderMaterial {
       #include <logdepthbuf_pars_fragment>
       ${SKY_SAMPLE_GLSL}
       ${NOISE_GLSL}
+      ${SHADOW_FRAGMENT_PARS}
+      uniform sampler2D uTex0, uTex1, uTex2, uTex3; // grass, rock, sand, snow
+      uniform vec2 uTexOff[4];
+      uniform vec2 uTexOff2[4];
+      uniform vec4 uTexTile;
       varying vec3 vRel;
       varying vec3 vNormal;
       varying float vHeight;
       varying vec2 vNE;
+      varying vec2 vRelNE;
+      // texture relative to its own mean (1×1 mip): adds the real surface pattern, keeps the procedural albedo
+      // two scales, the larger one rotated 90° (rel N/E swapped), break up the tile repetition
+      vec3 detailOf(sampler2D t, vec2 rel, vec2 off, vec2 off2, float tile) {
+        vec3 a = texture2D(t, (rel + off) / tile).rgb;
+        vec3 b = texture2D(t, (vec2(rel.y, -rel.x) + off2) / (tile * ${DETAIL_SCALE2.toFixed(2)})).rgb;
+        return (0.55 * a + 0.45 * b) / max(textureLod(t, vec2(0.5), 10.0).rgb, vec3(0.03));
+      }
       void main() {
         #include <logdepthbuf_fragment>
         vec3 N = normalize(vNormal);
@@ -78,18 +136,40 @@ export function createTerrainMaterial(sky: Sky): THREE.ShaderMaterial {
         vec3 rock = mix(vec3(0.11, 0.10, 0.09), vec3(0.19, 0.17, 0.15), n1);
         vec3 snow = vec3(0.78, 0.80, 0.84);
         vec3 seabed = vec3(0.10, 0.11, 0.09);
+        // albedo and, in parallel, the weights of the detail textures (grass incl. dry grass/forest, rock, sand, snow)
         vec3 col = grass;
+        vec4 wd = vec4(1.0, 0.0, 0.0, 0.0);
         col = mix(col, dry, smoothstep(0.55, 0.85, dryN) * 0.7);
         col = mix(col, forest, smoothstep(0.5, 0.68, n1 + (nd - 0.5) * 0.25) * (1.0 - smoothstep(1100.0, 1700.0, h)));
-        col = mix(sand, col, smoothstep(1.05, 1.6, h));
-        col = mix(col, rock, smoothstep(0.22, 0.42, slope + (nd - 0.5) * 0.12) + smoothstep(1700.0, 2400.0, h) * 0.6);
+        float tSand = smoothstep(1.05, 1.6, h);
+        col = mix(sand, col, tSand);
+        wd = mix(vec4(0.0, 0.0, 1.0, 0.0), wd, tSand);
+        float tRock = clamp(smoothstep(0.22, 0.42, slope + (nd - 0.5) * 0.12) + smoothstep(1700.0, 2400.0, h) * 0.6, 0.0, 1.0);
+        col = mix(col, rock, tRock);
+        wd = mix(wd, vec4(0.0, 1.0, 0.0, 0.0), tRock);
         float snowLine = 1950.0 + n1 * 450.0;
-        col = mix(col, snow, smoothstep(snowLine, snowLine + 250.0, h) * (1.0 - smoothstep(0.35, 0.65, slope)));
-        if (h < 0.0) col = mix(seabed, sand, smoothstep(-12.0, 0.0, h));
+        float tSnow = smoothstep(snowLine, snowLine + 250.0, h) * (1.0 - smoothstep(0.35, 0.65, slope));
+        col = mix(col, snow, tSnow);
+        wd = mix(wd, vec4(0.0, 0.0, 0.0, 1.0), tSnow);
+        if (h < 0.0) {
+          col = mix(seabed, sand, smoothstep(-12.0, 0.0, h));
+          wd = vec4(0.0, 0.0, 1.0, 0.0);
+        }
         col *= 0.82 + 0.36 * nd;
+        // near range: real CC0 surface detail (fades out by ~5 km where the texture would only alias)
+        float fadeD = 1.0 - smoothstep(600.0, 5000.0, dist);
+        if (fadeD > 0.0) {
+          vec3 dsum = vec3(0.0);
+          if (wd.x > 0.01) dsum += wd.x * detailOf(uTex0, vRelNE, uTexOff[0], uTexOff2[0], uTexTile.x);
+          if (wd.y > 0.01) dsum += wd.y * detailOf(uTex1, vRelNE, uTexOff[1], uTexOff2[1], uTexTile.y);
+          if (wd.z > 0.01) dsum += wd.z * detailOf(uTex2, vRelNE, uTexOff[2], uTexOff2[2], uTexTile.z);
+          if (wd.w > 0.01) dsum += wd.w * detailOf(uTex3, vRelNE, uTexOff[3], uTexOff2[3], uTexTile.w);
+          dsum += (1.0 - (wd.x + wd.y + wd.z + wd.w)) * vec3(1.0);
+          col *= mix(vec3(1.0), dsum, 0.7 * fadeD);
+        }
         float ndl = max(dot(N, uSunDir), 0.0);
         vec3 amb = mix(uAmbientHorizon, uAmbientUp, N.y * 0.5 + 0.5);
-        vec3 lit = col * (uSunColor * ndl + amb);
+        vec3 lit = col * (uSunColor * ndl * getShadowMask() + amb);
         vec3 vd = vRel / max(dist, 1e-3);
         vec3 T;
         vec3 ins = aerialPerspective(vd, dist, uCamAlt, max(h, 0.0), T);

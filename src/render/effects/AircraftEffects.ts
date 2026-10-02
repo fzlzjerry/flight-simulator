@@ -1,0 +1,75 @@
+/**
+ * All per-aircraft visual effects — afterburner plumes, wing/LEX vapour, transonic vapour cone, wingtip
+ * vortex trails — driven from the physics state each rendered frame. Visual only: nothing here feeds back into
+ * the simulation. Strength laws live in `laws.ts`.
+ */
+import type * as THREE from 'three';
+import type { Aircraft } from '../../sim/Aircraft';
+import type { AircraftVisual } from '../aircraft/AircraftVisual';
+import type { FloatingOrigin } from '../FloatingOrigin';
+import type { Sky } from '../sky/Sky';
+import { RAD } from '../../sim/units';
+import { AfterburnerEffect } from './Afterburner';
+import { VapourEffect } from './Vapour';
+import { WingtipVortexEffect } from './WingtipVortex';
+import { humidityAt, tipVortex, vapourCone, wingVapour } from './laws';
+
+export class AircraftEffects {
+  /** sea-level relative humidity 0..1 for condensation effects (decreases with altitude) */
+  humidity = 0.7;
+  /** current strengths (debug panel) */
+  readonly level = { humidity: 0, wingVapour: 0, vapourCone: 0, tipVortex: 0 };
+  private readonly afterburner: AfterburnerEffect;
+  private readonly vapour: VapourEffect;
+  private readonly vortex: WingtipVortexEffect;
+  private readonly span: number;
+
+  constructor(ac: Aircraft, visual: AircraftVisual, sky: Sky, scene: THREE.Object3D) {
+    // flame radiance relative to a white Lambertian surface under the unattenuated sun (E_TOA / π)
+    this.afterburner = new AfterburnerEffect(ac, visual.root, () => sky.sunIntensity / Math.PI);
+    this.vapour = new VapourEffect(ac.data, visual.root, sky);
+    const tips = Object.keys(visual.anchors)
+      .filter((k) => k.startsWith('wingtip'))
+      .map((k) => visual.anchors[k]);
+    this.vortex = new WingtipVortexEffect(tips, scene, sky);
+    this.span = ac.data.geometry.span_m;
+  }
+
+  dispose(): void {
+    this.vortex.dispose();
+  }
+
+  /**
+   * Compile every effect shader up front (they are otherwise compiled the first time an effect appears,
+   * which stalls that frame): briefly show all effect meshes and let the renderer compile the scene.
+   */
+  precompile(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, root: THREE.Object3D): void {
+    const hidden: THREE.Object3D[] = [];
+    const show = (o: THREE.Object3D) => {
+      if (/^(afterburner|vapour|vortex)/.test(o.name) && !o.visible) {
+        o.visible = true;
+        hidden.push(o);
+      }
+    };
+    root.traverse(show);
+    scene.traverse(show);
+    renderer.compile(scene, camera);
+    for (const o of hidden) o.visible = false;
+  }
+
+  update(ac: Aircraft, camera: THREE.Camera, origin: FloatingOrigin, time: number): void {
+    const o = ac.obs;
+    const rh = humidityAt(this.humidity, o.alt);
+    const L = this.level;
+    L.humidity = rh;
+    // condensation needs flight: nothing on the ground roll below rotation speeds
+    const flying = ac.crashed ? 0 : Math.min(1, Math.max(0, (o.V - 40) / 30));
+    L.wingVapour = flying * wingVapour(o.alpha * RAD, o.qbar, rh, o.mach);
+    L.vapourCone = flying * vapourCone(o.mach, rh, o.qbar);
+    L.tipVortex = flying * tipVortex(o.nz, o.qbar, rh);
+    this.afterburner.update(ac, camera, time);
+    this.vapour.update(L.wingVapour, L.vapourCone, time);
+    this.vortex.update(L.tipVortex, time, origin, camera, this.span);
+  }
+}
+

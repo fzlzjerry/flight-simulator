@@ -77,8 +77,10 @@ export class AircraftVisual {
           if (mat && mat.isMeshStandardMaterial && mat.map) mat.map.anisotropy = 8;
         }
       });
+      tunePbr(scene);
       this.modelFrame.add(scene);
       this.buildParts(scene, m.nodes);
+      if (m.petals) this.buildParts(scene, petalHinges(scene, m.petals, this.modelFrame.quaternion));
     } else {
       const proc = buildProceduralAircraft(this.data);
       this.modelFrame.add(proc.object);
@@ -224,4 +226,102 @@ export class AircraftVisual {
         return 0;
     }
   }
+}
+
+/**
+ * PBR pass for converted models (whose AC3D materials carry no physical parameters): painted skin is a
+ * near-dielectric semi-matte coat, exhaust hardware is bare metal, glazing is smooth glass. Shared materials
+ * are cloned where one mesh needs a different treatment.
+ */
+function tunePbr(scene: THREE.Object3D): void {
+  const metalRe = /nozzle|petal|exhaust|engine|burner|turbine/i;
+  const glassRe = /canopy|glass|window|windshield|hud/i;
+  const byKind = new Map<string, THREE.Material>();
+  const used = new Set<THREE.Material>();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const src = mesh.material as THREE.MeshStandardMaterial;
+    if (!src || !src.isMeshStandardMaterial) return;
+    const label = `${mesh.name} ${mesh.parent?.name ?? ''} ${src.name}`;
+    const kind = (src.transparent && src.opacity < 0.6) || glassRe.test(label) ? 'glass' : metalRe.test(label) ? 'metal' : 'paint';
+    const key = `${src.uuid}:${kind}`;
+    let m = byKind.get(key) as THREE.MeshStandardMaterial | undefined;
+    if (!m) {
+      // the first use edits the material in place, a second treatment of the same material gets a clone
+      m = used.has(src) ? (src.clone() as THREE.MeshStandardMaterial) : src;
+      used.add(src);
+      if (kind === 'metal') {
+        m.metalness = 0.85;
+        m.roughness = 0.35;
+      } else if (kind === 'glass') {
+        m.metalness = 0;
+        m.roughness = 0.06;
+      } else {
+        m.metalness = Math.min(m.metalness, 0.1);
+        m.roughness = Math.max(m.roughness, 0.5);
+      }
+      byKind.set(key, m);
+    }
+    mesh.material = m;
+  });
+}
+
+/**
+ * Hinges for a ring of nozzle petals from their geometry (model frame): the hinge is each petal's forward edge,
+ * the axis the ring tangent, and opening (nozzle-area drive 0 → 1) swings the trailing edge outward.
+ */
+function petalHinges(
+  scene: THREE.Object3D,
+  spec: NonNullable<NonNullable<AircraftData['model']>['petals']>,
+  modelToBody: THREE.Quaternion,
+): NonNullable<AircraftData['model']>['nodes'] {
+  scene.updateMatrixWorld(true);
+  const toScene = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+  // body forward in model axes
+  const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(modelToBody.clone().invert()).normalize();
+  const petals: { name: string; verts: THREE.Vector3[]; c: THREE.Vector3 }[] = [];
+  // three.js sanitizes node names on load ("Petal.009" → "Petal009"); the original is kept in userData.name
+  const byName = new Map<string, THREE.Object3D>();
+  scene.traverse((o) => {
+    const orig = (o.userData as { name?: string }).name;
+    if (orig && !byName.has(orig)) byName.set(orig, o);
+    if (o.name && !byName.has(o.name)) byName.set(o.name, o);
+  });
+  for (const name of spec.nodes) {
+    const o = byName.get(name);
+    if (!o) continue;
+    const verts: THREE.Vector3[] = [];
+    o.traverse((m) => {
+      const mesh = m as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const pos = mesh.geometry.getAttribute('position');
+      const mat = new THREE.Matrix4().multiplyMatrices(toScene, mesh.matrixWorld);
+      for (let i = 0; i < pos.count; i++) verts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mat));
+    });
+    if (verts.length === 0) continue;
+    const c = verts.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / verts.length);
+    petals.push({ name, verts, c });
+  }
+  const nodes: NonNullable<AircraftData['model']>['nodes'] = {};
+  if (petals.length < 3) return nodes;
+  const ring = petals.reduce((a, p) => a.add(p.c), new THREE.Vector3()).multiplyScalar(1 / petals.length);
+  petals.forEach((p, i) => {
+    // forward edge: vertices within 2 cm of the petal's most forward point
+    const ax = p.verts.map((v) => v.dot(fwd));
+    const top = Math.max(...ax);
+    const edge = p.verts.filter((_, k) => ax[k] > top - 0.02);
+    const hinge = edge.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / edge.length);
+    const rel = p.c.clone().sub(ring);
+    const radial = rel.sub(fwd.clone().multiplyScalar(rel.dot(fwd))).normalize();
+    const axis = new THREE.Vector3().crossVectors(fwd, radial).normalize();
+    nodes[`petal_${String(i + 1).padStart(2, '0')}`] = {
+      node: p.name,
+      hinge: [hinge.toArray() as [number, number, number], hinge.clone().add(axis).toArray() as [number, number, number]],
+      drive: 'nozzleArea',
+      // rotation about fwd × radial moves the trailing edge inward for positive angles → open = negative
+      gain: -spec.openDeg,
+    };
+  });
+  return nodes;
 }
