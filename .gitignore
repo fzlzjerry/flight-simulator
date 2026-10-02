@@ -6,3 +6,4 @@ vendor/
 coverage/
 .vite/
 tmp/
+tools/out/

@@ -19,19 +19,21 @@ const smooth = (e0: number, e1: number, x: number) => {
 /** "Landness" in roughly [-1, 2]: < 0 sea, > 0 land, larger = further inland. */
 export function continent(n: number, e: number): number {
   let v = (e + 6000) / 25000 + 0.45 * N.fbm(n / 45000 + 11.3, e / 45000 - 7.1, 4);
-  // make sure the airfield surroundings are dry land
+  // raise the airfield surroundings smoothly inland (additive, so no flat sand ring appears where the
+  // natural coastline would have been)
   const d = runwayDistance(n, e);
-  if (d < 9000) v = Math.max(v, 0.35 * (1 - smooth(2500, 9000, d)));
+  if (d < 16000) v += 0.55 * (1 - smooth(2000, 16000, d));
   return v;
 }
 
 /** Natural terrain height (may be negative = sea floor) before runway flattening. */
 function natural(n: number, e: number, land: number): number {
   if (land < 0) {
-    // continental shelf / sea floor
-    return -20 + land * 400 + 15 * N.fbm(n / 3000, e / 3000, 3);
+    // continental shelf: continuous with the shoreline (+1 m at land = 0), deepening offshore
+    return 1 + land * 500 + 12 * N.fbm(n / 3000, e / 3000, 3) * Math.min(1, -land * 8);
   }
-  const coast = smooth(0, 0.08, land);
+  // gentle rise inland over ≈4 km so the shore is a beach, not a cliff
+  const ramp = smooth(0, 0.15, land);
   const plains = 25 + 45 * N.fbm(n / 9000 + 3.1, e / 9000 + 1.7, 5);
   const hillAmp = 380 * smooth(0.05, 0.45, land);
   const hillN = 0.5 + 0.5 * N.fbm(n / 14000 - 5.2, e / 14000 + 9.4, 6);
@@ -39,8 +41,7 @@ function natural(n: number, e: number, land: number): number {
   const mtnMask = smooth(0.35, 1.1, land) * (0.55 + 0.45 * N2.fbm(n / 90000, e / 90000, 3));
   const mountains = 3200 * mtnMask * N2.ridged(n / 38000 + 2.2, e / 38000 - 4.9, 7);
   const h = plains + hills + mountains;
-  // beach: blend from shoreline (≈1 m) up to land height
-  return 1 + (h - 1) * coast;
+  return 1 + (h - 1) * ramp;
 }
 
 /** Terrain height above MSL including the flattened airfield; sea floor is negative. */
@@ -48,9 +49,10 @@ export function terrainHeightRaw(n: number, e: number): number {
   const land = continent(n, e);
   const h = natural(n, e, land);
   const d = runwayDistance(n, e);
-  if (d > 1500) return h;
-  const w = smooth(150, 1500, d);
-  return RUNWAY.elevation + (h - RUNWAY.elevation) * w;
+  if (d > 7000) return h;
+  // flat field around the runway, then a gentle 7 km basin up to the natural terrain (clear approaches)
+  const w = smooth(200, 7000, d);
+  return RUNWAY.elevation + (h - RUNWAY.elevation) * w * w;
 }
 
 /** Physical surface height (sea surface = 0). */

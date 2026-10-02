@@ -1,0 +1,217 @@
+/**
+ * Aircraft visual: loads public/models/<id>.glb (or builds a procedural stand-in), maps the model's nodes
+ * to logical parts via the data file's `model.nodes`, inserts hinge pivots on the given hinge lines
+ * (re-parenting the meshes without modifying the file) and drives every part from the physics state.
+ *
+ * Hierarchy: root (body FRD frame: pos = floating-origin-relative, quat = Q_nt ⊗ q_nb)
+ *              └─ modelFrame (model axes → body axes, scale, offset)
+ *                   └─ gltf scene (+ inserted pivots)
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AircraftData } from '../../sim/data/schema';
+import type { Aircraft } from '../../sim/Aircraft';
+import type { BodyState } from '../../sim/body/RigidBody6DOF';
+import { axesToQuaternion, bodyQuatToThree } from '../frames';
+import type { FloatingOrigin } from '../FloatingOrigin';
+import { buildProceduralAircraft } from './ProceduralAircraft';
+import { RAD } from '../../sim/units';
+
+interface Part {
+  name: string;
+  pivot: THREE.Object3D;
+  axis: THREE.Vector3 | null;
+  drive: string;
+  gain: number;
+  range: [number, number] | null;
+  angle: number | null;
+  translate: THREE.Vector3 | null;
+  scale: [number, number] | null;
+  basePos: THREE.Vector3;
+  baseQuat: THREE.Quaternion;
+  baseScale: THREE.Vector3;
+}
+
+export class AircraftVisual {
+  readonly root = new THREE.Group();
+  readonly modelFrame = new THREE.Group();
+  private parts: Part[] = [];
+  private effIndex = new Map<string, number>();
+  /** body-frame anchor objects for effects (nozzles, wingtips) */
+  readonly anchors: Record<string, THREE.Object3D> = {};
+  source: 'glb' | 'procedural' = 'procedural';
+  missingNodes: string[] = [];
+
+  constructor(private readonly data: AircraftData) {
+    this.root.name = `aircraft:${data.id}`;
+    this.root.add(this.modelFrame);
+    data.effectors.forEach((e, i) => this.effIndex.set(e.id, i));
+  }
+
+  async load(baseUrl: string): Promise<void> {
+    const m = this.data.model;
+    let scene: THREE.Object3D | null = null;
+    if (m) {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(baseUrl + m.path);
+        scene = gltf.scene;
+        this.source = 'glb';
+      } catch (e) {
+        console.warn(`[AircraftVisual] ${m.path} not loadable (${(e as Error).message}); using procedural model`);
+      }
+    }
+    if (scene && m) {
+      this.modelFrame.quaternion.copy(axesToQuaternion(m.transform.axes as [string, string, string]));
+      this.modelFrame.scale.setScalar(m.transform.scale);
+      this.modelFrame.position.fromArray(m.transform.offset_m);
+      for (const name of m.hide ?? []) {
+        const n = scene.getObjectByName(name);
+        if (n) n.visible = false;
+      }
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (mat && mat.isMeshStandardMaterial && mat.map) mat.map.anisotropy = 8;
+        }
+      });
+      this.modelFrame.add(scene);
+      this.buildParts(scene, m.nodes);
+    } else {
+      const proc = buildProceduralAircraft(this.data);
+      this.modelFrame.add(proc.object);
+      this.buildParts(proc.object, proc.nodes);
+      this.source = 'procedural';
+    }
+    // effect anchors in body frame
+    for (const [i, e] of this.data.propulsion.engines.entries()) {
+      const a = new THREE.Object3D();
+      a.position.set(e.pos_m[0], e.pos_m[1], e.pos_m[2]);
+      a.name = `nozzle${i}`;
+      this.root.add(a);
+      this.anchors[`nozzle${i}`] = a;
+    }
+    (this.data.effects?.wingtips_m ?? []).forEach((p, i) => {
+      const a = new THREE.Object3D();
+      a.position.set(p[0], p[1], p[2]);
+      this.root.add(a);
+      this.anchors[`wingtip${i}`] = a;
+    });
+  }
+
+  private buildParts(scene: THREE.Object3D, nodes: NonNullable<AircraftData['model']>['nodes']): void {
+    // three.js sanitizes node names on load ("Rudder.001" → "Rudder001"); the original is in userData.name
+    const byName = new Map<string, THREE.Object3D>();
+    scene.traverse((o) => {
+      if (o.name && !byName.has(o.name)) byName.set(o.name, o);
+      const orig = (o.userData as { name?: string }).name;
+      if (orig && !byName.has(orig)) byName.set(orig, o);
+    });
+    // make every world matrix (root → modelFrame → scene) current before converting hinge points
+    this.root.updateMatrixWorld(true);
+    // Entries are applied in file order; when an entry's nodes are already under an earlier entry's pivot,
+    // the new pivot is nested inside it (earlier = outer rotation). All hinges are given in the unrotated
+    // model frame, which equals every pivot's parent frame at build time (pivots start unrotated).
+    for (const [name, spec] of Object.entries(nodes)) {
+      const names = Array.isArray(spec.node) ? spec.node : [spec.node];
+      const objs: THREE.Object3D[] = [];
+      for (const n of names) {
+        const o = byName.get(n);
+        if (o) objs.push(o);
+        else this.missingNodes.push(n);
+      }
+      if (objs.length === 0) continue;
+      // group by current parent so nested pivots stay correct
+      const groups = new Map<THREE.Object3D, THREE.Object3D[]>();
+      for (const o of objs) {
+        const par = o.parent ?? scene;
+        const g = groups.get(par) ?? [];
+        g.push(o);
+        groups.set(par, g);
+      }
+      for (const [par, members] of groups) {
+        const pivot = new THREE.Object3D();
+        pivot.name = `pivot:${name}`;
+        let axis: THREE.Vector3 | null = null;
+        const p1 = new THREE.Vector3();
+        if (spec.hinge) {
+          p1.fromArray(spec.hinge[0]);
+          const p2 = new THREE.Vector3().fromArray(spec.hinge[1]);
+          if (!spec.scale) axis = p2.clone().sub(p1).normalize();
+        }
+        // place the pivot at the hinge point (model frame) inside its parent
+        const isPivotParent = par.name.startsWith('pivot:');
+        const host = isPivotParent ? par : scene;
+        host.add(pivot);
+        host.updateMatrixWorld(true);
+        const world = p1.clone().applyMatrix4(scene.matrixWorld);
+        pivot.position.copy(host.worldToLocal(world));
+        pivot.updateMatrixWorld(true);
+        for (const o of members) pivot.attach(o);
+        this.parts.push({
+          name,
+          pivot,
+          axis,
+          drive: spec.drive,
+          gain: spec.gain ?? 1,
+          range: spec.range ?? null,
+          angle: spec.angle_deg ?? null,
+          translate: spec.translate_m ? new THREE.Vector3().fromArray(spec.translate_m) : null,
+          scale: spec.scale ?? null,
+          basePos: pivot.position.clone(),
+          baseQuat: pivot.quaternion.clone(),
+          baseScale: pivot.scale.clone(),
+        });
+      }
+    }
+  }
+
+  private readonly q = new THREE.Quaternion();
+
+  /** Place/orient the jet and animate all mapped parts. */
+  update(ac: Aircraft, s: Readonly<BodyState>, origin: FloatingOrigin): void {
+    origin.place(s.pos.x, s.pos.y, s.pos.z, this.root.position);
+    bodyQuatToThree(s.quat, this.root.quaternion);
+    for (const p of this.parts) {
+      const v = this.driveValue(ac, p.drive);
+      if (p.axis) {
+        let angleDeg: number;
+        if (p.angle !== null) {
+          // 0..1 drives: gear parts are modelled extended (rotation zero at gear = 1); others rotate with t
+          let t = v;
+          if (p.range) t = THREE.MathUtils.clamp((v - p.range[0]) / Math.max(p.range[1] - p.range[0], 1e-6), 0, 1);
+          angleDeg = p.drive === 'gear' ? p.angle * (1 - t) : p.angle * t;
+        } else angleDeg = v * p.gain;
+        this.q.setFromAxisAngle(p.axis, (angleDeg * Math.PI) / 180);
+        p.pivot.quaternion.copy(p.baseQuat).multiply(this.q);
+      }
+      if (p.translate) p.pivot.position.copy(p.basePos).addScaledVector(p.translate, v);
+      if (p.scale) p.pivot.scale.copy(p.baseScale).multiplyScalar(p.scale[0] + (p.scale[1] - p.scale[0]) * v);
+    }
+  }
+
+  /** Drive value: effector deflection in DEGREES, or 0..1 for gear/canopy/nozzle area. */
+  private driveValue(ac: Aircraft, drive: string): number {
+    const i = this.effIndex.get(drive);
+    if (i !== undefined) return ac.effPos[i] * RAD;
+    switch (drive) {
+      case 'gear':
+        return ac.gearPos;
+      case 'canopy':
+        return 0;
+      case 'nozzleArea': {
+        // nozzle "openness" 0..1: 0 = most closed (MIL), 1 = full AB; idle sits in between
+        const e = ac.engines[0];
+        const r = e.data.nozzle.areaRatio;
+        const pw = e.power;
+        const ab = e.abFraction > 0;
+        const ratio = pw <= 50 ? r.idle + (r.mil - r.idle) * (pw / 50) : ab ? r.mil + (r.maxAB - r.mil) * ((pw - 50) / 50) : r.mil;
+        return THREE.MathUtils.clamp((ratio - r.mil) / Math.max(r.maxAB - r.mil, 1e-3), 0, 1);
+      }
+      default:
+        return 0;
+    }
+  }
+}

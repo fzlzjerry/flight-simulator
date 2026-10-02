@@ -1,0 +1,2138 @@
+{
+  "title": "Aircraft data file",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ]
+      }
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "length_m": {
+          "type": "number"
+        },
+        "span_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "wingArea_m2": {
+          "type": "number"
+        },
+        "mac_m": {
+          "type": "number"
+        },
+        "aeroRefPoint_m": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "pilotEye_m": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "contactPoints_m": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "planform": {
+          "type": "object",
+          "properties": {
+            "surfaces": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "wing",
+                      "htail",
+                      "vtail",
+                      "canard",
+                      "lex",
+                      "levcon",
+                      "ventral"
+                    ]
+                  },
+                  "rootLE_m": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "root chord leading edge (body frame), right-side surface"
+                  },
+                  "rootChord_m": {
+                    "type": "number"
+                  },
+                  "tipChord_m": {
+                    "type": "number"
+                  },
+                  "span_m": {
+                    "type": "number",
+                    "description": "semi-span (paired) or height (vertical)"
+                  },
+                  "sweepLE_deg": {
+                    "type": "number"
+                  },
+                  "dihedral_deg": {
+                    "type": "number",
+                    "description": "dihedral for horizontal surfaces; cant from vertical for vtails"
+                  },
+                  "thickness": {
+                    "type": "number",
+                    "description": "t/c"
+                  },
+                  "mirrored": {
+                    "type": "boolean"
+                  },
+                  "controls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "effector": {
+                          "type": "string"
+                        },
+                        "side": {
+                          "type": "string",
+                          "enum": [
+                            "R",
+                            "L"
+                          ]
+                        },
+                        "span": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "fraction of span"
+                        },
+                        "chord": {
+                          "type": "number",
+                          "description": "chord fraction of the control (TE: from TE; LE: from LE; 1 = all-moving)"
+                        },
+                        "edge": {
+                          "type": "string",
+                          "enum": [
+                            "te",
+                            "le",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "effector",
+                        "side",
+                        "span",
+                        "chord",
+                        "edge"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "rootLE_m",
+                  "rootChord_m",
+                  "tipChord_m",
+                  "span_m",
+                  "sweepLE_deg",
+                  "dihedral_deg",
+                  "thickness",
+                  "mirrored"
+                ]
+              }
+            },
+            "fuselage": {
+              "type": "object",
+              "properties": {
+                "stations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x_m": {
+                        "type": "number"
+                      },
+                      "width_m": {
+                        "type": "number"
+                      },
+                      "height_m": {
+                        "type": "number"
+                      },
+                      "zc_m": {
+                        "type": "number"
+                      },
+                      "n": {
+                        "default": 2.5,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x_m",
+                      "width_m",
+                      "height_m",
+                      "zc_m"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "stations"
+              ]
+            },
+            "nozzles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pos_m": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "radius_m": {
+                    "type": "number"
+                  },
+                  "length_m": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "pos_m",
+                  "radius_m",
+                  "length_m"
+                ]
+              }
+            },
+            "intakes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pos_m": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "width_m": {
+                    "type": "number"
+                  },
+                  "height_m": {
+                    "type": "number"
+                  },
+                  "length_m": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "pos_m",
+                  "width_m",
+                  "height_m",
+                  "length_m"
+                ]
+              }
+            },
+            "canopy": {
+              "type": "object",
+              "properties": {
+                "pos_m": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "length_m": {
+                  "type": "number"
+                },
+                "width_m": {
+                  "type": "number"
+                },
+                "height_m": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pos_m",
+                "length_m",
+                "width_m",
+                "height_m"
+              ]
+            }
+          },
+          "required": [
+            "surfaces",
+            "fuselage",
+            "nozzles"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        }
+      },
+      "required": [
+        "length_m",
+        "span_m",
+        "height_m",
+        "wingArea_m2",
+        "mac_m",
+        "aeroRefPoint_m",
+        "pilotEye_m",
+        "contactPoints_m"
+      ]
+    },
+    "mass": {
+      "type": "object",
+      "properties": {
+        "empty_kg": {
+          "type": "number"
+        },
+        "cgEmpty_m": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "inertiaEmpty_kgm2": {
+          "type": "object",
+          "properties": {
+            "Ixx": {
+              "type": "number"
+            },
+            "Iyy": {
+              "type": "number"
+            },
+            "Izz": {
+              "type": "number"
+            },
+            "Ixz": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "Ixx",
+            "Iyy",
+            "Izz",
+            "Ixz"
+          ]
+        },
+        "fixed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "mass_kg": {
+                "type": "number"
+              },
+              "pos_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "id",
+              "mass_kg",
+              "pos_m"
+            ]
+          }
+        },
+        "fuelTanks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "capacity_kg": {
+                "type": "number"
+              },
+              "pos_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "inertiaPerKg_m2": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "id",
+              "capacity_kg",
+              "pos_m"
+            ]
+          }
+        },
+        "defaultFuelFraction": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "estimated": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "empty_kg",
+        "cgEmpty_m",
+        "inertiaEmpty_kgm2",
+        "fixed",
+        "fuelTanks",
+        "defaultFuelFraction"
+      ]
+    },
+    "propulsion": {
+      "type": "object",
+      "properties": {
+        "engines": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "pos_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "thrust application point (nozzle exit), body frame"
+              },
+              "axis": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "thrust direction with zero TVC, body frame"
+              },
+              "thrust": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "idle": {
+                        "type": "string"
+                      },
+                      "mil": {
+                        "type": "string"
+                      },
+                      "max": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "source id (see sources[]) or free text"
+                      },
+                      "estimated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "idle",
+                      "mil",
+                      "max"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "string",
+                        "const": "lapse"
+                      },
+                      "sls": {
+                        "type": "object",
+                        "properties": {
+                          "idle_N": {
+                            "type": "number"
+                          },
+                          "mil_N": {
+                            "type": "number"
+                          },
+                          "max_N": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "idle_N",
+                          "mil_N",
+                          "max_N"
+                        ]
+                      },
+                      "throttleRatio": {
+                        "type": "number"
+                      },
+                      "installFactor": {
+                        "type": "number"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "source id (see sources[]) or free text"
+                      },
+                      "estimated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "sls",
+                      "throttleRatio",
+                      "installFactor"
+                    ]
+                  }
+                ]
+              },
+              "spool": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "const": "stevens-lewis"
+                  },
+                  "timeScale": {
+                    "default": 1,
+                    "type": "number"
+                  },
+                  "milLever": {
+                    "default": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "model"
+                ]
+              },
+              "afterburner": {
+                "type": "object",
+                "properties": {
+                  "lightOffDelay_s": {
+                    "type": "number"
+                  },
+                  "minStage": {
+                    "default": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "lightOffDelay_s"
+                ]
+              },
+              "tsfc": {
+                "type": "object",
+                "properties": {
+                  "dry_kgPerNs": {
+                    "type": "number"
+                  },
+                  "ab_kgPerNs": {
+                    "type": "number"
+                  },
+                  "machSlope": {
+                    "type": "number",
+                    "description": "fractional TSFC increase per unit Mach"
+                  },
+                  "thetaExp": {
+                    "type": "number",
+                    "description": "exponent on temperature ratio θ"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "source id (see sources[]) or free text"
+                  },
+                  "estimated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "dry_kgPerNs",
+                  "ab_kgPerNs",
+                  "machSlope",
+                  "thetaExp"
+                ]
+              },
+              "nozzle": {
+                "type": "object",
+                "properties": {
+                  "radius_m": {
+                    "type": "number"
+                  },
+                  "areaRatio": {
+                    "type": "object",
+                    "properties": {
+                      "idle": {
+                        "type": "number"
+                      },
+                      "mil": {
+                        "type": "number"
+                      },
+                      "maxAB": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "idle",
+                      "mil",
+                      "maxAB"
+                    ],
+                    "description": "exit area relative to max (visual)"
+                  }
+                },
+                "required": [
+                  "radius_m",
+                  "areaRatio"
+                ]
+              },
+              "tvc": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "pitchEffector": {
+                        "type": "string"
+                      },
+                      "yawEffector": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "planeCant_deg": {
+                        "default": 0,
+                        "type": "number"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "source id (see sources[]) or free text"
+                      },
+                      "estimated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "pitchEffector",
+                      "yawEffector"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rotorH_kgm2s": {
+                "type": "number",
+                "description": "engine rotor angular momentum at MIL, along thrust axis"
+              },
+              "source": {
+                "type": "string",
+                "description": "source id (see sources[]) or free text"
+              }
+            },
+            "required": [
+              "id",
+              "pos_m",
+              "axis",
+              "thrust",
+              "spool",
+              "afterburner",
+              "tsfc",
+              "nozzle",
+              "tvc",
+              "rotorH_kgm2s"
+            ]
+          }
+        },
+        "throttle": {
+          "type": "object",
+          "properties": {
+            "abDetent": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "abDetent",
+            "max"
+          ]
+        },
+        "tables": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "variable names of each dimension, e.g. alpha_deg, beta_deg, mach"
+              },
+              "bp": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "data": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "extrapolate": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "units": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "description": "source id (see sources[]) or free text"
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "args",
+              "bp",
+              "data"
+            ]
+          }
+        }
+      },
+      "required": [
+        "engines",
+        "throttle"
+      ]
+    },
+    "effectors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "stabilator",
+              "aileron",
+              "flaperon",
+              "rudder",
+              "vtail",
+              "canard",
+              "lef",
+              "tef",
+              "levcon",
+              "speedbrake",
+              "tvc",
+              "other"
+            ]
+          },
+          "min_deg": {
+            "type": "number"
+          },
+          "max_deg": {
+            "type": "number"
+          },
+          "rate_degs": {
+            "type": "number"
+          },
+          "tau_s": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string",
+            "description": "source id (see sources[]) or free text"
+          },
+          "estimated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "min_deg",
+          "max_deg",
+          "rate_degs",
+          "tau_s"
+        ]
+      }
+    },
+    "aero": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "object",
+          "properties": {
+            "S_m2": {
+              "type": "number"
+            },
+            "b_m": {
+              "type": "number"
+            },
+            "cbar_m": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "S_m2",
+            "b_m",
+            "cbar_m"
+          ]
+        },
+        "inputs": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "build": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": [
+              "CX",
+              "CY",
+              "CZ",
+              "CD",
+              "CL",
+              "CYw",
+              "Cl",
+              "Cm",
+              "Cn"
+            ]
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "table": {
+                  "description": "table id; omitted → constant term",
+                  "type": "string"
+                },
+                "constant": {
+                  "type": "number"
+                },
+                "scale": {
+                  "type": "number"
+                },
+                "mul": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "var": {
+                            "type": "string"
+                          },
+                          "scale": {
+                            "default": 1,
+                            "type": "number"
+                          },
+                          "offset": {
+                            "default": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "var"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "table": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "table"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "static",
+                    "rate",
+                    "control"
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "description": "source id (see sources[]) or free text"
+                },
+                "estimated": {
+                  "type": "boolean"
+                },
+                "notes": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "tables": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "variable names of each dimension, e.g. alpha_deg, beta_deg, mach"
+              },
+              "bp": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "data": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "extrapolate": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "units": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "description": "source id (see sources[]) or free text"
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "args",
+              "bp",
+              "data"
+            ]
+          }
+        },
+        "highAlpha": {
+          "type": "object",
+          "properties": {
+            "validAlpha_deg": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "validBeta_deg": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "blend_deg": {
+              "type": "number"
+            },
+            "flatPlate": {
+              "type": "object",
+              "properties": {
+                "CNmax": {
+                  "type": "number",
+                  "description": "normal-force coefficient at α=90°"
+                },
+                "CYmax": {
+                  "type": "number",
+                  "description": "side-force coefficient at β=90°"
+                },
+                "CA0": {
+                  "type": "number",
+                  "description": "axial force coefficient at α=0 (skin friction)"
+                },
+                "xcp_frac_cbar": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "centre of pressure aft of ref point in cbar at α=0 and α=90°"
+                },
+                "Cmq": {
+                  "type": "number"
+                },
+                "Clp": {
+                  "type": "number"
+                },
+                "Cnr": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "CNmax",
+                "CYmax",
+                "CA0",
+                "xcp_frac_cbar",
+                "Cmq",
+                "Clp",
+                "Cnr"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            },
+            "estimated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "validAlpha_deg",
+            "validBeta_deg",
+            "blend_deg",
+            "flatPlate"
+          ]
+        },
+        "knobs": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        }
+      },
+      "required": [
+        "ref",
+        "inputs",
+        "build",
+        "tables",
+        "highAlpha"
+      ]
+    },
+    "fcs": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "fbw-ndi"
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "nzMax": {
+              "type": "number"
+            },
+            "nzMin": {
+              "type": "number"
+            },
+            "alphaMax_deg": {
+              "type": "number"
+            },
+            "alphaMaxTable": {
+              "type": "string"
+            },
+            "alphaGReduction": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "alpha_deg": {
+                    "type": "number"
+                  },
+                  "slope_g_per_deg": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "alpha_deg",
+                  "slope_g_per_deg"
+                ]
+              }
+            },
+            "alphaLimiterSwitchable": {
+              "type": "boolean"
+            },
+            "alphaMaxLimiterOff_deg": {
+              "type": "number"
+            },
+            "betaMax_deg": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            }
+          },
+          "required": [
+            "nzMax",
+            "nzMin",
+            "alphaMax_deg",
+            "alphaLimiterSwitchable",
+            "alphaMaxLimiterOff_deg",
+            "betaMax_deg"
+          ]
+        },
+        "pitch": {
+          "type": "object",
+          "properties": {
+            "kq": {
+              "type": "number"
+            },
+            "wnz": {
+              "type": "number"
+            },
+            "kalpha": {
+              "type": "number"
+            },
+            "qMax_degs": {
+              "type": "number"
+            },
+            "vMin_ms": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kq",
+            "wnz",
+            "kalpha",
+            "qMax_degs",
+            "vMin_ms"
+          ]
+        },
+        "roll": {
+          "type": "object",
+          "properties": {
+            "kp": {
+              "type": "number"
+            },
+            "pMax_degs": {
+              "type": "number"
+            },
+            "pMaxQbarTable": {
+              "type": "string"
+            },
+            "pMaxAlphaTable": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kp",
+            "pMax_degs"
+          ]
+        },
+        "yaw": {
+          "type": "object",
+          "properties": {
+            "kr": {
+              "type": "number"
+            },
+            "kbeta": {
+              "type": "number"
+            },
+            "betaCmdMax_deg": {
+              "type": "number"
+            },
+            "pedalFade_deg": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "kr",
+            "kbeta",
+            "betaCmdMax_deg"
+          ]
+        },
+        "allocation": {
+          "type": "object",
+          "properties": {
+            "roll": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "pitch": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "yaw": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "speedbrake": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "flap": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "roll",
+            "pitch",
+            "yaw"
+          ]
+        },
+        "channelLimits": {
+          "type": "object",
+          "properties": {
+            "roll": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "pitch": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "yaw": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "roll",
+            "pitch",
+            "yaw"
+          ]
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "effectors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "linear",
+                  "table"
+                ]
+              },
+              "terms": {
+                "description": "variable → gain (linear type)",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "bias_deg": {
+                "type": "number"
+              },
+              "table": {
+                "type": "string"
+              },
+              "leadLag": {
+                "description": "(lead·s+1)/(lag·s+1) on the alpha term",
+                "type": "object",
+                "properties": {
+                  "lead_s": {
+                    "type": "number"
+                  },
+                  "lag_s": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "lead_s",
+                  "lag_s"
+                ]
+              },
+              "min_deg": {
+                "type": "number"
+              },
+              "max_deg": {
+                "type": "number"
+              },
+              "groundValue_deg": {
+                "type": "number"
+              },
+              "source": {
+                "type": "string",
+                "description": "source id (see sources[]) or free text"
+              },
+              "estimated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "effectors",
+              "type",
+              "min_deg",
+              "max_deg"
+            ]
+          }
+        },
+        "tvcBlend": {
+          "type": "string",
+          "enum": [
+            "none",
+            "always",
+            "whenSaturated"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "limits",
+        "pitch",
+        "roll",
+        "yaw",
+        "allocation",
+        "channelLimits"
+      ]
+    },
+    "gear": {
+      "type": "object",
+      "properties": {
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "attach_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "strut top / attachment point, body frame"
+              },
+              "stroke_m": {
+                "type": "number"
+              },
+              "length_m": {
+                "type": "number",
+                "description": "uncompressed length from attach point to wheel contact"
+              },
+              "k_Npm": {
+                "type": "number"
+              },
+              "c_Nspm": {
+                "type": "number"
+              },
+              "tireRadius_m": {
+                "type": "number"
+              },
+              "steerMax_deg": {
+                "default": 0,
+                "type": "number"
+              },
+              "brake": {
+                "type": "boolean"
+              },
+              "rollingFriction": {
+                "type": "number"
+              },
+              "brakeFriction": {
+                "type": "number"
+              },
+              "lateralFriction": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "attach_m",
+              "stroke_m",
+              "length_m",
+              "k_Npm",
+              "c_Nspm",
+              "tireRadius_m",
+              "brake",
+              "rollingFriction",
+              "brakeFriction",
+              "lateralFriction"
+            ]
+          }
+        },
+        "retractTime_s": {
+          "type": "number"
+        },
+        "dragArea_m2": {
+          "type": "number",
+          "description": "ΔCD·S when fully extended"
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "units",
+        "retractTime_s",
+        "dragArea_m2"
+      ]
+    },
+    "model": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "transform": {
+          "type": "object",
+          "properties": {
+            "axes": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "scale": {
+              "type": "number"
+            },
+            "offset_m": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "axes",
+            "scale",
+            "offset_m"
+          ]
+        },
+        "nodes": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "node": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "description": "node name(s) in the GLB"
+              },
+              "hinge": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "drive": {
+                "type": "string"
+              },
+              "gain": {
+                "default": 1,
+                "type": "number"
+              },
+              "range": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "angle_deg": {
+                "type": "number"
+              },
+              "translate_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "scale": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": [
+              "node",
+              "drive"
+            ]
+          }
+        },
+        "hide": {
+          "description": "nodes to hide (e.g. cockpit interior, pilot, external stores)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "path",
+        "license",
+        "transform",
+        "nodes"
+      ]
+    },
+    "effects": {
+      "type": "object",
+      "properties": {
+        "wingtips_m": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "vaporSurfaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "hud": {
+      "type": "object",
+      "properties": {
+        "units": {
+          "type": "string",
+          "enum": [
+            "metric",
+            "imperial"
+          ]
+        }
+      }
+    },
+    "performanceTargets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "vmaxLevel",
+              "stallAlpha",
+              "sustainedTurnRate",
+              "instantTurnRate",
+              "climbRate",
+              "supercruise",
+              "alphaLimit"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "A",
+              "R"
+            ],
+            "description": "A = hard ≤15% acceptance, R = report only"
+          },
+          "alt_m": {
+            "type": "number"
+          },
+          "mach": {
+            "type": "number"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "condition": {
+            "type": "object",
+            "properties": {
+              "mass_kg": {
+                "type": "number"
+              },
+              "fuelFraction": {
+                "type": "number"
+              },
+              "throttle": {
+                "type": "string",
+                "enum": [
+                  "max",
+                  "mil"
+                ]
+              },
+              "loadFactor": {
+                "type": "number"
+              }
+            }
+          },
+          "tol": {
+            "default": 0.15,
+            "type": "number"
+          },
+          "source": {
+            "type": "string",
+            "description": "source id (see sources[]) or free text"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "metric",
+          "level",
+          "value",
+          "unit",
+          "source"
+        ]
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "properties": {
+        "knobs": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "notes": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "knobs"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "origin",
+    "sources",
+    "geometry",
+    "mass",
+    "propulsion",
+    "effectors",
+    "aero",
+    "fcs",
+    "gear",
+    "performanceTargets"
+  ]
+}

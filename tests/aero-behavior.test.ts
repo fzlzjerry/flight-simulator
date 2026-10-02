@@ -66,7 +66,7 @@ describe('aerodynamic phenomena (F-16)', () => {
     fly(
       ac,
       40,
-      (t) => ({ ...cmd, throttle: 0.6, pitch: 1 }),
+      () => ({ ...cmd, throttle: 0.6, pitch: 1 }),
       (t) => {
         if (t > 15) {
           al.push(ac.obs.alpha * RAD);

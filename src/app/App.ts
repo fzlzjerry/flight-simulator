@@ -1,0 +1,384 @@
+/**
+ * Application: wires input → control (instructor / mouse joystick) → simulation (fixed 240 Hz) →
+ * interpolated visuals, camera rig + floating origin → sky, terrain, ocean, runway → HUD / debug panel.
+ */
+import * as THREE from 'three';
+import { Aircraft } from '../sim/Aircraft';
+import { Simulation } from '../sim/Simulation';
+import { trimLevel } from '../sim/trim';
+import { neutralCommand, type PilotCommand } from '../sim/control';
+import { defaultWorld, type World } from '../sim/World';
+import type { AircraftData } from '../sim/data/schema';
+import { newBodyState } from '../sim/body/RigidBody6DOF';
+import { Vec3 } from '../sim/math/vec3';
+import { DEG, KMH, clamp } from '../sim/units';
+import { surfaceHeight, surfaceType } from '../world/terrainHeight';
+import { InputManager } from '../input/InputManager';
+import { CONTROLS } from '../input/bindings';
+import { AimState } from '../control/AimState';
+import { Instructor } from '../control/Instructor';
+import { FloatingOrigin } from '../render/FloatingOrigin';
+import { Sky } from '../render/sky/Sky';
+import { TerrainLOD } from '../render/terrain/TerrainLOD';
+import { createTerrainMaterial } from '../render/terrain/TerrainMaterial';
+import { Ocean } from '../render/ocean/Ocean';
+import { RunwayMesh } from '../render/runway/RunwayMesh';
+import { CameraRig, VIEW_MODES } from '../render/camera/CameraRig';
+import { AircraftVisual } from '../render/aircraft/AircraftVisual';
+import { Hud } from '../ui/Hud';
+import { DebugPanel } from '../ui/DebugPanel';
+import { Menu, type SpawnChoice } from '../ui/Menu';
+
+type Mode = 'mouseAim' | 'fullReal';
+
+export class App {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly origin = new FloatingOrigin();
+  readonly sky = new Sky();
+  readonly terrain: TerrainLOD;
+  readonly ocean: Ocean;
+  readonly runway: RunwayMesh;
+  readonly world: World;
+  readonly input: InputManager;
+  readonly aim = new AimState();
+  readonly instructor = new Instructor();
+  readonly hud: Hud;
+  readonly debug: DebugPanel;
+  readonly menu: Menu;
+  private readonly sun = new THREE.DirectionalLight(0xffffff, 3);
+  private readonly hemi = new THREE.HemisphereLight(0xa0c0ff, 0x404030, 0.6);
+  ac: Aircraft | null = null;
+  sim: Simulation | null = null;
+  visual: AircraftVisual | null = null;
+  rig: CameraRig | null = null;
+  mode: Mode = 'mouseAim';
+  private lastSpawn: SpawnChoice | null = null;
+  private cmd: PilotCommand = neutralCommand();
+  private keyRoll = 0;
+  private keyYaw = 0;
+  private keyPitch = 0;
+  private joy = { x: 0, y: 0 };
+  private limiterOn = true;
+  private gMax = 1;
+  private fps = 60;
+  private frameTimes: number[] = [];
+  private lastT = performance.now();
+  private readonly interp = newBodyState();
+  private readonly aimDir = new Vec3();
+  private readonly noseDir = new Vec3();
+  private readonly velDir = new Vec3();
+  private time = 0;
+  /** exposed for automated performance checks */
+  readonly stats = { frameMsP95: 0, frameMsAvg: 0, physicsMs: 0, terrainChunks: 0, drawCalls: 0, triangles: 0 };
+
+  constructor(
+    container: HTMLElement,
+    private readonly aircraftList: AircraftData[],
+  ) {
+    let renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: true });
+    if (!renderer.capabilities.reversedDepthBuffer) {
+      renderer.dispose();
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+    }
+    this.renderer = renderer;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.5;
+    container.appendChild(renderer.domElement);
+    this.camera = new THREE.PerspectiveCamera(CONTROLS.camera.fov, window.innerWidth / window.innerHeight, 0.3, 2.0e6);
+    this.scene.add(this.camera);
+    this.scene.add(this.sky.background);
+    this.scene.add(this.sun, this.hemi);
+    this.terrain = new TerrainLOD(createTerrainMaterial(this.sky));
+    this.scene.add(this.terrain.group);
+    this.ocean = new Ocean(this.sky);
+    this.scene.add(this.ocean.mesh);
+    this.runway = new RunwayMesh(this.sky, renderer);
+    this.scene.add(this.runway.group);
+    this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType });
+    this.input = new InputManager(renderer.domElement);
+    this.hud = new Hud(container);
+    this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
+    this.debug = new DebugPanel(this.sky);
+    this.menu = new Menu(container, aircraftList);
+    this.menu.onStart = (c) => void this.start(c);
+    renderer.domElement.addEventListener('click', () => {
+      if (this.ac) this.input.requestPointerLock();
+    });
+    window.addEventListener('resize', () => this.onResize());
+    (window as unknown as { app: App }).app = this;
+    renderer.setAnimationLoop(() => this.frame());
+  }
+
+  private onResize(): void {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  async start(c: SpawnChoice): Promise<void> {
+    this.menu.hide();
+    const data = this.aircraftList.find((a) => a.id === c.id)!;
+    this.lastSpawn = c;
+    if (!this.ac || this.ac.data.id !== c.id) {
+      if (this.visual) this.scene.remove(this.visual.root);
+      this.ac = new Aircraft(data, this.world);
+      this.sim = new Simulation(this.ac, 240);
+      this.visual = new AircraftVisual(data);
+      await this.visual.load(import.meta.env.BASE_URL);
+      this.scene.add(this.visual.root);
+      this.rig = new CameraRig(data.geometry.length_m, Vec3.from(data.geometry.pilotEye_m));
+      this.rig.aimLag = CONTROLS.camera.aimLag;
+      this.debug.bind(this.ac, this.sim, this.instructor);
+    }
+    this.spawn(c);
+    this.input.requestPointerLock();
+  }
+
+  private spawn(c: SpawnChoice): void {
+    const ac = this.ac!,
+      sim = this.sim!;
+    const V = c.speedKmh * KMH;
+    const hdg = c.heading * DEG;
+    // air start 12 km before the airfield, on the runway axis
+    const n = -12000 * Math.cos(hdg),
+      e = -12000 * Math.sin(hdg);
+    const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
+    const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
+    ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
+    this.cmd = { ...neutralCommand(), throttle: tr.lever };
+    this.limiterOn = true;
+    this.cmd.alphaLimiter = true;
+    this.joy = { x: 0, y: 0 };
+    this.gMax = 1;
+    this.instructor.reset();
+    this.aim.reset(hdg, 0);
+    sim.resync();
+    this.rig!.reset(sim.curr);
+  }
+
+  /** Per-physics-step command (instructor runs at the physics rate). */
+  private commandFn = (): PilotCommand => {
+    const ac = this.ac!;
+    const c = this.cmd;
+    if (this.mode === 'mouseAim') {
+      const o = this.instructor.update(this.aim.direction(this.aimDir), ac, this.sim!.dt, this.limiterOn);
+      c.pitch = o.pitch;
+      c.roll = o.roll;
+      c.yaw = o.yaw;
+    } else {
+      const m = CONTROLS.mouse;
+      const shape = (v: number) => {
+        const a = Math.max(0, (Math.abs(v) - m.joystickDeadzone) / (1 - m.joystickDeadzone));
+        return Math.sign(v) * ((1 - m.joystickExpo) * a + m.joystickExpo * a * a * a);
+      };
+      c.pitch = -shape(this.joy.y);
+      c.roll = shape(this.joy.x);
+      c.yaw = 0;
+    }
+    if (this.input.isHeld('rollLeft') || this.input.isHeld('rollRight')) c.roll = this.keyRoll;
+    if (this.input.isHeld('yawLeft') || this.input.isHeld('yawRight')) c.yaw = this.keyYaw;
+    if (this.input.isHeld('pitchUp') || this.input.isHeld('pitchDown')) c.pitch = this.keyPitch;
+    c.alphaLimiter = this.limiterOn;
+    return c;
+  };
+
+  private handleInput(dt: number): void {
+    const inp = this.input;
+    const ac = this.ac;
+    if (inp.consume('debugPanel')) this.debug.setVisible(!this.debug.visible);
+    if (!ac || !this.sim || !this.rig) {
+      inp.endFrame();
+      return;
+    }
+    if (inp.consume('toggleMode')) {
+      this.mode = this.mode === 'mouseAim' ? 'fullReal' : 'mouseAim';
+      if (this.mode === 'mouseAim') {
+        // continue from where the jet points
+        this.sim.interpolated(1, this.interp);
+        const f = this.interp.quat.rotate(new Vec3(1, 0, 0));
+        this.aim.reset(Math.atan2(f.y, f.x), Math.asin(clamp(-f.z, -1, 1)));
+        this.instructor.reset();
+      }
+      this.joy = { x: 0, y: 0 };
+    }
+    if (inp.consume('cycleView')) this.rig.view = VIEW_MODES[(VIEW_MODES.indexOf(this.rig.view) + 1) % VIEW_MODES.length];
+    if (inp.consume('gear')) this.cmd.gearDown = !this.cmd.gearDown;
+    if (inp.consume('flaps')) this.cmd.flaps = this.cmd.flaps >= 1 ? 0 : this.cmd.flaps + 0.5;
+    if (inp.consume('speedbrake')) this.cmd.speedbrake = this.cmd.speedbrake > 0 ? 0 : 1;
+    if (inp.consume('alphaLimiter') && ac.data.fcs.limits.alphaLimiterSwitchable) this.limiterOn = !this.limiterOn;
+    if (inp.consume('pause')) this.sim.paused = !this.sim.paused;
+    if (inp.consume('respawn') && this.lastSpawn) this.spawn(this.lastSpawn);
+    if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
+    if (inp.isHeld('zoomIn')) this.rig.zoom = Math.max(0.4, this.rig.zoom * (1 - dt));
+    if (inp.isHeld('zoomOut')) this.rig.zoom = Math.min(4, this.rig.zoom * (1 + dt));
+    const wheel = inp.takeWheel();
+    if (wheel) this.rig.zoom = clamp(this.rig.zoom * (1 + 0.1 * wheel), 0.4, 4);
+    // throttle
+    const th = ac.data.propulsion.throttle;
+    const rate = CONTROLS.throttle.ratePerSecond;
+    if (inp.isHeld('throttleUp')) this.cmd.throttle = Math.min(th.max, this.cmd.throttle + rate * dt);
+    if (inp.isHeld('throttleDown')) this.cmd.throttle = Math.max(0, this.cmd.throttle - rate * dt);
+    // keyboard axes with ramp
+    const ramp = dt / Math.max(CONTROLS.keyboard.rampTime, 1e-3);
+    const axis = (cur: number, neg: boolean, pos: boolean) => {
+      const tgt = (pos ? 1 : 0) - (neg ? 1 : 0);
+      return cur + clamp(tgt - cur, -ramp, ramp);
+    };
+    this.keyRoll = axis(this.keyRoll, inp.isHeld('rollLeft'), inp.isHeld('rollRight'));
+    this.keyYaw = axis(this.keyYaw, inp.isHeld('yawLeft'), inp.isHeld('yawRight'));
+    this.keyPitch = axis(this.keyPitch, inp.isHeld('pitchDown'), inp.isHeld('pitchUp'));
+    // mouse
+    this.aim.freeLook = inp.isHeld('freeLook');
+    if (!this.aim.freeLook && this.aim.lookYaw !== 0) {
+      // return the free-look offset smoothly
+      const k = 1 - Math.exp(-dt / 0.15);
+      this.aim.lookYaw -= this.aim.lookYaw * k;
+      this.aim.lookPitch -= this.aim.lookPitch * k;
+      if (Math.abs(this.aim.lookYaw) < 1e-3 && Math.abs(this.aim.lookPitch) < 1e-3) this.aim.lookYaw = this.aim.lookPitch = 0;
+    }
+    const [dx, dy] = inp.takeMouse();
+    const m = CONTROLS.mouse;
+    if (this.mode === 'mouseAim' || this.aim.freeLook) {
+      this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
+    } else {
+      this.joy.x = clamp(this.joy.x + dx / m.joystickRadiusPx, -1, 1);
+      this.joy.y = clamp(this.joy.y + dy / m.joystickRadiusPx, -1, 1);
+      const r = Math.hypot(this.joy.x, this.joy.y);
+      if (r > 1) {
+        this.joy.x /= r;
+        this.joy.y /= r;
+      }
+      if (m.joystickAutoCenter && dx === 0 && dy === 0) {
+        const k = 1 - Math.exp(-dt / 0.6);
+        this.joy.x -= this.joy.x * k;
+        this.joy.y -= this.joy.y * k;
+      }
+    }
+    inp.endFrame();
+  }
+
+  private frame(): void {
+    const now = performance.now();
+    const dtReal = Math.min((now - this.lastT) / 1000, 0.1);
+    this.lastT = now;
+    this.frameAt(dtReal);
+  }
+
+  /** Testing hook: advance `seconds` of app time in fixed frames (works even when the tab is hidden). */
+  debugAdvance(seconds: number, fps = 60): void {
+    const n = Math.max(1, Math.round(seconds * fps));
+    for (let i = 0; i < n; i++) this.frameAt(1 / fps);
+  }
+
+  /** Testing hook: average/p95 cost (ms) of full frames including GPU completion (gl.finish). */
+  benchmark(frames = 120): { avgMs: number; p95Ms: number; maxMs: number } {
+    const gl = this.renderer.getContext();
+    const t: number[] = [];
+    for (let i = 0; i < frames; i++) {
+      const t0 = performance.now();
+      this.frameAt(1 / 60);
+      gl.finish();
+      t.push(performance.now() - t0);
+    }
+    t.sort((a, b) => a - b);
+    return { avgMs: t.reduce((a, b) => a + b, 0) / t.length, p95Ms: t[Math.floor(t.length * 0.95)], maxMs: t[t.length - 1] };
+  }
+
+  private frameAt(dtReal: number): void {
+    this.time += dtReal;
+    this.trackFps(dtReal);
+    this.handleInput(dtReal);
+    const ac = this.ac,
+      sim = this.sim,
+      rig = this.rig,
+      visual = this.visual;
+    if (ac && sim && rig && visual) {
+      const alpha = sim.advance(dtReal, this.commandFn);
+      this.stats.physicsMs = sim.lastPhysicsMs;
+      const s = sim.interpolated(alpha, this.interp);
+      rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
+      this.origin.set(rig.pos.x, rig.pos.y, rig.pos.z);
+      rig.applyTo(this.camera);
+      visual.update(ac, s, this.origin);
+      visual.root.visible = rig.view !== 'cockpit';
+      this.gMax = Math.max(this.gMax, ac.obs.nz);
+      // HUD directions
+      s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
+      s.quat.rotate(s.vel, this.velDir).normalize();
+    } else {
+      // menu backdrop: slow orbit over the airfield
+      const a = this.time * 0.03;
+      this.origin.set(-6000 * Math.cos(a), -6000 * Math.sin(a), -1500);
+      const f = new Vec3(Math.cos(a), Math.sin(a), 0.12).normalize();
+      this.camera.quaternion.setFromRotationMatrix(
+        new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), new THREE.Vector3(f.y, -f.z, -f.x), new THREE.Vector3(0, 1, 0)),
+      );
+      this.camera.position.set(0, 0, 0);
+      this.camera.updateMatrixWorld(true);
+    }
+    const camAlt = -this.origin.d;
+    this.sky.update(this.renderer, this.camera, camAlt, dtReal);
+    this.updateLights();
+    if (this.terrain.material instanceof THREE.ShaderMaterial) (this.terrain.material.uniforms.uOriginNE.value as THREE.Vector2).set(this.origin.n, this.origin.e);
+    this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
+    this.ocean.update(this.time, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
+    this.runway.update(this.origin.n, this.origin.e, this.origin.d);
+    this.renderer.render(this.scene, this.camera);
+    const info = this.renderer.info.render;
+    this.stats.drawCalls = info.calls;
+    this.stats.triangles = info.triangles;
+    this.stats.terrainChunks = this.terrain.visibleCount;
+    if (ac && sim && rig) {
+      this.hud.draw({
+        ac,
+        camera: this.camera,
+        nose: this.noseDir,
+        velocity: this.velDir,
+        aim: this.mode === 'mouseAim' ? this.aim.direction(this.aimDir) : null,
+        mode: this.mode === 'mouseAim' ? 'MOUSE AIM' : 'FULL REAL',
+        view: rig.view,
+        fps: this.fps,
+        paused: sim.paused,
+        limiterOn: this.limiterOn,
+        stickX: this.joy.x,
+        stickY: this.joy.y,
+        showStick: this.mode === 'fullReal',
+        gMax: this.gMax,
+        message: ac.crashed ? `CRASHED (${ac.crashReason}) — press R to respawn` : !this.input.pointerLocked ? 'click to capture the mouse' : '',
+      });
+      this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
+    }
+  }
+
+  /** three.js lights in the same radiometric units as the sky (BRDF_Lambert divides by π). */
+  private updateLights(): void {
+    const sh = this.sky.shared;
+    this.sun.position.copy(sh.uSunDir.value).multiplyScalar(1000);
+    this.sun.target.position.set(0, 0, 0);
+    const E = this.sky.sunIrradiance;
+    const m = Math.max(E.x, E.y, E.z, 1e-6);
+    this.sun.color.setRGB(E.x / m, E.y / m, E.z / m);
+    this.sun.intensity = m;
+    const au = sh.uAmbientUp.value;
+    const ma = Math.max(au.x, au.y, au.z, 1e-6);
+    this.hemi.color.setRGB(au.x / ma, au.y / ma, au.z / ma);
+    const ah = sh.uAmbientHorizon.value;
+    this.hemi.groundColor.setRGB(ah.x * 0.35, ah.y * 0.32, ah.z * 0.25).multiplyScalar(1 / ma);
+    this.hemi.intensity = ma * Math.PI;
+  }
+
+  private trackFps(dt: number): void {
+    this.frameTimes.push(dt * 1000);
+    if (this.frameTimes.length > 240) this.frameTimes.shift();
+    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    this.fps = 1000 / Math.max(avg, 1e-3);
+    const sorted = [...this.frameTimes].sort((a, b) => a - b);
+    this.stats.frameMsAvg = avg;
+    this.stats.frameMsP95 = sorted[Math.floor(sorted.length * 0.95)] ?? avg;
+  }
+}

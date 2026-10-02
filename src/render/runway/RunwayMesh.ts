@@ -1,0 +1,191 @@
+/**
+ * Runway with procedurally drawn ICAO-style markings (canvas textures): threshold piano keys,
+ * designation numbers, aiming-point blocks, touchdown-zone bars, centreline dashes and edge lines.
+ */
+import * as THREE from 'three';
+import { RUNWAY } from '../../world/runway';
+import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
+import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
+import type { Sky } from '../sky/Sky';
+
+const PX_PER_M = 8;
+
+function drawEnd(designation: string): HTMLCanvasElement {
+  // covers the first 600 m of the runway: piano keys, number, TDZ bars, aiming point
+  const W = RUNWAY.width,
+    L = 600;
+  const c = document.createElement('canvas');
+  c.width = Math.round(W * PX_PER_M);
+  c.height = Math.round(L * PX_PER_M);
+  const g = c.getContext('2d')!;
+  asphalt(g, c.width, c.height);
+  const m = (v: number) => v * PX_PER_M;
+  g.fillStyle = '#e8e8e2';
+  // y in canvas grows downward = along the runway from the threshold
+  // threshold piano keys: 30 m long starting 6 m in, 8 stripes 1.8 m wide
+  const nKeys = 12;
+  const keyW = 1.5,
+    gap = (W - 6 - nKeys * keyW) / (nKeys - 1);
+  for (let k = 0; k < nKeys; k++) g.fillRect(m(3 + k * (keyW + gap)), m(6), m(keyW), m(30));
+  // designation: 9 m tall digits
+  g.save();
+  g.translate(m(W / 2), m(48));
+  g.rotate(Math.PI);
+  g.font = `bold ${m(9)}px Arial, Helvetica, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.scale(1, 1.6);
+  g.fillText(designation, 0, 0);
+  g.restore();
+  // touchdown zone bars (pairs) at 150, 300, 450 m; aiming point at 300 m (two big blocks)
+  for (const d of [150, 450]) {
+    for (const s of [-1, 1]) {
+      for (let b = 0; b < 3; b++) g.fillRect(m(W / 2 + s * (4 + b * 2.2) - (s < 0 ? 1.5 : 0)), m(d), m(1.5), m(22));
+    }
+  }
+  for (const s of [-1, 1]) g.fillRect(m(W / 2 + s * 6 - (s < 0 ? 10 : 0)), m(300), m(10), m(45));
+  edges(g, c.width, c.height);
+  centreline(g, c.width, c.height, 70);
+  return c;
+}
+
+function drawMiddle(): HTMLCanvasElement {
+  // one 50 m period: 30 m dash + 20 m gap
+  const c = document.createElement('canvas');
+  c.width = Math.round(RUNWAY.width * PX_PER_M);
+  c.height = Math.round(50 * PX_PER_M);
+  const g = c.getContext('2d')!;
+  asphalt(g, c.width, c.height);
+  edges(g, c.width, c.height);
+  centreline(g, c.width, c.height, 0);
+  return c;
+}
+
+function asphalt(g: CanvasRenderingContext2D, w: number, h: number) {
+  g.fillStyle = '#2b2c2e';
+  g.fillRect(0, 0, w, h);
+  // grain
+  const img = g.getImageData(0, 0, w, h);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 18;
+    img.data[i] += n;
+    img.data[i + 1] += n;
+    img.data[i + 2] += n;
+  }
+  g.putImageData(img, 0, 0);
+  // tyre marks near the centre
+  g.fillStyle = 'rgba(10,10,10,0.25)';
+  g.fillRect(w * 0.38, 0, w * 0.24, h);
+}
+
+function edges(g: CanvasRenderingContext2D, w: number, h: number) {
+  g.fillStyle = '#e8e8e2';
+  g.fillRect(PX_PER_M * 0.5, 0, PX_PER_M * 0.9, h);
+  g.fillRect(w - PX_PER_M * 1.4, 0, PX_PER_M * 0.9, h);
+}
+
+function centreline(g: CanvasRenderingContext2D, w: number, h: number, start: number) {
+  g.fillStyle = '#e8e8e2';
+  for (let y = start; y < h / PX_PER_M; y += 50) g.fillRect(w / 2 - PX_PER_M * 0.45, y * PX_PER_M, PX_PER_M * 0.9, Math.min(30, h / PX_PER_M - y) * PX_PER_M);
+}
+
+export class RunwayMesh {
+  readonly group = new THREE.Group();
+  private readonly materials: THREE.ShaderMaterial[] = [];
+
+  constructor(sky: Sky, renderer: THREE.WebGLRenderer) {
+    const aniso = renderer.capabilities.getMaxAnisotropy();
+    const tex = (c: HTMLCanvasElement, repeatY = 1) => {
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = aniso;
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(1, repeatY);
+      return t;
+    };
+    const L = RUNWAY.length,
+      W = RUNWAY.width;
+    const endLen = 600;
+    // segments along the runway (u from threshold): [0,600] end A, [600, L-600] middle, [L-600, L] end B
+    const seg = (u0: number, u1: number, map: THREE.Texture, flip: boolean, repeat: number) => {
+      const mat = this.makeMaterial(sky, map);
+      const geo = new THREE.PlaneGeometry(W, u1 - u0, 1, 1);
+      // plane in x (width) / y (length) → lay it flat: three x = east (runway right), −z = north (along)
+      geo.rotateX(-Math.PI / 2);
+      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) {
+        let v = uv.getY(i);
+        let u = uv.getX(i);
+        if (!flip) v = 1 - v;
+        else u = 1 - u;
+        uv.setXY(i, u, v * repeat);
+      }
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.u = (u0 + u1) / 2;
+      this.group.add(mesh);
+    };
+    seg(0, endLen, tex(drawEnd(RUNWAY.numbers[0])), false, 1);
+    seg(endLen, L - endLen, tex(drawMiddle(), 1), false, (L - 2 * endLen) / 50);
+    seg(L - endLen, L, tex(drawEnd(RUNWAY.numbers[1])), true, 1);
+    this.group.name = 'runway';
+  }
+
+  private makeMaterial(sky: Sky, map: THREE.Texture): THREE.ShaderMaterial {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { ...sky.shared, uMap: { value: map } },
+      vertexShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        varying vec2 vUv;
+        varying vec3 vRel;
+        ${CURVATURE_GLSL}
+        void main() {
+          vUv = uv;
+          vec4 wp = curve(modelMatrix * vec4(position, 1.0));
+          vRel = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        ${SKY_SAMPLE_GLSL}
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        varying vec3 vRel;
+        void main() {
+          #include <logdepthbuf_fragment>
+          vec3 albedo = texture2D(uMap, vUv).rgb;
+          vec3 N = vec3(0.0, 1.0, 0.0);
+          float ndl = max(dot(N, uSunDir), 0.0);
+          vec3 lit = albedo * (uSunColor * ndl + uAmbientUp);
+          float dist = length(vRel);
+          vec3 T;
+          vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, 15.0, T);
+          gl_FragColor = vec4(lit * T + ins, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.materials.push(m);
+    return m;
+  }
+
+  /** Position the runway segments relative to the floating origin. */
+  update(originN: number, originE: number, originD: number): void {
+    const c = Math.cos(RUNWAY.heading),
+      s = Math.sin(RUNWAY.heading);
+    for (const mesh of this.group.children) {
+      const u = mesh.userData.u as number;
+      const n = RUNWAY.north0 + u * c,
+        e = RUNWAY.east0 + u * s;
+      mesh.position.set(e - originE, RUNWAY.elevation + 0.08 + originD, -(n - originN));
+      mesh.rotation.y = -RUNWAY.heading;
+    }
+  }
+}

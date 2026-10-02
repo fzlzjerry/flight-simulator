@@ -1,0 +1,30 @@
+:root { color-scheme: dark; --hud: #86ff6a; --panel: rgba(10, 14, 20, 0.86); --ink: #e8edf2; --muted: #93a1ad; --accent: #ffcf4a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--ink); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+#app { position: fixed; inset: 0; }
+#app canvas { display: block; }
+canvas.hud { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; height: 120px; pointer-events: none; border-radius: 6px; }
+.menu { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(0,0,0,0.25), rgba(0,0,0,0.65)); }
+.menu .panel { width: min(980px, 94vw); max-height: 92vh; overflow: auto; background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 28px 32px; backdrop-filter: blur(8px); }
+.menu h1 { margin: 0; font-size: 28px; letter-spacing: 0.02em; }
+.menu .sub { margin: 4px 0 18px; color: var(--muted); }
+.menu h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin: 18px 0 8px; }
+.menu .cols { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; }
+.menu .aclist { display: grid; gap: 6px; }
+.menu label.ac { display: grid; grid-template-columns: 20px 1fr; grid-template-rows: auto auto; column-gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.04); cursor: pointer; }
+.menu label.ac:hover { background: rgba(255,255,255,0.08); }
+.menu label.ac input { grid-row: 1 / 3; align-self: center; }
+.menu label.ac .name { font-weight: 600; }
+.menu label.ac .desc { color: var(--muted); font-size: 12px; }
+.menu .spawn { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.menu .spawn label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.menu input[type=number], .menu select { background: rgba(255,255,255,0.06); color: var(--ink); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.menu button.go { margin-top: 18px; width: 100%; padding: 12px; font-size: 16px; font-weight: 700; color: #0b1a08; background: var(--hud); border: 0; border-radius: 8px; cursor: pointer; }
+.menu button.go:hover { filter: brightness(1.08); }
+.menu .hint { color: var(--muted); font-size: 12px; }
+.menu table.keys { border-collapse: collapse; width: 100%; }
+.menu table.keys td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+.menu table.keys td:first-child { white-space: nowrap; color: var(--accent); font-family: ui-monospace, Menlo, monospace; }
+.lil-gui.root { position: fixed; top: 8px; right: 8px; z-index: 10; }
+@media (max-width: 760px) { .menu .cols { grid-template-columns: 1fr; } }

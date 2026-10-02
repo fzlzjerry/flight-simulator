@@ -306,11 +306,14 @@ export const ModelNodeS = z.object({
   gain: Num.default(1),
   /** drive sub-range mapped to [0,1] for staged animations (gear legs, doors) */
   range: z.tuple([Num, Num]).optional(),
-  /** for 0..1 drives: rotation angle (deg) at drive=1 */
+  /**
+   * for 0..1 drives: rotation (deg) away from the modelled pose. Gear parts are modelled EXTENDED, so the
+   * rotation is angle·(1 − t) (zero at gear = 1); every other 0..1 drive (canopy, …) uses angle·t.
+   */
   angle_deg: Num.optional(),
   /** translation drive (model space metres at drive=1) instead of rotation */
   translate_m: Vec3S.optional(),
-  /** scale drive (nozzle petals): uniform scale at drive 0 and 1 */
+  /** scale drive (nozzle): uniform scale at drive 0 and 1 (the hinge, if any, is then only the scale axis) */
   scale: z.tuple([Num, Num]).optional(),
 });
 

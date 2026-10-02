@@ -601,7 +601,8 @@ const aircraft: AircraftData = {
     license: 'GPL-2.0-or-later (FlightGear F-16, Erik Hofman et al.)',
     source: 'https://github.com/NikolaiVChr/f16',
     transform: { axes: ['-x', '-z', '-y'], scale: 1, offset_m: [0, 0, 0] },
-    nodes: {},
+    // node map produced by tools/convert-fg.ts (hinges from the FlightGear XML animations), reviewed
+    nodes: JSON.parse(readFileSync('data/raw/f16c-model-nodes.json', 'utf8')),
   },
   effects: { wingtips_m: [fg(1.59433, -4.75, 0.0), fg(1.59433, 4.75, 0.0)] },
   hud: { units: 'metric' },
