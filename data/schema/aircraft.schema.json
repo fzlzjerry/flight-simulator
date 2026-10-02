@@ -1367,6 +1367,15 @@
             "alphaMaxLimiterOff_deg": {
               "type": "number"
             },
+            "qMaxLimiterOff_degs": {
+              "type": "number"
+            },
+            "nzMaxGearDown": {
+              "type": "number"
+            },
+            "mouseAimAlphaMax_deg": {
+              "type": "number"
+            },
             "betaMax_deg": {
               "type": "number"
             },
@@ -1753,6 +1762,32 @@
         "retractTime_s": {
           "type": "number"
         },
+        "maxSinkRate_ms": {
+          "default": 4,
+          "type": "number"
+        },
+        "nwsFade_ms": {
+          "default": [
+            8,
+            40
+          ],
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "nwsHighSpeed": {
+          "default": 0.15,
+          "type": "number"
+        },
         "dragArea_m2": {
           "type": "number",
           "description": "ΔCD·S when fully extended"
@@ -2078,6 +2113,14 @@
           "tol": {
             "default": 0.15,
             "type": "number"
+          },
+          "compare": {
+            "default": "value",
+            "type": "string",
+            "enum": [
+              "value",
+              "atLeast"
+            ]
           },
           "source": {
             "type": "string",

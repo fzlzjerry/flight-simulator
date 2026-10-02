@@ -51,7 +51,7 @@ export class Menu {
             <div class="aclist">${opts}</div>
             <h2>Spawn</h2>
             <div class="spawn">
-              <label>Start <select name="start"><option value="air">Air start</option><option value="runway">Runway (Phase 2)</option></select></label>
+              <label>Start <select name="start"><option value="air">Air start</option><option value="runway">Runway (take-off)</option></select></label>
               <label>Altitude (m) <input name="alt" type="number" value="3000" step="500" min="100" max="18000"/></label>
               <label>Speed (km/h) <input name="speed" type="number" value="800" step="50" min="300" max="2200"/></label>
               <label>Heading (°) <input name="hdg" type="number" value="0" step="15" min="0" max="359"/></label>

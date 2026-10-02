@@ -3,12 +3,21 @@
 Browser 6-DOF jet-fighter simulator (TypeScript · Three.js · Vite). Physically based flight model driven
 entirely by aircraft data files, War-Thunder-style **Mouse Aim** and **Full Real** (mouse joystick) control.
 
+Aircraft: **F-16C Block 50** (NASA TP-1538 wind-tunnel data), **Su-27S** (switchable AoA limiter — Cobra),
+**F-22A** (2-D pitch thrust vectoring, supercruise, 60° AoA), **F-35A**, **Su-57** (3-D TVC, LEVCONs, all-moving
+fins, switchable limiter), **J-20** (canard delta, all-moving fins). All but the F-16 are estimated from geometry
+and public performance figures (marked `estimated` in the data). Start in the air or on the runway (gear,
+brakes, nose-wheel steering, take-off and landing).
+
 ```
 npm install
 npm run dev          # http://localhost:5173
 npm test             # headless physics/control acceptance tests (Vitest)
 npm run perf-report  # docs/reports/performance.md (targets vs model, handling comparison)
 npm run build        # type-check + production bundle
+npx tsx tools/build-aircraft.ts [id…]   # rebuild estimated aircraft from data/specs
+npx tsx tools/calibrate.ts <id>         # fit calibration knobs to the level-A targets
+npx tsx tools/aero-backtest.ts --write  # estimator vs NASA F-16 → docs/reports/aero-backtest.md
 ```
 
 ## Controls
@@ -21,8 +30,8 @@ npm run build        # type-check + production bundle
 | C (hold) | free look (aim stays frozen) |
 | V | cycle view: chase / cockpit / fly-by |
 | G · F · H | gear · flaps · speedbrake |
-| L | AoA limiter on/off (only aircraft that allow it) |
-| B | wheel brakes (Phase 2) |
+| L | AoA limiter on/off (Su-27, Su-57): with it off, full aft stick pulls through the limit (Cobra); centring the stick recovers |
+| B | wheel brakes (runway start: the parking brake releases above 70 % throttle or with B) |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · R · U | pause · respawn · HUD units (metric ↔ imperial) |
 | wheel, + / − | camera distance |
@@ -40,7 +49,9 @@ Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `
 * `src/ui/` — HUD (Canvas 2D), debug panel (lil-gui), start menu. `src/app/` — wiring and main loop.
 * `data/aircraft/<id>.json` — **one file per aircraft** (geometry, mass/inertia, engines, aero tables, FCS,
   effector limits, gear, model path + node mapping, performance targets). New aircraft = new JSON (+ GLB).
-* `tools/` — data importers/converters/reports (`import-f16-nasa.ts`, `convert-fg.ts`, `perf-report.ts`, …).
+* `data/specs/<id>.json` — compact specs of the estimated aircraft, built into `data/aircraft` by the tools.
+* `tools/` — data importers/converters/reports (`import-f16-nasa.ts`, `build-aircraft.ts` + `aero/` estimator,
+  `calibrate.ts`, `aero-backtest.ts`, `convert-fg.ts`, `perf-report.ts`, …).
 * `docs/` — architecture, data format, data sources, phase reports.
 
 See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSETS.md`.

@@ -170,11 +170,21 @@ export class AircraftVisual {
 
   private readonly q = new THREE.Quaternion();
 
-  /** Place/orient the jet and animate all mapped parts. */
+  private readonly cgW = new THREE.Vector3();
+
+  /**
+   * Place/orient the jet and animate all mapped parts. The state position is the CG; the root is the body
+   * frame at the data datum, i.e. at pos − R·cg.
+   */
   update(ac: Aircraft, s: Readonly<BodyState>, origin: FloatingOrigin): void {
     origin.place(s.pos.x, s.pos.y, s.pos.z, this.root.position);
     bodyQuatToThree(s.quat, this.root.quaternion);
+    const cg = ac.massModel.cg;
+    this.root.position.add(this.cgW.set(-cg.x, -cg.y, -cg.z).applyQuaternion(this.root.quaternion));
+    // stowed wheels/struts are hidden (FlightGear `select` equivalent); doors stay visible
+    const gearHidden = ac.gearPos < 0.02;
     for (const p of this.parts) {
+      if (p.drive === 'gear' && !/door/i.test(p.name)) p.pivot.visible = !gearHidden;
       const v = this.driveValue(ac, p.drive);
       if (p.axis) {
         let angleDeg: number;

@@ -1,0 +1,55 @@
+{
+  "notes": "F-16C planform in the f16c body frame (FlightGear model origin, x fwd, y right, z down). Wing: S 300 ft², b 30 ft, taper 0.2275 (c_r 16.29 ft, c_t 3.71 ft), Λ_LE 40°, NACA 64A204; root LE placed so that 0.35 c̄ is the NASA moment reference (−0.0779, 0, 0.2032). Stabilator 5.9 m² exposed, Λ 40°, −10° anhedral, pivot at x −4.36 (FG hinge). Fin 5.09 m², Λ 47°, tip at the FG fin-top contact point. Strakes, ventral fins, fuselage stations and intake estimated from three-view drawings and the FG model. Used by the aerodynamic estimator back-test and the procedural model.",
+  "surfaces": [
+    {
+      "id": "wing", "kind": "wing", "rootLE_m": [2.6457, 0, 0.25], "rootChord_m": 4.966, "tipChord_m": 1.130, "span_m": 4.572,
+      "sweepLE_deg": 40, "dihedral_deg": 0, "thickness": 0.04, "mirrored": true,
+      "controls": [
+        { "effector": "ail_R", "side": "R", "span": [0.14, 0.62], "chord": 0.25, "edge": "te" },
+        { "effector": "ail_L", "side": "L", "span": [0.14, 0.62], "chord": 0.25, "edge": "te" },
+        { "effector": "lef_R", "side": "R", "span": [0.12, 1.0], "chord": 0.15, "edge": "le" },
+        { "effector": "lef_L", "side": "L", "span": [0.12, 1.0], "chord": 0.15, "edge": "le" }
+      ]
+    },
+    {
+      "id": "strake", "kind": "lex", "rootLE_m": [5.2, 0.55, 0.25], "rootChord_m": 2.8, "tipChord_m": 0.3, "span_m": 0.45,
+      "sweepLE_deg": 79.8, "dihedral_deg": 0, "thickness": 0.03, "mirrored": true
+    },
+    {
+      "id": "stab", "kind": "htail", "rootLE_m": [-3.65, 0.95, 0.15], "rootChord_m": 2.38, "tipChord_m": 0.83, "span_m": 1.84,
+      "sweepLE_deg": 40, "dihedral_deg": -10, "thickness": 0.045, "mirrored": true,
+      "controls": [
+        { "effector": "stab_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
+        { "effector": "stab_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+      ]
+    },
+    {
+      "id": "fin", "kind": "vtail", "rootLE_m": [-2.16, 0, -0.7], "rootChord_m": 2.8, "tipChord_m": 1.27, "span_m": 2.5,
+      "sweepLE_deg": 47, "dihedral_deg": 0, "thickness": 0.05, "mirrored": false,
+      "controls": [{ "effector": "rudder", "side": "R", "span": [0.1, 0.9], "chord": 0.3, "edge": "te" }]
+    },
+    {
+      "id": "ventral", "kind": "ventral", "rootLE_m": [-2.6, 0.55, 0.75], "rootChord_m": 1.2, "tipChord_m": 0.7, "span_m": 0.55,
+      "sweepLE_deg": 40, "dihedral_deg": 15, "thickness": 0.05, "mirrored": true
+    }
+  ],
+  "fuselage": {
+    "stations": [
+      { "x_m": 7.64, "width_m": 0.02, "height_m": 0.02, "zc_m": 0.15, "n": 2 },
+      { "x_m": 7.0, "width_m": 0.55, "height_m": 0.55, "zc_m": 0.1, "n": 2 },
+      { "x_m": 6.0, "width_m": 0.85, "height_m": 0.9, "zc_m": 0.0, "n": 2 },
+      { "x_m": 5.0, "width_m": 1.0, "height_m": 1.35, "zc_m": -0.1, "n": 2.2 },
+      { "x_m": 4.0, "width_m": 1.05, "height_m": 1.5, "zc_m": -0.05, "n": 2.5 },
+      { "x_m": 3.0, "width_m": 1.2, "height_m": 1.75, "zc_m": 0.15, "n": 3 },
+      { "x_m": 2.0, "width_m": 1.35, "height_m": 1.75, "zc_m": 0.2, "n": 3 },
+      { "x_m": 0.0, "width_m": 1.4, "height_m": 1.65, "zc_m": 0.2, "n": 3 },
+      { "x_m": -2.0, "width_m": 1.35, "height_m": 1.5, "zc_m": 0.15, "n": 3 },
+      { "x_m": -4.0, "width_m": 1.25, "height_m": 1.25, "zc_m": 0.1, "n": 2.5 },
+      { "x_m": -5.5, "width_m": 1.1, "height_m": 1.1, "zc_m": 0.05, "n": 2.2 },
+      { "x_m": -7.2, "width_m": 0.95, "height_m": 0.95, "zc_m": 0.0, "n": 2 }
+    ]
+  },
+  "nozzles": [{ "pos_m": [-7.2, 0, 0], "radius_m": 0.5, "length_m": 1.0 }],
+  "intakes": [{ "pos_m": [3.0, 0, 0.85], "width_m": 0.95, "height_m": 0.75, "length_m": 4.5 }],
+  "canopy": { "pos_m": [4.4, 0, -0.75], "length_m": 3.2, "width_m": 0.8, "height_m": 0.55 }
+}

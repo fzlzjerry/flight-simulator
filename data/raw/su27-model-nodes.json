@@ -1,0 +1,180 @@
+{
+  "stab_L": { "node": ["ELV_Elevon_Left"], "hinge": [[17.56, -0.165, 2], [17.56, -0.165, 1]], "drive": "stab_L", "gain": 1 },
+  "stab_R": { "node": ["ELV_Elevon_Right"], "hinge": [[17.56, -0.165, -2], [17.56, -0.165, -3]], "drive": "stab_R", "gain": 1 },
+  "flaperon_L": {
+    "node": ["WNG_Left_Flaperon"],
+    "hinge": [[14.444409, 0.303691, 2.123397], [15.787487, 0.326407, 5.211252]],
+    "drive": "flaperon_L",
+    "gain": -1
+  },
+  "flaperon_R": {
+    "node": ["WNG_Right_Flaperon"],
+    "hinge": [[14.443548, 0.303676, -2.123771], [15.786657, 0.326393, -5.211613]],
+    "drive": "flaperon_R",
+    "gain": 1
+  },
+  "rudder_L": {
+    "node": ["TF_Left_Rudder"],
+    "hinge": [[17.295047, 0.673073, 2.20599], [17.742968, 2.739992, 2.20599]],
+    "drive": "rudder_L",
+    "gain": -1
+  },
+  "rudder_R": {
+    "node": ["TF_Right_Rudder"],
+    "hinge": [[17.295047, 0.673073, -2.20834], [17.742968, 2.739992, -2.20834]],
+    "drive": "rudder_R",
+    "gain": -1
+  },
+  "speedbrake": {
+    "node": ["HULL_Speedbrake_Outer"],
+    "hinge": [[9.104263, 1.203875, 0], [9.104263, 1.203875, -1]],
+    "drive": "speedbrake",
+    "gain": -1
+  },
+  "gearNoseDoor": {
+    "node": ["HULL_Nose_Door_Rear_Ext"],
+    "hinge": [[0, 0, 0.3], [1, 0, 0.3]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.5],
+    "angle_deg": 60
+  },
+  "gearNoseDoor_2": {
+    "node": ["HULL_Nose_Door_Rear_Ext"],
+    "hinge": [[0, 0, 0.3], [1, 0, 0.3]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 21
+  },
+  "gearNose": {
+    "node": [
+      "UC_Nose_Upper_Strut",
+      "UC_Nose_LLights",
+      "UC_Nose_Upright_Brace",
+      "UC_Nose_Rear_Post",
+      "UC_Nose_Lower_Strut",
+      "UC_Nose_Tyres",
+      "UC_Nose_Hubs",
+      "UC_Nose_BSArm",
+      "UC_Nose_WGuard"
+    ],
+    "hinge": [[7.66, 0.15, 0], [7.66, 0.15, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 95
+  },
+  "gearNoseRearPost": {
+    "node": ["UC_Nose_Rear_Post"],
+    "hinge": [[7.71, -0.79, 0], [7.71, -0.79, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.64],
+    "angle_deg": -10
+  },
+  "gearNoseRearPost_2": {
+    "node": ["UC_Nose_Rear_Post"],
+    "hinge": [[7.71, -0.79, 0], [7.71, -0.79, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.64, 0.92],
+    "angle_deg": -30
+  },
+  "gearNoseRearPost_3": {
+    "node": ["UC_Nose_Rear_Post"],
+    "hinge": [[7.71, -0.79, 0], [7.71, -0.79, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.92, 1],
+    "angle_deg": -14
+  },
+  "gearMain_L": {
+    "node": [
+      "UC_Main_Left_Upper_St",
+      "UC_Main_Left_Hub",
+      "UC_Main_Left_Tyre",
+      "UC_Main_Left_Upper_DA",
+      "UC_Main_Left_Lower_DA"
+    ],
+    "hinge": [[13.37, -0.06, 1.63], [13.37, -0.06, 0.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 92
+  },
+  "gearMainRoll_L": {
+    "node": ["UC_Main_Left_Upper_St", "UC_Main_Left_Hub", "UC_Main_Left_Tyre"],
+    "hinge": [[13.37, -0.06, 1.63], [14.37, -0.06, 1.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 3
+  },
+  "gearMainRollDA_L": {
+    "node": ["UC_Main_Left_Upper_DA", "UC_Main_Left_Lower_DA"],
+    "hinge": [[13.37, -0.06, 1.63], [14.37, -0.06, 1.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 4.5
+  },
+  "gearMainTwist_L": {
+    "node": [
+      "UC_Main_Left_Upper_St",
+      "UC_Main_Left_Hub",
+      "UC_Main_Left_Tyre",
+      "UC_Main_Left_Upper_DA",
+      "UC_Main_Left_Lower_DA"
+    ],
+    "hinge": [[13.37, -0.06, 1.63], [13.37, 0.94, 1.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.6],
+    "angle_deg": 90
+  },
+  "gearMain_R": {
+    "node": [
+      "UC_Main_Right_Upper_St",
+      "UC_Main_Right_Hub",
+      "UC_Main_Right_Tyre",
+      "UC_Main_Right_Upper_DA",
+      "UC_Main_Right_Lower_DA"
+    ],
+    "hinge": [[13.37, -0.06, -1.63], [13.37, -0.06, -2.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 92
+  },
+  "gearMainRoll_R": {
+    "node": ["UC_Main_Right_Upper_St", "UC_Main_Right_Hub", "UC_Main_Right_Tyre"],
+    "hinge": [[13.37, -0.06, -1.63], [14.37, -0.06, -1.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": -3
+  },
+  "gearMainRollDA_R": {
+    "node": ["UC_Main_Right_Upper_DA", "UC_Main_Right_Lower_DA"],
+    "hinge": [[13.37, -0.06, -1.63], [14.37, -0.06, -1.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 4.5
+  },
+  "gearMainTwist_R": {
+    "node": [
+      "UC_Main_Right_Upper_St",
+      "UC_Main_Right_Hub",
+      "UC_Main_Right_Tyre",
+      "UC_Main_Right_Upper_DA",
+      "UC_Main_Right_Lower_DA"
+    ],
+    "hinge": [[13.37, -0.06, -1.63], [13.37, 0.94, -1.63]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.6],
+    "angle_deg": -90
+  }
+}

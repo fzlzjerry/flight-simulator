@@ -309,9 +309,13 @@ export class AeroModel {
       const fx = -fp.CA0 * ux;
       const fy = -fp.CYmax * uy;
       const fz = -fp.CNmax * uz;
-      // centre of pressure moves aft with |α| (x measured aft of ref, in cbar)
-      const t = Math.min(Math.abs(Math.sin(alpha)), 1);
-      const xcp = (fp.xcp_frac_cbar[0] + (fp.xcp_frac_cbar[1] - fp.xcp_frac_cbar[0]) * t) * this.ref.cbar;
+      // centre of pressure (x aft of ref, in cbar) moves aft monotonically with the flow incidence η (angle
+      // between the relative wind and the body x axis): quarter-chord-like at η = 0, area centroid at 90°, and
+      // mirrored beyond 90° toward the reversed-flow aerodynamic centre (a plate's ¾ chord) at 180° — the
+      // reversed-flow pitch/yaw instability that turns a tumbling airframe back to forward flight
+      const t = Math.min(Math.sqrt(Math.max(1 - ux * ux, 0)), 1);
+      const dx = fp.xcp_frac_cbar[1] - fp.xcp_frac_cbar[0];
+      const xcp = (ux >= 0 ? fp.xcp_frac_cbar[0] + dx * t : fp.xcp_frac_cbar[1] + dx * (1 - t)) * this.ref.cbar;
       const pm = fz * (xcp / this.ref.cbar);
       const ym = (-fy * xcp) / this.ref.b;
       const ph = v[this.iP],

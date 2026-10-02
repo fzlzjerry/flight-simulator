@@ -23,6 +23,7 @@ export interface HudFrame {
   fps: number;
   paused: boolean;
   limiterOn: boolean;
+  parkingBrake: boolean;
   stickX: number;
   stickY: number;
   showStick: boolean;
@@ -162,9 +163,14 @@ export class Hud {
     if (f.ac.cmd.gearDown || f.ac.gearPos > 0) flags.push([f.ac.gearPos >= 1 ? 'GEAR DN' : 'GEAR TRANS', f.ac.gearPos >= 1 ? GREEN : AMBER]);
     if (f.ac.cmd.flaps > 0) flags.push([`FLAPS ${Math.round(f.ac.cmd.flaps * 100)}%`, GREEN]);
     if (f.ac.cmd.speedbrake > 0) flags.push(['SPD BRK', AMBER]);
-    if (f.ac.fcs.status.alphaLimiting) flags.push(['AOA LIMIT', AMBER]);
+    if (f.parkingBrake) flags.push(['PARK BRK', AMBER]);
+    else if (f.ac.cmd.brakeL > 0 || f.ac.cmd.brakeR > 0) flags.push(['BRAKES', AMBER]);
+    if (f.ac.wow > 0) flags.push(['WOW', GREEN]);
+    // α is meaningless while rolling slowly on the wheels: no AoA/stall cautions there
+    const alphaValid = !(f.ac.wow > 0 && o.V < 40);
+    if (alphaValid && f.ac.fcs.status.alphaLimiting) flags.push(['AOA LIMIT', AMBER]);
     if (f.ac.fcs.status.gLimiting) flags.push(['G LIMIT', AMBER]);
-    if (o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
+    if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
     if (f.paused) flags.push(['PAUSED', AMBER]);
     g.textAlign = 'center';
     flags.forEach(([t, c], i) => {

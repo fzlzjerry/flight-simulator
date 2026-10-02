@@ -40,21 +40,65 @@
 ## Aerodynamics
 Coefficient build-up `C = Σ scale · table(args) · Π multipliers` (see `docs/data-format.md`), body-axis and
 wind-axis terms mixed freely, moments about the aero reference point transferred to the current CG with r×F.
-Outside the tabulated α/β range the coefficients blend smoothly to a ±180° flat-plate model. Damping terms use
-hat rates with a 1 m/s speed floor (dimensional damping stays finite at low speed).
+Outside the tabulated α/β range the coefficients blend smoothly to a ±180° flat-plate model whose centre of
+pressure moves aft monotonically with the flow incidence η (angle between the relative wind and the body x axis):
+quarter-chord-like at η = 0, planform centroid at 90°, mirrored toward the reversed-flow aerodynamic centre at 180°
+— the reversed-flow instability that turns a tumbling airframe back to forward flight. Damping terms use hat rates
+with a 1 m/s speed floor (dimensional damping stays finite at low speed).
+
+## Estimated aircraft (Su-27, F-22A, F-35A, Su-57, J-20)
+`data/specs/<id>.json` (geometry + planform, static margin, masses and gyration radii, engine ratings, effectors,
+FCS, gear, targets) → `tools/build-aircraft.ts` → `data/aircraft/<id>.json` (the runtime never sees the spec).
+* Aerodynamics — `tools/aero/`: a component strip model on the planform (Helmbold/DATCOM lift slope with
+  compressibility, Polhamus vortex lift, Raymer leading-edge suction, separated-flow normal force, all-moving and
+  flapped controls with surface stall, DATCOM downwash/sidewash, fuselage Munk couple and Allen–Perkins crossflow
+  evaluated per body segment with its local velocity V + ω×r) plus a Raymer zero-lift drag build-up and
+  Sears–Haack wave drag. The same model produces static tables, control increments, rate derivatives and the
+  flat-plate parameters. Generic coefficients (damping multipliers on the lifting surfaces, separated-flow
+  constants, crossflow coefficient) are fitted once on the F-16 geometry against NASA TP-1538
+  (`tools/aero-backtest.ts` → `docs/reports/aero-backtest.md`) and applied identically to every aircraft.
+* Reference CG from the spec's static margin and the estimated neutral point; inertia from non-dimensional radii
+  of gyration; engines = the F100 TP-1538 deck shape scaled to the ratings, Mattingly lapse above M 1.
+* `tools/calibrate.ts`: bounded Nelder–Mead over five physical knobs (zero-lift/wave drag scale, installed thrust,
+  throttle ratio, LE suction) against the level-A performance targets, regularized toward the priors.
+
+## Landing gear
+Each unit is a spring–damper strut along body +z (stroke limit with a stiff bump stop, damping ramped in over the
+first 2 cm of compression) plus a tyre with regularized Coulomb friction (rolling/braking along the wheel,
+lateral slip saturating at 0.1 rad, friction circle). Gear forces are evaluated inside the RK4 force function
+(only with the gear down and near the ground), so ground contact is integrated like every other force. Brakes
+(B, per side), nose-wheel steering (authority fades with ground speed), weight-on-wheels interlock on retraction,
+crash rules (sink rate at touchdown, strut overtravel, belly or water contact). `trimGround` finds the static
+equilibrium on the wheels (Newton on height and pitch) for runway spawns.
 
 ## Flight control (generic FBW, all parameters in data)
 * Inner loop: **nonlinear dynamic inversion**. ω̇_des = K(ω_cmd − ω); M_req = Iω̇_des + ω×(Iω+h). The 3×3 control
-  effectiveness of the virtual roll/pitch/yaw channels is computed by finite differences of the same aero+thrust
-  model at the current state; Δu = B⁻¹(M_req − M(u)) (Tikhonov-damped). The allocation table maps channels to
-  physical effectors (differential stabilators, flaperons, all-moving tails, canards, TVC).
+  effectiveness B of the virtual roll/pitch/yaw channels is computed by finite differences of the same
+  aero + thrust (+ gear while on the wheels) model at the current state. The solve works in angular-acceleration
+  units (I⁻¹B, I⁻¹e) with Tikhonov damping relative to B plus an absolute effectiveness floor (≈0.1 °/s² per
+  degree), so a channel without useful effect (surfaces in fully separated flow) holds still instead of being
+  driven stop-to-stop. Saturated channels are clamped and the free channels re-solved on their own axes
+  (redistribution); every channel is slew-limited to what its actuators can follow (rate limiting counts as
+  saturation). The allocation table maps channels to physical effectors (differential stabilators, flaperons,
+  all-moving tails, canards, LEVCONs, 2-D/3-D TVC).
 * Pitch: g command; neutral stick = flight-path hold (n = g_local·cosγ / cosφ, bank compensation ≤ 60°);
-  PI Nz loop whose gains are scheduled from the current lift slope (critically damped, ωn = wnz); stick
-  prefilter; predictive G limiter; α limiter as an α loop with a square-root approach law sized by the available
-  pitch acceleration (no limit cycles at low q̄); F-16-style g-dependent α limit by inverting the data's
-  g-reduction schedule.
+  PI Nz loop whose gains are scheduled from the current lift slope (critically damped, ωn = wnz, the bandwidth
+  limited by the net pitch authority); Nz fed back at the instantaneous centre of rotation of the pitch-control
+  force (removes the non-minimum-phase tail-force response); stick prefilter; predictive G limiter.
+* α limiter: an α loop on the flight-path rotation rate (q − α̇) with a square-root approach law sized by the
+  NET pitch acceleration available against the airframe's own moment (evaluated now and at the limit) and by the
+  time the pitch channel needs to slew to the opposite stop; plus authority ceilings recomputed at 20 Hz — the α
+  where full nose-up control can still hold the nose, and where full nose-down control still recovers with a
+  margin of ΔCm 0.02 — so unstable airframes are never commanded past their point of no return. F-16-style
+  g-dependent α limit by inverting the data's g-reduction schedule.
+* α limiter switched off (L, aircraft with `alphaLimiterSwitchable`): the aft half of the stick "pulls through"
+  — the α limit opens toward the limiter-off value and full aft stick becomes a maximum-pitch-rate demand
+  (Cobra); centred or forward stick restores the normal limit, so releasing the stick recovers the aircraft.
 * Roll: stability-axis roll-rate command, p_max scheduled with q̄ and α. Yaw: β command + turn coordination +
-  yaw damping, pedal authority fades with α. Scheduled effectors (LEF, …) come from data.
+  yaw damping, pedal authority fades with α. Scheduled effectors (LEF, LEVCON, …) come from data.
+* On the wheels a ground law takes over (weight filtered 0.1 s / 1 s): feed-forward pitch-rate command with the
+  integrator frozen, roll attenuated, pedal = yaw-rate command, gear-down G limit, and a blend to the direct stick
+  link below 15–40 m/s.
 * Bandwidth separation: actuators ~20 rad/s → NDI 4–8 rad/s → Nz/β loops ~2 rad/s → instructor ≤ 1 rad/s.
 
 ## Mouse Aim instructor
@@ -64,7 +108,11 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   low-passed α/β), pull for the part already in it (square-root law with lead);
 * small errors — a coordinated flight director on the flight path (heading rate → bank, elevation rate → Nz,
   aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal.
-Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits.
+Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits. The
+instructor plans against the FCS's active α limit, optionally capped per aircraft (`mouseAimAlphaMax_deg`, post-stall
+flight is left to Full Real); roll acceleration and lead come from the FCS's measured roll authority, and the
+roll-rate demand fades near the α limit. On the ground it keeps the wings level and steers the nose wheel toward
+the aim heading.
 
 ## Rendering
 WebGL2, reversed-Z depth (log depth fallback), ACES tone mapping, floating origin (camera = origin each frame).
@@ -73,3 +121,8 @@ LUT for aerial perspective and reflections; surface lighting in the same radiome
 radiance). Terrain: chunked quadtree LOD on an infinite grid, chunk meshes built in a worker pool from the
 shared height function, skirts, visual earth-curvature drop d²/2R in the vertex shader (physics stays flat).
 Ocean: camera-centred polar grid, analytic waves faded by pixel footprint, Fresnel sky reflection, sun glint.
+Aircraft: GLB (converted FlightGear models, node map + hinge pivots inserted at load) or, for aircraft without a
+licensable model (J-20), a procedural model built from the data file's planform (`ProceduralAircraft.ts`: lofted
+superellipse fuselage, NACA-00xx surface slabs with the control surfaces split out on their hinge lines under the
+standard node names, nozzles, intakes, canopy, retractable gear). The visual root is the body frame at the data
+datum (state position − R·CG); stowed gear is hidden.

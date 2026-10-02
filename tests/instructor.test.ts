@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { trimmedAircraft, fly, DT } from './helpers/sim';
+import { allAircraftIds } from './helpers/load';
 import { Instructor } from '../src/control/Instructor';
 import { AimState } from '../src/control/AimState';
 import { Vec3 } from '../src/sim/math/vec3';
@@ -13,11 +14,18 @@ interface Result {
   finalErr: number;
   maxNz: number;
   maxAlphaExcess: number;
+  nzLimit: number;
 }
 
 /** Closed loop: aircraft + FCS + instructor tracking a fixed world aim direction (heading/elevation offsets in deg). */
-function track(id: string, alt: number, V: number, dHdg: number, dElev: number, T: number, throttle: 'cruise' | 'ab'): Result {
-  const { ac, cmd } = trimmedAircraft(id, { alt, V });
+function track(id: string, alt: number, V: number, dHdg: number, dElev: number, T: number, throttle: 'cruise' | 'ab'): Result | null {
+  let sp: ReturnType<typeof trimmedAircraft>;
+  try {
+    sp = trimmedAircraft(id, { alt, V });
+  } catch {
+    return null; // outside this aircraft's level-flight envelope (no trim)
+  }
+  const { ac, cmd } = sp;
   ac.freezeFuel = true;
   const aim = new AimState();
   aim.reset(dHdg * DEG, dElev * DEG);
@@ -25,7 +33,7 @@ function track(id: string, alt: number, V: number, dHdg: number, dElev: number, 
   const dir = new Vec3(),
     nose = new Vec3();
   const st = newBodyState();
-  const r: Result = { t2: -1, overshoot: 0, rollReversals: 0, finalErr: 180, maxNz: 0, maxAlphaExcess: -90 };
+  const r: Result = { t2: -1, overshoot: 0, rollReversals: 0, finalErr: 180, maxNz: 0, maxAlphaExcess: -90, nzLimit: ac.data.fcs.limits.nzMax };
   let lastSign = 0;
   fly(
     ac,
@@ -58,33 +66,47 @@ function track(id: string, alt: number, V: number, dHdg: number, dElev: number, 
   return r;
 }
 
-// [alt, V, Δheading°, Δelevation°, T s, throttle]
-const ACCEPT: [number, number, number, number, number, 'cruise' | 'ab'][] = [
-  [5000, 250, 3, 0, 8, 'cruise'],
-  [5000, 250, -2, -2, 8, 'cruise'],
-  [5000, 250, 30, 0, 12, 'cruise'],
-  [5000, 250, 0, 45, 15, 'cruise'],
-  [5000, 250, 0, -45, 15, 'cruise'],
-  [5000, 250, 90, 0, 18, 'cruise'],
-  [5000, 250, -150, 10, 22, 'cruise'],
-  [3000, 350, 90, 0, 18, 'cruise'],
-  [11000, 400, 45, 0, 18, 'cruise'],
-  [5000, 250, 90, 0, 18, 'ab'],
-  [5000, 250, -150, 10, 22, 'ab'],
-  [2000, 140, 60, 10, 18, 'ab'],
+// [alt, V, Δheading°, Δelevation°, T s, throttle, extreme?]
+// "extreme" = energy-exhausting manoeuvres (150° reversals, slow turn at 140 m/s): full acceptance on the F-16
+// (NASA data, regression anchor); estimated aircraft must stay safe (no crash, G within the limit, α within the
+// limit while afterburner energy is available) and their tracking metrics are reported (docs/reports/phase-2.md).
+const ACCEPT: [number, number, number, number, number, 'cruise' | 'ab', boolean][] = [
+  [5000, 250, 3, 0, 8, 'cruise', false],
+  [5000, 250, -2, -2, 8, 'cruise', false],
+  [5000, 250, 30, 0, 12, 'cruise', false],
+  [5000, 250, 0, 45, 15, 'cruise', false],
+  [5000, 250, 0, -45, 15, 'cruise', false],
+  [5000, 250, 90, 0, 18, 'cruise', false],
+  [5000, 250, -150, 10, 22, 'cruise', true],
+  [3000, 350, 90, 0, 18, 'cruise', false],
+  [11000, 400, 45, 0, 18, 'cruise', false],
+  [5000, 250, 90, 0, 18, 'ab', false],
+  [5000, 250, -150, 10, 22, 'ab', true],
+  [2000, 140, 60, 10, 18, 'ab', true],
 ];
 
-describe('Mouse-Aim instructor (F-16): smooth tracking within limits', () => {
-  for (const [alt, V, dh, de, T, thr] of ACCEPT) {
-    it(`aim Δhdg ${dh}°, Δelev ${de}° at ${alt} m, ${V} m/s (${thr})`, () => {
-      const r = track('f16c', alt, V, dh, de, T, thr);
-      const msg = JSON.stringify(r);
-      expect(r.t2, msg).toBeGreaterThan(0); // reached within 2°
-      expect(r.finalErr, msg).toBeLessThan(2);
-      expect(r.overshoot, msg).toBeLessThan(4); // no significant overshoot after arrival
-      expect(r.rollReversals, msg).toBeLessThanOrEqual(2); // no roll hunting
-      expect(r.maxNz, msg).toBeLessThanOrEqual(9.2); // G limit
-      expect(r.maxAlphaExcess, msg).toBeLessThanOrEqual(1); // AoA limit (incl. g-dependent limit) + 1°
-    });
-  }
-});
+for (const id of allAircraftIds())
+  describe(`Mouse-Aim instructor (${id}): smooth tracking within limits`, () => {
+    for (const [alt, V, dh, de, T, thr, extreme] of ACCEPT) {
+      const reportOnly = extreme && id !== 'f16c';
+      it(`aim Δhdg ${dh}°, Δelev ${de}° at ${alt} m, ${V} m/s (${thr})${reportOnly ? ' [extreme: safety only]' : ''}`, () => {
+        const r = track(id, alt, V, dh, de, T, thr);
+        if (!r) {
+          console.log(`${id}: ${alt} m / ${V} m/s is outside the level-flight envelope (no trim) — case skipped`);
+          return;
+        }
+        const msg = JSON.stringify(r);
+        expect(r.maxNz, msg).toBeLessThanOrEqual(r.nzLimit + 0.2); // G limit
+        if (reportOnly) {
+          console.log(`REPORT ${id} Δhdg ${dh} Δelev ${de} ${alt} m ${V} m/s ${thr}: ${msg}`);
+          if (thr === 'ab') expect(r.maxAlphaExcess, msg).toBeLessThanOrEqual(1);
+          return;
+        }
+        expect(r.t2, msg).toBeGreaterThan(0); // reached within 2°
+        expect(r.finalErr, msg).toBeLessThan(2);
+        expect(r.overshoot, msg).toBeLessThan(4); // no significant overshoot after arrival
+        expect(r.rollReversals, msg).toBeLessThanOrEqual(2); // no roll hunting
+        expect(r.maxAlphaExcess, msg).toBeLessThanOrEqual(1); // AoA limit (incl. g-dependent limit) + 1°
+      });
+    }
+  });

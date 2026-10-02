@@ -1,0 +1,188 @@
+/**
+ * Landing gear: one spring–damper strut + tyre per unit, evaluated inside the rigid-body force function
+ * (so ground reactions are integrated by RK4 like every other force).
+ *
+ * Per unit (body frame FRD, datum coordinates from the data file):
+ *  - strut along body +z from `attach_m`; uncompressed wheel contact point p0 = attach + length·ez
+ *  - penetration of p0 below the terrain surface (vertical), converted to strut compression x = pen / cos(tilt)
+ *  - normal force N = k·x + c·ẋ (damping faded in over the first 2 cm to avoid an impulsive touchdown spike),
+ *    a stiff bump stop beyond the stroke, N ≥ 0 (the ground only pushes)
+ *  - tyre: rolling direction = body x turned by the steering angle, projected on the ground plane.
+ *    Longitudinal force −μx·N·sat(v_roll / v0) with μx = rolling + brake·(braking − rolling) (holds the
+ *    aircraft at rest when braked); lateral force −μy·N·sat(slip / slip_sat), slip = v_side / max(|v_roll|, 1).
+ *    sat(x) = x/√(1+x²) regularizes Coulomb friction (keeps the stiffest friction mode ≈ μ·g/v0 ≈ 100 s⁻¹,
+ *    well inside RK4's stability limit at 240 Hz). The combined force is limited to the friction circle.
+ * Forces act only when the gear is down and locked (gear position 1).
+ */
+import type { AircraftData } from '../data/schema';
+import type { BodyState } from '../body/RigidBody6DOF';
+import type { Terrain } from '../World';
+import { Vec3 } from '../math/vec3';
+import { DEG } from '../units';
+
+type GearData = AircraftData['gear'];
+
+export interface GearCommand {
+  /** nose-wheel steering −1..1 (positive = nose right), authority already faded with speed */
+  steer: number;
+  brakeL: number;
+  brakeR: number;
+}
+
+export interface WheelState {
+  id: string;
+  contact: boolean;
+  /** strut compression (m) */
+  compression: number;
+  /** normal force (N) */
+  normal: number;
+  /** contact-point velocity, world down component (m/s, positive = moving down) */
+  sinkRate: number;
+  /** contact point velocity along the rolling direction (m/s) */
+  rollSpeed: number;
+  /** ground surface type under the wheel */
+  surface: string;
+  /** steering angle (rad) */
+  steer: number;
+}
+
+interface Unit {
+  id: string;
+  p0: Vec3; // uncompressed contact point (body, datum coordinates)
+  stroke: number;
+  k: number;
+  c: number;
+  steerMax: number;
+  brakeSide: -1 | 0 | 1; // −1 left brake, +1 right brake, 0 no brake
+  muRoll: number;
+  muBrake: number;
+  muLat: number;
+}
+
+const V0 = 0.05; // m/s, longitudinal friction regularization
+const SLIP_SAT = 0.1; // rad, lateral slip at which ≈70 % of μ·N is reached
+const DAMP_RAMP = 0.02; // m
+const BUMP = 20; // bump-stop stiffness multiple
+
+const sat = (x: number) => x / Math.sqrt(1 + x * x);
+
+export class LandingGear {
+  readonly units: Unit[];
+  readonly wheels: WheelState[];
+  /** longest reach of any wheel below the datum (m): skip ground checks above this height */
+  readonly reach: number;
+  private readonly r = new Vec3();
+  private readonly w = new Vec3();
+  private readonly vc = new Vec3();
+  private readonly f = new Vec3();
+
+  constructor(data: GearData) {
+    this.units = data.units.map((u) => ({
+      id: u.id,
+      p0: new Vec3(u.attach_m[0], u.attach_m[1], u.attach_m[2] + u.length_m),
+      stroke: u.stroke_m,
+      k: u.k_Npm,
+      c: u.c_Nspm,
+      steerMax: (u.steerMax_deg ?? 0) * DEG,
+      brakeSide: u.brake ? (u.attach_m[1] < 0 ? -1 : 1) : 0,
+      muRoll: u.rollingFriction,
+      muBrake: u.brakeFriction,
+      muLat: u.lateralFriction,
+    }));
+    this.wheels = this.units.map((u) => ({ id: u.id, contact: false, compression: 0, normal: 0, sinkRate: 0, rollSpeed: 0, surface: '', steer: 0 }));
+    this.reach = Math.max(...this.units.map((u) => Math.hypot(u.p0.x, u.p0.y, u.p0.z)), 1) + 2;
+  }
+
+  /**
+   * Add the ground reactions for state `s` (CG position/velocity) to F/M (body axes, moment about the CG).
+   * Returns the number of wheels in contact. With `record`, per-wheel results are stored in `wheels`.
+   */
+  evaluate(s: Readonly<BodyState>, cg: Vec3, terrain: Terrain, cmd: GearCommand, F: Vec3, M: Vec3, record: boolean): number {
+    let n = 0;
+    const q = s.quat;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      const wh = this.wheels[i];
+      // contact point relative to the CG, in body and world axes
+      const r = this.r.copy(u.p0).sub(cg);
+      const pw = q.rotate(r, this.w).add(s.pos);
+      const hG = terrain.heightAt(pw.x, pw.y);
+      const pen = pw.z + hG; // > 0: below the surface
+      if (record) {
+        wh.contact = false;
+        wh.normal = 0;
+        wh.compression = 0;
+      }
+      if (pen <= 0) continue;
+      // strut axis (body +z) in world: cos(tilt) = its down component
+      const ez = q.rotate(this.f.set(0, 0, 1), this.f);
+      const cosT = Math.max(ez.z, 0.3);
+      const x = pen / cosT;
+      // contact-point velocity (body → world)
+      const vb = this.vc.copy(s.omega).cross(r).add(s.vel);
+      const vw = q.rotate(vb, this.vc);
+      const xDot = vw.z / cosT;
+      let N = u.k * x + u.c * xDot * Math.min(1, x / DAMP_RAMP);
+      if (x > u.stroke) N += BUMP * u.k * (x - u.stroke);
+      if (N <= 0) continue;
+      n++;
+      // rolling / side directions on the (horizontal) ground plane
+      const steer = u.steerMax * cmd.steer;
+      const ex = q.rotate(this.f.set(Math.cos(steer), Math.sin(steer), 0), this.f);
+      const lh = Math.hypot(ex.x, ex.y) || 1;
+      const rx = ex.x / lh,
+        ry = ex.y / lh; // rolling direction (N, E)
+      const sx = -ry,
+        sy = rx; // side direction (to the right of the wheel)
+      const vRoll = vw.x * rx + vw.y * ry;
+      const vSide = vw.x * sx + vw.y * sy;
+      const brake = u.brakeSide < 0 ? cmd.brakeL : u.brakeSide > 0 ? cmd.brakeR : 0;
+      const muX = u.muRoll + Math.min(Math.max(brake, 0), 1) * (u.muBrake - u.muRoll);
+      let fRoll = -muX * N * sat(vRoll / V0);
+      let fSide = -u.muLat * N * sat(vSide / Math.max(Math.abs(vRoll), 1) / SLIP_SAT);
+      const fMax = Math.max(u.muBrake, u.muLat) * N;
+      const fT = Math.hypot(fRoll, fSide);
+      if (fT > fMax) {
+        fRoll *= fMax / fT;
+        fSide *= fMax / fT;
+      }
+      // world force (NED): tangential + normal (up = −z), → body
+      const fw = this.f.set(fRoll * rx + fSide * sx, fRoll * ry + fSide * sy, -N);
+      const fb = q.rotateInverse(fw, this.f);
+      // application point: compressed contact point
+      const ax = r.x,
+        ay = r.y,
+        az = r.z - Math.min(x, u.stroke);
+      F.x += fb.x;
+      F.y += fb.y;
+      F.z += fb.z;
+      M.x += ay * fb.z - az * fb.y;
+      M.y += az * fb.x - ax * fb.z;
+      M.z += ax * fb.y - ay * fb.x;
+      if (record) {
+        wh.contact = true;
+        wh.compression = x;
+        wh.normal = N;
+        wh.sinkRate = vw.z;
+        wh.rollSpeed = vRoll;
+        wh.surface = terrain.surfaceAt ? terrain.surfaceAt(pw.x, pw.y) : 'ground';
+        wh.steer = steer;
+      }
+    }
+    return n;
+  }
+
+  /** Vertical (down) speed of each wheel's contact point and its height above the surface (for touchdown checks). */
+  probe(s: Readonly<BodyState>, cg: Vec3, terrain: Terrain, out: { height: number; sink: number }[]): void {
+    const q = s.quat;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      const r = this.r.copy(u.p0).sub(cg);
+      const pw = q.rotate(r, this.w).add(s.pos);
+      const vb = this.vc.copy(s.omega).cross(r).add(s.vel);
+      const vw = q.rotate(vb, this.vc);
+      out[i].height = -pw.z - terrain.heightAt(pw.x, pw.y);
+      out[i].sink = vw.z;
+    }
+  }
+}

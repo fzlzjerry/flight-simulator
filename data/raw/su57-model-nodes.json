@@ -1,0 +1,168 @@
+{
+  "stab_L": {
+    "node": ["left-horizontal-stabilizer"],
+    "hinge": [[17.6047, 0.0841, 2.9164], [17.6047, 0.0841, -2.9164]],
+    "drive": "stab_L",
+    "gain": 1
+  },
+  "stab_R": {
+    "node": ["right-horizontal-stabilizer"],
+    "hinge": [[17.6047, 0.0841, 2.9164], [17.6047, 0.0841, -2.9164]],
+    "drive": "stab_R",
+    "gain": 1
+  },
+  "vtail_L": {
+    "node": ["left-vertical-stabilizer"],
+    "hinge": [[16.961, 0.4828, 2.5853], [16.961, 1.4828, 2.5853]],
+    "drive": "vtail_L",
+    "gain": -1
+  },
+  "vtail_R": {
+    "node": ["right-vertical-stabilizer"],
+    "hinge": [[16.961, 0.4828, -2.5853], [16.961, 1.4828, -2.5853]],
+    "drive": "vtail_R",
+    "gain": -1
+  },
+  "aileron_L": { "node": ["left-aileron"], "hinge": [[15.9632, 0.0129, 5.0549], [16.1464, 0.0279, 6.4546]], "drive": "ail_L", "gain": -1 },
+  "aileron_R": {
+    "node": ["right-aileron"],
+    "hinge": [[15.9632, 0.0129, -5.0549], [16.1464, 0.0279, -6.4546]],
+    "drive": "ail_R",
+    "gain": 1
+  },
+  "flaperon_L": { "node": ["left-flap"], "hinge": [[15.9604, 0.0047, 5.0548], [16.3108, 0.0384, 3.217]], "drive": "flaperon_L", "gain": 1 },
+  "flaperon_R": {
+    "node": ["right-flap"],
+    "hinge": [[15.9604, 0.0047, -5.0548], [16.3108, 0.0384, -3.217]],
+    "drive": "flaperon_R",
+    "gain": -1
+  },
+  "lef_L": { "node": ["left-slat"], "hinge": [[11.2599, -0.1959, 3.177], [15.011, -0.047, 6.428]], "drive": "lef_L", "gain": 1 },
+  "lef_R": { "node": ["right-slat"], "hinge": [[11.2599, -0.1959, -3.177], [15.011, -0.047, -6.428]], "drive": "lef_R", "gain": -1 },
+  "levcon_L": { "node": ["left-lerx"], "hinge": [[8.0764, -0.2157, 1.1384], [8.8094, -0.3356, 2.547]], "drive": "levcon_L", "gain": 1 },
+  "levcon_R": {
+    "node": ["right-lerx"],
+    "hinge": [[8.0764, -0.2157, -1.1384], [8.8094, -0.3356, -2.547]],
+    "drive": "levcon_R",
+    "gain": -1
+  },
+  "tvc_L": {
+    "node": ["orb", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"],
+    "hinge": [[18.4404, -0.0556, 1.4297], [18.4404, -0.0556, 0.4297]],
+    "drive": "tvc_L",
+    "gain": 1
+  },
+  "tvc_R": {
+    "node": [
+      "orb.dup1",
+      "0.dup1",
+      "1.dup1",
+      "2.dup1",
+      "3.dup1",
+      "4.dup1",
+      "5.dup1",
+      "6.dup1",
+      "7.dup1",
+      "8.dup1",
+      "9.dup1",
+      "10.dup1",
+      "11.dup1",
+      "12.dup1",
+      "13.dup1",
+      "14.dup1",
+      "15.dup1"
+    ],
+    "hinge": [[18.4404, -0.0556, -1.4297], [18.4404, -0.0556, -2.4297]],
+    "drive": "tvc_R",
+    "gain": 1
+  },
+  "gearNoseDoorFwd_L": {
+    "node": ["left-front-gear-door-1"],
+    "hinge": [[4.9388, -1.041, 0.3065], [6.5179, -0.9373, 0.3065]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.4],
+    "angle_deg": 90
+  },
+  "gearNoseDoorFwd_L_2": {
+    "node": ["left-front-gear-door-1"],
+    "hinge": [[4.9388, -1.041, 0.3065], [6.5179, -0.9373, 0.3065]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.7, 1],
+    "angle_deg": -90
+  },
+  "gearNoseDoorAft_L": {
+    "node": ["left-front-gear-door-2"],
+    "hinge": [[6.8952, -0.9148, 0.3089], [6.5179, -0.9373, 0.3065]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": -90
+  },
+  "gearNoseDoorFwd_R": {
+    "node": ["right-front-gear-door-1"],
+    "hinge": [[4.9388, -1.041, -0.3065], [6.5179, -0.9373, -0.3065]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.4],
+    "angle_deg": -90
+  },
+  "gearNoseDoorFwd_R_2": {
+    "node": ["right-front-gear-door-1"],
+    "hinge": [[4.9388, -1.041, -0.3065], [6.5179, -0.9373, -0.3065]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.7, 1],
+    "angle_deg": 90
+  },
+  "gearNoseDoorAft_R": {
+    "node": ["right-front-gear-door-2"],
+    "hinge": [[6.8952, -0.9148, -0.3089], [6.5179, -0.9373, -0.3065]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 1],
+    "angle_deg": 90
+  },
+  "gearNose": {
+    "node": ["front-strut", "front-wheel", "front-tyre"],
+    "hinge": [[6.94, -0.24, 0], [6.94, -0.24, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.6, 1],
+    "angle_deg": 100
+  },
+  "gearDoor_L": {
+    "node": ["left-main-gear-door"],
+    "hinge": [[11.1324, -0.4795, 2.2273], [12.6227, -0.4393, 2.2022]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.6],
+    "angle_deg": 70
+  },
+  "gearMain_L": {
+    "node": ["left-strut", "left-wheel", "left-tyre"],
+    "hinge": [[13.5115, -0.1653, 1.2927], [13.3084, -0.1653, 2.4448]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.6],
+    "angle_deg": -75
+  },
+  "gearDoor_R": {
+    "node": ["right-main-gear-door"],
+    "hinge": [[11.1324, -0.4795, -2.2273], [12.6227, -0.4393, -2.2022]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.6],
+    "angle_deg": -70
+  },
+  "gearMain_R": {
+    "node": ["right-strut", "right-wheel", "right-tyre"],
+    "hinge": [[13.5115, -0.1653, -1.2927], [13.3084, -0.1653, -2.4448]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.5, 0.6],
+    "angle_deg": 75
+  },
+  "canopy": { "node": ["canopy", "glass"], "drive": "canopy", "gain": 1, "translate_m": [0.9762, 0.217, 0] }
+}

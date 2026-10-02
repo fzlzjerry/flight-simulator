@@ -14,13 +14,14 @@ import { AeroModel, newCoefficients, type AeroCoefficients } from './aero/AeroMo
 import { MassModel } from './body/MassModel';
 import { RigidBody6DOF, newBodyState, type BodyState, type ForceMoment, type MassProps } from './body/RigidBody6DOF';
 import { Engine } from './propulsion/Engine';
+import { LandingGear, type GearCommand } from './gear/LandingGear';
 import { Actuator } from './systems/Actuator';
 import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
 import { Vec3 } from './math/vec3';
 import { Quat } from './math/quat';
 import type { Mat3 } from './math/mat3';
 import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure, eas, type AtmosphereState } from './atmosphere';
-import { DEG, G0, RAD, R_EARTH } from './units';
+import { DEG, G0, RAD, R_EARTH, smoothstep } from './units';
 import { neutralCommand, type PilotCommand } from './control';
 import type { World } from './World';
 import { defaultWorld } from './World';
@@ -44,6 +45,8 @@ export interface Observables extends FcsObservables {
   gamma: number; // flight path angle, rad
   track: number; // rad
   vs: number; // vertical speed (+up) m/s
+  vn: number; // ground velocity north (m/s)
+  ve: number; // ground velocity east (m/s)
   alphaDot: number;
   mass: number;
   fuel: number;
@@ -84,6 +87,8 @@ export interface SpawnConditions {
   u?: [number, number, number];
   /** sideslip (rad) */
   beta?: number;
+  /** explicit pitch attitude (rad) instead of γ + α (ground spawn) */
+  pitch?: number;
   fuelFraction?: number;
   gearDown?: boolean;
 }
@@ -111,6 +116,7 @@ export class Aircraft implements FcsPlant {
   readonly effIndex: Map<string, number>;
   readonly effMin: Float64Array;
   readonly effMax: Float64Array;
+  readonly effRate: Float64Array;
   readonly body = new RigidBody6DOF();
   readonly fcs: Fcs;
   readonly obs: Observables;
@@ -120,7 +126,7 @@ export class Aircraft implements FcsPlant {
   readonly contactPoints: Vec3[];
   /** effector positions (rad), held through a step */
   readonly effPos: Float64Array;
-  /** gear extension 0..1 */
+  /** gear extension 0..1 (1 = down and locked) */
   gearPos = 0;
   crashed = false;
   crashReason = '';
@@ -128,6 +134,16 @@ export class Aircraft implements FcsPlant {
   thrustOverride: number | null = null;
   /** freeze fuel quantity (tests) */
   freezeFuel = false;
+  readonly gear: LandingGear;
+  /** steering/brake inputs to the gear (set each step from the pilot command) */
+  readonly gearCmd: GearCommand = { steer: 0, brakeL: 0, brakeR: 0 };
+  /** wheels in contact at the last observation */
+  wow = 0;
+  /** last touchdown: max sink rate over the wheels that touched (m/s) */
+  lastTouchdownSink = 0;
+  /** gear reactions are part of the force model only for integration/observation, not for the FCS probes */
+  private gearInForces = true;
+  private readonly wheelProbe: { height: number; sink: number }[];
   cmd: PilotCommand = neutralCommand();
   /** inertia/h exposed for the FCS */
   get inertia(): Mat3 {
@@ -160,9 +176,12 @@ export class Aircraft implements FcsPlant {
     this.effIndex = new Map(this.effectorIds.map((id, i) => [id, i]));
     this.effMin = Float64Array.from(this.actuators.map((a) => a.min));
     this.effMax = Float64Array.from(this.actuators.map((a) => a.max));
+    this.effRate = Float64Array.from(data.effectors.map((e) => e.rate_degs * DEG));
     this.effPos = new Float64Array(this.actuators.length);
     this.aeroRef = Vec3.from(data.geometry.aeroRefPoint_m);
     this.contactPoints = data.geometry.contactPoints_m.map((p) => Vec3.from(p));
+    this.gear = new LandingGear(data.gear);
+    this.wheelProbe = this.gear.units.map(() => ({ height: 0, sink: 0 }));
     this.inputMix = Object.entries(data.aero.inputs).map(([name, mix]) => {
       const ids = Object.keys(mix);
       return {
@@ -216,10 +235,12 @@ export class Aircraft implements FcsPlant {
       p: 0,
       q: 0,
       r: 0,
+      qdot: 0,
       gxb: 0,
       gyb: 0,
       gzb: 1,
       onGround: false,
+      gear: 0,
       gRatio: 1,
       alt: 0,
       agl: 0,
@@ -237,6 +258,8 @@ export class Aircraft implements FcsPlant {
       gamma: 0,
       track: 0,
       vs: 0,
+      vn: 0,
+      ve: 0,
       alphaDot: 0,
       mass: this.massModel.mass,
       fuel: this.massModel.fuelMass,
@@ -272,7 +295,7 @@ export class Aircraft implements FcsPlant {
     v[this.vi.phat] = (s.omega.x * ref.b) / (2 * Vh);
     v[this.vi.qhat] = (s.omega.y * ref.cbar) / (2 * Vh);
     v[this.vi.rhat] = (s.omega.z * ref.b) / (2 * Vh);
-    v[this.vi.adot] = (this.obs.alphaDot * ref.cbar) / (2 * Vh);
+    v[this.vi.adot] = this.noAlphaDot ? 0 : (this.obs.alphaDot * ref.cbar) / (2 * Vh);
     v[this.vi.gear] = this.gearPos;
     const hTerrain = this.world.terrain.heightAt(s.pos.x, s.pos.y);
     v[this.vi.hagl] = Math.max(0, -s.pos.z - hTerrain) / ref.b;
@@ -340,10 +363,26 @@ export class Aircraft implements FcsPlant {
     Fx += gdir.x * W;
     Fy += gdir.y * W;
     Fz += gdir.z * W;
+    if (record) record.gravF.set(gdir.x * W, gdir.y * W, gdir.z * W);
+    // landing gear (down and locked, near the ground)
+    const gF = this.gF.set(0, 0, 0),
+      gM = this.gM.set(0, 0, 0);
+    if (this.gearInForces && this.gearPos >= 1 && -s.pos.z - hTerrain < this.gear.reach) {
+      const n = this.gear.evaluate(s, cg, this.world.terrain, this.gearCmd, gF, gM, !!record);
+      if (record) this.wow = n;
+      Fx += gF.x;
+      Fy += gF.y;
+      Fz += gF.z;
+      MX += gM.x;
+      MY += gM.y;
+      MZ += gM.z;
+    } else if (record) {
+      this.wow = 0;
+      for (const w of this.gear.wheels) w.contact = false;
+    }
     if (record) {
-      record.gravF.set(gdir.x * W, gdir.y * W, gdir.z * W);
-      record.gearF.set(0, 0, 0);
-      record.gearM.set(0, 0, 0);
+      record.gearF.copy(gF);
+      record.gearM.copy(gM);
       record.totalF.set(Fx, Fy, Fz);
       record.totalM.set(MX, MY, MZ);
     }
@@ -351,13 +390,49 @@ export class Aircraft implements FcsPlant {
     out.M.set(MX, MY, MZ);
   }
   private readonly scratchCoeffs: AeroCoefficients = newCoefficients();
+  private readonly gF = new Vec3();
+  private readonly gM = new Vec3();
   private readonly fmScratch: ForceMoment = { F: new Vec3(), M: new Vec3() };
 
-  /** FcsPlant: moment about CG at the current state for candidate effector positions. */
-  momentFor(eff: Float64Array, out: Vec3): void {
-    this.computeForces(this.state, eff, this.fmScratch, null);
-    out.copy(this.fmScratch.M);
+  get mass(): number {
+    return this.massModel.mass;
   }
+
+  /**
+   * FcsPlant: force and moment about the CG at the current state for candidate effector positions. In the air:
+   * aero + thrust. On the wheels the ground reactions are included, so the incremental inversion keeps adding
+   * deflection while the nose gear absorbs it (rotation starts when the nose actually unloads).
+   */
+  forceMomentFor(eff: Float64Array, outF: Vec3, outM: Vec3): void {
+    this.gearInForces = this.wow > 0;
+    this.computeForces(this.state, eff, this.fmScratch, null);
+    this.gearInForces = true;
+    outF.copy(this.fmScratch.F);
+    outM.copy(this.fmScratch.M);
+  }
+
+  /**
+   * FcsPlant: force/moment at a hypothetical α with zero body rates and no α̇ term (speed, β and attitude
+   * unchanged), gear excluded — the airframe's static moment balance, used for control-authority estimates.
+   */
+  forceMomentAtAlpha(alpha: number, eff: Float64Array, outF: Vec3, outM: Vec3): void {
+    const s = this.state;
+    const V = s.vel.length();
+    const beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, s.vel.y / V))) : 0;
+    const p = this.perturbed;
+    p.pos.copy(s.pos);
+    p.quat.copy(s.quat);
+    p.omega.set(0, 0, 0);
+    p.vel.set(V * Math.cos(alpha) * Math.cos(beta), V * Math.sin(beta), V * Math.sin(alpha) * Math.cos(beta));
+    this.gearInForces = false;
+    this.noAlphaDot = true;
+    this.computeForces(p, eff, this.fmScratch, null);
+    this.noAlphaDot = false;
+    this.gearInForces = true;
+    outF.copy(this.fmScratch.F);
+    outM.copy(this.fmScratch.M);
+  }
+  private noAlphaDot = false;
 
   private readonly perturbed = newBodyState();
   /** FcsPlant: ∂Nz/∂α (g/rad) at the current state, by a +1° α perturbation (speed and rates held). */
@@ -373,9 +448,11 @@ export class Aircraft implements FcsPlant {
     p.quat.copy(s.quat);
     p.omega.copy(s.omega);
     p.vel.set(vxz * Math.cos(a), s.vel.y, vxz * Math.sin(a));
+    this.gearInForces = false;
     this.computeForces(s, this.effPos, this.fmScratch, null);
     const fz0 = this.fmScratch.F.z;
     this.computeForces(p, this.effPos, this.fmScratch, null);
+    this.gearInForces = true;
     // gravity identical in both (same attitude) → difference is aerodynamic + thrust
     const dFz = this.fmScratch.F.z - fz0;
     return -dFz / (this.massModel.mass * G0) / da;
@@ -386,7 +463,7 @@ export class Aircraft implements FcsPlant {
     const gamma = ic.gamma ?? 0;
     const alpha = ic.alpha ?? 2 * DEG;
     const roll = ic.roll ?? 0;
-    const theta = gamma + alpha * Math.cos(roll);
+    const theta = ic.pitch ?? gamma + alpha * Math.cos(roll);
     const q = Quat.fromEuler(ic.heading, theta, roll);
     const st = newBodyState();
     st.pos.set(ic.pos[0], ic.pos[1], ic.pos[2]);
@@ -402,6 +479,9 @@ export class Aircraft implements FcsPlant {
     this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(ic.power ?? 50, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
     this.crashed = false;
     this.crashReason = '';
+    this.lastTouchdownSink = 0;
+    this.gearCmd.steer = 0;
+    this.gearCmd.brakeL = this.gearCmd.brakeR = 0;
     this.body.read(this.state);
     const atm0 = isa(-st.pos.z, this.atm);
     for (const e of this.engines) e.evaluate(atm0, ic.V / atm0.a);
@@ -443,9 +523,18 @@ export class Aircraft implements FcsPlant {
     const cmd = this.fcs.update(c, this.obs, dt);
     // 2. actuators
     for (let i = 0; i < this.actuators.length; i++) this.effPos[i] = this.actuators[i].step(cmd[i], dt);
-    // gear extension/retraction
-    const gr = dt / Math.max(this.data.gear.retractTime_s, 0.1);
-    this.gearPos = c.gearDown ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
+    // gear extension/retraction (weight-on-wheels interlock: the gear cannot retract on the ground)
+    const gd = this.data.gear;
+    const gr = dt / Math.max(gd.retractTime_s, 0.1);
+    const down = c.gearDown || this.wow > 0;
+    this.gearPos = down ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
+    // nose-wheel steering (authority fades with ground speed) and wheel brakes
+    const gs = Math.hypot(this.obs.vn, this.obs.ve);
+    const auth = 1 - (1 - gd.nwsHighSpeed) * smoothstep(gd.nwsFade_ms[0], gd.nwsFade_ms[1], gs);
+    this.gearCmd.steer = Math.max(-1, Math.min(1, c.yaw)) * auth;
+    this.gearCmd.brakeL = c.brakeL;
+    this.gearCmd.brakeR = c.brakeR;
+    if (this.gearPos >= 1) this.gear.probe(this.state, this.massModel.cg, this.world.terrain, this.wheelProbe);
     // 3. engines
     const th = this.data.propulsion.throttle;
     const powerCmd = Engine.leverToPower(c.throttle, th.abDetent, th.max);
@@ -464,18 +553,49 @@ export class Aircraft implements FcsPlant {
       this.mp.mass = this.massModel.mass;
     }
     this.body.read(this.state);
+    const wasOnGround = this.gear.wheels.map((w) => w.contact);
     this.observe(dt);
+    this.checkGround(wasOnGround);
     this.checkCrash();
+  }
+
+  /** Touchdown and ground-contact damage rules. */
+  private checkGround(was: boolean[]): void {
+    const gd = this.data.gear;
+    let sink = 0;
+    for (let i = 0; i < this.gear.wheels.length; i++) {
+      const w = this.gear.wheels[i];
+      if (!w.contact) continue;
+      if (!was[i]) sink = Math.max(sink, this.wheelProbe[i].sink, w.sinkRate);
+      if (w.surface === 'water') {
+        this.crash('ditched');
+        return;
+      }
+      if (w.compression > this.gear.units[i].stroke + 0.15) {
+        this.crash(`gear collapsed (${w.id})`);
+        return;
+      }
+    }
+    if (sink > 0) {
+      this.lastTouchdownSink = sink;
+      if (sink > gd.maxSinkRate_ms) this.crash(`hard landing (${sink.toFixed(1)} m/s sink)`);
+    }
+  }
+
+  private crash(reason: string): void {
+    if (this.crashed) return;
+    this.crashed = true;
+    this.crashReason = reason;
   }
 
   private checkCrash(): void {
     const s = this.state;
+    const cg = this.massModel.cg;
     for (const p of this.contactPoints) {
-      const w = s.quat.rotate(p, this.t1).add(s.pos);
+      const w = s.quat.rotate(this.t1.copy(p).sub(cg), this.t1).add(s.pos);
       const h = this.world.terrain.heightAt(w.x, w.y);
       if (-w.z < h) {
-        this.crashed = true;
-        this.crashReason = 'terrain impact';
+        this.crash(this.gearPos < 1 && this.wow === 0 && -s.pos.z - h < 6 ? 'belly landing (gear not down)' : 'terrain impact');
         return;
       }
     }
@@ -506,6 +626,11 @@ export class Aircraft implements FcsPlant {
     o.p = s.omega.x;
     o.q = s.omega.y;
     o.r = s.omega.z;
+    // angular acceleration from the recorded moment: ω̇ = I⁻¹(M − ω × (Iω + h))
+    const Iw = this.massModel.inertia.mulVec(s.omega, this.t3).add(this.h);
+    const gyro = Vec3.cross(s.omega, Iw, this.t3);
+    const wd = this.massModel.inertiaInv.mulVec(this.t2.copy(this.forces.totalM).sub(gyro), this.t2);
+    o.qdot = wd.y;
     const g = s.quat.rotateInverse(this.t1.set(0, 0, 1), this.t1);
     o.gxb = g.x;
     o.gyb = g.y;
@@ -529,9 +654,13 @@ export class Aircraft implements FcsPlant {
     const vn = s.quat.rotate(s.vel, this.t2);
     o.vs = -vn.z;
     const gs = Math.hypot(vn.x, vn.y);
+    o.vn = vn.x;
+    o.ve = vn.y;
     o.gamma = Math.atan2(-vn.z, gs);
-    o.track = Math.atan2(vn.y, vn.x);
-    o.onGround = false;
+    // track is undefined at rest: fall back to the heading below 1 m/s ground speed
+    o.track = gs > 1 ? Math.atan2(vn.y, vn.x) : e.psi;
+    o.onGround = this.wow > 0;
+    o.gear = this.gearPos;
     o.mass = m;
     o.fuel = this.massModel.fuelMass;
     o.fuelFraction = this.massModel.fuelCapacity > 0 ? o.fuel / this.massModel.fuelCapacity : 0;

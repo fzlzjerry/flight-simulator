@@ -182,3 +182,88 @@ export function solveN(A: number[][], b: number[]): number[] | null {
   }
   return x;
 }
+
+export interface GroundTrimRequest {
+  north: number;
+  east: number;
+  heading: number; // rad
+  fuelFraction?: number;
+  /** engine power level (default idle) */
+  power?: number;
+}
+
+export interface GroundTrimResult {
+  converged: boolean;
+  alt: number; // CG altitude MSL (m)
+  pitch: number; // rad
+  residual: number;
+}
+
+/**
+ * Static equilibrium on the gear at rest: CG altitude and pitch attitude such that the vertical force and the
+ * pitching moment vanish (wings level, zero velocity). Horizontal forces (idle thrust) are left to the brakes.
+ */
+export function trimGround(ac: Aircraft, req: GroundTrimRequest, maxIter = 40): GroundTrimResult {
+  if (req.fuelFraction !== undefined) ac.massModel.setFuelFraction(req.fuelFraction);
+  const fuelFrac = ac.massModel.fuelCapacity > 0 ? ac.massModel.fuelMass / ac.massModel.fuelCapacity : 0;
+  const h0 = ac.world.terrain.heightAt(req.north, req.east);
+  ac.massModel.update();
+  const cg = ac.massModel.cg;
+  // initial guess: the attitude at which all uncompressed wheels touch a plane (least-squares line z(x) through
+  // the wheel points: tan θ = dz/dx), CG height so the wheels are 5 cm into the ground
+  const us = ac.gear.units;
+  const mx = us.reduce((a, u) => a + u.p0.x, 0) / us.length,
+    mz = us.reduce((a, u) => a + u.p0.z, 0) / us.length;
+  const sxx = us.reduce((a, u) => a + (u.p0.x - mx) ** 2, 0);
+  const sxz = us.reduce((a, u) => a + (u.p0.x - mx) * (u.p0.z - mz), 0);
+  const th0 = sxx > 1e-9 ? Math.atan(sxz / sxx) : 0;
+  const hBelow = Math.max(...us.map((u) => -(u.p0.x - cg.x) * Math.sin(th0) + (u.p0.z - cg.z) * Math.cos(th0)));
+  const x = [h0 + hBelow - 0.05, th0];
+  const vd = new Vec3(),
+    wd = new Vec3();
+  const resid = (xx: number[]) => {
+    ac.spawn({ pos: [req.north, req.east, -xx[0]], V: 0, heading: req.heading, pitch: xx[1], alpha: 0, power: req.power ?? 0, fuelFraction: fuelFrac, gearDown: true });
+    ac.accelerations(vd, wd);
+    // world vertical acceleration (body accel rotated by pitch) and pitch acceleration
+    const c = Math.cos(xx[1]),
+      s = Math.sin(xx[1]);
+    return [-s * vd.x + c * vd.z, wd.y * ANG_W];
+  };
+  let f = resid(x);
+  let r = Math.max(Math.abs(f[0]), Math.abs(f[1]));
+  for (let it = 0; it < maxIter && r > 1e-7; it++) {
+    const h = [1e-4, 1e-5];
+    const J = [
+      [0, 0],
+      [0, 0],
+    ];
+    for (let j = 0; j < 2; j++) {
+      const xs = x.slice();
+      xs[j] += h[j];
+      const fp = resid(xs);
+      J[0][j] = (fp[0] - f[0]) / h[j];
+      J[1][j] = (fp[1] - f[1]) / h[j];
+    }
+    const dx = solveN(J, [-f[0], -f[1]]);
+    if (!dx) break;
+    let lambda = 1;
+    let improved = false;
+    for (let ls = 0; ls < 12; ls++) {
+      const xn = [x[0] + lambda * dx[0], x[1] + lambda * dx[1]];
+      const fn = resid(xn);
+      const rn = Math.max(Math.abs(fn[0]), Math.abs(fn[1]));
+      if (rn < r) {
+        x[0] = xn[0];
+        x[1] = xn[1];
+        f = fn;
+        r = rn;
+        improved = true;
+        break;
+      }
+      lambda *= 0.5;
+    }
+    if (!improved) break;
+  }
+  resid(x);
+  return { converged: r < 1e-5, alt: x[0], pitch: x[1], residual: r };
+}

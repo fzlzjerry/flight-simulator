@@ -1,14 +1,31 @@
 # Aircraft data format — `data/aircraft/<id>.json`
 
-One JSON file per aircraft; validated by the zod schema in `src/sim/data/schema.ts` at load (browser and tests).
-Every file found in `data/aircraft/` appears in the aircraft menu — adding an aircraft needs no code changes.
+One JSON file per aircraft; validated by the zod schema in `src/sim/data/schema.ts` at load (browser and tests;
+`npm run schema` writes `data/schema/aircraft.schema.json` for editor completion). Every file found in
+`data/aircraft/` appears in the aircraft menu — adding an aircraft needs no code changes.
+
+Two ways to produce a file:
+* **measured data** — an importer converts published tables (`tools/import-f16-nasa.ts` → `f16c.json`);
+* **estimated aircraft** — a compact spec `data/specs/<id>.json` is built into the full file by
+  `npx tsx tools/build-aircraft.ts <id>` (aero tables from the planform by the strip model, reference CG from the
+  static margin, inertia from gyration radii, engine deck from the ratings); `npx tsx tools/calibrate.ts <id>`
+  fits the calibration knobs to the level-A targets and rebuilds. Edit the spec, never the generated file.
 
 ## Conventions
 * Body frame FRD (x forward, y right, z down), metres, origin = the file's datum (for FlightGear-derived models
   the model origin, so the model transform is a pure axis flip).
 * SI units; angles in **degrees** in the file (keys/args end in `_deg`, rates `_degs`), converted at load.
-* Control sign convention (NASA): positive deflection gives a **negative** moment —
-  stabilator/flaperon TE down → nose down / left roll; rudder TE left → nose left; LEF LE down; speedbrake open.
+* Effector sign convention is **geometric, per surface** (each effector is one physical surface or nozzle):
+  horizontal surfaces (stabilator, aileron, flaperon, elevon, canard) **TE down** positive; vertical surfaces
+  (rudder, all-moving vertical tail) **TE left** positive; leading-edge devices (LEF, LEVCON) **LE down** positive;
+  speedbrake open positive; TVC nozzle **exit down** (pitch plane) / **exit left** (yaw plane) positive.
+  For aft surfaces and nozzles this equals the classic NASA rule "positive deflection → negative moment"
+  (stabilator TE down → nose down, rudder TE left → nose left, TVC exit down → nose down); a **canard** TE down
+  gives a nose-**up** moment — the aero tables, not the sign convention, carry the moment.
+* Aero inputs mix effectors into aerodynamic variables (`aero.inputs`), e.g. `dh_deg = ½(stab_L + stab_R)`,
+  `da_deg = ½(ail_R − ail_L)` (positive = right TE down = left roll). Drag that must not change sign with a
+  deflection (rudder toe-in/out used as a speedbrake, differential canard…) uses a squared multiplier
+  (`mul: ["dvt_deg", "dvt_deg"]`).
 * Provenance: `sources[]` lists references; tables/blocks carry `source` and `estimated: true` when not taken
   from published data, plus `notes` describing the estimation method.
 
@@ -20,11 +37,11 @@ Every file found in `data/aircraft/` appears in the aircraft menu — adding an 
 | `propulsion` | engines: thrust point/axis, thrust model (`table`: idle/MIL/MAX tables of (alt_m, mach) in N, or `lapse`: Mattingly mixed-flow turbofan lapse with throttle ratio), Stevens & Lewis spool dynamics, AB light-off delay, TSFC (dry/AB, Mach slope, θ exponent), nozzle area ratios (visual), TVC (`pitchEffector`, `yawEffector`, `planeCant_deg` for canted single-plane nozzles), rotor angular momentum; throttle detent (`abDetent`) and max lever |
 | `effectors` | every actuator: id, kind, min/max (deg), rate (deg/s), first-order τ (s) |
 | `aero` | `ref` (S, b, c̄), `inputs` (effector → aero variable mixing), `build` (coefficient terms), `tables`, `highAlpha` (data range + flat-plate model), `knobs` |
-| `fcs` | limits (nzMax/nzMin, α limit or α-vs-Mach table, g-reduction schedule, limiter switchable?, α with limiter off, β max), pitch (kq, wnz, kalpha, qMax, vMin), roll (kp, pMax + q̄/α schedules), yaw (kr, kβ, β command, pedal fade), `allocation` (channel → effector gains for roll/pitch/yaw/speedbrake/flap), `channelLimits`, `schedules` (LEF, LEVCON, …: linear in α/q̄÷ps/Mach with lead-lag, or tables), TVC blending |
-| `gear` | units (attach point, stroke, length, k, c, tyre radius, steering, brakes, friction), retraction time |
-| `model` | GLB path, licence, model→body `transform` (`axes`, scale, offset), `nodes` (logical part → node names, hinge line, drive, gain/range/angle/scale), nodes to hide |
+| `fcs` | limits (nzMax/nzMin, α limit or α-vs-Mach table, g-reduction schedule, limiter switchable?, α and pitch-rate limit with the limiter off (`alphaMaxLimiterOff_deg`, `qMaxLimiterOff_degs`), gear-down g limit `nzMaxGearDown`, Mouse-Aim α cap `mouseAimAlphaMax_deg`, β max), pitch (kq, wnz, kalpha, qMax, vMin), roll (kp, pMax + q̄/α schedules), yaw (kr, kβ, β command, pedal fade), `allocation` (channel → effector gains for roll/pitch/yaw/speedbrake/flap), `channelLimits`, `schedules` (LEF, LEVCON, …: linear in α/q̄÷ps/Mach with lead-lag, or tables), TVC blending |
+| `gear` | units (attach point = strut top, stroke, uncompressed length to the contact point, k, c, tyre radius, steering limit, brake yes/no, rolling/braking/lateral friction), retraction time, touchdown sink limit `maxSinkRate_ms` (default 4), nose-wheel steering fade `nwsFade_ms` [full authority below, reduced above] and high-speed authority `nwsHighSpeed` |
+| `model` | GLB path, licence, model→body `transform` (`axes`, scale, offset), `nodes` (logical part → node names, hinge line, drive, gain/range/angle/scale), nodes to hide. Without `model` (or if the GLB fails to load) a procedural model is built from `geometry.planform` with the same node names |
 | `effects` | wingtip points, vapour surfaces |
-| `performanceTargets` | metric (`vmaxLevel`, `stallAlpha`, `sustainedTurnRate`, `instantTurnRate`, `climbRate`, `supercruise`, `alphaLimit`), level (`A` hard ≤ tol, `R` report), condition (mass or fuel fraction, throttle), tolerance, source |
+| `performanceTargets` | metric (`vmaxLevel`, `stallAlpha`, `sustainedTurnRate`, `instantTurnRate`, `climbRate`, `supercruise`, `alphaLimit`), level (`A` hard ≤ tol, `R` report), `compare` (`value`: \|error\| ≤ tol; `atLeast`: a published minimum, any margin above passes), condition (mass or fuel fraction, throttle), tolerance, source |
 | `calibration` | knob values used by the model (e.g. `thrustScale`, `waveDrag`) and how they were obtained |
 
 ## Aerodynamic build-up
@@ -64,3 +81,28 @@ never contain CG-shift terms.
 * other 0..1 drives (`canopy`, …): `angle_deg × t`;
 * `nozzleArea` (0 = MIL-closed … 1 = full-AB open): rotation `gain × t`, or `scale` [at 0, at 1].
 Entries sharing nodes nest in file order (earlier entry = outer rotation); all hinges are in the unrotated model frame.
+
+## α limiter switch
+`fcs.limits.alphaLimiterSwitchable: true` lets the pilot switch the α limiter off (L). With it off, the aft half
+of the stick travel opens the α limit linearly from the normal schedule to `alphaMaxLimiterOff_deg` and raises the
+pitch-rate demand to `qMaxLimiterOff_degs` at full aft stick; the G limiter stays active. Centred or forward stick
+restores the normal limit, so a released stick recovers the aircraft (the hold/recover authority ceilings that
+protect the normal limit are not applied while the limiter is off).
+
+## High-α flat-plate model
+`aero.highAlpha`: inside `validAlpha_deg`/`validBeta_deg` only the tables are used; beyond them the coefficients
+blend over `blend_deg` into a flat plate with normal force `CNmax`, side force `CYmax`, axial `CA0`, rotary damping
+`Cmq/Clp/Cnr`, and a centre of pressure `xcp_frac_cbar` = [at η = 0, at η = 90°] (aft of the reference point in c̄;
+η = angle between the relative wind and the body x axis). Beyond 90° the CP keeps moving aft, mirrored about its
+90° position (reversed-flow aerodynamic centre at 180°).
+
+## Spec files (`data/specs/<id>.json`, estimated aircraft)
+| block | content |
+|---|---|
+| `geometry` | length/span/height, reference wing area, pilot eye, `planform` (frame: origin at the nose tip, x fwd, y right, z down) |
+| `reference` | static margin (fraction of c̄, negative = unstable) at a reference Mach and CG height — places the reference CG behind the estimated neutral point |
+| `mass` | empty mass, fixed masses, fuel tanks (x relative to the reference CG), gyration radii (Ixx = m(Rx·b/2)², Iyy = m(Ry·L/2)², Izz = m(Rz·(b+L)/4)², Ixz = IxzFrac·Izz) |
+| `propulsion` | per engine: position/axis, `deck` (MIL/MAX ratings, throttle ratio), spool time scale, AB light-off, TSFC, nozzle, TVC, rotor momentum; throttle detents |
+| `aeroEstimate` | estimator setting overrides (configuration-specific only), drag-build-up settings, which control groups get nonlinear pitch tables, speedbrake and gear drag |
+| `effectors`, `fcs`, `gear`, `performanceTargets`, `model` | copied to the aircraft file (`fcs.rollShaping`/`alphaMaxByMach` become tables) |
+| `calibration.knobs` | `cd0Scale`, `waveDrag`, `thrustScale` (runtime knobs), `TR` (engine deck), `suction` (aero tables) — written by `tools/calibrate.ts` |

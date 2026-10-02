@@ -1,0 +1,156 @@
+{
+  "stab_L": {
+    "node": ["left-elevator"],
+    "hinge": [[7.47206, -0.441493, 2.24499], [7.47206, -0.441493, 1.24499]],
+    "drive": "stab_L",
+    "gain": 1
+  },
+  "stab_R": {
+    "node": ["right-elevator"],
+    "hinge": [[7.47206, -0.441493, -2.24499], [7.47206, -0.441493, -3.24499]],
+    "drive": "stab_R",
+    "gain": 1
+  },
+  "aileron_L": {
+    "node": ["left-aileron"],
+    "hinge": [[4.94778, -0.669171, 4.381679], [4.501301, -0.660623, 5.843417]],
+    "drive": "ail_L",
+    "gain": -1
+  },
+  "aileron_R": {
+    "node": ["right-aileron"],
+    "hinge": [[4.867629, -0.667832, -4.616271], [4.440514, -0.65902, -6.082955]],
+    "drive": "ail_R",
+    "gain": 1
+  },
+  "flaperon_L": {
+    "node": ["left-flap"],
+    "hinge": [[5.030412, -0.659014, 2.153295], [4.545672, -0.633961, 4.415688]],
+    "drive": "flaperon_L",
+    "gain": -1
+  },
+  "flaperon_R": {
+    "node": ["right-flap"],
+    "hinge": [[5.120364, -0.663415, -2.410301], [4.487169, -0.631267, -4.640671]],
+    "drive": "flaperon_R",
+    "gain": 1
+  },
+  "rudder_L": {
+    "node": ["left-rudder"],
+    "hinge": [[5.593339, 2.714441, 3.168402], [6.927281, 0.141325, 1.576406]],
+    "drive": "rudder_L",
+    "gain": 1
+  },
+  "rudder_R": {
+    "node": ["right-rudder"],
+    "hinge": [[5.576781, 2.732799, -3.178137], [6.896651, 0.176022, -1.596134]],
+    "drive": "rudder_R",
+    "gain": 1
+  },
+  "lef_L": {
+    "node": ["left-slat"],
+    "hinge": [[3.851579, -0.660113, 7.232098], [0.202837, -0.593531, 2.618377]],
+    "drive": "lef_L",
+    "gain": -1
+  },
+  "lef_R": {
+    "node": ["right-slat"],
+    "hinge": [[0.261625, -0.587528, -2.69267], [3.900505, -0.648406, -7.319542]],
+    "drive": "lef_R",
+    "gain": -1
+  },
+  "tvcFlapU_L": { "node": ["left-up-vector"], "hinge": [[6.430686, -0.468476, 0], [6.430686, -0.468476, -1]], "drive": "tvc_L", "gain": 1 },
+  "tvcFlapD_L": {
+    "node": ["left-down-vector"],
+    "hinge": [[6.432445, -1.018934, 0], [6.432445, -1.018934, -1]],
+    "drive": "tvc_L",
+    "gain": 1
+  },
+  "tvcFlapU_R": { "node": ["right-up-vector"], "hinge": [[6.430686, -0.468476, 0], [6.430686, -0.468476, -1]], "drive": "tvc_R", "gain": 1 },
+  "tvcFlapD_R": {
+    "node": ["right-down-vector"],
+    "hinge": [[6.432445, -1.018934, 0], [6.432445, -1.018934, -1]],
+    "drive": "tvc_R",
+    "gain": 1
+  },
+  "gearNoseDoor_L": {
+    "node": ["left-nosegear-door"],
+    "hinge": [[-3.63876, -1.47496, 0.204317], [-4.63876, -1.47496, 0.204317]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.1],
+    "angle_deg": -90
+  },
+  "gearNoseDoor_R": {
+    "node": ["right-nosegear-door"],
+    "hinge": [[-3.63876, -1.47496, -0.204317], [-2.63876, -1.47496, -0.204317]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.1],
+    "angle_deg": -90
+  },
+  "gearNose": {
+    "node": [
+      "nosegear-strut",
+      "nose-shock-absorb",
+      "nosegear-scissor-1",
+      "nosegear-scissor-2",
+      "nose-gear-steer",
+      "nosewheel",
+      "landing-lights"
+    ],
+    "hinge": [[-2.98934, -1.44423, 0], [-2.98934, -1.44423, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 1],
+    "angle_deg": 90
+  },
+  "gearDoorIn_L": {
+    "node": ["left-main-door-down"],
+    "hinge": [[1.75537, -1.54685, 1.24862], [0.75537, -1.54685, 1.24862]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.8],
+    "angle_deg": 80
+  },
+  "gearDoorOut_L": {
+    "node": ["left-main-door-up"],
+    "hinge": [[1.61014, -0.729189, 2.543195], [0.61014, -0.729189, 2.543195]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.8],
+    "angle_deg": -90
+  },
+  "gearMain_L": {
+    "node": ["left-gear-strut", "left-main-gear-axl", "left-main-wheel", "left-main-shock-absorb"],
+    "hinge": [[2.50624, -1.29306, 1.28718], [1.50624, -1.29306, 1.28718]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.8, 1],
+    "angle_deg": 90
+  },
+  "gearDoorIn_R": {
+    "node": ["right-main-door-down"],
+    "hinge": [[1.75537, -1.54685, -1.24862], [2.75537, -1.54685, -1.24862]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.8],
+    "angle_deg": 80
+  },
+  "gearDoorOut_R": {
+    "node": ["right-main-door-up"],
+    "hinge": [[1.61014, -0.728824, -2.543175], [2.61014, -0.728824, -2.543175]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.8],
+    "angle_deg": -90
+  },
+  "gearMain_R": {
+    "node": ["right-gear-strut", "right-main-gear-axl", "right-main-wheel", "right-main-shock-absorb"],
+    "hinge": [[2.50624, -1.29306, -1.28718], [3.50624, -1.29306, -1.28718]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.8, 1],
+    "angle_deg": 90
+  }
+}

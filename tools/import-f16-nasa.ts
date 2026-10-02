@@ -9,12 +9,12 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isa } from '../src/sim/atmosphere';
 import { FT, LBF, SLUG_FT2, LBM, TSFC_LB_LBF_H } from '../src/sim/units';
 import { Mat3 } from '../src/sim/math/mat3';
 import { Vec3 } from '../src/sim/math/vec3';
-import { AircraftS, type AircraftData, type TableData, type TermData } from '../src/sim/data/schema';
+import { AircraftS, type AircraftInput, type TableData, type TermData } from '../src/sim/data/schema';
 import { formatAircraftJson } from './json-format';
+import { DECK_ALT_M, DECK_MACH, deckTable } from './engine-deck';
 
 const RAW = resolve('data/raw/f16-nasa');
 const args = process.argv.slice(2);
@@ -257,7 +257,7 @@ const rud = { var: 'dr_deg', scale: 1 / 30, offset: 0 };
 const kM = (t: string) => ({ table: t });
 const term = (table: string, mul: TermData['mul'] = [], extra: Partial<TermData> = {}): TermData => ({ table, mul, ...extra });
 
-const build: AircraftData['aero']['build'] = {
+const build: AircraftInput['aero']['build'] = {
   CX: [term('CX_basic'), term('dCX_lef', [lef]), term('CXq', ['qhat']), term('dCXq_lef', ['qhat', lef])],
   CZ: [
     term('CZ_basic', [kM('kCL_mach')]),
@@ -322,76 +322,24 @@ const build: AircraftData['aero']['build'] = {
 };
 
 // ---------------- engine: TP-1538 / S&L thrust tables → F110-GE-129 ----------------
-// rows = Mach, cols = altitude (lbf)
-const IDLE = [
-  [1060, 670, 880, 1140, 1500, 1860],
-  [635, 425, 690, 1010, 1330, 1700],
-  [60, 25, 345, 755, 1130, 1525],
-  [-1020, -170, -300, 350, 910, 1360],
-  [-2700, -1900, -1300, -247, 600, 1100],
-  [-3600, -1400, -595, -342, -200, 700],
-];
-const MIL = [
-  [12680, 9150, 6200, 3950, 2450, 1400],
-  [12680, 9150, 6313, 4040, 2470, 1400],
-  [12610, 9312, 6610, 4290, 2600, 1560],
-  [12640, 9839, 7090, 4660, 2840, 1660],
-  [12390, 10176, 7750, 5320, 3250, 1930],
-  [11680, 9848, 8050, 6100, 3800, 2310],
-];
-const MAX = [
-  [20000, 15000, 10800, 7000, 4000, 2500],
-  [21420, 15700, 11225, 7323, 4435, 2600],
-  [22700, 16860, 12250, 8154, 5000, 2835],
-  [24240, 18910, 13760, 9285, 5700, 3215],
-  [26070, 21075, 15975, 11115, 6860, 3950],
-  [28886, 23319, 18300, 13484, 8642, 5057],
-];
 // F110-GE-129 vs F100-PW-200 uninstalled ratings (lbf): MIL 17 155 / 14 670, MAX 29 500 / 23 830
 const sMil = 17155 / 14670,
   sMax = 29500 / 23830;
-const ALT_M = [0, 3048, 6096, 9144, 12192, 15240, 18288, 21336];
-const MACH = [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.5];
-function lapse(alt: number, M: number, k: number) {
-  const a = isa(alt);
-  const m2 = 1 + 0.2 * M * M;
-  const t0 = a.theta * m2,
-    d0 = a.delta * Math.pow(m2, 3.5);
-  return t0 <= TR ? d0 : d0 * Math.max(0, 1 - (k * (t0 - TR)) / t0);
-}
-function thrustTable(src: number[][], scale: number, kind: 'idle' | 'mil' | 'max'): number[] {
-  const out: number[] = [];
-  const base = (ia: number, im: number) => src[im][ia] * scale * LBF; // ia ≤ 5, im ≤ 5
-  for (let ia = 0; ia < ALT_M.length; ia++) {
-    for (let im = 0; im < MACH.length; im++) {
-      const M = MACH[im];
-      const altIdx = Math.min(ia, 5);
-      const altM = ALT_M[altIdx];
-      let v: number;
-      if (M <= 1.0) v = base(altIdx, im);
-      else if (kind === 'idle') v = base(altIdx, 5) + ((M - 1) * (base(altIdx, 5) - base(altIdx, 4))) / 0.2;
-      else {
-        const k = kind === 'mil' ? 3.8 : 3.5;
-        v = (base(altIdx, 5) * lapse(altM, M, k)) / lapse(altM, 1.0, k);
-      }
-      if (ia > 5) v *= isa(ALT_M[ia]).delta / isa(ALT_M[5]).delta; // isothermal stratosphere: ∝ pressure
-      out.push(v);
-    }
-  }
-  return out;
-}
+const ALT_M = DECK_ALT_M;
+const MACH = DECK_MACH;
+const thrustTable = (kind: 'idle' | 'mil' | 'max', scale: number) => deckTable(kind, scale, TR);
 const engTables: Record<string, TableData> = {
-  T_idle: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable(IDLE, 1, 'idle'), 'nasa-tp1538-engine', {
+  T_idle: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('idle', 1), 'nasa-tp1538-engine', {
     estimated: false,
     units: 'N',
     notes: 'TP-1538 Table VI idle thrust (installed F100-PW-200); M>1 linear extension and >50 kft ∝ δ are estimated.',
   }),
-  T_mil: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable(MIL, sMil, 'mil'), 'nasa-tp1538-engine', {
+  T_mil: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('mil', sMil), 'nasa-tp1538-engine', {
     estimated: true,
     units: 'N',
     notes: `TP-1538 MIL table shape scaled ×${sMil.toFixed(4)} (F110-GE-129/F100-PW-200 ratings). M>1: Mattingly mixed-flow turbofan lapse (θ-break TR=${TR}); >50 kft ∝ δ.`,
   }),
-  T_max: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable(MAX, sMax, 'max'), 'nasa-tp1538-engine', {
+  T_max: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('max', sMax), 'nasa-tp1538-engine', {
     estimated: true,
     units: 'N',
     notes: `TP-1538 MAX table shape scaled ×${sMax.toFixed(4)}. M>1: Mattingly lapse (TR=${TR}); >50 kft ∝ δ.`,
@@ -431,7 +379,7 @@ const v3 = (v: Vec3): [number, number, number] => [round(v.x, 4), round(v.y, 4),
 const fg = (x: number, y: number, z: number): [number, number, number] => [round(-x, 4), round(y, 4), round(-z, 4)];
 
 // ---------------- assemble ----------------
-const aircraft: AircraftData = {
+const aircraft: AircraftInput = {
   $schema: '../schema/aircraft.schema.json',
   id: 'f16c',
   name: 'F-16C Block 50',
@@ -554,6 +502,7 @@ const aircraft: AircraftData = {
       ],
       alphaLimiterSwitchable: false,
       alphaMaxLimiterOff_deg: 25.5,
+      nzMaxGearDown: 4,
       betaMax_deg: 10,
       source: 'nasa-tp1538 App. A (AoA limiter 0.322 g/deg 15–20.4°, 1.322 g/deg above); hellenic-manual (+9 g, ≈25.5° at 1 g)',
     },
@@ -593,7 +542,10 @@ const aircraft: AircraftData = {
     ],
     retractTime_s: 5,
     dragArea_m2: 0.7,
-    source: 'fg-f16 (contact points, spring/damper, friction)',
+    maxSinkRate_ms: 4.0,
+    nwsFade_ms: [8, 40],
+    nwsHighSpeed: 0.15,
+    source: 'fg-f16 (contact points, spring/damper, friction); touchdown limit ≈13 ft/s (USAF land-based design sink rate 10 ft/s + margin, estimated); NWS fade estimated',
     estimated: true,
   },
   model: {

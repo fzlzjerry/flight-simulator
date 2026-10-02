@@ -1,6 +1,6 @@
 /**
  * Fetches the FlightGear aircraft sources used by tools/convert-fg.ts into vendor/fgaddon/<id>/
- * (vendor/ is git-ignored; the models are GPL-2.0-or-later and are converted offline).
+ * (vendor/ is git-ignored; the models are GPL — see each source’s `license` — and are converted offline).
  *
  *   npx tsx tools/fetch-fg.ts            # every source below (existing directories are skipped)
  *   npx tsx tools/fetch-fg.ts f16 su27   # only these
@@ -76,34 +76,39 @@ const SOURCES: Record<string, Source> = {
   su27: {
     kind: 'git',
     url: 'https://github.com/xcvb85/Su-27',
-    commit: '30f1cb45c87d4f2443de198d7577a3a9b6b0455a', // HEAD on 2026-10-03
+    commit: '30f1cb45c87d4f2443de198d7577a3a9b6b0455a', // HEAD on 2026-10-03 ("Merge branch 'main' into develop", 2024-10-14)
     sparse: ['/*.xml', '/*.txt', '/LICENSE*', '/COPYING*', '/README*', '/Models/', '/Systems/'],
-    license: 'GPL-2.0-or-later (check the repository)',
-    notes: 'model XML not yet inspected; needs a convert-fg.ts preset',
+    model: 'Models/Su-27-Model-Common.xml',
+    license: 'GPL-3.0 (LICENSE: full GNU GPL v3 text; README.md credits the FGUK Su-27 prototype, Yanes Bechir’s Su-27SK, MiG-29/F-15/Mirage 2000-5 developers)',
+    notes: 'convert: --id su27 --xml vendor/fgaddon/su27/Models/Su-27-Model-Common.xml --out public/models/su27.glb (Models/Su-27SK.xml only wraps it)',
   },
   f22: {
     kind: 'zip',
     url: `${IBIBLIO}/Lockheed-Martin-FA-22A-Raptor.zip`,
-    sha256: null,
+    sha256: 'e1726e414822d6d4585b3ab0eb257fc9d05a145375edf298fdbdc658fa8cc708',
     seen: '24356461 bytes, Last-Modified 2026-03-18',
-    license: 'GPL-2.0-or-later (FlightGear aircraft)',
-    notes: 'model XML not yet inspected; needs a convert-fg.ts preset',
+    model: 'Models/F-22-JSBSIM-Model-File.xml',
+    license:
+      'GPL-2.0 — no COPYING file; header of f22-jsbsim-set.xml / f22-yasim-set.xml / Models/F-22-*-Model-File.xml: "Copyright (c) 2010 Fabrizio Fracaroli … free software: you may copy, redistribute and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 2 of the License." (no "or later" clause) plus an ISC-style "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted" notice; f22-jsbsim.xml <license> "GPL (General Public License)"',
+    notes: 'convert: --id f22a --xml vendor/fgaddon/f22/Models/F-22-JSBSIM-Model-File.xml --out public/models/f22a.glb',
   },
   f35b: {
     kind: 'zip',
     url: `${IBIBLIO}/F-35B.zip`,
-    sha256: null,
+    sha256: '55457832dfbb1a4f433140aa75bf0c0c198752d5ec61a0012fdd4ffc1854794f',
     seen: '10590553 bytes, Last-Modified 2026-03-18',
-    license: 'GPL-2.0-or-later (FlightGear aircraft)',
-    notes: 'model XML not yet inspected; needs a convert-fg.ts preset',
+    model: 'Models/F-35B.xml',
+    license: 'GPL-3.0 (License.txt: full GNU GPL v3 text; -set.xml author "Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown")',
+    notes: 'convert (as the F-35A, STOVL parts static/closed): --id f35a --xml vendor/fgaddon/f35b/Models/F-35B.xml --out public/models/f35a.glb',
   },
   t50: {
     kind: 'zip',
     url: `${IBIBLIO}/T-50.zip`,
-    sha256: null,
+    sha256: '3db84f8e8b53a2f7c8c69de642e194c3e1067448a45a3cf1360e30fdf1c8197d',
     seen: '18689793 bytes, Last-Modified 2026-03-18',
-    license: 'GPL-2.0-or-later (FlightGear aircraft)',
-    notes: 'model XML not yet inspected; needs a convert-fg.ts preset',
+    model: 'Models/T-50.xml',
+    license: 'GPL-3.0 (License.txt: full GNU GPL v3 text; -set.xml author "Petar Jedvaj, Ummon Karpe, StuartC")',
+    notes: 'convert (as the Su-57): --id su57 --xml vendor/fgaddon/t50/Models/T-50.xml --out public/models/su57.glb',
   },
 };
 

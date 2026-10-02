@@ -1,0 +1,486 @@
+{
+  "id": "f22a",
+  "name": "F-22A Raptor",
+  "origin": "US",
+  "description": "Lockheed Martin F-22A (2 × F119-PW-100) with 2-D pitch thrust vectoring (±20°), supercruise, chined forebody, ailerons + flaperons + LE flaps, all-moving stabilators and twin 28°-canted fins. Aerodynamics estimated (component strip model); no speedbrake — ailerons up, flaperons down and split rudders.",
+  "sources": [
+    {
+      "id": "usaf-f22",
+      "title": "USAF F-22 Raptor fact sheet",
+      "url": "https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/"
+    },
+    {
+      "id": "pw-f119",
+      "title": "Pratt & Whitney F119",
+      "url": "https://www.rtx.com/en/prattwhitney/products/military-engines/f119"
+    },
+    {
+      "id": "wiki-f22",
+      "title": "Wikipedia: Lockheed Martin F-22 Raptor (specifications)",
+      "url": "https://en.wikipedia.org/wiki/Lockheed_Martin_F-22_Raptor"
+    },
+    {
+      "id": "codeone-2000",
+      "title": "Code One (2000): F-22 high-α testing, 60° AoA",
+      "url": "https://texashistory.unt.edu/ark:/67531/metapth1023854/m1/18/"
+    },
+    {
+      "id": "est-geom",
+      "title": "Estimated from three-view drawings (wing LE 42° / TE −17°, positions, chords, stations)"
+    },
+    {
+      "id": "est-aero",
+      "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
+    },
+    { "id": "est-fcs", "title": "Estimated FCS gains/schedules" }
+  ],
+  "geometry": {
+    "length_m": 18.92,
+    "span_m": 13.56,
+    "height_m": 5.08,
+    "wingArea_m2": 78.04,
+    "pilotEye_m": [-4.405, 0.001, -1.195],
+    "source": "usaf-f22, wiki-f22 (dimensions, S 78.04 m²); est-geom",
+    "planform": {
+      "surfaces": [
+        {
+          "id": "wing",
+          "kind": "wing",
+          "rootLE_m": [-6.47, 0, -0.3],
+          "rootChord_m": 9.845,
+          "tipChord_m": 1.665,
+          "span_m": 6.78,
+          "sweepLE_deg": 42,
+          "dihedral_deg": -2,
+          "thickness": 0.05,
+          "mirrored": true,
+          "controls": [
+            { "effector": "ail_R", "side": "R", "span": [0.62, 0.95], "chord": 0.25, "edge": "te" },
+            { "effector": "ail_L", "side": "L", "span": [0.62, 0.95], "chord": 0.25, "edge": "te" },
+            { "effector": "flaperon_R", "side": "R", "span": [0.28, 0.6], "chord": 0.25, "edge": "te" },
+            { "effector": "flaperon_L", "side": "L", "span": [0.28, 0.6], "chord": 0.25, "edge": "te" },
+            { "effector": "lef_R", "side": "R", "span": [0.28, 1], "chord": 0.15, "edge": "le" },
+            { "effector": "lef_L", "side": "L", "span": [0.28, 1], "chord": 0.15, "edge": "le" }
+          ]
+        },
+        {
+          "id": "chine",
+          "kind": "lex",
+          "rootLE_m": [-3, 1, -0.2],
+          "rootChord_m": 5,
+          "tipChord_m": 0.3,
+          "span_m": 0.6,
+          "sweepLE_deg": 82.7,
+          "dihedral_deg": 0,
+          "thickness": 0.03,
+          "mirrored": true
+        },
+        {
+          "id": "stab",
+          "kind": "htail",
+          "rootLE_m": [-14.96, 1.95, -0.26],
+          "rootChord_m": 4.06,
+          "tipChord_m": 1.14,
+          "span_m": 2.42,
+          "sweepLE_deg": 42,
+          "dihedral_deg": 0,
+          "thickness": 0.045,
+          "mirrored": true,
+          "controls": [
+            { "effector": "stab_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
+            { "effector": "stab_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+          ]
+        },
+        {
+          "id": "fin",
+          "kind": "vtail",
+          "rootLE_m": [-13.75, 1.6, -0.9],
+          "rootChord_m": 3.6,
+          "tipChord_m": 1,
+          "span_m": 2.75,
+          "sweepLE_deg": 22.9,
+          "dihedral_deg": 28,
+          "thickness": 0.05,
+          "mirrored": true,
+          "controls": [
+            { "effector": "rudder_R", "side": "R", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" },
+            { "effector": "rudder_L", "side": "L", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" }
+          ]
+        }
+      ],
+      "fuselage": {
+        "stations": [
+          { "x_m": 0, "width_m": 0.05, "height_m": 0.05, "zc_m": 0, "n": 2 },
+          { "x_m": -1.5, "width_m": 1, "height_m": 0.75, "zc_m": 0.05, "n": 3 },
+          { "x_m": -3, "width_m": 1.5, "height_m": 1.25, "zc_m": -0.05, "n": 3 },
+          { "x_m": -4.5, "width_m": 1.8, "height_m": 1.75, "zc_m": -0.3, "n": 3 },
+          { "x_m": -6, "width_m": 3, "height_m": 1.85, "zc_m": -0.2, "n": 3.5 },
+          { "x_m": -8, "width_m": 3.7, "height_m": 1.9, "zc_m": -0.1, "n": 3.5 },
+          { "x_m": -11, "width_m": 3.6, "height_m": 1.75, "zc_m": -0.05, "n": 3.5 },
+          { "x_m": -14, "width_m": 3.2, "height_m": 1.5, "zc_m": -0.05, "n": 3.5 },
+          { "x_m": -16.5, "width_m": 2.6, "height_m": 1.1, "zc_m": -0.1, "n": 3.5 },
+          { "x_m": -18.2, "width_m": 2.3, "height_m": 0.8, "zc_m": -0.1, "n": 4 }
+        ]
+      },
+      "nozzles": [
+        { "pos_m": [-16.436, -0.627, 0.011], "radius_m": 0.45, "length_m": 1.4 },
+        { "pos_m": [-16.436, 0.621, 0.011], "radius_m": 0.45, "length_m": 1.4 }
+      ],
+      "intakes": [
+        { "pos_m": [-5.6, -1.45, 0.2], "width_m": 0.9, "height_m": 1.2, "length_m": 6 },
+        { "pos_m": [-5.6, 1.45, 0.2], "width_m": 0.9, "height_m": 1.2, "length_m": 6 }
+      ],
+      "canopy": { "pos_m": [-4.3, 0, -1], "length_m": 3.5, "width_m": 0.9, "height_m": 0.6 }
+    }
+  },
+  "reference": { "staticMargin": -0.03, "mach": 0.4, "cgZ_m": 0, "source": "estimated (relaxed static stability)" },
+  "mass": {
+    "empty_kg": 19700,
+    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[-4.405, 0, -0.745]}],
+    "fuelTanks": [
+      { "id": "fwd", "capacity_kg": 2600, "dx_m": 1.8, "y_m": 0, "z_m": 0 },
+      { "id": "centre-wing", "capacity_kg": 4000, "dx_m": 0, "y_m": 0, "z_m": 0.2 },
+      { "id": "aft", "capacity_kg": 1600, "dx_m": -2, "y_m": 0, "z_m": 0.1 }
+    ],
+    "defaultFuelFraction": 0.5,
+    "gyration": { "Rx": 0.27, "Ry": 0.36, "Rz": 0.48, "IxzFrac": 0.02 },
+    "source": "usaf-f22 (empty 19 700 kg, internal fuel 8 200 kg); tank layout and gyration radii estimated"
+  },
+  "propulsion": {
+    "engines": [
+      {
+        "id": "F119-L",
+        "pos_m": [-16.436, -0.627, 0.011],
+        "axis": [1, 0, 0],
+        "deck": {
+          "mil_N": 116000,
+          "max_N": 156000,
+          "throttleRatio": 1.15,
+          "source": "pw-f119 (≈26 000 / 35 000 lbf); deck shape estimated, high throttle ratio for supercruise"
+        },
+        "spool": { "timeScale": 1 },
+        "afterburner": { "lightOffDelay_s": 0.35 },
+        "tsfc": { "dry_kgPerNs": 0.00001728, "ab_kgPerNs": 0.000051, "source": "estimated (0.61 / 1.8 lb/(lbf·h))" },
+        "nozzle": { "radius_m": 0.45, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "tvc": { "pitchEffector": "tvc_L", "yawEffector": null, "planeCant_deg": 0, "source": "pw-f119 (2-D pitch vectoring ±20°)" },
+        "rotorH_kgm2s": 330
+      },
+      {
+        "id": "F119-R",
+        "pos_m": [-16.436, 0.621, 0.011],
+        "axis": [1, 0, 0],
+        "deck": {
+          "mil_N": 116000,
+          "max_N": 156000,
+          "throttleRatio": 1.15,
+          "source": "pw-f119 (≈26 000 / 35 000 lbf); deck shape estimated, high throttle ratio for supercruise"
+        },
+        "spool": { "timeScale": 1 },
+        "afterburner": { "lightOffDelay_s": 0.35 },
+        "tsfc": { "dry_kgPerNs": 0.00001728, "ab_kgPerNs": 0.000051, "source": "estimated (0.61 / 1.8 lb/(lbf·h))" },
+        "nozzle": { "radius_m": 0.45, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "tvc": { "pitchEffector": "tvc_R", "yawEffector": null, "planeCant_deg": 0, "source": "pw-f119 (2-D pitch vectoring ±20°)" },
+        "rotorH_kgm2s": 330
+      }
+    ],
+    "throttle": { "abDetent": 1, "max": 1.1 }
+  },
+  "effectors": [
+    {
+      "id": "stab_L",
+      "kind": "stabilator",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 70,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "stab_R",
+      "kind": "stabilator",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 70,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "ail_L",
+      "kind": "aileron",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "ail_R",
+      "kind": "aileron",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "flaperon_L",
+      "kind": "flaperon",
+      "min_deg": -20,
+      "max_deg": 35,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "flaperon_R",
+      "kind": "flaperon",
+      "min_deg": -20,
+      "max_deg": 35,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "rudder_L",
+      "kind": "rudder",
+      "min_deg": -30,
+      "max_deg": 30,
+      "rate_degs": 100,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "rudder_R",
+      "kind": "rudder",
+      "min_deg": -30,
+      "max_deg": 30,
+      "rate_degs": 100,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "lef_L",
+      "kind": "lef",
+      "min_deg": -3,
+      "max_deg": 35,
+      "rate_degs": 30,
+      "tau_s": 0.13,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "lef_R",
+      "kind": "lef",
+      "min_deg": -3,
+      "max_deg": 35,
+      "rate_degs": 30,
+      "tau_s": 0.13,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "tvc_L",
+      "kind": "tvc",
+      "min_deg": -20,
+      "max_deg": 20,
+      "rate_degs": 45,
+      "tau_s": 0.1,
+      "source": "pw-f119 (±20°); rate estimated",
+      "estimated": true
+    },
+    {
+      "id": "tvc_R",
+      "kind": "tvc",
+      "min_deg": -20,
+      "max_deg": 20,
+      "rate_degs": 45,
+      "tau_s": 0.1,
+      "source": "pw-f119 (±20°); rate estimated",
+      "estimated": true
+    }
+  ],
+  "aeroEstimate": {
+    "settings": { "leSharpness": 0.4, "stallOnset_deg": 24, "stallFull_deg": 55, "vtBlanket": [28, 50, 0.4] },
+    "drag": { "Ewd": 1.6, "Mdd": 0.92, "misc": 0.1 },
+    "pitchGroups": ["stab"],
+    "gearDrag": { "dragArea_m2": 1, "pos_m": [-9, 0, 1.6] },
+    "source": "est-aero"
+  },
+  "fcs": {
+    "type": "fbw-ndi",
+    "limits": {
+      "nzMax": 9,
+      "nzMin": -3,
+      "alphaMax_deg": 60,
+      "alphaLimiterSwitchable": false,
+      "alphaMaxLimiterOff_deg": 60,
+      "nzMaxGearDown": 4,
+      "betaMax_deg": 10,
+      "source": "usaf-f22 (+9 g); codeone-2000 (controlled flight to 60° AoA with thrust vectoring); Mouse-Aim α cap 30° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real",
+      "mouseAimAlphaMax_deg": 30
+    },
+    "pitch": { "kq": 4, "wnz": 2, "kalpha": 2, "qMax_degs": 32, "vMin_ms": 60 },
+    "roll": { "kp": 3.5, "pMax_degs": 250 },
+    "rollShaping": {
+      "qbar": [0, 2000, 5000, 10000, 20000, 40000],
+      "kq": [0.3, 0.45, 0.7, 0.9, 1, 0.85],
+      "alpha_deg": [0, 10, 15, 20, 25, 30, 40, 60],
+      "ka": [1, 1, 0.9, 0.7, 0.55, 0.45, 0.35, 0.25]
+    },
+    "yaw": { "kr": 3, "kbeta": 1.5, "betaCmdMax_deg": 8, "pedalFade_deg": [30, 45] },
+    "allocation": {
+      "roll": { "ail_R": 1, "ail_L": -1, "flaperon_R": 0.6, "flaperon_L": -0.6, "stab_R": 0.3, "stab_L": -0.3 },
+      "pitch": { "stab_L": 1, "stab_R": 1, "tvc_L": 0.8, "tvc_R": 0.8 },
+      "yaw": { "rudder_L": 1, "rudder_R": 1 },
+      "speedbrake": { "ail_L": -25, "ail_R": -25, "flaperon_L": 25, "flaperon_R": 25, "rudder_L": 20, "rudder_R": -20 },
+      "flap": { "flaperon_L": 20, "flaperon_R": 20 }
+    },
+    "channelLimits": { "roll": [-25, 25], "pitch": [-25, 25], "yaw": [-30, 30] },
+    "schedules": [
+      {
+        "effectors": ["lef_L", "lef_R"],
+        "type": "linear",
+        "terms": { "alpha_deg": 1 },
+        "bias_deg": -2,
+        "min_deg": -3,
+        "max_deg": 35,
+        "groundValue_deg": 0,
+        "source": "est-fcs",
+        "estimated": true
+      }
+    ],
+    "tvcBlend": "always",
+    "source": "est-fcs"
+  },
+  "gear": {
+    "units": [
+      {
+        "id": "nose",
+        "attach_m": [-5.975, 0.002, 0.764],
+        "stroke_m": 0.3,
+        "length_m": 1.1,
+        "k_Npm": 200000,
+        "c_Nspm": 40000,
+        "tireRadius_m": 0.257,
+        "steerMax_deg": 45,
+        "brake": false,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.7
+      },
+      {
+        "id": "left",
+        "attach_m": [-11.747, -1.68, 0.757],
+        "stroke_m": 0.35,
+        "length_m": 1.1,
+        "k_Npm": 620000,
+        "c_Nspm": 115000,
+        "tireRadius_m": 0.392,
+        "steerMax_deg": 0,
+        "brake": true,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.8
+      },
+      {
+        "id": "right",
+        "attach_m": [-11.746, 1.68, 0.757],
+        "stroke_m": 0.35,
+        "length_m": 1.1,
+        "k_Npm": 620000,
+        "c_Nspm": 115000,
+        "tireRadius_m": 0.392,
+        "steerMax_deg": 0,
+        "brake": true,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.8
+      }
+    ],
+    "retractTime_s": 5,
+    "dragArea_m2": 1,
+    "maxSinkRate_ms": 3.7,
+    "nwsFade_ms": [8, 40],
+    "nwsHighSpeed": 0.15,
+    "source": "estimated (positions from three-view; struts sized for ≈30 t)",
+    "estimated": true
+  },
+  "performanceTargets": [
+    {
+      "id": "vmax_11km",
+      "metric": "vmaxLevel",
+      "level": "A",
+      "alt_m": 11000,
+      "value": 2,
+      "unit": "mach",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "usaf-f22 (\"Mach two class\")"
+    },
+    {
+      "id": "supercruise",
+      "metric": "supercruise",
+      "level": "A",
+      "alt_m": 11000,
+      "value": 1.5,
+      "unit": "mach",
+      "condition": { "fuelFraction": 0.5, "throttle": "mil" },
+      "tol": 0.15,
+      "compare": "atLeast",
+      "source": "usaf-f22 (supercruise > M 1.5 without afterburner; Wikipedia quotes M 1.76–1.82)"
+    },
+    {
+      "id": "climb_sl",
+      "metric": "climbRate",
+      "level": "R",
+      "alt_m": 0,
+      "value": 300,
+      "unit": "m/s",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "estimated (no reliable public figure) — report only"
+    },
+    {
+      "id": "sustained_turn",
+      "metric": "sustainedTurnRate",
+      "level": "R",
+      "alt_m": 5000,
+      "mach": 0.8,
+      "value": 15,
+      "unit": "deg/s",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "estimated — report only"
+    },
+    {
+      "id": "stall_alpha",
+      "metric": "stallAlpha",
+      "level": "R",
+      "alt_m": 3000,
+      "mach": 0.3,
+      "value": 35,
+      "unit": "deg",
+      "tol": 0.15,
+      "source": "estimated (est-aero) — consistency report only"
+    }
+  ],
+  "calibration": {
+    "knobs": { "cd0Scale": 0.997, "waveDrag": 1.065, "thrustScale": 0.999, "TR": 1.09, "suction": 0.89 },
+    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, supercruise); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
+  },
+  "model": {
+    "path": "models/f22a.glb",
+    "license": "GPL-2.0 (FlightGear FA-22A Raptor, © 2010 Fabrizio Fracaroli; plus an ISC-style permission notice)",
+    "source": "FlightGear Aircraft-2020 Lockheed-Martin-FA-22A-Raptor.zip (sha256 e1726e41…c708)",
+    "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-9.46, 0.001, -0.725] },
+    "nodesFile": "data/raw/f22a-model-nodes.json"
+  }
+}

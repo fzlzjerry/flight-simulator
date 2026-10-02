@@ -48,6 +48,14 @@ LEVCON, all-moving tails (**P**, ranges **E**). Aero/inertia: **E**.
 21.2/13.01/4.69 m, S ≈73 m², empty ~17 000 kg, fuel ~12 000 kg, 2×WS-10C ~142–147 kN AB, M2.0, 20 000 m,
 climb 304 m/s, +9/−3 g — all **U** (Wikipedia citing secondary sources). Canard-delta aero, inertia: **E**.
 
+## Estimated aerodynamics (all except F-16): **E**
+Component strip model on each planform (`tools/aero/`, methods: DATCOM/Helmbold lift slope, Polhamus vortex lift,
+Raymer LE suction and zero-lift drag build-up, Sears–Haack wave drag × E_WD, Allen–Perkins body crossflow, DATCOM
+downwash/sidewash), generic coefficients fitted once on the F-16 geometry against TP-1538
+(`docs/reports/aero-backtest.md`); per-aircraft calibration knobs fitted to the level-A targets (`calibration` in
+each spec). Planform layouts were aligned to the 3-D models' key points where a
+model exists (written by `tools/convert-fg.ts` to `tools/out/<id>-keypoints.json`, regenerable, not committed); the J-20 planform follows public three-views and the dimensions above.
+
 ## Inertia estimation (all except F-16): **E**
 Non-dimensional radii of gyration back-computed from the F-16 (R̄x ≈ 0.26 of span, R̄y ≈ 0.39 of length,
 R̄z ≈ 0.51 of (b+L)/2), adjusted for twin-engine layouts, plus fuel as distributed point masses.

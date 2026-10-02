@@ -1,0 +1,455 @@
+{
+  "id": "j20",
+  "name": "J-20 Mighty Dragon",
+  "origin": "China",
+  "description": "Chengdu J-20 (2 × WS-10C) canard-delta: close-coupled all-moving canards, LERX, delta wing with inboard flaperons (elevons) and outboard ailerons, LE flaps, all-moving canted fins and ventral fins. Least public data of the six — dimensions, masses and performance are secondary-source figures; aerodynamics estimated (component strip model).",
+  "sources": [
+    {
+      "id": "wiki-j20",
+      "title": "Wikipedia: Chengdu J-20 (specifications, citing secondary sources)",
+      "url": "https://en.wikipedia.org/wiki/Chengdu_J-20"
+    },
+    {
+      "id": "wiki-ws10",
+      "title": "Wikipedia: Shenyang WS-10 (WS-10C thrust, secondary sources)",
+      "url": "https://en.wikipedia.org/wiki/Shenyang_WS-10"
+    },
+    {
+      "id": "est-geom",
+      "title": "Estimated from three-view drawings (wing LE 43°, canard LE 50°, positions, chords, stations)"
+    },
+    {
+      "id": "est-aero",
+      "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
+    },
+    { "id": "est-fcs", "title": "Estimated FCS gains/schedules" }
+  ],
+  "geometry": {
+    "length_m": 20.4,
+    "span_m": 13,
+    "height_m": 4.45,
+    "wingArea_m2": 73,
+    "pilotEye_m": [-4.4, 0, -1],
+    "source": "wiki-j20 (length 20.3–21.2 m, span 12.9–13.0 m, height 4.45–4.69 m, S ≈73 m² — all secondary); est-geom",
+    "planform": {
+      "surfaces": [
+        {
+          "id": "wing",
+          "kind": "wing",
+          "rootLE_m": [-8.23, 0, 0.3],
+          "rootChord_m": 8.93,
+          "tipChord_m": 2.3,
+          "span_m": 6.5,
+          "sweepLE_deg": 43,
+          "dihedral_deg": -3,
+          "thickness": 0.045,
+          "mirrored": true,
+          "controls": [
+            { "effector": "flaperon_R", "side": "R", "span": [0.3, 0.6], "chord": 0.3, "edge": "te" },
+            { "effector": "flaperon_L", "side": "L", "span": [0.3, 0.6], "chord": 0.3, "edge": "te" },
+            { "effector": "ail_R", "side": "R", "span": [0.62, 0.95], "chord": 0.25, "edge": "te" },
+            { "effector": "ail_L", "side": "L", "span": [0.62, 0.95], "chord": 0.25, "edge": "te" },
+            { "effector": "lef_R", "side": "R", "span": [0.35, 1], "chord": 0.15, "edge": "le" },
+            { "effector": "lef_L", "side": "L", "span": [0.35, 1], "chord": 0.15, "edge": "le" }
+          ]
+        },
+        {
+          "id": "canard",
+          "kind": "canard",
+          "rootLE_m": [-5.8, 1.6, 0],
+          "rootChord_m": 2.8,
+          "tipChord_m": 0.8,
+          "span_m": 1.6,
+          "sweepLE_deg": 50,
+          "dihedral_deg": 5,
+          "thickness": 0.04,
+          "mirrored": true,
+          "controls": [
+            { "effector": "canard_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
+            { "effector": "canard_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+          ]
+        },
+        {
+          "id": "lerx",
+          "kind": "lex",
+          "rootLE_m": [-8, 1.6, 0.15],
+          "rootChord_m": 2.4,
+          "tipChord_m": 0.3,
+          "span_m": 0.5,
+          "sweepLE_deg": 76.6,
+          "dihedral_deg": 0,
+          "thickness": 0.03,
+          "mirrored": true
+        },
+        {
+          "id": "fin",
+          "kind": "vtail",
+          "rootLE_m": [-15.8, 1.6, -0.7],
+          "rootChord_m": 2.6,
+          "tipChord_m": 1,
+          "span_m": 2.2,
+          "sweepLE_deg": 48,
+          "dihedral_deg": 28,
+          "thickness": 0.05,
+          "mirrored": true,
+          "controls": [
+            { "effector": "vtail_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
+            { "effector": "vtail_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+          ]
+        },
+        {
+          "id": "ventral",
+          "kind": "ventral",
+          "rootLE_m": [-16, 1.4, 0.85],
+          "rootChord_m": 1.4,
+          "tipChord_m": 0.8,
+          "span_m": 0.9,
+          "sweepLE_deg": 45,
+          "dihedral_deg": 20,
+          "thickness": 0.05,
+          "mirrored": true
+        }
+      ],
+      "fuselage": {
+        "stations": [
+          { "x_m": 0, "width_m": 0.05, "height_m": 0.05, "zc_m": 0, "n": 2 },
+          { "x_m": -1.5, "width_m": 1, "height_m": 0.85, "zc_m": 0.05, "n": 3 },
+          { "x_m": -3, "width_m": 1.45, "height_m": 1.3, "zc_m": -0.05, "n": 3 },
+          { "x_m": -4.5, "width_m": 1.75, "height_m": 1.75, "zc_m": -0.15, "n": 3 },
+          { "x_m": -6, "width_m": 2.4, "height_m": 1.75, "zc_m": -0.05, "n": 3 },
+          { "x_m": -8, "width_m": 3.2, "height_m": 1.7, "zc_m": 0.05, "n": 3.2 },
+          { "x_m": -11, "width_m": 3.4, "height_m": 1.6, "zc_m": 0.1, "n": 3.2 },
+          { "x_m": -14, "width_m": 3, "height_m": 1.45, "zc_m": 0.1, "n": 3.2 },
+          { "x_m": -17, "width_m": 2.5, "height_m": 1.15, "zc_m": 0.05, "n": 3 },
+          { "x_m": -19.5, "width_m": 2.3, "height_m": 1, "zc_m": 0.05, "n": 3 },
+          { "x_m": -20.4, "width_m": 0.3, "height_m": 0.3, "zc_m": 0, "n": 2 }
+        ]
+      },
+      "nozzles": [
+        { "pos_m": [-19.6, -0.75, 0.05], "radius_m": 0.55, "length_m": 1.4 },
+        { "pos_m": [-19.6, 0.75, 0.05], "radius_m": 0.55, "length_m": 1.4 }
+      ],
+      "intakes": [
+        { "pos_m": [-5.6, -1.3, 0.3], "width_m": 0.8, "height_m": 1.1, "length_m": 6 },
+        { "pos_m": [-5.6, 1.3, 0.3], "width_m": 0.8, "height_m": 1.1, "length_m": 6 }
+      ],
+      "canopy": { "pos_m": [-4.3, 0, -0.95], "length_m": 3.6, "width_m": 0.9, "height_m": 0.6 }
+    }
+  },
+  "reference": {
+    "staticMargin": -0.03,
+    "mach": 0.4,
+    "cgZ_m": 0.15,
+    "source": "estimated (canard-delta, statically unstable; limited so that the canards keep nose-down authority to the α limit)"
+  },
+  "mass": {
+    "empty_kg": 17000,
+    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[-4.4, 0, -0.55]}],
+    "fuelTanks": [
+      { "id": "fwd", "capacity_kg": 3500, "dx_m": 2, "y_m": 0, "z_m": 0 },
+      { "id": "centre-wing", "capacity_kg": 6000, "dx_m": 0, "y_m": 0, "z_m": 0.2 },
+      { "id": "aft", "capacity_kg": 2500, "dx_m": -2.2, "y_m": 0, "z_m": 0.1 }
+    ],
+    "defaultFuelFraction": 0.5,
+    "gyration": { "Rx": 0.27, "Ry": 0.37, "Rz": 0.49, "IxzFrac": 0.02 },
+    "source": "wiki-j20 (empty ≈17 000 kg, internal fuel ≈12 000 kg — secondary); tank layout and gyration radii estimated"
+  },
+  "propulsion": {
+    "engines": [
+      {
+        "id": "WS-10C-L",
+        "pos_m": [-19.4, -0.75, 0.05],
+        "axis": [1, 0, 0],
+        "deck": {
+          "mil_N": 89000,
+          "max_N": 142000,
+          "throttleRatio": 1.12,
+          "source": "wiki-ws10 (≈142 kN with afterburner, secondary; dry thrust estimated); deck shape estimated"
+        },
+        "spool": { "timeScale": 1 },
+        "afterburner": { "lightOffDelay_s": 0.4 },
+        "tsfc": { "dry_kgPerNs": 0.0000198, "ab_kgPerNs": 0.0000552, "source": "estimated (0.70 / 1.95 kg/(kgf·h))" },
+        "nozzle": { "radius_m": 0.55, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "tvc": null,
+        "rotorH_kgm2s": 253
+      },
+      {
+        "id": "WS-10C-R",
+        "pos_m": [-19.4, 0.75, 0.05],
+        "axis": [1, 0, 0],
+        "deck": {
+          "mil_N": 89000,
+          "max_N": 142000,
+          "throttleRatio": 1.12,
+          "source": "wiki-ws10 (≈142 kN with afterburner, secondary; dry thrust estimated); deck shape estimated"
+        },
+        "spool": { "timeScale": 1 },
+        "afterburner": { "lightOffDelay_s": 0.4 },
+        "tsfc": { "dry_kgPerNs": 0.0000198, "ab_kgPerNs": 0.0000552, "source": "estimated (0.70 / 1.95 kg/(kgf·h))" },
+        "nozzle": { "radius_m": 0.55, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "tvc": null,
+        "rotorH_kgm2s": 253
+      }
+    ],
+    "throttle": { "abDetent": 1, "max": 1.1 }
+  },
+  "effectors": [
+    {
+      "id": "canard_L",
+      "kind": "canard",
+      "min_deg": -45,
+      "max_deg": 25,
+      "rate_degs": 90,
+      "tau_s": 0.05,
+      "source": "estimated (fast all-moving canards)",
+      "estimated": true
+    },
+    {
+      "id": "canard_R",
+      "kind": "canard",
+      "min_deg": -45,
+      "max_deg": 25,
+      "rate_degs": 90,
+      "tau_s": 0.05,
+      "source": "estimated (fast all-moving canards)",
+      "estimated": true
+    },
+    {
+      "id": "flaperon_L",
+      "kind": "flaperon",
+      "min_deg": -25,
+      "max_deg": 30,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "flaperon_R",
+      "kind": "flaperon",
+      "min_deg": -25,
+      "max_deg": 30,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "ail_L",
+      "kind": "aileron",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "ail_R",
+      "kind": "aileron",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "vtail_L",
+      "kind": "vtail",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 60,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "vtail_R",
+      "kind": "vtail",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 60,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "lef_L",
+      "kind": "lef",
+      "min_deg": 0,
+      "max_deg": 30,
+      "rate_degs": 30,
+      "tau_s": 0.13,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "lef_R",
+      "kind": "lef",
+      "min_deg": 0,
+      "max_deg": 30,
+      "rate_degs": 30,
+      "tau_s": 0.13,
+      "source": "estimated",
+      "estimated": true
+    }
+  ],
+  "aeroEstimate": {
+    "settings": { "leSharpness": 0.5, "stallOnset_deg": 24, "stallFull_deg": 55, "vtBlanket": [28, 50, 0.4], "canardEff": 0.75 },
+    "drag": { "Ewd": 1.8, "Mdd": 0.9, "misc": 0.12 },
+    "pitchGroups": ["canard", "flaperon"],
+    "gearDrag": { "dragArea_m2": 1.1, "pos_m": [-10, 0, 1.6] },
+    "source": "est-aero"
+  },
+  "fcs": {
+    "type": "fbw-ndi",
+    "limits": {
+      "nzMax": 9,
+      "nzMin": -3,
+      "alphaMax_deg": 28,
+      "alphaLimiterSwitchable": false,
+      "alphaMaxLimiterOff_deg": 28,
+      "nzMaxGearDown": 4,
+      "betaMax_deg": 10,
+      "source": "wiki-j20 (+9/−3 g, secondary); α limit 28° estimated (full nose-down canard/elevon authority still clearly negative); Mouse-Aim α cap 24° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real",
+      "mouseAimAlphaMax_deg": 24
+    },
+    "pitch": { "kq": 4, "wnz": 2, "kalpha": 2, "qMax_degs": 30, "vMin_ms": 65 },
+    "roll": { "kp": 3.5, "pMax_degs": 240 },
+    "rollShaping": {
+      "qbar": [0, 2000, 5000, 10000, 20000, 40000],
+      "kq": [0.3, 0.45, 0.7, 0.9, 1, 0.85],
+      "alpha_deg": [0, 10, 15, 20, 25, 30, 40],
+      "ka": [1, 1, 0.85, 0.65, 0.5, 0.4, 0.3]
+    },
+    "yaw": { "kr": 3, "kbeta": 1.5, "betaCmdMax_deg": 8, "pedalFade_deg": [25, 35] },
+    "allocation": {
+      "roll": { "ail_R": 1, "ail_L": -1, "flaperon_R": 0.8, "flaperon_L": -0.8 },
+      "pitch": { "canard_L": -1.7, "canard_R": -1.7, "flaperon_L": 0.8, "flaperon_R": 0.8 },
+      "yaw": { "vtail_L": 1, "vtail_R": 1 },
+      "speedbrake": { "vtail_L": 20, "vtail_R": -20, "ail_L": -15, "ail_R": -15 },
+      "flap": { "flaperon_L": 12, "flaperon_R": 12 }
+    },
+    "channelLimits": { "roll": [-25, 25], "pitch": [-25, 25], "yaw": [-25, 25] },
+    "schedules": [
+      {
+        "effectors": ["lef_L", "lef_R"],
+        "type": "linear",
+        "terms": { "alpha_deg": 1 },
+        "bias_deg": -2,
+        "min_deg": 0,
+        "max_deg": 30,
+        "groundValue_deg": 0,
+        "source": "est-fcs",
+        "estimated": true
+      }
+    ],
+    "tvcBlend": "none",
+    "source": "est-fcs"
+  },
+  "gear": {
+    "units": [
+      {
+        "id": "nose",
+        "attach_m": [-6.2, 0, 0.9],
+        "stroke_m": 0.35,
+        "length_m": 1.3,
+        "k_Npm": 220000,
+        "c_Nspm": 45000,
+        "tireRadius_m": 0.34,
+        "steerMax_deg": 45,
+        "brake": false,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.7
+      },
+      {
+        "id": "left",
+        "attach_m": [-13.4, -1.75, 1],
+        "stroke_m": 0.4,
+        "length_m": 1.2,
+        "k_Npm": 620000,
+        "c_Nspm": 115000,
+        "tireRadius_m": 0.5,
+        "steerMax_deg": 0,
+        "brake": true,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.8
+      },
+      {
+        "id": "right",
+        "attach_m": [-13.4, 1.75, 1],
+        "stroke_m": 0.4,
+        "length_m": 1.2,
+        "k_Npm": 620000,
+        "c_Nspm": 115000,
+        "tireRadius_m": 0.5,
+        "steerMax_deg": 0,
+        "brake": true,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.8
+      }
+    ],
+    "retractTime_s": 6,
+    "dragArea_m2": 1.1,
+    "maxSinkRate_ms": 4,
+    "nwsFade_ms": [8, 40],
+    "nwsHighSpeed": 0.15,
+    "source": "estimated (positions from three-view; struts sized for ≈30 t)",
+    "estimated": true
+  },
+  "performanceTargets": [
+    {
+      "id": "vmax_11km",
+      "metric": "vmaxLevel",
+      "level": "A",
+      "alt_m": 11000,
+      "value": 2,
+      "unit": "mach",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "wiki-j20 (Mach 2.0, secondary source)"
+    },
+    {
+      "id": "climb_sl",
+      "metric": "climbRate",
+      "level": "A",
+      "alt_m": 0,
+      "value": 304,
+      "unit": "m/s",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "wiki-j20 (304 m/s, secondary source; standard assumption 50 % fuel, clean, full AB)"
+    },
+    {
+      "id": "sustained_turn",
+      "metric": "sustainedTurnRate",
+      "level": "R",
+      "alt_m": 5000,
+      "mach": 0.8,
+      "value": 14,
+      "unit": "deg/s",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "estimated — report only"
+    },
+    {
+      "id": "stall_alpha",
+      "metric": "stallAlpha",
+      "level": "R",
+      "alt_m": 3000,
+      "mach": 0.3,
+      "value": 35,
+      "unit": "deg",
+      "tol": 0.15,
+      "source": "estimated (est-aero) — consistency report only"
+    }
+  ],
+  "calibration": {
+    "knobs": { "cd0Scale": 1.074, "waveDrag": 1.36, "thrustScale": 0.908, "TR": 1.093, "suction": 0.742 },
+    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, climb_sl); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
+  }
+}

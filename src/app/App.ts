@@ -5,13 +5,14 @@
 import * as THREE from 'three';
 import { Aircraft } from '../sim/Aircraft';
 import { Simulation } from '../sim/Simulation';
-import { trimLevel } from '../sim/trim';
+import { trimGround, trimLevel } from '../sim/trim';
 import { neutralCommand, type PilotCommand } from '../sim/control';
 import { defaultWorld, type World } from '../sim/World';
 import type { AircraftData } from '../sim/data/schema';
 import { newBodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, KMH, clamp } from '../sim/units';
+import { RUNWAY } from '../world/runway';
 import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS } from '../input/bindings';
@@ -61,6 +62,8 @@ export class App {
   private keyPitch = 0;
   private joy = { x: 0, y: 0 };
   private limiterOn = true;
+  /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
+  private parkingBrake = false;
   private gMax = 1;
   private fps = 60;
   private frameTimes: number[] = [];
@@ -142,15 +145,26 @@ export class App {
   private spawn(c: SpawnChoice): void {
     const ac = this.ac!,
       sim = this.sim!;
-    const V = c.speedKmh * KMH;
-    const hdg = c.heading * DEG;
-    // air start 12 km before the airfield, on the runway axis
-    const n = -12000 * Math.cos(hdg),
-      e = -12000 * Math.sin(hdg);
-    const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
-    const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
-    ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
-    this.cmd = { ...neutralCommand(), throttle: tr.lever };
+    let hdg = c.heading * DEG;
+    if (c.start === 'runway') {
+      // lined up on the runway centre line, 150 m past the threshold, at rest on the gear, idle, parking brake
+      hdg = RUNWAY.heading;
+      const n = 150 * Math.cos(hdg),
+        e = 150 * Math.sin(hdg);
+      trimGround(ac, { north: n, east: e, heading: hdg, fuelFraction: ac.data.mass.defaultFuelFraction, power: 0 });
+      this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
+      this.parkingBrake = true;
+    } else {
+      const V = c.speedKmh * KMH;
+      // air start 12 km before the airfield, on the runway axis
+      const n = -12000 * Math.cos(hdg),
+        e = -12000 * Math.sin(hdg);
+      const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
+      const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
+      ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
+      this.cmd = { ...neutralCommand(), throttle: tr.lever };
+      this.parkingBrake = false;
+    }
     this.limiterOn = true;
     this.cmd.alphaLimiter = true;
     this.joy = { x: 0, y: 0 };
@@ -184,6 +198,8 @@ export class App {
     if (this.input.isHeld('yawLeft') || this.input.isHeld('yawRight')) c.yaw = this.keyYaw;
     if (this.input.isHeld('pitchUp') || this.input.isHeld('pitchDown')) c.pitch = this.keyPitch;
     c.alphaLimiter = this.limiterOn;
+    const brake = this.parkingBrake || this.input.isHeld('brakes') ? 1 : 0;
+    c.brakeL = c.brakeR = brake;
     return c;
   };
 
@@ -223,6 +239,8 @@ export class App {
     const rate = CONTROLS.throttle.ratePerSecond;
     if (inp.isHeld('throttleUp')) this.cmd.throttle = Math.min(th.max, this.cmd.throttle + rate * dt);
     if (inp.isHeld('throttleDown')) this.cmd.throttle = Math.max(0, this.cmd.throttle - rate * dt);
+    // the parking brake releases when the throttle is advanced past ~70 % or the brake key is pressed
+    if (this.parkingBrake && (this.cmd.throttle > 0.7 * th.abDetent || inp.isHeld('brakes'))) this.parkingBrake = false;
     // keyboard axes with ramp
     const ramp = dt / Math.max(CONTROLS.keyboard.rampTime, 1e-3);
     const axis = (cur: number, neg: boolean, pos: boolean) => {
@@ -301,6 +319,7 @@ export class App {
       const alpha = sim.advance(dtReal, this.commandFn);
       this.stats.physicsMs = sim.lastPhysicsMs;
       const s = sim.interpolated(alpha, this.interp);
+      rig.cg.copy(ac.massModel.cg);
       rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
       this.origin.set(rig.pos.x, rig.pos.y, rig.pos.z);
       rig.applyTo(this.camera);
@@ -345,6 +364,7 @@ export class App {
         fps: this.fps,
         paused: sim.paused,
         limiterOn: this.limiterOn,
+        parkingBrake: this.parkingBrake,
         stickX: this.joy.x,
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',

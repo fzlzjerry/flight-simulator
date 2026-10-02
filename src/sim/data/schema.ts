@@ -226,6 +226,12 @@ export const FcsS = z.object({
     alphaGReduction: z.array(z.object({ alpha_deg: Num, slope_g_per_deg: Num })).optional(),
     alphaLimiterSwitchable: z.boolean(),
     alphaMaxLimiterOff_deg: Num,
+    /** pitch-rate limit (deg/s) with the α limiter switched off (post-stall manoeuvres); default pitch.qMax_degs */
+    qMaxLimiterOff_degs: Num.optional(),
+    /** positive load-factor limit with the gear down (stick gradient and G limiter blend with gear position) */
+    nzMaxGearDown: Num.optional(),
+    /** α the Mouse-Aim instructor plans to (default: the FCS limit); post-stall flight is left to Full Real */
+    mouseAimAlphaMax_deg: Num.optional(),
     betaMax_deg: Num,
     source: Src.optional(),
   }),
@@ -291,6 +297,11 @@ export const GearUnitS = z.object({
 export const GearS = z.object({
   units: z.array(GearUnitS),
   retractTime_s: Num,
+  /** touchdown sink rate (m/s) above which the landing counts as a crash (gear structural limit) */
+  maxSinkRate_ms: Num.default(4),
+  /** nose-wheel steering authority: full below fade[0] m/s ground speed, `nwsHighSpeed` above fade[1] */
+  nwsFade_ms: z.tuple([Num, Num]).default([8, 40]),
+  nwsHighSpeed: Num.default(0.15),
   dragArea_m2: Num.describe('ΔCD·S when fully extended'),
   source: Src.optional(),
   estimated: z.boolean().optional(),
@@ -399,6 +410,8 @@ export const PerfTargetS = z.object({
     })
     .optional(),
   tol: Num.default(0.15),
+  /** 'value': |model/target − 1| ≤ tol; 'atLeast': model ≥ (1 − tol)·target (published figure is a minimum) */
+  compare: z.enum(['value', 'atLeast']).default('value'),
   source: Src,
   notes: z.string().optional(),
 });
@@ -431,3 +444,5 @@ export const AircraftS = z.object({
     .optional(),
 });
 export type AircraftData = z.infer<typeof AircraftS>;
+/** what a data file may contain before defaults are applied (tools that write data files use this) */
+export type AircraftInput = z.input<typeof AircraftS>;

@@ -17,7 +17,7 @@ for (const id of allAircraftIds()) {
         const msg = `${id}/${t.id}: model ${r.model.toFixed(3)} vs target ${t.value} ${t.unit} (${(r.error * 100).toFixed(1)} %) — ${r.detail}`;
         console.log(msg);
         expect(Number.isFinite(r.model), msg).toBe(true);
-        if (t.level === 'A') expect(Math.abs(r.error), msg).toBeLessThanOrEqual(t.tol ?? 0.15);
+        if (t.level === 'A') expect(r.pass, msg).toBe(true);
       });
     }
   });

@@ -129,26 +129,34 @@ export class Instructor {
     const vertical = Math.max(Math.abs(o.gamma), Math.abs(aimPitch)) > 70 * DEG;
     // regime weight is a filtered state (enters the fine regime faster than it leaves it), so fast
     // α/attitude transients near the transition cannot flip the roll command back and forth
-    const wTarget = vertical ? 1 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
+    // on the ground: flight-path director only (no lift-plane rolling)
+    const wTarget = o.onGround ? 0 : vertical ? 1 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
     const tauW = wTarget < this.w ? g.blendTauIn : g.blendTauOut;
     this.w += (wTarget - this.w) * (1 - Math.exp(-dt / tauW));
     const w = this.w;
 
     const V = Math.max(o.V, 40);
     const pMax = Math.max(fcs.pMax(o), 10 * DEG);
-    const rollAcc = pMax / 0.35; // achievable roll acceleration ≈ p_max / roll-mode time constant
+    // achievable roll acceleration: the roll-mode limit p_max/0.35 or the controls' authority, whichever is lower
+    const rollAcc = Math.min(pMax / 0.35, 0.7 * fcs.rollAccel);
+    // roll lead ≈ the FCS roll-mode time constant (1/kp) — slower-rolling airframes need more anticipation
+    const leadRoll = Math.max(g.leadRoll, 0.9 / fcs.gains.kp);
     const sqrtLaw = (e: number, k: number, acc: number) => Math.sign(e) * Math.min(k * Math.abs(e), Math.sqrt(2 * acc * Math.abs(e)));
     const nzMax = L.nzMax - g.nzMargin;
     const nzMin = Math.max(L.nzMin + g.nzMargin, -2);
+    // the α the instructor plans to: the FCS's ACTIVE limit (data, g-dependent, authority ceilings) capped by the
+    // aircraft's Mouse-Aim α (post-stall manoeuvring is left to Full Real)
+    const maCap = L.mouseAimAlphaMax_deg !== undefined ? L.mouseAimAlphaMax_deg * DEG : Infinity;
+    const aActive = Math.min(limiterOn ? fcs.status.alphaLimit : fcs.alphaLimit(o.mach, true), maCap);
     // load factor actually available now (lift-limited at low q̄, G-limited at high q̄)
-    const aLimNow = fcs.alphaLimit(o.mach, limiterOn) - g.alphaMargin;
+    const aLimNow = aActive - g.alphaMargin;
     const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
     const qAcc = Math.max((G0 * (nzAvail - 1)) / V / 0.6, 0.05);
     const n0 = fcs.neutralNz(o);
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
     const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector
-    const eRollLarge = phiLift - g.leadRoll * pStab;
+    const eRollLarge = phiLift - leadRoll * pStab;
     const pullLift = Math.max(thetaE * Math.cos(phiLift), 0);
     const qPath = o.q * Math.cos(o.alpha) ; // body pitch rate ≈ path rotation in the lift plane
     const qDesL = sqrtLaw(pullLift - g.leadPitch * qPath, g.kPitch, qAcc);
@@ -172,7 +180,7 @@ export class Instructor {
     const elevDes = sqrtLaw(eElevP - g.leadPitch * pathElevRate, g.kPitch, qAcc);
     const cb = Math.max(Math.cos(bankDes), 0.5);
     const nzSmall = (o.gRatio * Math.cos(o.gamma) + (elevDes * V) / G0) / cb;
-    const eRollSmall = wrapPi(bankDes - o.roll) - g.leadRoll * pStab;
+    const eRollSmall = wrapPi(bankDes - o.roll) - leadRoll * pStab;
 
     // ---- blend ----
     let eRoll: number;
@@ -184,14 +192,19 @@ export class Instructor {
       if (Math.abs(a - b) > Math.PI) b += a > b ? 2 * Math.PI : -2 * Math.PI;
       eRoll = wrapPi(w * a + (1 - w) * b);
     }
-    const pDes = clamp(sqrtLaw(eRoll, g.kRoll, rollAcc), -pMax, pMax);
+    // roll demand fades as α approaches the planning limit (lateral authority and stability shrink at high α)
+    const pFade = 1 - 0.6 * smoothstep(0.5, 0.95, o.alpha / Math.max(aActive, 5 * DEG));
+    const pDes = clamp(sqrtLaw(eRoll, g.kRoll, rollAcc * pFade), -pMax * pFade, pMax * pFade);
     let nzDes = w * nzLarge + (1 - w) * nzSmall;
     const qDes = ((nzDes - n0) * G0) / V;
     // α protection: predict α from the current lift slope
-    const aLim = Math.min(fcs.alphaLimit(o.mach, limiterOn), limiterOn ? fcs.alphaLimitForNz(Math.max(nzDes, 1)) * DEG : Infinity) - g.alphaMargin;
+    const aLim = Math.min(aActive, limiterOn ? fcs.alphaLimitForNz(Math.max(nzDes, 1)) * DEG : Infinity) - g.alphaMargin;
     const nzPerA = Math.max(ac.nzPerAlpha(), 0.5);
     const nzAtLimit = o.nz + (aLim - o.alpha) * nzPerA;
-    if (nzDes > nzAtLimit) nzDes = Math.max(nzAtLimit, Math.min(n0, nzDes));
+    // at the FCS limit the FCS itself protects α, so never ask for less than flight-path hold; when the (lower)
+    // Mouse-Aim cap binds, the cap is strict — at low speed even the neutral (bank-compensated) Nz needs too much α
+    const capBinds = maCap < (limiterOn ? fcs.status.alphaLimit : Infinity) - 0.5 * DEG;
+    if (nzDes > nzAtLimit) nzDes = capBinds ? nzAtLimit : Math.max(nzAtLimit, Math.min(n0, nzDes));
     // tracking never pushes below ~0 g unless the target is genuinely below the nose (beyond the blend band)
     const allowPush = ePitchBody < -g.blend1;
     nzDes = clamp(nzDes, allowPush ? nzMin : 0, nzMax);
@@ -205,6 +218,11 @@ export class Instructor {
       roll: fcs.stickForRollRate(pDes, o),
       yaw: fcs.pedalForBeta(betaDes, o),
     };
+    if (o.onGround) {
+      // weight on wheels: wings level, nose-wheel steering (pedal) toward the aim heading
+      target.roll = 0;
+      target.yaw = clamp(3 * wrapPi(aimHdg - o.heading), -1, 1);
+    }
     const k = 1 - Math.exp(-dt / g.outTau);
     this.out.pitch += (target.pitch - this.out.pitch) * k;
     this.out.roll += (target.roll - this.out.roll) * k;

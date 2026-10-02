@@ -36,6 +36,9 @@ export class CameraRig {
   private readonly vu = new THREE.Vector3();
   private readonly vr = new THREE.Vector3();
 
+  /** current CG in body (datum) coordinates — the state position is the CG, data points are datum-relative */
+  readonly cg = new Vec3();
+
   constructor(
     private readonly length: number,
     private readonly pilotEye: Vec3,
@@ -77,7 +80,7 @@ export class CameraRig {
         break;
       }
       case 'cockpit': {
-        const eye = s.quat.rotate(this.pilotEye, new Vec3());
+        const eye = s.quat.rotate(Vec3.sub(this.pilotEye, this.cg), new Vec3());
         this.pos.copy(s.pos).add(eye);
         const f = aim.freeLook ? this.orbitBody(s.quat, aim.lookYaw, aim.lookPitch) : bodyFwd;
         this.fwd.copy(f);

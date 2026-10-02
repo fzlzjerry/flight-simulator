@@ -90,6 +90,8 @@ export function evaluateTarget(ac: Aircraft, t: Target): TargetResult {
     }
   }
   const error = (model - t.value) / t.value;
+  const tol = t.tol ?? 0.15;
+  const pass = Number.isFinite(model) && (t.compare === 'atLeast' ? error >= -tol : Math.abs(error) <= tol);
   return {
     id: t.id,
     metric: t.metric,
@@ -98,7 +100,7 @@ export function evaluateTarget(ac: Aircraft, t: Target): TargetResult {
     model,
     unit: t.unit,
     error,
-    pass: Number.isFinite(model) && Math.abs(error) <= (t.tol ?? 0.15),
+    pass,
     detail,
   };
 }
