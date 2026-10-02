@@ -1,0 +1,229 @@
+/**
+ * Mouse-Aim instructor (War Thunder style). Converts a world-space aim direction into stick/pedal
+ * commands for the aircraft's own FCS. It never touches the aircraft state.
+ *
+ *  1. target into body axes: angle off the nose θe, lift-plane roll error φ_lp = atan2(y, −z)
+ *  2. large errors: roll the target into the lift plane, pull proportionally to the part already in it
+ *     small errors (θe ≲ 3–10°, smoothly blended): stop chasing the lift plane (no roll hunting), hold
+ *     wings level and correct with pitch (push allowed) + pedal
+ *  3. square-root approach laws (sized by the achievable roll/pitch acceleration) → no overshoot
+ *  4. predicted α and Nz kept inside the aircraft's limits (FCS limiters are the backstop)
+ *  5. outputs mapped through the FCS's inverse stick maps, then rate-limited/low-passed
+ * Bandwidth: ~1 rad/s, well below the FCS outer (~2–3 rad/s) and inner (4–8 rad/s) loops.
+ */
+import { Vec3 } from '../sim/math/vec3';
+import { Quat } from '../sim/math/quat';
+import type { Aircraft } from '../sim/Aircraft';
+import { DEG, G0, clamp, smoothstep, wrapPi } from '../sim/units';
+
+export interface InstructorOutput {
+  pitch: number;
+  roll: number;
+  yaw: number;
+}
+
+export interface InstructorDebug {
+  eElev: number;
+  eHdg: number;
+  bankDes: number;
+  nzSmall: number;
+  nzLarge: number;
+  thetaErr: number;
+  rollErr: number;
+  phiLift: number;
+  weight: number;
+  pDes: number;
+  qDes: number;
+  nzDes: number;
+  betaDes: number;
+}
+
+export class Instructor {
+  /** gains (live-tunable) */
+  readonly gains = {
+    kRoll: 2.2, // rad/s per rad of roll error
+    kPitch: 0.9, // rad/s per rad of pitch/elevation error
+    kHdg: 0.6, // rad/s of heading rate per rad of heading error (small regime)
+    kYaw: 0.9, // rad of β per rad of lateral error
+    leadRoll: 0.22, // s, roll-rate lead (compensates the FCS roll mode lag)
+    leadPitch: 0.45, // s, path-rate lead (compensates the Nz response lag)
+    offsetTau: 1.2, // s, low-pass of the nose-to-flight-path offset (small regime)
+    blendTauIn: 0.35, // s, regime weight filter toward the fine (small-error) regime
+    blendTauOut: 0.9, // s, … back toward the lift-plane regime
+    blend0: 4 * DEG, // below: small-error regime
+    blend1: 15 * DEG, // above: lift-plane regime
+    alphaMargin: 1.5 * DEG,
+    nzMargin: 0.15,
+    betaMax: 4 * DEG,
+    outTau: 0.1, // s, output low-pass
+  };
+  readonly debug: InstructorDebug = { eElev: 0, eHdg: 0, bankDes: 0, nzSmall: 1, nzLarge: 1, thetaErr: 0, rollErr: 0, phiLift: 0, weight: 0, pDes: 0, qDes: 0, nzDes: 1, betaDes: 0 };
+  private out: InstructorOutput = { pitch: 0, roll: 0, yaw: 0 };
+  private liftSign = 1;
+  private alphaF = 0;
+  private w = 1;
+  private alpha1g = 0;
+  private betaF = 0;
+  private initialized = false;
+  private readonly q = new Quat();
+  private readonly db = new Vec3();
+  private readonly nx = new Vec3();
+  private readonly st = { pos: new Vec3(), vel: new Vec3(), quat: new Quat(), omega: new Vec3() };
+
+  reset(): void {
+    this.out = { pitch: 0, roll: 0, yaw: 0 };
+    this.initialized = false;
+  }
+
+  update(aimNED: Vec3, ac: Aircraft, dt: number, limiterOn = true): InstructorOutput {
+    const g = this.gains;
+    const o = ac.obs;
+    const fcs = ac.fcs;
+    const L = fcs.data.limits;
+    ac.readState(this.st);
+    if (!this.initialized) {
+      this.alphaF = o.alpha;
+      this.betaF = o.beta;
+      this.alpha1g = o.alpha;
+      this.w = 1;
+      this.initialized = true;
+    }
+    this.q.copy(this.st.quat);
+    const d = this.q.rotateInverse(aimNED, this.db).normalize();
+
+    // 1-g angle of attack estimate (linearized lift), filtered
+    const nzPerA0 = Math.max(ac.nzPerAlpha(), 0.5);
+    const a1g = o.alpha - (o.nz - o.gRatio * Math.cos(o.gamma)) / nzPerA0;
+    this.alpha1g += (clamp(a1g, -5 * DEG, 25 * DEG) - this.alpha1g) * (1 - Math.exp(-dt / g.offsetTau));
+    // virtual pointer = velocity vector offset by the LOW-PASSED α/β → equals the nose in steady state but
+    // does not jump when α changes quickly (prevents a fast nose↔α loop)
+    const kOffA = 1 - Math.exp(-dt / g.offsetTau);
+    this.alphaF += (o.alpha - this.alphaF) * kOffA;
+    this.betaF += (o.beta - this.betaF) * kOffA;
+    const da = o.alpha - this.alphaF,
+      dbb = o.beta - this.betaF;
+    const px = Math.cos(da) * Math.cos(dbb),
+      py = Math.sin(dbb),
+      pz = Math.sin(da) * Math.cos(dbb);
+    // "up" (lift side) axis perpendicular to the pointer in the body x-z plane
+    const ux = -Math.sin(da),
+      uz = -Math.cos(da);
+    const thetaE = Math.acos(clamp(d.x * px + d.y * py + d.z * pz, -1, 1));
+    // target elevation above the pointer in its lift plane (negative = below)
+    const ePitchBody = Math.atan2(d.x * ux + d.z * uz, d.x * px + d.y * py + d.z * pz);
+    // lift-plane roll error (target relative to the pointer), with hysteresis near ±180° (target "below")
+    let phiLift = Math.atan2(d.y, d.x * ux + d.z * uz);
+    if (Math.abs(phiLift) > 170 * DEG && Math.sign(phiLift) !== this.liftSign) phiLift = this.liftSign * Math.abs(phiLift);
+    else this.liftSign = phiLift >= 0 ? 1 : -1;
+
+    // Small-error regime works on the FLIGHT PATH: the velocity vector is steered toward the aim rotated
+    // down by the (filtered) 1-g angle of attack, so the nose ends on the aim when wings are level.
+    // The velocity vector does not move when the FCS rolls about it (the nose does, by up to α·Δφ),
+    // which removes the roll↔heading feedback that otherwise limit-cycles at low dynamic pressure.
+    const aimPitch = Math.asin(clamp(-aimNED.z, -1, 1));
+    const aimHdg = Math.atan2(aimNED.y, aimNED.x);
+    const eElev = wrapPi(aimPitch - this.alpha1g - o.gamma);
+    const eHdg = wrapPi(aimHdg - o.track) * Math.cos(aimPitch);
+    const pathErr = Math.hypot(eElev, eHdg);
+    // near-vertical geometry makes headings meaningless → stay in the lift-plane regime
+    const vertical = Math.max(Math.abs(o.gamma), Math.abs(aimPitch)) > 70 * DEG;
+    // regime weight is a filtered state (enters the fine regime faster than it leaves it), so fast
+    // α/attitude transients near the transition cannot flip the roll command back and forth
+    const wTarget = vertical ? 1 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
+    const tauW = wTarget < this.w ? g.blendTauIn : g.blendTauOut;
+    this.w += (wTarget - this.w) * (1 - Math.exp(-dt / tauW));
+    const w = this.w;
+
+    const V = Math.max(o.V, 40);
+    const pMax = Math.max(fcs.pMax(o), 10 * DEG);
+    const rollAcc = pMax / 0.35; // achievable roll acceleration ≈ p_max / roll-mode time constant
+    const sqrtLaw = (e: number, k: number, acc: number) => Math.sign(e) * Math.min(k * Math.abs(e), Math.sqrt(2 * acc * Math.abs(e)));
+    const nzMax = L.nzMax - g.nzMargin;
+    const nzMin = Math.max(L.nzMin + g.nzMargin, -2);
+    // load factor actually available now (lift-limited at low q̄, G-limited at high q̄)
+    const aLimNow = fcs.alphaLimit(o.mach, limiterOn) - g.alphaMargin;
+    const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
+    const qAcc = Math.max((G0 * (nzAvail - 1)) / V / 0.6, 0.05);
+    const n0 = fcs.neutralNz(o);
+
+    // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
+    const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector
+    const eRollLarge = phiLift - g.leadRoll * pStab;
+    const pullLift = Math.max(thetaE * Math.cos(phiLift), 0);
+    const qPath = o.q * Math.cos(o.alpha) ; // body pitch rate ≈ path rotation in the lift plane
+    const qDesL = sqrtLaw(pullLift - g.leadPitch * qPath, g.kPitch, qAcc);
+    const nzLarge = n0 + (Math.max(qDesL, 0) * V) / G0;
+
+    // ---- small-error regime: coordinated flight director on the FLIGHT PATH (heading/elevation of the
+    // velocity vector, plus the slowly-filtered nose-to-path offset so the nose ends on the aim). Using the
+    // path instead of the nose avoids a fast nose↔α feedback loop against the FCS's Nz dynamics.
+    const cphi = Math.cos(o.roll),
+      sphi = Math.sin(o.roll);
+    const cg = Math.max(Math.cos(o.gamma), 0.2);
+    const pathElevRate = (G0 / V) * (o.nz * cphi - o.gRatio * Math.cos(o.gamma));
+    const pathHdgRate = ((G0 / V) * o.nz * sphi) / cg;
+    const eElevP = eElev;
+    const eHdgP = eHdg;
+    const hdgDes = sqrtLaw(eHdgP - g.leadPitch * pathHdgRate * Math.cos(aimPitch), g.kHdg, qAcc);
+    // never ask for more bank than the available load factor can hold level (n = 1/cos φ)
+    const bankAvail = Math.acos(clamp(1 / (0.85 * nzAvail), 0, 1));
+    const bankCap = Math.min(60 * DEG, bankAvail, 6 * DEG + 5 * Math.abs(eHdgP));
+    const bankDes = clamp(Math.atan((V * hdgDes) / G0), -bankCap, bankCap);
+    const elevDes = sqrtLaw(eElevP - g.leadPitch * pathElevRate, g.kPitch, qAcc);
+    const cb = Math.max(Math.cos(bankDes), 0.5);
+    const nzSmall = (o.gRatio * Math.cos(o.gamma) + (elevDes * V) / G0) / cb;
+    const eRollSmall = wrapPi(bankDes - o.roll) - g.leadRoll * pStab;
+
+    // ---- blend ----
+    let eRoll: number;
+    if (w >= 1) eRoll = eRollLarge;
+    else if (w <= 0) eRoll = eRollSmall;
+    else {
+      const a = eRollLarge;
+      let b = eRollSmall;
+      if (Math.abs(a - b) > Math.PI) b += a > b ? 2 * Math.PI : -2 * Math.PI;
+      eRoll = wrapPi(w * a + (1 - w) * b);
+    }
+    const pDes = clamp(sqrtLaw(eRoll, g.kRoll, rollAcc), -pMax, pMax);
+    let nzDes = w * nzLarge + (1 - w) * nzSmall;
+    const qDes = ((nzDes - n0) * G0) / V;
+    // α protection: predict α from the current lift slope
+    const aLim = Math.min(fcs.alphaLimit(o.mach, limiterOn), limiterOn ? fcs.alphaLimitForNz(Math.max(nzDes, 1)) * DEG : Infinity) - g.alphaMargin;
+    const nzPerA = Math.max(ac.nzPerAlpha(), 0.5);
+    const nzAtLimit = o.nz + (aLim - o.alpha) * nzPerA;
+    if (nzDes > nzAtLimit) nzDes = Math.max(nzAtLimit, Math.min(n0, nzDes));
+    // tracking never pushes below ~0 g unless the target is genuinely below the nose (beyond the blend band)
+    const allowPush = ePitchBody < -g.blend1;
+    nzDes = clamp(nzDes, allowPush ? nzMin : 0, nzMax);
+
+    // ---- yaw: small residual lateral errors only ----
+    const betaDes = clamp(-g.kYaw * eHdg * (1 - w) * (1 - smoothstep(1 * DEG, 3 * DEG, Math.abs(eHdg))), -g.betaMax, g.betaMax);
+
+    // ---- map through the FCS inverse stick functions, smooth ----
+    const target: InstructorOutput = {
+      pitch: fcs.stickForNz(nzDes, o),
+      roll: fcs.stickForRollRate(pDes, o),
+      yaw: fcs.pedalForBeta(betaDes, o),
+    };
+    const k = 1 - Math.exp(-dt / g.outTau);
+    this.out.pitch += (target.pitch - this.out.pitch) * k;
+    this.out.roll += (target.roll - this.out.roll) * k;
+    this.out.yaw += (target.yaw - this.out.yaw) * k;
+
+    const dbg = this.debug;
+    dbg.eElev = eElevP;
+    dbg.eHdg = eHdgP;
+    dbg.bankDes = bankDes;
+    dbg.nzSmall = nzSmall;
+    dbg.nzLarge = nzLarge;
+    dbg.thetaErr = thetaE;
+    dbg.rollErr = eRoll;
+    dbg.phiLift = phiLift;
+    dbg.weight = w;
+    dbg.pDes = pDes;
+    dbg.qDes = qDes;
+    dbg.nzDes = nzDes;
+    dbg.betaDes = betaDes;
+    return this.out;
+  }
+}

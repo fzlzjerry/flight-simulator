@@ -1,0 +1,68 @@
+/**
+ * Mouse-Aim state: a world-space aim direction driven by mouse deltas (FPS-style yaw/pitch with
+ * unbounded pitch, so the aim can go over the top for loops), plus a free-look offset (C held) that
+ * moves only the camera and leaves the aim frozen.
+ */
+import { Vec3 } from '../sim/math/vec3';
+
+export class AimState {
+  /** heading of the aim (rad, from north toward east) */
+  yaw = 0;
+  /** elevation of the aim (rad, + up); unbounded (|pitch| > π/2 = over the top) */
+  pitch = 0;
+  /** free-look offsets (rad) relative to the aim, camera only */
+  lookYaw = 0;
+  lookPitch = 0;
+  freeLook = false;
+
+  reset(heading: number, elevation: number): void {
+    this.yaw = heading;
+    this.pitch = elevation;
+    this.lookYaw = this.lookPitch = 0;
+  }
+
+  /** Apply a mouse delta (px). */
+  applyMouse(dx: number, dy: number, sensitivity: number, invertY: boolean): void {
+    const sy = invertY ? 1 : -1;
+    if (this.freeLook) {
+      this.lookYaw += dx * sensitivity;
+      this.lookPitch = Math.max(-1.45, Math.min(1.45, this.lookPitch + sy * dy * sensitivity));
+      return;
+    }
+    // when upside down (over the top) screen-right is world-left: flip yaw so it still feels natural
+    const inverted = Math.cos(this.pitch) < 0;
+    this.yaw += (inverted ? -1 : 1) * dx * sensitivity;
+    this.pitch += sy * dy * sensitivity;
+    // keep angles bounded numerically
+    if (this.pitch > Math.PI) this.pitch -= 2 * Math.PI;
+    else if (this.pitch < -Math.PI) this.pitch += 2 * Math.PI;
+    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+  }
+
+  /** Aim direction as a NED unit vector. */
+  direction(out = new Vec3()): Vec3 {
+    const cp = Math.cos(this.pitch);
+    return out.set(cp * Math.cos(this.yaw), cp * Math.sin(this.yaw), -Math.sin(this.pitch));
+  }
+
+  /** Camera "up" for the aim frame (NED unit vector, ⟂ direction). */
+  up(out = new Vec3()): Vec3 {
+    const sp = Math.sin(this.pitch);
+    return out.set(-sp * Math.cos(this.yaw), -sp * Math.sin(this.yaw), -Math.cos(this.pitch));
+  }
+
+  /** Camera view direction including free look (NED). */
+  viewDirection(out = new Vec3()): Vec3 {
+    const p = this.pitch + this.lookPitch,
+      y = this.yaw + this.lookYaw;
+    const cp = Math.cos(p);
+    return out.set(cp * Math.cos(y), cp * Math.sin(y), -Math.sin(p));
+  }
+
+  viewUp(out = new Vec3()): Vec3 {
+    const p = this.pitch + this.lookPitch,
+      y = this.yaw + this.lookYaw;
+    const sp = Math.sin(p);
+    return out.set(-sp * Math.cos(y), -sp * Math.sin(y), -Math.cos(p));
+  }
+}

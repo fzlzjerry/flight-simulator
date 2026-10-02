@@ -1,0 +1,38 @@
+{
+  "keys": {
+    "throttleUp": ["KeyW"],
+    "throttleDown": ["KeyS"],
+    "rollLeft": ["KeyA"],
+    "rollRight": ["KeyD"],
+    "yawLeft": ["KeyQ"],
+    "yawRight": ["KeyE"],
+    "pitchUp": ["ArrowDown"],
+    "pitchDown": ["ArrowUp"],
+    "freeLook": ["KeyC"],
+    "cycleView": ["KeyV"],
+    "toggleMode": ["Tab"],
+    "gear": ["KeyG"],
+    "flaps": ["KeyF"],
+    "speedbrake": ["KeyH"],
+    "alphaLimiter": ["KeyL"],
+    "brakes": ["KeyB"],
+    "debugPanel": ["Backquote"],
+    "pause": ["KeyP"],
+    "respawn": ["KeyR"],
+    "hudUnits": ["KeyU"],
+    "zoomIn": ["Equal"],
+    "zoomOut": ["Minus"]
+  },
+  "mouse": {
+    "aimSensitivity": 0.0022,
+    "invertY": false,
+    "joystickRadiusPx": 260,
+    "joystickDeadzone": 0.03,
+    "joystickExpo": 0.35,
+    "joystickAutoCenter": false
+  },
+  "throttle": { "ratePerSecond": 0.55 },
+  "keyboard": { "rampTime": 0.18 },
+  "hud": { "units": "metric" },
+  "camera": { "chaseDistance": 1.0, "fov": 65, "aimLag": 0.18 }
+}
