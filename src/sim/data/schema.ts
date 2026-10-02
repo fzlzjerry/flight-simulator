@@ -1,0 +1,430 @@
+/**
+ * Aircraft data file schema (data/aircraft/<id>.json).
+ *
+ * Conventions (see docs/data-format.md):
+ *  - Body frame FRD (x forward, y right, z down), origin = the file's datum point, metres.
+ *  - SI units everywhere; angles in DEGREES in the file (keys end with _deg / _degs), converted at load.
+ *  - Control sign convention (classic NASA): positive deflection gives a NEGATIVE moment —
+ *    dh+ (TE down) → nose down, da+ (right TE down / left TE up) → left roll, dr+ (TE left) → nose left.
+ *  - Every table and estimated parameter carries a `source` (id into `sources[]` or free text) and
+ *    `estimated: true` when it is not taken from published data.
+ */
+import { z } from 'zod';
+
+export const Vec3S = z.tuple([z.number(), z.number(), z.number()]);
+const Num = z.number();
+const Src = z.string().describe('source id (see sources[]) or free text');
+
+export const SourceS = z.object({
+  id: z.string(),
+  title: z.string(),
+  url: z.string().optional(),
+  license: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+/** Gridded table. Data in C order (last arg varies fastest). */
+export const TableS = z.object({
+  args: z.array(z.string()).min(1).describe('variable names of each dimension, e.g. alpha_deg, beta_deg, mach'),
+  bp: z.array(z.array(Num).min(1)).min(1),
+  data: z.array(Num),
+  extrapolate: z.array(z.boolean()).optional(),
+  units: z.string().optional(),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+  notes: z.string().optional(),
+});
+export type TableData = z.infer<typeof TableS>;
+
+/** Multiplier of a build-up term: variable name, linear map of a variable, or 1-D..N-D table reference. */
+export const MultiplierS = z.union([
+  z.string(),
+  z.object({ var: z.string(), scale: Num.default(1), offset: Num.default(0) }),
+  z.object({ table: z.string() }),
+]);
+
+export const TermS = z.object({
+  id: z.string().optional(),
+  table: z.string().optional().describe('table id; omitted → constant term'),
+  constant: Num.optional(),
+  scale: Num.optional(),
+  mul: z.array(MultiplierS).optional(),
+  /** 'static' (default) or 'rate' (depends on angular rates; tracked separately for energy diagnostics) */
+  kind: z.enum(['static', 'rate', 'control']).optional(),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+  notes: z.string().optional(),
+});
+export type TermData = z.infer<typeof TermS>;
+
+const CoefNames = ['CX', 'CY', 'CZ', 'CD', 'CL', 'CYw', 'Cl', 'Cm', 'Cn'] as const;
+export const CoefNameS = z.enum(CoefNames);
+export type CoefName = (typeof CoefNames)[number];
+
+export const AeroS = z.object({
+  ref: z.object({ S_m2: Num, b_m: Num, cbar_m: Num }),
+  /** effector-position → aero-input mixing: aero variable = Σ gain·effector_deg */
+  inputs: z.record(z.string(), z.record(z.string(), Num)),
+  build: z.partialRecord(CoefNameS, z.array(TermS)),
+  tables: z.record(z.string(), TableS),
+  /** smooth blending to a ±180° flat-plate model outside the data range */
+  highAlpha: z.object({
+    validAlpha_deg: z.tuple([Num, Num]),
+    validBeta_deg: z.tuple([Num, Num]),
+    blend_deg: Num,
+    flatPlate: z.object({
+      CNmax: Num.describe('normal-force coefficient at α=90°'),
+      CYmax: Num.describe('side-force coefficient at β=90°'),
+      CA0: Num.describe('axial force coefficient at α=0 (skin friction)'),
+      xcp_frac_cbar: z.tuple([Num, Num]).describe('centre of pressure aft of ref point in cbar at α=0 and α=90°'),
+      Cmq: Num,
+      Clp: Num,
+      Cnr: Num,
+    }),
+    source: Src.optional(),
+    estimated: z.boolean().optional(),
+  }),
+  /** global scaling knobs (calibration); defaults 1 */
+  knobs: z.record(z.string(), Num).optional(),
+  source: Src.optional(),
+});
+export type AeroData = z.infer<typeof AeroS>;
+
+export const EffectorS = z.object({
+  id: z.string(),
+  kind: z.enum([
+    'stabilator',
+    'aileron',
+    'flaperon',
+    'rudder',
+    'vtail',
+    'canard',
+    'lef',
+    'tef',
+    'levcon',
+    'speedbrake',
+    'tvc',
+    'other',
+  ]),
+  min_deg: Num,
+  max_deg: Num,
+  rate_degs: Num,
+  tau_s: Num,
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+
+const ThrustTableS = z.object({
+  model: z.literal('table'),
+  idle: z.string(),
+  mil: z.string(),
+  max: z.string(),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+const ThrustLapseS = z.object({
+  model: z.literal('lapse'),
+  sls: z.object({ idle_N: Num, mil_N: Num, max_N: Num }),
+  throttleRatio: Num,
+  installFactor: Num,
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+
+export const EngineS = z.object({
+  id: z.string(),
+  pos_m: Vec3S.describe('thrust application point (nozzle exit), body frame'),
+  axis: Vec3S.describe('thrust direction with zero TVC, body frame'),
+  thrust: z.discriminatedUnion('model', [ThrustTableS, ThrustLapseS]),
+  /** Stevens & Lewis style power-level dynamics */
+  spool: z.object({
+    model: z.literal('stevens-lewis'),
+    /** time-constant scale (1 = F-16 F100 behaviour); >1 slower */
+    timeScale: Num.default(1),
+    /** throttle lever position that maps to MIL power (power level 50) */
+    milLever: Num.default(1),
+  }),
+  afterburner: z.object({ lightOffDelay_s: Num, minStage: Num.default(0) }),
+  tsfc: z.object({
+    dry_kgPerNs: Num,
+    ab_kgPerNs: Num,
+    machSlope: Num.describe('fractional TSFC increase per unit Mach'),
+    thetaExp: Num.describe('exponent on temperature ratio θ'),
+    source: Src.optional(),
+    estimated: z.boolean().optional(),
+  }),
+  nozzle: z.object({
+    radius_m: Num,
+    areaRatio: z.object({ idle: Num, mil: Num, maxAB: Num }).describe('exit area relative to max (visual)'),
+  }),
+  tvc: z
+    .object({
+      /** effector id of the actuator deflecting the nozzle in its (canted) pitch plane */
+      pitchEffector: z.string(),
+      /** effector id of the second (yaw) axis, if any */
+      yawEffector: z.string().nullable(),
+      /** vectoring plane cant about the thrust axis (Su-57 style canted single-plane nozzles), deg; 0 = pure pitch */
+      planeCant_deg: Num.default(0),
+      source: Src.optional(),
+      estimated: z.boolean().optional(),
+    })
+    .nullable(),
+  rotorH_kgm2s: Num.describe('engine rotor angular momentum at MIL, along thrust axis'),
+  source: Src.optional(),
+});
+
+export const PropulsionS = z.object({
+  engines: z.array(EngineS).min(1),
+  throttle: z.object({ abDetent: Num, max: Num }),
+  tables: z.record(z.string(), TableS).optional(),
+});
+
+export const MassS = z.object({
+  empty_kg: Num,
+  cgEmpty_m: Vec3S,
+  inertiaEmpty_kgm2: z.object({ Ixx: Num, Iyy: Num, Izz: Num, Ixz: Num }),
+  fixed: z.array(z.object({ id: z.string(), mass_kg: Num, pos_m: Vec3S })),
+  fuelTanks: z.array(
+    z.object({
+      id: z.string(),
+      capacity_kg: Num,
+      pos_m: Vec3S,
+      /** distributed inertia per kg of fuel about the tank centroid (kg·m²/kg) */
+      inertiaPerKg_m2: Vec3S.optional(),
+    }),
+  ),
+  defaultFuelFraction: Num,
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+  notes: z.string().optional(),
+});
+
+/** Linear schedule δ = Σ k_i·x_i + bias, optionally through a first-order lead/lag, clamped. */
+export const ScheduleS = z.object({
+  effectors: z.array(z.string()),
+  type: z.enum(['linear', 'table']),
+  terms: z.record(z.string(), Num).optional().describe('variable → gain (linear type)'),
+  bias_deg: Num.optional(),
+  table: z.string().optional(),
+  leadLag: z.object({ lead_s: Num, lag_s: Num }).optional().describe('(lead·s+1)/(lag·s+1) on the alpha term'),
+  min_deg: Num,
+  max_deg: Num,
+  groundValue_deg: Num.optional(),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+
+export const FcsS = z.object({
+  type: z.enum(['fbw-ndi']),
+  limits: z.object({
+    nzMax: Num,
+    nzMin: Num,
+    alphaMax_deg: Num,
+    /** optional α limit vs Mach (args: mach) overriding alphaMax_deg */
+    alphaMaxTable: z.string().optional(),
+    /** g-command reduction above α thresholds: Nz_lim(α) = nzMax − Σ slope·max(0, α−α0) */
+    alphaGReduction: z.array(z.object({ alpha_deg: Num, slope_g_per_deg: Num })).optional(),
+    alphaLimiterSwitchable: z.boolean(),
+    alphaMaxLimiterOff_deg: Num,
+    betaMax_deg: Num,
+    source: Src.optional(),
+  }),
+  pitch: z.object({
+    /** inner loop (pitch-rate) bandwidth rad/s */
+    kq: Num,
+    /** outer loop (Nz / G-limiter) closed-loop bandwidth, rad/s — gain is scheduled from the current lift slope */
+    wnz: Num,
+    /** α-limiter proportional gain (rad/s per rad) */
+    kalpha: Num,
+    /** max commanded pitch rate (deg/s) */
+    qMax_degs: Num,
+    /** C*-like velocity floor for g→q conversion (m/s) */
+    vMin_ms: Num,
+  }),
+  roll: z.object({
+    kp: Num,
+    pMax_degs: Num,
+    /** optional pMax scaling vs dynamic pressure (args: qbar) */
+    pMaxQbarTable: z.string().optional(),
+    /** optional pMax scaling vs alpha (args: alpha_deg) */
+    pMaxAlphaTable: z.string().optional(),
+  }),
+  yaw: z.object({
+    kr: Num,
+    kbeta: Num,
+    /** pedal → β command (deg at full pedal) */
+    betaCmdMax_deg: Num,
+    /** pilot yaw authority fades between these α (deg) */
+    pedalFade_deg: z.tuple([Num, Num]).optional(),
+  }),
+  /** virtual channel → effector gains (deg of effector per unit channel command) */
+  allocation: z.object({
+    roll: z.record(z.string(), Num),
+    pitch: z.record(z.string(), Num),
+    yaw: z.record(z.string(), Num),
+    speedbrake: z.record(z.string(), Num).optional(),
+    flap: z.record(z.string(), Num).optional(),
+  }),
+  /** virtual channel limits in channel units */
+  channelLimits: z.object({ roll: z.tuple([Num, Num]), pitch: z.tuple([Num, Num]), yaw: z.tuple([Num, Num]) }),
+  schedules: z.array(ScheduleS).optional(),
+  tvcBlend: z.enum(['none', 'always', 'whenSaturated']).optional(),
+  source: Src.optional(),
+  notes: z.string().optional(),
+});
+
+export const GearUnitS = z.object({
+  id: z.string(),
+  attach_m: Vec3S.describe('strut top / attachment point, body frame'),
+  stroke_m: Num,
+  length_m: Num.describe('uncompressed length from attach point to wheel contact'),
+  k_Npm: Num,
+  c_Nspm: Num,
+  tireRadius_m: Num,
+  steerMax_deg: Num.default(0),
+  brake: z.boolean(),
+  rollingFriction: Num,
+  brakeFriction: Num,
+  lateralFriction: Num,
+});
+
+export const GearS = z.object({
+  units: z.array(GearUnitS),
+  retractTime_s: Num,
+  dragArea_m2: Num.describe('ΔCD·S when fully extended'),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+
+export const ModelNodeS = z.object({
+  node: z.union([z.string(), z.array(z.string())]).describe('node name(s) in the GLB'),
+  /** hinge axis as two points (model space) — the mesh is re-parented under a pivot on this line */
+  hinge: z.tuple([Vec3S, Vec3S]).optional(),
+  /** what drives it: effector id, 'gear', 'gearDoor', 'nozzleArea', 'tvcPitch', 'tvcYaw', 'canopy' */
+  drive: z.string(),
+  /** gain from drive value to rotation (deg per deg for effectors, deg per unit for 0..1 drives) */
+  gain: Num.default(1),
+  /** drive sub-range mapped to [0,1] for staged animations (gear legs, doors) */
+  range: z.tuple([Num, Num]).optional(),
+  /** for 0..1 drives: rotation angle (deg) at drive=1 */
+  angle_deg: Num.optional(),
+  /** translation drive (model space metres at drive=1) instead of rotation */
+  translate_m: Vec3S.optional(),
+  /** scale drive (nozzle petals): uniform scale at drive 0 and 1 */
+  scale: z.tuple([Num, Num]).optional(),
+});
+
+export const ModelS = z.object({
+  path: z.string(),
+  license: z.string(),
+  source: z.string().optional(),
+  /**
+   * model space → body FRD. `axes[i]` names the model axis (with sign) that becomes body axis i,
+   * e.g. ["-x","-z","-y"] for FlightGear AC3D (x aft, y up, z left). Then scale, then offset (body, m).
+   */
+  transform: z.object({
+    axes: z.tuple([z.string(), z.string(), z.string()]),
+    scale: Num,
+    offset_m: Vec3S,
+  }),
+  nodes: z.record(z.string(), ModelNodeS),
+  hide: z.array(z.string()).optional().describe('nodes to hide (e.g. cockpit interior, pilot, external stores)'),
+});
+
+const SurfaceS = z.object({
+  id: z.string(),
+  kind: z.enum(['wing', 'htail', 'vtail', 'canard', 'lex', 'levcon', 'ventral']),
+  rootLE_m: Vec3S.describe('root chord leading edge (body frame), right-side surface'),
+  rootChord_m: Num,
+  tipChord_m: Num,
+  span_m: Num.describe('semi-span (paired) or height (vertical)'),
+  sweepLE_deg: Num,
+  dihedral_deg: Num.describe('dihedral for horizontal surfaces; cant from vertical for vtails'),
+  thickness: Num.describe('t/c'),
+  mirrored: z.boolean(),
+  controls: z
+    .array(
+      z.object({
+        effector: z.string(),
+        side: z.enum(['R', 'L']),
+        span: z.tuple([Num, Num]).describe('fraction of span'),
+        chord: Num.describe('chord fraction of the control (TE: from TE; LE: from LE; 1 = all-moving)'),
+        edge: z.enum(['te', 'le', 'all']),
+      }),
+    )
+    .optional(),
+});
+
+export const PlanformS = z.object({
+  surfaces: z.array(SurfaceS),
+  fuselage: z.object({
+    stations: z.array(z.object({ x_m: Num, width_m: Num, height_m: Num, zc_m: Num, n: Num.default(2.5) })),
+  }),
+  nozzles: z.array(z.object({ pos_m: Vec3S, radius_m: Num, length_m: Num })),
+  intakes: z.array(z.object({ pos_m: Vec3S, width_m: Num, height_m: Num, length_m: Num })).optional(),
+  canopy: z.object({ pos_m: Vec3S, length_m: Num, width_m: Num, height_m: Num }).optional(),
+});
+
+export const GeometryS = z.object({
+  length_m: Num,
+  span_m: Num,
+  height_m: Num,
+  wingArea_m2: Num,
+  mac_m: Num,
+  aeroRefPoint_m: Vec3S,
+  pilotEye_m: Vec3S,
+  /** points checked against terrain for crash detection (nose, tails, wingtips, nozzles, belly) */
+  contactPoints_m: z.array(Vec3S),
+  planform: PlanformS.optional(),
+  source: Src.optional(),
+});
+
+export const PerfTargetS = z.object({
+  id: z.string(),
+  metric: z.enum(['vmaxLevel', 'stallAlpha', 'sustainedTurnRate', 'instantTurnRate', 'climbRate', 'supercruise', 'alphaLimit']),
+  level: z.enum(['A', 'R']).describe('A = hard ≤15% acceptance, R = report only'),
+  alt_m: Num.optional(),
+  mach: Num.optional(),
+  value: Num,
+  unit: z.string(),
+  condition: z
+    .object({
+      mass_kg: Num.optional(),
+      fuelFraction: Num.optional(),
+      throttle: z.enum(['max', 'mil']).optional(),
+      loadFactor: Num.optional(),
+    })
+    .optional(),
+  tol: Num.default(0.15),
+  source: Src,
+  notes: z.string().optional(),
+});
+
+export const AircraftS = z.object({
+  $schema: z.string().optional(),
+  id: z.string(),
+  name: z.string(),
+  origin: z.string(),
+  description: z.string().optional(),
+  sources: z.array(SourceS),
+  geometry: GeometryS,
+  mass: MassS,
+  propulsion: PropulsionS,
+  effectors: z.array(EffectorS),
+  aero: AeroS,
+  fcs: FcsS,
+  gear: GearS,
+  model: ModelS.optional(),
+  effects: z
+    .object({
+      wingtips_m: z.array(Vec3S).optional(),
+      vaporSurfaces: z.array(z.string()).optional(),
+    })
+    .optional(),
+  hud: z.object({ units: z.enum(['metric', 'imperial']).optional() }).optional(),
+  performanceTargets: z.array(PerfTargetS),
+  calibration: z
+    .object({ knobs: z.record(z.string(), Num), notes: z.string().optional(), tool: z.string().optional() })
+    .optional(),
+});
+export type AircraftData = z.infer<typeof AircraftS>;

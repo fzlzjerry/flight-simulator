@@ -1,0 +1,558 @@
+/**
+ * Aircraft = rigid body + mass model + aerodynamics + engines + actuators + FCS (+ gear in Phase 2).
+ *
+ * Per fixed step:
+ *   1. FCS (with observables from the end of the previous step) → effector commands
+ *   2. actuators (rate/position limited) → effector positions, held constant through the step
+ *   3. engines (spool dynamics) → thrust magnitudes, held constant through the step
+ *   4. RK4 integration of the rigid body with ΣF/ΣM evaluated at every stage
+ *   5. fuel burn → mass properties; observables for the next step / renderer / HUD
+ * Nothing outside step()/spawn() can modify the motion state.
+ */
+import type { AircraftData } from './data/schema';
+import { AeroModel, newCoefficients, type AeroCoefficients } from './aero/AeroModel';
+import { MassModel } from './body/MassModel';
+import { RigidBody6DOF, newBodyState, type BodyState, type ForceMoment, type MassProps } from './body/RigidBody6DOF';
+import { Engine } from './propulsion/Engine';
+import { Actuator } from './systems/Actuator';
+import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
+import { Vec3 } from './math/vec3';
+import { Quat } from './math/quat';
+import type { Mat3 } from './math/mat3';
+import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure, eas, type AtmosphereState } from './atmosphere';
+import { DEG, G0, RAD, R_EARTH } from './units';
+import { neutralCommand, type PilotCommand } from './control';
+import type { World } from './World';
+import { defaultWorld } from './World';
+
+export interface Observables extends FcsObservables {
+  time: number;
+  alt: number; // m MSL
+  agl: number; // m above terrain
+  tas: number;
+  cas: number;
+  eas: number;
+  rho: number;
+  sos: number; // speed of sound
+  nx: number;
+  ny: number;
+  /** total acceleration magnitude in g felt by the pilot (|specific force|/g0) */
+  gTotal: number;
+  heading: number; // rad
+  pitch: number; // rad
+  roll: number; // rad
+  gamma: number; // flight path angle, rad
+  track: number; // rad
+  vs: number; // vertical speed (+up) m/s
+  alphaDot: number;
+  mass: number;
+  fuel: number;
+  fuelFraction: number;
+  thrust: number; // total N
+  energy: number; // total mechanical energy J (½mv² + ½ωᵀIω + mΦ)
+}
+
+export interface ForcesBreakdown {
+  aeroF: Vec3;
+  aeroM: Vec3;
+  thrustF: Vec3;
+  thrustM: Vec3;
+  gravF: Vec3;
+  gearF: Vec3;
+  gearM: Vec3;
+  totalF: Vec3;
+  totalM: Vec3;
+}
+
+export interface SpawnConditions {
+  /** NED position (m) */
+  pos: [number, number, number];
+  /** true airspeed (m/s) */
+  V: number;
+  heading: number; // rad
+  /** flight-path angle (rad) */
+  gamma?: number;
+  /** bank (rad) */
+  roll?: number;
+  /** angle of attack (rad) — normally from trim */
+  alpha?: number;
+  /** body rates */
+  omega?: [number, number, number];
+  /** engine power level 0..100 */
+  power?: number;
+  /** FCS virtual channel values (deg) — normally from trim */
+  u?: [number, number, number];
+  /** sideslip (rad) */
+  beta?: number;
+  fuelFraction?: number;
+  gearDown?: boolean;
+}
+
+const newForces = (): ForcesBreakdown => ({
+  aeroF: new Vec3(),
+  aeroM: new Vec3(),
+  thrustF: new Vec3(),
+  thrustM: new Vec3(),
+  gravF: new Vec3(),
+  gearF: new Vec3(),
+  gearM: new Vec3(),
+  totalF: new Vec3(),
+  totalM: new Vec3(),
+});
+
+export class Aircraft implements FcsPlant {
+  readonly data: AircraftData;
+  readonly world: World;
+  readonly aero: AeroModel;
+  readonly massModel: MassModel;
+  readonly engines: Engine[];
+  readonly actuators: Actuator[];
+  readonly effectorIds: string[];
+  readonly effIndex: Map<string, number>;
+  readonly effMin: Float64Array;
+  readonly effMax: Float64Array;
+  readonly body = new RigidBody6DOF();
+  readonly fcs: Fcs;
+  readonly obs: Observables;
+  readonly coeffs: AeroCoefficients = newCoefficients();
+  readonly forces: ForcesBreakdown = newForces();
+  readonly aeroRef: Vec3;
+  readonly contactPoints: Vec3[];
+  /** effector positions (rad), held through a step */
+  readonly effPos: Float64Array;
+  /** gear extension 0..1 */
+  gearPos = 0;
+  crashed = false;
+  crashReason = '';
+  /** analysis only: total thrust override (N) applied at spawn (trim / performance); null in normal flight */
+  thrustOverride: number | null = null;
+  /** freeze fuel quantity (tests) */
+  freezeFuel = false;
+  cmd: PilotCommand = neutralCommand();
+  /** inertia/h exposed for the FCS */
+  get inertia(): Mat3 {
+    return this.massModel.inertia;
+  }
+  readonly h = new Vec3();
+
+  // compiled aero input mixing
+  private readonly inputMix: { varIdx: number; eff: Int32Array; gain: Float64Array }[];
+  private readonly tvc: { pitch: number; yaw: number }[];
+  private readonly vi: Record<string, number>;
+  private readonly atm: AtmosphereState = newAtmosphereState();
+  private readonly state = newBodyState();
+  private readonly mp: MassProps;
+  private readonly fm: ForceMoment = { F: new Vec3(), M: new Vec3() };
+  private readonly t1 = new Vec3();
+  private readonly t2 = new Vec3();
+  private readonly t3 = new Vec3();
+  private prevAlpha = 0;
+  private readonly forceFn: (s: Readonly<BodyState>, out: ForceMoment) => void;
+
+  constructor(data: AircraftData, world: World = defaultWorld()) {
+    this.data = data;
+    this.world = world;
+    this.aero = new AeroModel(data.aero);
+    this.massModel = new MassModel(data.mass);
+    this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));
+    this.actuators = data.effectors.map((e) => new Actuator(e.id, e.min_deg * DEG, e.max_deg * DEG, e.rate_degs * DEG, e.tau_s));
+    this.effectorIds = data.effectors.map((e) => e.id);
+    this.effIndex = new Map(this.effectorIds.map((id, i) => [id, i]));
+    this.effMin = Float64Array.from(this.actuators.map((a) => a.min));
+    this.effMax = Float64Array.from(this.actuators.map((a) => a.max));
+    this.effPos = new Float64Array(this.actuators.length);
+    this.aeroRef = Vec3.from(data.geometry.aeroRefPoint_m);
+    this.contactPoints = data.geometry.contactPoints_m.map((p) => Vec3.from(p));
+    this.inputMix = Object.entries(data.aero.inputs).map(([name, mix]) => {
+      const ids = Object.keys(mix);
+      return {
+        varIdx: this.aero.index(name),
+        eff: Int32Array.from(
+          ids.map((id) => {
+            const i = this.effIndex.get(id);
+            if (i === undefined) throw new Error(`aero.inputs.${name}: unknown effector '${id}'`);
+            return i;
+          }),
+        ),
+        gain: Float64Array.from(ids.map((id) => mix[id])),
+      };
+    });
+    this.tvc = this.engines.map((e) => {
+      const t = e.data.tvc;
+      const idx = (id: string | null | undefined) => {
+        if (!id) return -1;
+        const i = this.effIndex.get(id);
+        if (i === undefined) throw new Error(`engine ${e.id}: unknown TVC effector '${id}'`);
+        return i;
+      };
+      return { pitch: idx(t?.pitchEffector), yaw: idx(t?.yawEffector) };
+    });
+    const vi = (n: string) => this.aero.index(n);
+    this.vi = {
+      mach: vi('mach'),
+      alt: vi('alt_m'),
+      qbar: vi('qbar'),
+      phat: vi('phat'),
+      qhat: vi('qhat'),
+      rhat: vi('rhat'),
+      adot: vi('adot_hat'),
+      hagl: vi('hagl_b'),
+      gear: vi('gear'),
+    };
+    const knobs = data.calibration?.knobs ?? {};
+    for (const e of this.engines) e.thrustScale = knobs.thrustScale ?? 1;
+    Object.assign(this.aero.knobs, knobs);
+    this.mp = { mass: this.massModel.mass, inertia: this.massModel.inertia, inertiaInv: this.massModel.inertiaInv, h: this.h };
+    this.fcs = new Fcs(data, this);
+    this.obs = {
+      time: 0,
+      alpha: 0,
+      beta: 0,
+      V: 0,
+      mach: 0,
+      qbar: 0,
+      ps: 101325,
+      nz: 1,
+      p: 0,
+      q: 0,
+      r: 0,
+      gxb: 0,
+      gyb: 0,
+      gzb: 1,
+      onGround: false,
+      gRatio: 1,
+      alt: 0,
+      agl: 0,
+      tas: 0,
+      cas: 0,
+      eas: 0,
+      rho: 1.225,
+      sos: 340,
+      nx: 0,
+      ny: 0,
+      gTotal: 1,
+      heading: 0,
+      pitch: 0,
+      roll: 0,
+      gamma: 0,
+      track: 0,
+      vs: 0,
+      alphaDot: 0,
+      mass: this.massModel.mass,
+      fuel: this.massModel.fuelMass,
+      fuelFraction: 0,
+      thrust: 0,
+      energy: 0,
+    };
+    this.forceFn = (s, out) => this.computeForces(s, this.effPos, out, null);
+  }
+
+  // ---------------------------------------------------------------- forces
+  /**
+   * Total force/moment about the CG for state `s` and effector positions `eff` (rad).
+   * If `record` is given, the component breakdown and coefficients are stored there.
+   */
+  computeForces(s: Readonly<BodyState>, eff: Float64Array, out: ForceMoment, record: ForcesBreakdown | null): void {
+    const atm = isa(-s.pos.z, this.atm);
+    const v = this.aero.vars;
+    const vel = s.vel;
+    // air-relative velocity (no wind yet)
+    const u = vel.x,
+      vv = vel.y,
+      w = vel.z;
+    const V = Math.sqrt(u * u + vv * vv + w * w);
+    const alpha = Math.atan2(w, u);
+    const beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, vv / V))) : 0;
+    const qbar = 0.5 * atm.rho * V * V;
+    const Vh = Math.max(V, 1);
+    const ref = this.aero.ref;
+    v[this.vi.mach] = V / atm.a;
+    v[this.vi.alt] = atm.alt;
+    v[this.vi.qbar] = qbar;
+    v[this.vi.phat] = (s.omega.x * ref.b) / (2 * Vh);
+    v[this.vi.qhat] = (s.omega.y * ref.cbar) / (2 * Vh);
+    v[this.vi.rhat] = (s.omega.z * ref.b) / (2 * Vh);
+    v[this.vi.adot] = (this.obs.alphaDot * ref.cbar) / (2 * Vh);
+    v[this.vi.gear] = this.gearPos;
+    const hTerrain = this.world.terrain.heightAt(s.pos.x, s.pos.y);
+    v[this.vi.hagl] = Math.max(0, -s.pos.z - hTerrain) / ref.b;
+    for (const m of this.inputMix) {
+      let x = 0;
+      for (let i = 0; i < m.eff.length; i++) x += m.gain[i] * eff[m.eff[i]];
+      v[m.varIdx] = x * RAD;
+    }
+    const c = this.aero.evaluate(alpha, beta, record ? this.coeffs : this.scratchCoeffs);
+    const qS = qbar * ref.S;
+    const cg = this.massModel.cg;
+    // aero force (body) and moment about ref → CG
+    const Fa = this.t1.set(qS * c.CX, qS * c.CY, qS * c.CZ);
+    const Ma = this.t2.set(qS * ref.b * c.Cl, qS * ref.cbar * c.Cm, qS * ref.b * c.Cn);
+    const rRef = this.t3.copy(this.aeroRef).sub(cg);
+    // M_cg = M_ref + r × F
+    const Mx = Ma.x + (rRef.y * Fa.z - rRef.z * Fa.y);
+    const My = Ma.y + (rRef.z * Fa.x - rRef.x * Fa.z);
+    const Mz = Ma.z + (rRef.x * Fa.y - rRef.y * Fa.x);
+    let Fx = Fa.x,
+      Fy = Fa.y,
+      Fz = Fa.z;
+    let MX = Mx,
+      MY = My,
+      MZ = Mz;
+    if (record) {
+      record.aeroF.set(Fa.x, Fa.y, Fa.z);
+      record.aeroM.set(Mx, My, Mz);
+      record.thrustF.set(0, 0, 0);
+      record.thrustM.set(0, 0, 0);
+    }
+    // thrust
+    for (let i = 0; i < this.engines.length; i++) {
+      const e = this.engines[i];
+      if (e.thrust === 0) continue;
+      const tv = this.tvc[i];
+      const dir = e.direction(tv.pitch >= 0 ? eff[tv.pitch] : 0, tv.yaw >= 0 ? eff[tv.yaw] : 0, this.t1);
+      const fx = dir.x * e.thrust,
+        fy = dir.y * e.thrust,
+        fz = dir.z * e.thrust;
+      const rx = e.pos.x - cg.x,
+        ry = e.pos.y - cg.y,
+        rz = e.pos.z - cg.z;
+      const mx = ry * fz - rz * fy,
+        my = rz * fx - rx * fz,
+        mz = rx * fy - ry * fx;
+      Fx += fx;
+      Fy += fy;
+      Fz += fz;
+      MX += mx;
+      MY += my;
+      MZ += mz;
+      if (record) {
+        record.thrustF.x += fx;
+        record.thrustF.y += fy;
+        record.thrustF.z += fz;
+        record.thrustM.x += mx;
+        record.thrustM.y += my;
+        record.thrustM.z += mz;
+      }
+    }
+    // gravity
+    const gdir = s.quat.rotateInverse(this.t2.set(0, 0, 1), this.t2);
+    const W = this.massModel.mass * gravity(-s.pos.z);
+    Fx += gdir.x * W;
+    Fy += gdir.y * W;
+    Fz += gdir.z * W;
+    if (record) {
+      record.gravF.set(gdir.x * W, gdir.y * W, gdir.z * W);
+      record.gearF.set(0, 0, 0);
+      record.gearM.set(0, 0, 0);
+      record.totalF.set(Fx, Fy, Fz);
+      record.totalM.set(MX, MY, MZ);
+    }
+    out.F.set(Fx, Fy, Fz);
+    out.M.set(MX, MY, MZ);
+  }
+  private readonly scratchCoeffs: AeroCoefficients = newCoefficients();
+  private readonly fmScratch: ForceMoment = { F: new Vec3(), M: new Vec3() };
+
+  /** FcsPlant: moment about CG at the current state for candidate effector positions. */
+  momentFor(eff: Float64Array, out: Vec3): void {
+    this.computeForces(this.state, eff, this.fmScratch, null);
+    out.copy(this.fmScratch.M);
+  }
+
+  private readonly perturbed = newBodyState();
+  /** FcsPlant: ∂Nz/∂α (g/rad) at the current state, by a +1° α perturbation (speed and rates held). */
+  nzPerAlpha(): number {
+    const s = this.state;
+    const V = s.vel.length();
+    if (V < 1) return 0;
+    const da = 1 * DEG;
+    const a = Math.atan2(s.vel.z, s.vel.x) + da;
+    const vxz = Math.hypot(s.vel.x, s.vel.z);
+    const p = this.perturbed;
+    p.pos.copy(s.pos);
+    p.quat.copy(s.quat);
+    p.omega.copy(s.omega);
+    p.vel.set(vxz * Math.cos(a), s.vel.y, vxz * Math.sin(a));
+    this.computeForces(s, this.effPos, this.fmScratch, null);
+    const fz0 = this.fmScratch.F.z;
+    this.computeForces(p, this.effPos, this.fmScratch, null);
+    // gravity identical in both (same attitude) → difference is aerodynamic + thrust
+    const dFz = this.fmScratch.F.z - fz0;
+    return -dFz / (this.massModel.mass * G0) / da;
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+  spawn(ic: SpawnConditions): void {
+    const gamma = ic.gamma ?? 0;
+    const alpha = ic.alpha ?? 2 * DEG;
+    const roll = ic.roll ?? 0;
+    const theta = gamma + alpha * Math.cos(roll);
+    const q = Quat.fromEuler(ic.heading, theta, roll);
+    const st = newBodyState();
+    st.pos.set(ic.pos[0], ic.pos[1], ic.pos[2]);
+    const beta = ic.beta ?? 0;
+    st.vel.set(ic.V * Math.cos(alpha) * Math.cos(beta), ic.V * Math.sin(beta), ic.V * Math.sin(alpha) * Math.cos(beta));
+    st.quat.copy(q);
+    if (ic.omega) st.omega.set(ic.omega[0], ic.omega[1], ic.omega[2]);
+    this.body.spawn(st);
+    if (ic.fuelFraction !== undefined) this.massModel.setFuelFraction(ic.fuelFraction);
+    this.massModel.update();
+    for (const e of this.engines) e.reset(ic.power ?? 50);
+    this.gearPos = ic.gearDown ? 1 : 0;
+    this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(ic.power ?? 50, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
+    this.crashed = false;
+    this.crashReason = '';
+    this.body.read(this.state);
+    const atm0 = isa(-st.pos.z, this.atm);
+    for (const e of this.engines) e.evaluate(atm0, ic.V / atm0.a);
+    if (this.thrustOverride !== null) for (const e of this.engines) e.thrust = this.thrustOverride / this.engines.length;
+    this.updateMassProps();
+    this.observe(0);
+    this.prevAlpha = this.obs.alpha;
+    this.fcs.reset(ic.u ?? [0, 0, 0], this.obs);
+    this.placeEffectors(ic.u ?? [0, 0, 0]);
+    this.observe(0);
+  }
+
+  /** Initial-condition helper: set actuators to the positions implied by channel values u + schedules. */
+  placeEffectors(u: [number, number, number]): void {
+    const cmd = this.fcs.commandsFor(u, this.cmd, this.obs);
+    for (let i = 0; i < this.actuators.length; i++) {
+      this.actuators[i].reset(cmd[i]);
+      this.effPos[i] = this.actuators[i].pos;
+    }
+  }
+
+  /** Body-axis linear (incl. −ω×v) and angular accelerations at the current state (trim / analysis). */
+  accelerations(outVdot: Vec3, outWdot: Vec3): void {
+    this.body.accelerations(this.mp, this.forceFn, outVdot, outWdot);
+  }
+
+  private updateMassProps(): void {
+    const mm = this.massModel;
+    this.mp.mass = mm.mass;
+    this.h.set(0, 0, 0);
+    for (const e of this.engines) this.h.addScaled(e.axis, e.rotorH());
+  }
+
+  /** Advance the simulation by dt with pilot command c. */
+  step(dt: number, c: PilotCommand): void {
+    if (this.crashed) return;
+    this.cmd = c;
+    // 1. FCS on observables from the end of the previous step
+    const cmd = this.fcs.update(c, this.obs, dt);
+    // 2. actuators
+    for (let i = 0; i < this.actuators.length; i++) this.effPos[i] = this.actuators[i].step(cmd[i], dt);
+    // gear extension/retraction
+    const gr = dt / Math.max(this.data.gear.retractTime_s, 0.1);
+    this.gearPos = c.gearDown ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
+    // 3. engines
+    const th = this.data.propulsion.throttle;
+    const powerCmd = Engine.leverToPower(c.throttle, th.abDetent, th.max);
+    const fuelOk = this.massModel.fuelMass > 0;
+    const atm = isa(this.obs.alt, this.atm);
+    for (const e of this.engines) e.step(powerCmd, atm, this.obs.mach, dt, fuelOk);
+    this.updateMassProps();
+    // 4. integrate
+    this.body.step(dt, this.mp, this.forceFn);
+    // 5. fuel
+    let ff = 0;
+    for (const e of this.engines) ff += e.fuelFlow;
+    if (ff > 0 && !this.freezeFuel) {
+      this.massModel.burn(ff * dt);
+      this.massModel.update();
+      this.mp.mass = this.massModel.mass;
+    }
+    this.body.read(this.state);
+    this.observe(dt);
+    this.checkCrash();
+  }
+
+  private checkCrash(): void {
+    const s = this.state;
+    for (const p of this.contactPoints) {
+      const w = s.quat.rotate(p, this.t1).add(s.pos);
+      const h = this.world.terrain.heightAt(w.x, w.y);
+      if (-w.z < h) {
+        this.crashed = true;
+        this.crashReason = 'terrain impact';
+        return;
+      }
+    }
+  }
+
+  /** Recompute observables (and the recorded force breakdown) at the current state. */
+  observe(dt: number): void {
+    const s = this.body.read(this.state);
+    this.computeForces(s, this.effPos, this.fm, this.forces);
+    const o = this.obs;
+    const atm = this.atm; // set by computeForces
+    const V = s.vel.length();
+    o.time = this.body.time;
+    o.V = o.tas = V;
+    o.alpha = Math.atan2(s.vel.z, s.vel.x);
+    o.beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, s.vel.y / V))) : 0;
+    o.alphaDot = dt > 0 ? (o.alpha - this.prevAlpha) / dt : 0;
+    this.prevAlpha = o.alpha;
+    o.alt = -s.pos.z;
+    o.agl = o.alt - this.world.terrain.heightAt(s.pos.x, s.pos.y);
+    o.rho = atm.rho;
+    o.sos = atm.a;
+    o.ps = atm.P;
+    o.mach = V / atm.a;
+    o.qbar = 0.5 * atm.rho * V * V;
+    o.cas = casFromImpactPressure(impactPressure(o.mach, atm.P));
+    o.eas = eas(V, atm.rho);
+    o.p = s.omega.x;
+    o.q = s.omega.y;
+    o.r = s.omega.z;
+    const g = s.quat.rotateInverse(this.t1.set(0, 0, 1), this.t1);
+    o.gxb = g.x;
+    o.gyb = g.y;
+    o.gzb = g.z;
+    o.gRatio = gravity(o.alt) / G0;
+    // specific force (what an accelerometer at the CG measures)
+    const m = this.massModel.mass;
+    const F = this.forces.totalF,
+      Fg = this.forces.gravF;
+    const sfx = (F.x - Fg.x) / m,
+      sfy = (F.y - Fg.y) / m,
+      sfz = (F.z - Fg.z) / m;
+    o.nx = sfx / G0;
+    o.ny = sfy / G0;
+    o.nz = -sfz / G0;
+    o.gTotal = Math.sqrt(sfx * sfx + sfy * sfy + sfz * sfz) / G0;
+    const e = s.quat.toEuler();
+    o.heading = e.psi < 0 ? e.psi + 2 * Math.PI : e.psi;
+    o.pitch = e.theta;
+    o.roll = e.phi;
+    const vn = s.quat.rotate(s.vel, this.t2);
+    o.vs = -vn.z;
+    const gs = Math.hypot(vn.x, vn.y);
+    o.gamma = Math.atan2(-vn.z, gs);
+    o.track = Math.atan2(vn.y, vn.x);
+    o.onGround = false;
+    o.mass = m;
+    o.fuel = this.massModel.fuelMass;
+    o.fuelFraction = this.massModel.fuelCapacity > 0 ? o.fuel / this.massModel.fuelCapacity : 0;
+    let T = 0;
+    for (const en of this.engines) T += en.thrust;
+    o.thrust = T;
+    o.energy = this.mechanicalEnergy();
+  }
+
+  /** ½ m v² + ½ ωᵀ I ω + m Φ(h)  (J) */
+  mechanicalEnergy(): number {
+    const s = this.state;
+    const m = this.massModel.mass;
+    const Iw = this.massModel.inertia.mulVec(s.omega, this.t3);
+    const h = -s.pos.z;
+    const phi = (G0 * R_EARTH * h) / (R_EARTH + h);
+    return 0.5 * m * s.vel.lengthSq() + 0.5 * s.omega.dot(Iw) + m * phi;
+  }
+
+  /** Copy of the current body state (for renderer interpolation). */
+  readState(out: BodyState): BodyState {
+    return this.body.read(out);
+  }
+}
