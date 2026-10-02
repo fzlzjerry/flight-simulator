@@ -91,9 +91,11 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   where full nose-up control can still hold the nose, and where full nose-down control still recovers with a
   margin of ΔCm 0.02 — so unstable airframes are never commanded past their point of no return. F-16-style
   g-dependent α limit by inverting the data's g-reduction schedule.
-* α limiter switched off (L, aircraft with `alphaLimiterSwitchable`): the aft half of the stick "pulls through"
-  — the α limit opens toward the limiter-off value and full aft stick becomes a maximum-pitch-rate demand
-  (Cobra); centred or forward stick restores the normal limit, so releasing the stick recovers the aircraft.
+* α limiter switched off (L, aircraft with `alphaLimiterSwitchable`): the aft half of the pilot's stick "pulls
+  through" — the α limit opens toward the limiter-off value (Cobra); centred or forward stick restores the normal
+  limit, so releasing the stick recovers the aircraft. Where q̄ can reach the G limit, the α at which it would be
+  reached joins the α limit (the authority-aware approach then also governs the G onset). Instructor-generated
+  stick never pulls through.
 * Roll: stability-axis roll-rate command, p_max scheduled with q̄ and α. Yaw: β command + turn coordination +
   yaw damping, pedal authority fades with α. Scheduled effectors (LEF, LEVCON, …) come from data.
 * On the wheels a ground law takes over (weight filtered 0.1 s / 1 s): feed-forward pitch-rate command with the

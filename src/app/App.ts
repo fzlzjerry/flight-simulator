@@ -179,6 +179,7 @@ export class App {
   private commandFn = (): PilotCommand => {
     const ac = this.ac!;
     const c = this.cmd;
+    c.pitchByInstructor = this.mode === 'mouseAim';
     if (this.mode === 'mouseAim') {
       const o = this.instructor.update(this.aim.direction(this.aimDir), ac, this.sim!.dt, this.limiterOn);
       c.pitch = o.pitch;
@@ -196,7 +197,10 @@ export class App {
     }
     if (this.input.isHeld('rollLeft') || this.input.isHeld('rollRight')) c.roll = this.keyRoll;
     if (this.input.isHeld('yawLeft') || this.input.isHeld('yawRight')) c.yaw = this.keyYaw;
-    if (this.input.isHeld('pitchUp') || this.input.isHeld('pitchDown')) c.pitch = this.keyPitch;
+    if (this.input.isHeld('pitchUp') || this.input.isHeld('pitchDown')) {
+      c.pitch = this.keyPitch;
+      c.pitchByInstructor = false;
+    }
     c.alphaLimiter = this.limiterOn;
     const brake = this.parkingBrake || this.input.isHeld('brakes') ? 1 : 0;
     c.brakeL = c.brakeR = brake;

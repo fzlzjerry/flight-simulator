@@ -27,10 +27,11 @@ npx tsx tools/aero-backtest.ts --write  # estimator vs NASA F-16 → docs/report
 | Tab | toggle Mouse Aim / Full Real |
 | W / S | throttle (beyond 100 % = afterburner) |
 | A / D · Q / E | roll · yaw (override the instructor in Mouse Aim) |
+| ↓ / ↑ | pitch up / down (overrides the instructor in Mouse Aim) |
 | C (hold) | free look (aim stays frozen) |
 | V | cycle view: chase / cockpit / fly-by |
 | G · F · H | gear · flaps · speedbrake |
-| L | AoA limiter on/off (Su-27, Su-57): with it off, full aft stick pulls through the limit (Cobra); centring the stick recovers |
+| L | AoA limiter on/off (Su-27, Su-57): with it off, the aft half of the stick pulls through the limit (Cobra: Full Real stick, or ↓ in Mouse Aim); centring the stick recovers; the G limit stays protected |
 | B | wheel brakes (runway start: the parking brake releases above 70 % throttle or with B) |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · R · U | pause · respawn · HUD units (metric ↔ imperial) |

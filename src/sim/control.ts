@@ -19,6 +19,11 @@ export interface PilotCommand {
   brakeR: number;
   /** AoA limiter engaged (only switchable on some aircraft) */
   alphaLimiter: boolean;
+  /**
+   * the stick pitch comes from the Mouse-Aim instructor, not the pilot: it never pulls through a switched-off α
+   * limiter (the instructor plans within the normal limit; post-stall flight is the pilot's own input)
+   */
+  pitchByInstructor?: boolean;
 }
 
 export const neutralCommand = (): PilotCommand => ({

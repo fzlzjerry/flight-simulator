@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { trimmedAircraft, fly } from './helpers/sim';
-import { RAD } from '../src/sim/units';
+import { DEG, RAD } from '../src/sim/units';
 import type { Aircraft } from '../src/sim/Aircraft';
+import { Instructor } from '../src/control/Instructor';
+import { AimState } from '../src/control/AimState';
+import { Vec3 } from '../src/sim/math/vec3';
 
 /**
  * Post-stall behaviour (plan §12: the estimated aircraft's post-stall flight is a behavioural demonstration):
@@ -77,6 +80,49 @@ describe('Cobra (α limiter off)', () => {
     expect(r.crashed).toBe(false);
     expect(r.alphaMax).toBeLessThan(aLim + 2);
   });
+});
+
+describe('α limiter off: protections that stay active', () => {
+  for (const id of ['su27', 'su57']) {
+    it(`${id}: full aft stick at high q̄ (5 000 m, 250 m/s) stays within the G limit`, () => {
+      const { ac, cmd } = trimmedAircraft(id, { alt: 5000, V: 250 });
+      let nzMax = 0;
+      fly(ac, 4, () => ({ ...cmd, alphaLimiter: false, pitch: 1 }), () => (nzMax = Math.max(nzMax, ac.obs.nz)));
+      console.log(`REPORT limiter-off high-q̄ pull ${id}: Nz max ${nzMax.toFixed(2)} (limit ${ac.data.fcs.limits.nzMax})`);
+      expect(ac.crashed).toBe(false);
+      expect(nzMax).toBeLessThanOrEqual(ac.data.fcs.limits.nzMax + 0.2);
+    });
+    // Mouse Aim: the instructor plans within the normal limit; its stick must never pull through
+    for (const [alt, V, dH, dE] of [
+      [5000, 250, -150, 10],
+      [3000, 180, 120, 30],
+    ] as const)
+      it(`${id}: Mouse Aim with the limiter off stays within the normal α limit (${alt} m, ${V} m/s, Δh ${dH}°, Δe ${dE}°)`, () => {
+        const { ac, cmd } = trimmedAircraft(id, { alt, V });
+        ac.freezeFuel = true;
+        const aim = new AimState();
+        aim.reset(dH * DEG, dE * DEG);
+        const ins = new Instructor();
+        const dir = new Vec3();
+        let excess = -90,
+          nzMax = 0;
+        fly(
+          ac,
+          14,
+          () => {
+            const o = ins.update(aim.direction(dir), ac, 1 / 240, false);
+            return { ...cmd, alphaLimiter: false, pitchByInstructor: true, throttle: ac.data.propulsion.throttle.max, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
+          },
+          () => {
+            excess = Math.max(excess, (ac.obs.alpha - ac.fcs.alphaLimit(ac.obs.mach, true)) * RAD);
+            nzMax = Math.max(nzMax, ac.obs.nz);
+          },
+        );
+        expect(ac.crashed).toBe(false);
+        expect(excess).toBeLessThan(1);
+        expect(nzMax).toBeLessThanOrEqual(ac.data.fcs.limits.nzMax + 0.2);
+      });
+  }
 });
 
 describe('F-22A: 60° α controllable', () => {

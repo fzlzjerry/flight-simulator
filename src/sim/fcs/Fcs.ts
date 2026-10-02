@@ -199,6 +199,7 @@ export class Fcs {
       y = this.data.yaw;
     this.gains = { kq: p.kq, wnz: p.wnz, kalpha: p.kalpha, kp: r.kp, kr: y.kr, kbeta: y.kbeta };
     this.refSc = data.aero.ref.S_m2 * data.aero.ref.cbar_m;
+    this.cnMaxS = data.aero.highAlpha.flatPlate.CNmax * data.aero.ref.S_m2;
     this.channelRate = new Float64Array(3);
     for (let ch = 0; ch < 3; ch++) {
       let pr = Infinity;
@@ -340,6 +341,8 @@ export class Fcs {
   private readonly Iinv = new Mat3();
   /** S·c̄ of the aerodynamic reference (m³) */
   private readonly refSc: number;
+  /** maximum (broadside) normal-force coefficient × S (m²): the largest load factor q̄ can produce is CN_max·q̄·S/W */
+  private readonly cnMaxS: number;
   /** channel slew rates (channel deg/s): the slowest allocated effector rate / its allocation gain */
   private readonly channelRate: Float64Array;
   private get pitchChannelRate(): number {
@@ -431,11 +434,11 @@ export class Fcs {
 
     // ---------------- pitch ----------------
     const limiterOn = c.alphaLimiter || !L.alphaLimiterSwitchable;
-    // limiter switched off: the aft half of the stick travel "pulls through" the limiter — the α limit opens
-    // up toward the limiter-off value and full aft stick becomes a maximum-pitch-rate demand (post-stall
-    // manoeuvres such as the Cobra); centred or forward stick restores the normal α limit, so releasing the
-    // stick recovers the aircraft
-    const overPull = limiterOn ? 0 : clamp(2 * c.pitch - 1, 0, 1);
+    // limiter switched off: the aft half of the pilot's stick travel "pulls through" the limiter — the α limit
+    // opens up toward the limiter-off value (post-stall manoeuvres such as the Cobra; the G limiter stays
+    // active); centred or forward stick restores the normal α limit, so releasing the stick recovers the
+    // aircraft. Instructor-generated stick never pulls through.
+    const overPull = limiterOn || c.pitchByInstructor ? 0 : clamp(2 * c.pitch - 1, 0, 1);
     // α limit: Mach/limiter schedule, and (F-16 style) the g-dependent limit obtained by inverting the
     // "g-command reduction vs α" schedule at the current load factor. Enforcing it as an α loop (instead of
     // clamping the g command with a steep function of α) keeps the loop gain moderate.
@@ -467,7 +470,6 @@ export class Fcs {
     // on the ground the wheels hold Nz: pure feed-forward pitch-rate command (same stick gradient), no feedback
     if (gw > 0) qCmd = gw * qss(nzCmd) + (1 - gw) * qCmd;
     const qMax = (limiterOn ? this.data.pitch.qMax_degs : (L.qMaxLimiterOff_degs ?? this.data.pitch.qMax_degs)) * DEG;
-    if (overPull > 0) qCmd = Math.max(qCmd, overPull * qMax);
     // structural G protection (predictive on Nz rate): only binds near/above the limits
     const nzDot = dt > 0 ? (o.nz - this.prevNz) / dt : 0;
     this.prevNz = o.nz;
@@ -494,7 +496,17 @@ export class Fcs {
     // α loop: q = (flight-path rotation rate q − α̇) + desired α̇. Using the measured path rate rather than
     // qss(Nz) matters at high α, where drag·sin α inflates the body-axis Nz and would bias α above the limit
     const qPath = o.q - o.alphaDot;
-    const qA = qPath + sqrtLaw(aLim - o.alpha);
+    // limiter off: where q̄ can produce the G limit at all (CN_max·q̄·S/W ≳ nz limit), the α at which Nz would reach
+    // it (lift-slope estimate) joins the upper α limit, so the same authority-aware approach governs the G onset —
+    // the predictive G limiter alone overshoots once the opened α limit no longer caps the pull. At Cobra speeds the
+    // G limit is out of reach and the pilot's pull-through is not restricted.
+    let aUp = aLim;
+    if (!limiterOn) {
+      const reach = (this.cnMaxS * o.qbar) / (this.plant.mass * G0) / nzLim;
+      const wG = smoothstep(0.8, 1.1, reach);
+      if (wG > 0) aUp = Math.min(aLim, o.alpha + Math.max(nzLim - nzFb, 0) / nzPerRad + (1 - wG) * Math.PI);
+    }
+    const qA = qPath + sqrtLaw(aUp - o.alpha);
     st.alphaLimiting = qCmd > qA;
     if (st.alphaLimiting) qCmd = qA;
     const aMin = -0.5 * aLim;
