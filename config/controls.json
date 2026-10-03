@@ -15,6 +15,7 @@
     "flaps": ["KeyY"],
     "speedbrake": ["KeyH"],
     "alphaLimiter": ["KeyL"],
+    "stovl": ["KeyK"],
     "brakes": ["KeyB"],
     "debugPanel": ["Backquote"],
     "pause": ["KeyP"],

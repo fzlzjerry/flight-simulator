@@ -120,11 +120,14 @@ commands ground velocity (`vFwdMax_ms`/`vBackMax_ms`/`vLatMax_ms` at full stick,
 hold position) flown by tilting the jet (`kAtt`; the nose-down tilt shrinks with speed so the wing never pushes down,
 the nose-up braking tilt to 6° by 60 m/s), with the main nozzle turned aft for the forward acceleration the tilt leaves
 and straight down (to 95°) to hold or brake. Pedals = yaw rate (`yawRateMax_degs`; released, the turn is braked and
-the heading where it stops is held with `kHeading`). The `climb` input (R/F) = vertical speed (`vsMax_ms`, `kVs`,
-`kiVs`) flown by the engine power: the thrust needed comes incrementally from what the lift system gives now and the
-measured vertical acceleration (the wing's share counts), the spool is commanded ahead of its lagging power, and a
-descent is limited to what 40 % of the thrust margin can stop before the ground with 1.5 s of reaction, easing to
-`touchdown_ms` at the wheels. Outside the hover law the main nozzle follows `swivel` (angle vs true airspeed).
+the heading where it stops is held with `kHeading`). The `climb` input (R/F) = vertical speed (`vsMax_ms` up; down,
+the sink rate that 60 % of the thrust margin stops in `stopDist_m` or a quarter of the height, whichever is more, so
+a released input stops the jet within about that; `kVs`, `kiVs`, integrating only near the commanded speed) flown by the engine power: the thrust needed comes
+incrementally from what the lift system gives now and the measured vertical acceleration (the wing's share counts),
+the spool is commanded ahead of its lagging power, a climb is stopped by a firm thrust reduction (3 m/s²) and a
+descent started by a gentle one (1.2 m/s²: thrust cut deep would spool back too slowly), and near the ground the
+descent is limited to what 40 % of the thrust margin can stop before the wheels touch with 1.5 s of reaction,
+easing to `touchdown_ms`. Outside the hover law the main nozzle follows `swivel` (angle vs true airspeed).
 
 ## Procedural model description (`procedural`, visual only)
 Used by `ProceduralAircraft.ts` when the aircraft has no GLB (or its GLB fails to load); nothing here reaches the

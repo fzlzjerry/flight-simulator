@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { Aircraft } from '../sim/Aircraft';
+import { Engine } from '../sim/propulsion/Engine';
 import { Simulation } from '../sim/Simulation';
 import { trimGround, trimLevel } from '../sim/trim';
 import { neutralCommand, type PilotCommand } from '../sim/control';
@@ -77,6 +78,14 @@ export class App {
   private limiterOn = true;
   /** s left of the "switch the limiter off" hint (shown after a full aft pull against the limiter) */
   private postStallHint = 0;
+  /** STOVL: conversion requested (K), hover-law climb input (R/F while it flies the power), a pitch key held across
+   * the hand-over from the hover law (ignored until released: W held to accelerate must not become a push) */
+  private stovlReq = false;
+  private climb = 0;
+  private pitchLatch = false;
+  private wasHover = false;
+  /** s left of the "accelerate before converting back" hint (K refused while slow and airborne) */
+  private stovlRefused = 0;
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
   private gMax = 1;
@@ -185,6 +194,9 @@ export class App {
     const ac = this.ac!,
       sim = this.sim!;
     let hdg = c.heading * DEG;
+    // Mouse Aim starts where the nose points: level on the runway, at the trimmed attitude in the air (aimed at the
+    // horizon, a slow start — α 7° at 400 km/h — pushed over into a 13 m/s descent)
+    let aimEl = 0;
     if (c.start === 'runway') {
       // lined up on the runway centre line, 150 m past the threshold, at rest on the gear, idle, parking brake
       hdg = RUNWAY.heading;
@@ -201,6 +213,7 @@ export class App {
       const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
       const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
       ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
+      aimEl = tr.alpha;
       this.cmd = { ...neutralCommand(), throttle: tr.lever };
       this.parkingBrake = false;
     }
@@ -210,7 +223,11 @@ export class App {
     this.gMax = 1;
     this.instructor.reset();
     this.mixer.reset();
-    this.aim.reset(hdg, 0);
+    this.aim.reset(hdg, aimEl);
+    this.stovlReq = false;
+    this.climb = 0;
+    this.pitchLatch = false;
+    this.wasHover = false;
     sim.resync();
     this.rig!.reset(sim.curr);
   }
@@ -219,7 +236,16 @@ export class App {
   private commandFn = (): PilotCommand => {
     const ac = this.ac!;
     const c = this.cmd;
-    if (this.mode === 'mouseAim') {
+    c.stovl = this.stovlReq;
+    c.climb = this.climb;
+    if (this.mode === 'mouseAim' && ac.fcs.status.hoverMode) {
+      // STOVL hover law: the keys command ground velocity, the mouse turns the jet toward the aim's heading
+      c.pitch = this.keyAxes.pitch ?? 0;
+      c.roll = this.keyAxes.roll ?? 0;
+      const e = Math.atan2(Math.sin(this.aim.yaw - ac.obs.heading), Math.cos(this.aim.yaw - ac.obs.heading));
+      c.yaw = this.keyAxes.yaw ?? clamp(1.5 * e, -1, 1);
+      c.pitchByInstructor = false;
+    } else if (this.mode === 'mouseAim') {
       const o = this.mixer.command(this.keyAxes, ac, this.sim!.dt, this.limiterOn, this.mixed);
       c.pitch = o.pitch;
       c.roll = o.roll;
@@ -268,6 +294,15 @@ export class App {
     if (inp.consume('flaps')) this.cmd.flaps = this.cmd.flaps >= 1 ? 0 : this.cmd.flaps + 0.5;
     if (inp.consume('speedbrake')) this.cmd.speedbrake = this.cmd.speedbrake > 0 ? 0 : 1;
     if (inp.consume('alphaLimiter') && ac.data.fcs.limits.alphaLimiterSwitchable) this.limiterOn = !this.limiterOn;
+    if (inp.consume('stovl') && ac.lift) {
+      // converting back to conventional while hovering would stop the lift fan: only on the wheels or once flying fast
+      const slowAirborne = ac.wow === 0 && ac.obs.V < (ac.data.fcs.stovl?.hoverBlend_ms[1] ?? 0);
+      if (this.stovlReq && ac.lift.conv > 0 && slowAirborne) this.stovlRefused = 4;
+      else this.stovlReq = !this.stovlReq;
+    }
+    // STOVL hover law: R/F become the climb input and the lever follows the power the law flies, so it hands back
+    // where the engine is
+    const hover = ac.fcs.status.hoverMode;
     if (inp.consume('pause')) this.sim.paused = !this.sim.paused;
     if (inp.consume('respawn') && this.lastSpawn) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
@@ -278,8 +313,14 @@ export class App {
     // throttle
     const th = ac.data.propulsion.throttle;
     const rate = CONTROLS.throttle.ratePerSecond;
-    if (inp.isHeld('throttleUp')) this.cmd.throttle = Math.min(th.max, this.cmd.throttle + rate * dt);
-    if (inp.isHeld('throttleDown')) this.cmd.throttle = Math.max(0, this.cmd.throttle - rate * dt);
+    if (hover) {
+      this.climb = (inp.isHeld('throttleUp') ? 1 : 0) - (inp.isHeld('throttleDown') ? 1 : 0);
+      this.cmd.throttle = Engine.powerToLever(Math.min(ac.engines[ac.lift?.engineIndex ?? 0].power, 50), th.abDetent, th.max);
+    } else {
+      this.climb = 0;
+      if (inp.isHeld('throttleUp')) this.cmd.throttle = Math.min(th.max, this.cmd.throttle + rate * dt);
+      if (inp.isHeld('throttleDown')) this.cmd.throttle = Math.max(0, this.cmd.throttle - rate * dt);
+    }
     // the parking brake releases when the throttle is advanced past ~70 % or the brake key is pressed
     if (this.parkingBrake && (this.cmd.throttle > 0.7 * th.abDetent || inp.isHeld('brakes'))) this.parkingBrake = false;
     // keyboard axes with ramp
@@ -304,12 +345,27 @@ export class App {
     const m = CONTROLS.mouse;
     // held flight keys take over their own stick axis (the ramped key value); the mouse keeps aiming
     const held = (a: Action, b: Action) => inp.isHeld(a) || inp.isHeld(b);
-    this.keyAxes.pitch = held('pitchUp', 'pitchDown') ? this.keyPitch : null;
+    // leaving the hover law with a pitch key held (W to accelerate out): ignore it until released
+    const pitchHeld = held('pitchUp', 'pitchDown');
+    if (this.wasHover && !hover && pitchHeld) this.pitchLatch = true;
+    if (!pitchHeld) this.pitchLatch = false;
+    if (this.wasHover && !hover && this.mode === 'mouseAim') {
+      // hand-over to Mouse Aim: aim ahead in a climb-out attitude (the hover law flew the jet level, nose tilted down to
+      // accelerate — aiming where the nose pointed flew it into the ground from a low hover; the nose is what Mouse Aim
+      // points, and α grows as the lift fan's share fades, so the aim sits a take-off rotation above the horizon)
+      this.sim.interpolated(1, this.interp);
+      const f = this.interp.quat.rotate(new Vec3(1, 0, 0));
+      this.aim.reset(Math.atan2(f.y, f.x), Math.max(Math.asin(clamp(-f.z, -1, 1)), ac.obs.gamma, 0) + 8 * DEG);
+      this.instructor.reset();
+      this.mixer.reset();
+    }
+    this.wasHover = hover;
+    this.keyAxes.pitch = pitchHeld && !this.pitchLatch ? this.keyPitch : null;
     this.keyAxes.roll = held('rollLeft', 'rollRight') ? this.keyRoll : null;
     this.keyAxes.yaw = held('yawLeft', 'yawRight') ? this.keyYaw : null;
     if (this.mode === 'mouseAim' || this.aim.freeLook) {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
-      if (this.mode === 'mouseAim') this.mixer.frame(this.keyAxes, ac, dt);
+      if (this.mode === 'mouseAim' && !hover) this.mixer.frame(this.keyAxes, ac, dt);
     } else {
       this.joy.x = clamp(this.joy.x + dx / m.joystickRadiusPx, -1, 1);
       this.joy.y = clamp(this.joy.y + dy / m.joystickRadiusPx, -1, 1);
@@ -438,7 +494,7 @@ export class App {
         gMax: this.gMax,
         message: ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
-        coach: this.postStallCoach(ac, dtReal),
+        coach: this.stovlCoach(ac, dtReal) || this.postStallCoach(ac, dtReal),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
@@ -449,6 +505,28 @@ export class App {
    * fly the Cobra; with it on, after the pilot's own full aft pull has been held against the α or G limit, that the
    * switch exists (switchable aircraft only).
    */
+  /** a speed in the HUD's units, rounded */
+  private speedText(v: number): string {
+    return this.hud.units === 'metric' ? `${Math.round((v * 3.6) / 10) * 10} km/h` : `${Math.round((v * 1.94384) / 5) * 5} kt`;
+  }
+
+  /** STOVL (aircraft with a lift system): what to press in each phase. */
+  private stovlCoach(ac: Aircraft, dt: number): string {
+    const ls = ac.lift;
+    const law = ac.data.fcs.stovl;
+    if (!ls || !law || ac.crashed) return '';
+    this.stovlRefused = Math.max(this.stovlRefused - dt, 0);
+    const k = actionKey('stovl');
+    if (this.stovlRefused > 0) return `${k}: accelerate past ${this.speedText(law.hoverBlend_ms[1])} before converting back to conventional (the lift fan would stop)`;
+    if (ac.fcs.status.hoverMode)
+      return `hover: ${actionKey('pitchDown')}/${actionKey('pitchUp')} ${actionKey('rollLeft')}/${actionKey('rollRight')} move · ${actionKey('throttleUp')}/${actionKey('throttleDown')} up / down · mouse or ${actionKey('yawLeft')}/${actionKey('yawRight')} turn · let go = hold · hold ${actionKey('pitchDown')} to fly out`;
+    if (ls.conv > 0 && ls.conv < 1) return this.stovlReq ? 'converting to STOVL…' : 'converting to conventional…';
+    if (ls.conv >= 1)
+      return `STOVL: throttle back (${actionKey('throttleDown')}) — below ${this.speedText(law.hoverBlend_ms[0])} the hover law takes over and stops the jet · ${k}: conventional`;
+    if (ac.obs.V < ls.data.convertMaxSpeed_ms) return `${k}: STOVL mode — vertical take-off and landing (below ${this.speedText(ls.data.convertMaxSpeed_ms)})`;
+    return '';
+  }
+
   private postStallCoach(ac: Aircraft, dt: number): string {
     if (!ac.data.fcs.limits.alphaLimiterSwitchable || ac.crashed || ac.wow > 0) return '';
     const v = ac.fcs.postStallEntrySpeed(ac.obs);

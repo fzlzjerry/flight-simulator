@@ -125,6 +125,16 @@ acceleration, down to brake), pedals = yaw rate with heading hold, climb input =
 `Aircraft.step`). Below 80 m/s converted the hover law flies (leaving it above 85 m/s), so letting go of the stick
 slows the jet into a hover from the whole semi-jet-borne range; above, the conventional law flies with the main
 nozzle on its airspeed schedule. Measured descent limits keep a vertical landing at ≈0.5 m/s at touchdown.
+The FCS publishes the hover mode itself (`status.hoverMode`, the hysteresis state — `status.hover` is the blend
+weight that follows it over ~1 s): the app switches the meaning of the stick on it, and in hover mode the
+conventional law's share of the blend is fed a centred stick (the pilot's stick is a velocity command); blending out,
+the hover law holds its last tilt and nozzle angle (the conventional stick is a load-factor command, not a velocity).
+Vertical: climb input → vertical speed (up to `vsMax_ms`; down, the sink that 60 % of the thrust margin stops in
+`stopDist_m` or a quarter of the height), a climb stopped by a firm thrust reduction and a descent started by a gentle
+one (a deep cut would spool back too slowly to stop the sink), the integrator active only near the commanded speed.
+In the app K requests the conversion (refused while slow and airborne: the fan would stop), R/F become the climb
+input while the lever follows the power the law flies, and at the hand-over to Mouse Aim the aim is set ahead in a
+climb-out attitude (8° above the horizon) with a held pitch key ignored until released.
 
 ## Mouse Aim instructor
 World-space aim direction (FPS-style yaw/pitch, unbounded pitch for loops). The camera lags the aim (τ ≈ 0.18 s),

@@ -156,6 +156,28 @@ describe('F-35B hover law', () => {
     }
   });
 
+  it('let go of the climb input: stops within a few metres and holds that height (climb and descent)', () => {
+    // the vertical-speed loop stopped a 5 m/s climb at 1.2 m/s² (13 m past the release) and its integrator, wound
+    // up through the stop, let the jet sink back a metre; a full-rate descent took 14 m to stop
+    const { ac, cmd } = hover(60);
+    const stop = ac.data.fcs.stovl!.stopDist_m;
+    let hRel = 0,
+      peak = 0,
+      low = 1e9;
+    run(ac, cmd, 26, (t, k) => {
+      k.climb = t < 12 ? 1 : 0;
+      if (t < 12) hRel = ac.obs.agl;
+    }, () => (peak = Math.max(peak, ac.obs.agl)));
+    expect(peak - hRel, 'climb overshoot').toBeLessThan(8);
+    expect(Math.abs(ac.obs.agl - peak), 'settles where it stopped').toBeLessThan(0.5);
+    run(ac, cmd, 20, (t, k) => {
+      k.climb = t < 4 ? -1 : 0;
+      if (t < 4) hRel = ac.obs.agl;
+    }, () => (low = Math.min(low, ac.obs.agl)));
+    expect(hRel - low, 'descent overshoot').toBeLessThan(1.4 * Math.max(stop, 0.25 * hRel));
+    expect(Math.abs(ac.obs.agl - low), 'settles where it stopped').toBeLessThan(0.5);
+  });
+
   it('translates on the stick and stops where released; holds the heading where the pedals leave it', () => {
     const { ac, cmd } = hover(100);
     run(ac, cmd, 16, (t, k) => {
@@ -199,36 +221,46 @@ describe('F-35B hover law', () => {
     expect(ac.engines[0].power).toBeLessThan(5); // back to idle on the wheels
   });
 
-  it('accelerates out of the hover to wing-borne flight and converts back to conventional', () => {
-    const { ac, cmd } = hover(150);
-    cmd.gearDown = false;
+  it('accelerates out of a low hover to wing-borne flight without sinking at the hand-over, and converts back', () => {
+    // the app handed the stick to Mouse Aim only once the hover law's weight had fallen below ½, ~0.5 s after the
+    // law had let go: the held W (forward = velocity in the hover law) reached the conventional law as a full push and
+    // the jet sank 4–5 m; aiming where the nose pointed (tilted down to accelerate) then flew it into the ground
+    const { ac, cmd } = hover(30);
     const th = ac.data.propulsion.throttle;
     const aim = new AimState();
-    aim.reset(0, 3 * DEG);
     const ins = new Instructor();
     const dir = new Vec3();
     let minAgl = 1e9,
+      hHand = NaN,
+      minAfter = 1e9,
       inHover = true;
     run(ac, cmd, 70, (_t, k) => {
-      if (ac.fcs.status.hover > 0.5 && inHover) {
+      if (ac.fcs.status.hoverMode && inHover) {
         k.pitch = -1; // hold W
         k.pitchByInstructor = false;
-        k.throttle = Engine.powerToLever(ac.engines[0].power, th.abDetent, th.max);
+        k.throttle = Engine.powerToLever(Math.min(ac.engines[0].power, 50), th.abDetent, th.max);
       } else {
-        if (inHover) ins.reset();
+        if (inHover) {
+          // as the app: W is ignored until released, the aim set ahead in a climb-out attitude
+          hHand = ac.obs.agl;
+          aim.reset(ac.obs.heading, Math.max(ac.obs.pitch, ac.obs.gamma, 0) + 8 * DEG);
+          ins.reset();
+          k.gearDown = false;
+        }
         inHover = false;
         const s = ins.update(aim.direction(dir), ac, STEP);
         k.pitch = s.pitch;
         k.roll = s.roll;
         k.yaw = s.yaw;
         k.pitchByInstructor = true;
-        k.throttle = 1;
+        minAfter = Math.min(minAfter, ac.obs.agl);
       }
       if (ac.obs.V > 90) k.stovl = false;
     }, () => (minAgl = Math.min(minAgl, ac.obs.agl)));
     expect(ac.lift!.conv).toBe(0);
     expect(ac.obs.V).toBeGreaterThan(120);
-    expect(minAgl).toBeGreaterThan(100);
+    expect(minAgl, 'height held while accelerating').toBeGreaterThan(26);
+    expect(hHand - minAfter, 'sink after the hand-over').toBeLessThan(0.5);
   });
 
   it('converts at 100 m/s, slows down and settles into a hover at about the same height', () => {
@@ -245,7 +277,7 @@ describe('F-35B hover law', () => {
     let minAgl = 1e9,
       maxAgl = 0;
     run(ac, cmd, 90, (_t, k) => {
-      if (ac.fcs.status.hover > 0.5) {
+      if (ac.fcs.status.hoverMode) {
         k.pitch = k.roll = k.yaw = 0;
         k.pitchByInstructor = false;
       } else {

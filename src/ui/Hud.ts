@@ -172,13 +172,15 @@ export class Hud {
     this.font(13);
     g.fillStyle = GREEN;
     g.fillText(`max ${f.gMax.toFixed(1)}`, xs, yb + 20);
+    // α and β need airflow: blank below 15 m/s (a hovering STOVL jet, a slow taxi)
+    const airData = o.V >= 15;
     const aoa = o.alpha * RAD;
-    g.fillStyle = aoa > f.ac.fcs.alphaLimit(o.mach, f.limiterOn) * RAD - 1 ? AMBER : GREEN;
+    g.fillStyle = airData && aoa > f.ac.fcs.alphaLimit(o.mach, f.limiterOn) * RAD - 1 ? AMBER : GREEN;
     this.font(18);
-    g.fillText(`α ${aoa.toFixed(1)}°`, xs, yb + 46);
+    g.fillText(airData ? `α ${aoa.toFixed(1)}°` : 'α —', xs, yb + 46);
     this.font(13);
     g.fillStyle = GREEN;
-    g.fillText(`β ${(o.beta * RAD).toFixed(1)}°`, xs, yb + 66);
+    g.fillText(airData ? `β ${(o.beta * RAD).toFixed(1)}°` : 'β —', xs, yb + 66);
 
     // ---- throttle / fuel (right, below the altitude readouts) ----
     const lever = f.ac.cmd.throttle;
@@ -204,14 +206,22 @@ export class Hud {
     const flags: [string, string][] = [];
     flags.push([f.mode, GREEN]);
     if (!f.limiterOn) flags.push(['AOA LIM OFF', AMBER]);
+    const ls = f.ac.lift;
+    if (ls && ls.conv > 0) {
+      const sw = f.ac.data.propulsion.engines[ls.engineIndex].tvc?.pitchEffector;
+      const noz = sw ? Math.round(f.ac.effPos[f.ac.effectorIds.indexOf(sw)] * RAD) : 0;
+      flags.push(ls.conv >= 1 ? [`STOVL · NOZ ${noz}°`, GREEN] : [`STOVL ${Math.round(ls.conv * 100)}% · NOZ ${noz}°`, AMBER]);
+      if (f.ac.fcs.status.hoverMode) flags.push(['HOVER', GREEN]);
+    }
     if (f.ac.cmd.gearDown || f.ac.gearPos > 0) flags.push([f.ac.gearPos >= 1 ? 'GEAR DN' : 'GEAR TRANS', f.ac.gearPos >= 1 ? GREEN : AMBER]);
     if (f.ac.cmd.flaps > 0) flags.push([`FLAPS ${Math.round(f.ac.cmd.flaps * 100)}%`, GREEN]);
     if (f.ac.cmd.speedbrake > 0) flags.push(['SPD BRK', AMBER]);
     if (f.parkingBrake) flags.push(['PARK BRK', AMBER]);
     else if (f.ac.cmd.brakeL > 0 || f.ac.cmd.brakeR > 0) flags.push(['BRAKES', AMBER]);
     if (f.ac.wow > 0) flags.push(['WOW', GREEN]);
-    // α is meaningless while rolling slowly on the wheels: no AoA/stall cautions there
-    const alphaValid = !(f.ac.wow > 0 && o.V < 40);
+    // α is meaningless while rolling slowly on the wheels, and no stall threatens a jet held up by its lift system (STOVL
+    // hover law): no AoA/stall cautions there
+    const alphaValid = airData && !(f.ac.wow > 0 && o.V < 40) && !f.ac.fcs.status.hoverMode;
     if (alphaValid && f.ac.fcs.status.alphaLimiting) flags.push(['AOA LIMIT', AMBER]);
     if (f.ac.fcs.status.gLimiting) flags.push(['G LIMIT', AMBER]);
     if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);

@@ -25,6 +25,7 @@ const KEY_HELP: [string, string][] = [
   [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
   [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')}`, 'gear · flaps · speedbrake'],
   [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover'],
+  [k('stovl'), 'STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: W/S A/D move, R/F up / down, mouse or Q/E turn, let go = hold; hold W to fly out, K again above 300 km/h'],
   [k('brakes'), 'wheel brakes'],
   [k('debugPanel'), 'debug panel'],
   [`${k('pause')} · ${k('hudUnits')}`, 'pause · HUD units'],
