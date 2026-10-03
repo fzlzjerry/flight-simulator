@@ -40,7 +40,7 @@ function track(id: string, alt: number, V: number, dHdg: number, dElev: number, 
     T,
     () => {
       const o = ins.update(aim.direction(dir), ac, DT);
-      return { ...cmd, throttle: throttle === 'ab' ? 1.1 : cmd.throttle, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
+      return { ...cmd, throttle: throttle === 'ab' ? 1.1 : cmd.throttle, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
     },
     (t) => {
       const o = ac.obs;

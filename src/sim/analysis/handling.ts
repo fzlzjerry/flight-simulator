@@ -60,7 +60,7 @@ export function handlingMetrics(ac: Aircraft): HandlingMetrics {
   const h0 = ac.obs.heading;
   for (let i = 0; i < 240 * 60; i++) {
     const o = ins.update(aim.direction(dir), ac, DT);
-    ac.step(DT, { ...cmd, throttle: th.max, pitch: o.pitch, roll: o.roll, yaw: o.yaw });
+    ac.step(DT, { ...cmd, throttle: th.max, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw });
     if (Math.abs(wrapPi(ac.obs.track - h0)) > Math.PI - 0.05) {
       vAfter = ac.obs.V;
       break;

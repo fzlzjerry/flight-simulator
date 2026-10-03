@@ -2180,7 +2180,7 @@
     "allocation": {
       "roll": { "ail_R": 1, "ail_L": -1, "flaperon_R": 0.6, "flaperon_L": -0.6, "stab_R": 0.4, "stab_L": -0.4 },
       "pitch": { "stab_L": 1, "stab_R": 1, "tvc_L": 0.64, "tvc_R": 0.64 },
-      "yaw": { "vtail_L": 1, "vtail_R": 1, "tvc_L": 0.4, "tvc_R": -0.4 },
+      "yaw": { "vtail_L": 1, "vtail_R": 1, "tvc_L": -0.4, "tvc_R": 0.4 },
       "speedbrake": { "ail_L": -25, "ail_R": -25, "flaperon_L": 25, "flaperon_R": 25, "vtail_L": 15, "vtail_R": -15 },
       "flap": { "flaperon_L": 20, "flaperon_R": 20 }
     },

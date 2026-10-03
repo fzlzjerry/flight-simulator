@@ -447,6 +447,9 @@ export class Fcs {
     if (limiterOn) aLim = Math.min(aLim, this.alphaLimitForNz(Math.max(o.nz, 1)) * DEG);
     // authority ceiling: never command more α than full nose-up control can hold (avoids bobbing at the edge)
     if (limiterOn) aLim = Math.min(aLim, this.alphaTrimMax);
+    // Mouse Aim: the instructor's α cap (post-stall flight is left to Full Real) is held by the α limiter itself —
+    // the instructor's own planning lets α run past it once speed bleeds off in a sustained pull
+    if (c.pitchByInstructor && L.mouseAimAlphaMax_deg !== undefined) aLim = Math.min(aLim, L.mouseAimAlphaMax_deg * DEG);
     const nzLim = this.nzMaxNow(o);
     let nzCmd = clamp(this.nzForStick(c.pitch, o), L.nzMin, nzLim);
     // stick prefilter (first order) shapes g-onset and avoids overshoot of the limit

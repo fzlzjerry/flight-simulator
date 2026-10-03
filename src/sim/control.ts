@@ -21,7 +21,8 @@ export interface PilotCommand {
   alphaLimiter: boolean;
   /**
    * the stick pitch comes from the Mouse-Aim instructor, not the pilot: it never pulls through a switched-off α
-   * limiter (the instructor plans within the normal limit; post-stall flight is the pilot's own input)
+   * limiter, and the FCS holds α below the aircraft's Mouse-Aim cap (`fcs.limits.mouseAimAlphaMax_deg`; post-stall
+   * flight is the pilot's own input)
    */
   pitchByInstructor?: boolean;
 }

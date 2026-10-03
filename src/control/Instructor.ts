@@ -79,8 +79,9 @@ export class Instructor {
   private readonly nx = new Vec3();
   private readonly st = { pos: new Vec3(), vel: new Vec3(), quat: new Quat(), omega: new Vec3() };
 
-  reset(): void {
-    this.out = { pitch: 0, roll: 0, yaw: 0 };
+  /** Restart (spawn, mode change, end of keyboard flying); `stick` = the stick it takes over from (default centred). */
+  reset(stick?: InstructorOutput): void {
+    this.out = stick ? { ...stick } : { pitch: 0, roll: 0, yaw: 0 };
     this.initialized = false;
     this.wFromTarget = true;
     this.push = false;
@@ -92,10 +93,13 @@ export class Instructor {
     const fcs = ac.fcs;
     const L = fcs.data.limits;
     ac.readState(this.st);
+    const nzPerA0 = Math.max(ac.nzPerAlpha(), 0.5);
+    const a1g = o.alpha - (o.nz - o.gRatio * Math.cos(o.gamma)) / nzPerA0;
     if (!this.initialized) {
       this.alphaF = o.alpha;
       this.betaF = o.beta;
-      this.alpha1g = o.alpha;
+      // the 1-g α estimate, not the current α (a restart in the middle of a hard pull would aim the path low)
+      this.alpha1g = clamp(a1g, -5 * DEG, 25 * DEG);
       this.w = 1;
       this.initialized = true;
     }
@@ -103,8 +107,6 @@ export class Instructor {
     const d = this.q.rotateInverse(aimNED, this.db).normalize();
 
     // 1-g angle of attack estimate (linearized lift), filtered
-    const nzPerA0 = Math.max(ac.nzPerAlpha(), 0.5);
-    const a1g = o.alpha - (o.nz - o.gRatio * Math.cos(o.gamma)) / nzPerA0;
     this.alpha1g += (clamp(a1g, -5 * DEG, 25 * DEG) - this.alpha1g) * (1 - Math.exp(-dt / g.offsetTau));
     // virtual pointer = velocity vector offset by the LOW-PASSED α/β → equals the nose in steady state but
     // does not jump when α changes quickly (prevents a fast nose↔α loop)
@@ -146,7 +148,7 @@ export class Instructor {
     // lift-plane manoeuvre in progress is not interrupted when the nose passes the target
     const below = Math.abs(phiLift);
     if (this.push) this.push = thetaE < g.pushExit && below > 130 * DEG;
-    else this.push = (this.wFromTarget || this.w < 0.5) && thetaE < g.pushEnter && below > 150 * DEG;
+    else this.push = (this.wFromTarget || this.w < 0.5) && thetaE > g.blend0 && thetaE < g.pushEnter && below > 150 * DEG;
     const wTarget = o.onGround ? 0 : vertical ? 1 : this.push ? 0 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
     const tauW = wTarget < this.w ? g.blendTauIn : g.blendTauOut;
     // a (re)started instructor begins in the regime of the current error; the push cone takes over at once

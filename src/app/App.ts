@@ -306,11 +306,20 @@ export class App {
     // Mouse Aim + flight keys: the pilot flies the jet directly and the aim rides with the nose, so the
     // instructor neither fights the keys nor pulls the jet back when they are released — it carries on from
     // wherever the jet points
-    this.keysFlying = FLIGHT_KEYS.some((a) => inp.isHeld(a));
-    if (this.mode === 'mouseAim' && this.keysFlying) {
+    const flying = FLIGHT_KEYS.some((a) => inp.isHeld(a));
+    if (this.keysFlying && !flying && this.mode === 'mouseAim') {
+      // keys released: aim where the jet settles — its flight path raised by the 1-g angle of attack (in a hard pull
+      // the nose is far above the path) — and the instructor takes over from the stick the keys left
+      const o = ac.obs;
+      const a1g = clamp(o.alpha - (o.nz - o.gRatio * Math.cos(o.gamma)) / Math.max(ac.nzPerAlpha(), 0.5), -5 * DEG, 25 * DEG);
+      this.sim.interpolated(1, this.interp);
+      this.aim.pointAt(this.interp.quat.rotate(this.noseDir.set(Math.cos(o.alpha - a1g), 0, Math.sin(o.alpha - a1g)), this.noseDir));
+      this.instructor.reset({ pitch: this.cmd.pitch, roll: this.cmd.roll, yaw: this.cmd.yaw });
+    }
+    this.keysFlying = flying;
+    if (this.mode === 'mouseAim' && flying) {
       this.sim.interpolated(1, this.interp);
       this.aim.pointAt(this.interp.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir));
-      this.instructor.reset();
       if (this.aim.freeLook) this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
     } else if (this.mode === 'mouseAim' || this.aim.freeLook) {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);

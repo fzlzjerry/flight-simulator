@@ -118,7 +118,9 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
 A (re)started instructor starts in the regime of the current error (it used to start in the lift-plane regime and
 roll at full rate toward a sub-degree offset after every spawn). While a flight key (pitch/roll/yaw) is held in
 Mouse Aim, the keys fly the jet directly (the other axes centred), the instructor rests and the aim follows the
-nose — it never fights the keys and carries on from wherever the jet points when they are released.
+nose — it never fights the keys. On release the aim is set where the jet settles (its flight path raised by the 1-g
+angle of attack; in a hard pull the nose is far above the path) and the instructor takes over from the stick the
+keys left, so the g unloads smoothly instead of the nose being chased back up.
 Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits. The
 instructor plans against the FCS's active α limit, optionally capped per aircraft (`mouseAimAlphaMax_deg`, post-stall
 flight is left to Full Real); roll acceleration and lead come from the FCS's measured roll authority, and the

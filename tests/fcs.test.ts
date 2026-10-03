@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { trimmedAircraft, fly } from './helpers/sim';
-import { allAircraftIds } from './helpers/load';
+import { allAircraftIds, loadAircraftData } from './helpers/load';
 import { DEG, RAD } from '../src/sim/units';
+import { Vec3 } from '../src/sim/math/vec3';
 
 /** FCS limits and responses for every aircraft; expectations come from each aircraft's own data. */
 for (const id of allAircraftIds()) {
@@ -105,6 +106,37 @@ for (const id of allAircraftIds()) {
       );
       expect(maxBeta).toBeGreaterThan(2);
       expect(maxBeta).toBeLessThan(ac.data.fcs.yaw.betaCmdMax_deg + 1.5);
+    });
+
+    it('every effector of a control channel adds to that channel\'s moment (allocation signs)', () => {
+      // the Su-57's differential thrust vectoring was allocated against its fins in yaw, cancelling more than half
+      // of the yaw authority at low speed with afterburner (β 35° departure in a Mouse-Aim reversal)
+      for (const [V, throttle] of [
+        [250, 1],
+        [130, loadAircraftData(id).propulsion.throttle.max],
+      ]) {
+        const { ac, cmd } = trimmedAircraft(id, { alt: 5000, V });
+        fly(ac, 3, () => ({ ...cmd, throttle }));
+        const f = ac.fcs as unknown as { plant: { forceMomentFor(u: Float64Array, F: Vec3, M: Vec3): void }; alloc: Float64Array[] };
+        const base = Float64Array.from(ac.effPos);
+        const F = new Vec3(),
+          M0 = new Vec3(),
+          M1 = new Vec3();
+        f.plant.forceMomentFor(base, F, M0);
+        for (let ch = 0; ch < 3; ch++) {
+          const parts: [string, number][] = [];
+          ac.data.effectors.forEach((e, k) => {
+            const a = f.alloc[ch][k];
+            if (Math.abs(a) < 1e-9) return;
+            const t = Float64Array.from(base);
+            t[k] += a * DEG;
+            f.plant.forceMomentFor(t, F, M1);
+            parts.push([e.id, [M1.x - M0.x, M1.y - M0.y, M1.z - M0.z][ch]]);
+          });
+          const net = parts.reduce((sum, [, m]) => sum + m, 0);
+          for (const [e, m] of parts) if (Math.abs(m) > 0.02 * Math.abs(net)) expect(Math.sign(m), `${['roll', 'pitch', 'yaw'][ch]}: ${e} at ${V} m/s`).toBe(Math.sign(net));
+        }
+      }
     });
 
     it('no pitch limit cycle at low dynamic pressure: a stick doublet dies out once the stick is released', () => {
