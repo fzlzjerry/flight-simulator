@@ -9,7 +9,9 @@ fins, switchable limiter), **J-20** (canard delta, all-moving fins). All but the
 and public performance figures (marked `estimated` in the data). Start in the air or on the runway (gear,
 brakes, nose-wheel steering, take-off and landing). Afterburner plumes with shock diamonds, wing vapour,
 transonic vapour cones and wingtip vortex trails follow the flight state (humidity in the debug panel); the
-aircraft cast shadows and reflect the physical sky.
+aircraft cast shadows and reflect the physical sky. A raymarched cumulus layer (coverage, base and thickness in
+the debug panel) casts cloud shadows; the plains carry farmland, roads and villages, the sea has wind waves and
+sun glint, and the cockpit view puts a generic cockpit around the pilot's eye.
 
 ```
 npm install

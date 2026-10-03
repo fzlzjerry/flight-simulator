@@ -137,6 +137,32 @@ HUD (Canvas 2D): pitch ladder projected from world directions (bank and view fol
 and altitude tapes with outboard value boxes, heading tape, G/AoA, throttle/fuel, flight-path marker, nose cross,
 aim circle; key names in the menu and messages come from `config/controls.json`.
 
+## Clouds, land cover, cockpit (Phase 4)
+* **Clouds** (`render/sky/Clouds.ts`): a fair-weather cumulus layer (base 1.7 km, up to 1.1 km thick, coverage
+  adjustable in the debug panel) defined by two tileable fbm coverage textures made on the CPU at start-up (a
+  warped 24 km field for cloud groups, a 1.5 km field for detail). Each cloud is a heightfield: flat base, domed
+  top whose height follows the smooth coverage, broad turrets from the detail field. A camera-following slab box
+  (front faces from outside, back faces from inside the layer) marches each view ray: fine steps near and inside
+  clouds (≥ 12 m, 1.2 % of the distance), long strides through clear air sized by the coverage deficit,
+  refinement where a ray enters a cloud, mip bias from the pixel footprint. Lighting: sun through the cloud above
+  the sample plus two probes along the sun ray (turrets shade each other), a two-lobe transmittance standing in for
+  multiple scattering, forward/back Henyey–Greenstein phase, sky light from above, ground bounce from below; then
+  the terrain's aerial perspective. The same coverage gives cloud shadows on terrain, runway and ocean
+  (`CLOUD_SHADOW_GLSL`) and dims the aircraft's sun light under a cloud (`shadowAt`). The march does not read the
+  depth buffer: a mountain top inside the layer is fogged by cloud behind it, an aircraft inside a cloud is drawn
+  in front of it.
+* **Land cover** (terrain shader, `LANDCOVER_GLSL`): farmland on the plains (away from the coast, the airfield,
+  slopes and high ground) on a rotated field grid per 2.6 km district — strips cut into fields with a crop colour
+  each, within-field variation, crop rows near the camera, hedgerows or tracks between fields — wandering paved
+  roads along district edges, and villages (buildings on a 24 m grid with sun-direction shadows, yard trees,
+  streets) in some districts. Lines are antialiased against the pixel footprint; each pattern fades to its mean
+  colour once it is a few pixels across.
+* **Cockpit view** (`render/aircraft/CockpitShell.ts`): a generic cockpit around `pilotEye_m` (glareshield,
+  instrument panel with three displays, HUD frame and combiner, sill rails, side consoles, headrest). The exterior
+  model stays visible with front faces only, so the fuselage seen from inside drops out while wings, tails and
+  effects remain; canopy glazing, pilot figures and partial interiors are hidden from the seat. The HUD clips its
+  symbology above the glareshield in this view.
+
 ## Effects, shadows, image-based lighting (Phase 3)
 * Effects (`src/render/effects/`, visual only — nothing feeds back into the sim). Strength laws are pure functions
   in `laws.ts` (tested for their physical trends):

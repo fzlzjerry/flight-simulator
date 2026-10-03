@@ -189,19 +189,18 @@ function loftedCanopy(c: NonNullable<Procedural['canopy']>, data: AircraftData, 
     m.name = 'proc:canopyFrame';
     obj.add(m);
   }
-  // cockpit: dark tub under the glass, seat headrest behind the eye, helmet, HUD combiner
+  // cockpit (the fuselage sections open a well under the canopy): dark liner, seat headrest behind the eye,
+  // helmet, HUD combiner
   const sorted = [...secs].sort((a, b) => b.x_m - a.x_m);
   const x0 = sorted[0].x_m,
     x1 = sorted[sorted.length - 1].x_m;
-  const sill = sorted.map((s) => s.pts[s.pts.length - 1]);
-  const sillZ = Math.max(...sill.map((p) => p[1]));
-  const halfW = Math.max(...sill.map((p) => p[0]));
-  const tub = new THREE.BoxGeometry(Math.abs(x0 - x1) * 0.92, 2 * halfW * 0.9, 0.12);
-  tub.translate(0.5 * (x0 + x1), 0, sillZ - 0.02);
+  const halfW = Math.max(...sorted.map((s) => s.pts[s.pts.length - 1][0]));
+  const eye = data.geometry.pilotEye_m;
+  const tub = new THREE.BoxGeometry(Math.abs(x0 - x1) * 0.6, 2 * halfW * 0.62, 0.45);
+  tub.translate(0.5 * (x0 + x1), 0, eye[2] + 0.62);
   const tubM = new THREE.Mesh(tub, mat.interior);
   tubM.name = 'proc:cockpit';
   obj.add(tubM);
-  const eye = data.geometry.pilotEye_m;
   const head = new THREE.BoxGeometry(0.22, 0.42, 0.55);
   head.translate(eye[0] - 0.42, 0, eye[2] + 0.12);
   const helmet = new THREE.SphereGeometry(0.15, 16, 12);
@@ -209,7 +208,16 @@ function loftedCanopy(c: NonNullable<Procedural['canopy']>, data: AircraftData, 
   const hud = new THREE.BoxGeometry(0.02, 0.16, 0.14);
   hud.rotateY(0.35);
   hud.translate(eye[0] + 0.62, 0, eye[2] + 0.12);
-  obj.add(new THREE.Mesh(head, mat.interior), new THREE.Mesh(helmet, mat.helmet), new THREE.Mesh(hud, mat.glass));
+  const parts: [THREE.BufferGeometry, THREE.Material, string][] = [
+    [head, mat.interior, 'proc:cockpit:seat'],
+    [helmet, mat.helmet, 'proc:cockpit:pilot'],
+    [hud, mat.glass, 'proc:cockpit:hud'],
+  ];
+  for (const [geo, m, name] of parts) {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.name = name;
+    obj.add(mesh);
+  }
 }
 
 function duct(it: NonNullable<Procedural['intakes']>[number], mat: Materials, obj: THREE.Object3D): void {

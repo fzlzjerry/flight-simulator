@@ -15,6 +15,7 @@ import type { BodyState } from '../../sim/body/RigidBody6DOF';
 import { axesToQuaternion, bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { buildProceduralAircraft } from './ProceduralAircraft';
+import { buildCockpitShell } from './CockpitShell';
 import type { SurfaceOffsets } from './placement';
 import { RAD } from '../../sim/units';
 
@@ -44,6 +45,11 @@ export class AircraftVisual {
   missingNodes: string[] = [];
   /** placement offsets of the drawn planform surfaces (procedural model only; effects follow them) */
   surfaceOffsets: SurfaceOffsets = undefined;
+  /** generic cockpit (cockpit view only) and the exterior parts hidden from the seat */
+  private cockpit: THREE.Group | null = null;
+  private cockpitHidden: THREE.Object3D[] = [];
+  private exteriorMaterials: THREE.Material[] = [];
+  private cockpitView = false;
 
   constructor(private readonly data: AircraftData) {
     this.root.name = `aircraft:${data.id}`;
@@ -91,6 +97,21 @@ export class AircraftVisual {
       this.source = 'procedural';
       this.surfaceOffsets = this.data.procedural?.surfaceOffsets_m;
     }
+    // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
+    // (partial) interiors are hidden from the seat
+    this.cockpit = buildCockpitShell(this.data);
+    this.cockpit.visible = false;
+    this.root.add(this.cockpit);
+    const interior = /canopy|glass|windshield|windscreen|pilot|helmet|seat|hud|panel|cockpit|stick|throttle|mirror/i;
+    const mats = new Set<THREE.Material>();
+    this.modelFrame.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const label = `${mesh.name} ${(mesh.userData as { name?: string }).name ?? ''} ${mesh.parent?.name ?? ''}`;
+      if (interior.test(label)) this.cockpitHidden.push(mesh);
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mats.add(m);
+    });
+    this.exteriorMaterials = [...mats];
     // effect anchors in body frame
     for (const [i, e] of this.data.propulsion.engines.entries()) {
       const a = new THREE.Object3D();
@@ -108,6 +129,25 @@ export class AircraftVisual {
       this.root.add(a);
       this.anchors[`wingtip${i}`] = a;
     });
+  }
+
+  /**
+   * Cockpit view: the exterior model stays visible but renders front faces only, so the fuselage around the
+   * eye (seen from inside) drops out while wings, tails and effects remain; the generic cockpit is shown.
+   */
+  setCockpitView(on: boolean): void {
+    if (on === this.cockpitView) return;
+    this.cockpitView = on;
+    if (this.cockpit) this.cockpit.visible = on;
+    for (const o of this.cockpitHidden) o.visible = !on;
+    for (const m of this.exteriorMaterials) {
+      const ud = m.userData as { sideOutside?: THREE.Side };
+      if (on) {
+        ud.sideOutside = m.side;
+        m.side = THREE.FrontSide;
+      } else if (ud.sideOutside !== undefined) m.side = ud.sideOutside;
+      m.needsUpdate = true;
+    }
   }
 
   private buildParts(scene: THREE.Object3D, nodes: NonNullable<AircraftData['model']>['nodes']): void {

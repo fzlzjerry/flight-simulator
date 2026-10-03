@@ -8,6 +8,7 @@ import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import type { Sky } from '../sky/Sky';
 import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
 import { TERRAIN_TEXTURES } from './terrainTextures';
+import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
 
 export const NOISE_GLSL = /* glsl */ `
 float hash12(vec2 p) {
@@ -20,6 +21,97 @@ float vnoise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   float a = hash12(i), b = hash12(i + vec2(1.0, 0.0)), c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+`;
+
+/**
+ * Land cover for the plains: farmland on a rotated field grid per 2.6 km district (strips 110–300 m wide cut
+ * into fields 140–560 m long, a crop per field, crop rows near the camera), hedgerows or tracks between
+ * fields, slightly wandering paved roads along the district edges and villages (buildings on a 24 m grid,
+ * streets) in some districts. Lines are antialiased against the pixel footprint `fp` (m) and every pattern
+ * fades to its mean colour once it is only a few pixels across.
+ */
+export const LANDCOVER_GLSL = /* glsl */ `
+const float DISTRICT = 2600.0;
+float lineAA(float d, float w, float fp) {
+  return (1.0 - smoothstep(w, w + fp, d)) * min(1.0, 2.0 * w / max(fp, 1e-3));
+}
+vec3 farmland(vec2 p, float fp) {
+  vec2 dc = floor(p / DISTRICT);
+  float dh = hash12(dc + 17.0);
+  float ang = (dh - 0.5) * 0.9;
+  float c = cos(ang), s = sin(ang);
+  vec2 q = p - (dc + 0.5) * DISTRICT;
+  q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+  float sw = mix(110.0, 300.0, hash12(dc + 3.1));
+  float si = floor(q.x / sw);
+  float fl = mix(140.0, 560.0, hash12(vec2(si, dh * 91.0)));
+  float fo = hash12(vec2(si, 9.7 + dh)) * fl;
+  float fj = floor((q.y + fo) / fl);
+  vec2 fid = vec2(si, fj) + dc * 37.0;
+  float crop = hash12(fid);
+  vec3 col = crop < 0.18 ? vec3(0.30, 0.25, 0.11)   // ripe grain
+           : crop < 0.36 ? vec3(0.07, 0.13, 0.03)   // green crop
+           : crop < 0.48 ? vec3(0.13, 0.18, 0.05)   // young crop
+           : crop < 0.64 ? vec3(0.115, 0.075, 0.035) // ploughed
+           : crop < 0.84 ? vec3(0.06, 0.105, 0.03)  // pasture
+           :               vec3(0.17, 0.155, 0.08); // fallow, stubble
+  col *= 0.86 + 0.28 * hash12(fid + 5.3);
+  // soil moisture / growth variation inside the field, streaked along the rows (fades with distance)
+  float var = vnoise(vec2(q.x * 0.045, q.y * 0.012) + fid * 1.7) * 0.6 + vnoise(q * 0.11 + fid) * 0.4;
+  col *= mix(1.0, 0.82 + 0.36 * var, 1.0 - smoothstep(4.0, 25.0, fp));
+  // crop rows (near range only)
+  float rows = 0.5 + 0.5 * sin(q.x * 2.1 + hash12(fid + 1.1) * 6.28);
+  col *= 1.0 - 0.12 * rows * (1.0 - smoothstep(0.3, 1.2, fp));
+  // field edges: hedgerows or tracks, chosen per strip
+  float dx = sw * (0.5 - abs(fract(q.x / sw) - 0.5));
+  float dy = fl * (0.5 - abs(fract((q.y + fo) / fl) - 0.5));
+  bool hedge = hash12(vec2(si, 4.4 + dh)) < 0.45;
+  vec3 edgeCol = hedge ? vec3(0.025, 0.045, 0.02) : vec3(0.16, 0.14, 0.10);
+  float e = max(lineAA(dx, hedge ? 3.0 : 1.5, fp), lineAA(dy, 1.5, fp));
+  col = mix(col, edgeCol, e);
+  col = mix(col, vec3(0.13, 0.14, 0.065), smoothstep(sw * 0.08, sw * 0.3, fp));
+  // village in some districts: buildings on a 24 m grid with sun shadows, yard trees, streets
+  if (hash12(dc + 31.0) < 0.16) {
+    vec2 vc = (vec2(hash12(dc + 41.0), hash12(dc + 43.0)) - 0.5) * DISTRICT * 0.5;
+    float R = mix(180.0, 420.0, hash12(dc + 47.0));
+    vec2 vq = q - vc;
+    float inV = 1.0 - smoothstep(R * 0.6, R, length(vq) + 60.0 * (vnoise(q * 0.01) - 0.5));
+    if (inV > 0.0) {
+      vec2 cell = floor(vq / 24.0);
+      vec2 fc = fract(vq / 24.0);
+      float built = step(hash12(cell + dc * 7.0), 0.7 * inV);
+      vec2 bsz = mix(vec2(0.3), vec2(0.62), vec2(hash12(cell + 1.3), hash12(cell + 2.9)));
+      vec2 bc = vec2(0.5) + (vec2(hash12(cell + 6.1), hash12(cell + 6.7)) - 0.5) * (1.0 - bsz) * 0.6;
+      float inB = step(abs(fc.x - bc.x), bsz.x * 0.5) * step(abs(fc.y - bc.y), bsz.y * 0.5) * built;
+      // shadow: the footprint displaced away from the sun by height / tan(elevation), in district axes
+      vec2 sunNE = vec2(-uSunDir.z, uSunDir.x);
+      vec2 sunQ = vec2(c * sunNE.x - s * sunNE.y, s * sunNE.x + c * sunNE.y);
+      float tanEl = max(uSunDir.y, 0.05) / max(length(sunNE), 1e-3);
+      vec2 so = -sunQ / max(length(sunQ), 1e-3) * min(7.0 / tanEl, 30.0) / 24.0;
+      vec2 fs = fc - so;
+      float inS = step(abs(fs.x - bc.x), bsz.x * 0.5) * step(abs(fs.y - bc.y), bsz.y * 0.5) * built * (1.0 - inB);
+      float rr = hash12(cell + 9.1);
+      vec3 roof = rr < 0.5 ? vec3(0.17, 0.065, 0.04) : rr < 0.8 ? vec3(0.09, 0.09, 0.095) : vec3(0.2, 0.19, 0.17);
+      roof *= 0.85 + 0.3 * hash12(cell + 4.4);
+      // yards: grass, gardens and trees
+      float tree = step(0.62, vnoise(vq * 0.18 + cell));
+      vec3 yard = mix(mix(vec3(0.05, 0.08, 0.03), vec3(0.09, 0.085, 0.07), hash12(cell + 3.3)), vec3(0.025, 0.045, 0.02), tree);
+      float st = max(lineAA(abs(fract(vq.x / 120.0 + 0.5) - 0.5) * 120.0, 4.0, fp), lineAA(abs(fract(vq.y / 96.0 + 0.5) - 0.5) * 96.0, 4.0, fp));
+      vec3 vcol = mix(yard, roof, inB) * (1.0 - 0.55 * inS);
+      vcol = mix(vcol, vec3(0.08, 0.08, 0.075), st * (1.0 - inB));
+      vcol = mix(vcol, vec3(0.085, 0.075, 0.06), smoothstep(3.0, 9.0, fp));
+      col = mix(col, vcol, inV);
+    }
+  }
+  return col;
+}
+// paved roads along the district edges, wandering by up to ±40 m; returns coverage 0..1
+float roads(vec2 p, float fp) {
+  float kn = floor(p.x / DISTRICT + 0.5), ke = floor(p.y / DISTRICT + 0.5);
+  float rn = abs(p.x - kn * DISTRICT - 80.0 * (vnoise(vec2(p.y * 0.0015, kn)) - 0.5));
+  float re = abs(p.y - ke * DISTRICT - 80.0 * (vnoise(vec2(p.x * 0.0015, ke + 50.0)) - 0.5));
+  return max(lineAA(rn, 3.5, fp), lineAA(re, 3.5, fp));
 }
 `;
 
@@ -66,9 +158,9 @@ export function updateTerrainDetail(material: THREE.ShaderMaterial, originN: num
   });
 }
 
-export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMaterial {
+export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/'): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...shadowUniforms(), ...sky.shared, ...detailUniforms(baseUrl), uOriginNE: { value: new THREE.Vector2() } },
+    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, ...detailUniforms(baseUrl), uOriginNE: { value: new THREE.Vector2() } },
     lights: true,
     vertexShader: /* glsl */ `
       #include <common>
@@ -98,7 +190,9 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
       #include <common>
       #include <logdepthbuf_pars_fragment>
       ${SKY_SAMPLE_GLSL}
+      ${CLOUD_COMMON_GLSL}
       ${NOISE_GLSL}
+      ${LANDCOVER_GLSL}
       ${SHADOW_FRAGMENT_PARS}
       uniform sampler2D uTex0, uTex1, uTex2, uTex3; // grass, rock, sand, snow
       uniform vec2 uTexOff[4];
@@ -148,8 +242,18 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
         vec3 col = grass;
         vec4 wd = vec4(1.0, 0.0, 0.0, 0.0);
         col = mix(col, dry, smoothstep(0.55, 0.85, dryN) * 0.7);
-        float tForest = smoothstep(0.55, 0.6, n1 + (nd - 0.5) * 0.12) * (1.0 - smoothstep(1100.0, 1700.0, h));
+        // farmland on the plains: away from the coast, the airfield and steep or high ground
+        float fp = max(fwidth(p.x) + fwidth(p.y), 1e-3) * 0.7;
+        float dRwy = length(vec2(max(abs(p.x - 1500.0) - 1500.0, 0.0), max(abs(p.y) - 22.5, 0.0)));
+        float agri = smoothstep(0.38, 0.55, vnoise(p * 0.00011 + 9.1)) * (1.0 - smoothstep(0.05, 0.13, slope))
+          * (1.0 - smoothstep(650.0, 950.0, h)) * smoothstep(4.0, 12.0, h) * smoothstep(700.0, 1100.0, dRwy);
+        float tForest = smoothstep(0.55, 0.6, n1 + (nd - 0.5) * 0.12) * (1.0 - smoothstep(1100.0, 1700.0, h)) * (1.0 - 0.75 * agri);
         col = mix(col, forest, tForest);
+        float tFarm = agri * (1.0 - tForest);
+        if (tFarm > 0.003) col = mix(col, farmland(p, fp), tFarm);
+        // paved roads on the open ground
+        float tRoad = roads(p, fp) * smoothstep(3.0, 8.0, h) * (1.0 - smoothstep(0.12, 0.25, slope)) * smoothstep(300.0, 600.0, dRwy);
+        col = mix(col, vec3(0.075, 0.075, 0.07), tRoad);
         float tSand = smoothstep(1.05, 1.6, h);
         col = mix(sand, col, tSand);
         wd = mix(vec4(0.0, 0.0, 1.0, 0.0), wd, tSand);
@@ -167,7 +271,7 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
         col *= 0.82 + 0.36 * nd;
         // near range: real CC0 surface detail (fades out by 1.5 km where the tiles would only repeat or alias);
         // the forest has its own canopy pattern, so grass detail only on open ground
-        wd.x *= 1.0 - tForest * (1.0 - tRock);
+        wd.x *= 1.0 - (tForest + 0.6 * tFarm) * (1.0 - tRock);
         float fadeD = 1.0 - smoothstep(200.0, 1500.0, dist);
         if (fadeD > 0.0) {
           vec3 dsum = vec3(0.0);
@@ -181,7 +285,7 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
         }
         float ndl = max(dot(N, uSunDir), 0.0);
         vec3 amb = mix(uAmbientHorizon, uAmbientUp, N.y * 0.5 + 0.5);
-        vec3 lit = col * (uSunColor * ndl * getShadowMask() + amb);
+        vec3 lit = col * (uSunColor * ndl * getShadowMask() * cloudShadow(vRelNE, h) + amb);
         vec3 vd = vRel / max(dist, 1e-3);
         vec3 T;
         vec3 ins = aerialPerspective(vd, dist, uCamAlt, max(h, 0.0), T);

@@ -9,6 +9,7 @@ import type { Simulation } from '../sim/Simulation';
 import type { Instructor } from '../control/Instructor';
 import type { Sky } from '../render/sky/Sky';
 import type { AircraftEffects } from '../render/effects/AircraftEffects';
+import type { CloudField } from '../render/sky/Clouds';
 import { RAD } from '../sim/units';
 
 export class DebugPanel {
@@ -19,9 +20,20 @@ export class DebugPanel {
   private acFolders: GUI[] = [];
   visible = false;
 
-  constructor(private readonly sky: Sky) {
+  constructor(
+    private readonly sky: Sky,
+    clouds?: CloudField,
+  ) {
     this.gui = new GUI({ title: 'Flight debug  ( ` )', width: 330 });
     this.gui.domElement.style.maxHeight = '96vh';
+    if (clouds) {
+      const cf = this.gui.addFolder('Clouds');
+      const u = clouds.uniforms;
+      cf.add(u.uCloudCover, 'value', 0, 0.9, 0.01).name('coverage');
+      cf.add(u.uCloudBase, 'value', 300, 6000, 50).name('base (m)');
+      cf.add(u.uCloudThick, 'value', 200, 3000, 50).name('thickness (m)');
+      cf.close();
+    }
     this.chart = document.createElement('canvas');
     this.chart.className = 'debug-chart';
     this.chart.width = 330 * 2;

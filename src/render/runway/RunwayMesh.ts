@@ -8,6 +8,7 @@ import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
 import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
 import type { Sky } from '../sky/Sky';
+import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
 
 const PX_PER_M = 8;
 
@@ -94,7 +95,7 @@ export class RunwayMesh {
   readonly group = new THREE.Group();
   private readonly materials: THREE.ShaderMaterial[] = [];
 
-  constructor(sky: Sky, renderer: THREE.WebGLRenderer) {
+  constructor(sky: Sky, clouds: CloudField, renderer: THREE.WebGLRenderer) {
     const aniso = renderer.capabilities.getMaxAnisotropy();
     const tex = (c: HTMLCanvasElement, repeatY = 1) => {
       const t = new THREE.CanvasTexture(c);
@@ -110,7 +111,7 @@ export class RunwayMesh {
     const endLen = 600;
     // segments along the runway (u from threshold): [0,600] end A, [600, L-600] middle, [L-600, L] end B
     const seg = (u0: number, u1: number, map: THREE.Texture, flip: boolean, repeat: number) => {
-      const mat = this.makeMaterial(sky, map);
+      const mat = this.makeMaterial(sky, clouds, map);
       const geo = new THREE.PlaneGeometry(W, u1 - u0, 1, 1);
       // plane in x (width) / y (length) → lay it flat: three x = east (runway right), −z = north (along)
       geo.rotateX(-Math.PI / 2);
@@ -133,9 +134,9 @@ export class RunwayMesh {
     this.group.name = 'runway';
   }
 
-  private makeMaterial(sky: Sky, map: THREE.Texture): THREE.ShaderMaterial {
+  private makeMaterial(sky: Sky, clouds: CloudField, map: THREE.Texture): THREE.ShaderMaterial {
     const m = new THREE.ShaderMaterial({
-      uniforms: { ...shadowUniforms(), ...sky.shared, uMap: { value: map } },
+      uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map } },
       lights: true,
       vertexShader: /* glsl */ `
         #include <common>
@@ -157,6 +158,7 @@ export class RunwayMesh {
         #include <common>
         #include <logdepthbuf_pars_fragment>
         ${SKY_SAMPLE_GLSL}
+        ${CLOUD_COMMON_GLSL}
         uniform sampler2D uMap;
         ${SHADOW_FRAGMENT_PARS}
         varying vec2 vUv;
@@ -166,7 +168,7 @@ export class RunwayMesh {
           vec3 albedo = texture2D(uMap, vUv).rgb;
           vec3 N = vec3(0.0, 1.0, 0.0);
           float ndl = max(dot(N, uSunDir), 0.0);
-          vec3 lit = albedo * (uSunColor * ndl * getShadowMask() + uAmbientUp);
+          vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), 15.0) + uAmbientUp);
           float dist = length(vRel);
           vec3 T;
           vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, 15.0, T);

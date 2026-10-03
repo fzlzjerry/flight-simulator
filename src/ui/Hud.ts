@@ -99,6 +99,17 @@ export class Hud {
     const cx = W / 2,
       cy = H / 2;
     const met = this.units === 'metric';
+    // cockpit view: symbology stays above the glareshield (its lip is ~14° below the boresight), the readouts
+    // that normally sit below the tapes move above them, the status flags under the heading tape
+    const cockpit = f.view === 'cockpit';
+    const lipY = cy + (H / 2) * (Math.tan(13 * DEG) / Math.tan(((f.camera.fov / 2) * Math.PI) / 180));
+    const tapeH = cockpit ? 110 : TAPE_H;
+    if (cockpit) {
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, W, lipY);
+      g.clip();
+    }
 
     this.ladder(f, cx, cy, H);
 
@@ -122,35 +133,35 @@ export class Hud {
     // ---- speed (left) ----
     const xs = cx - TAPE_X;
     const spd = met ? o.cas / KMH : o.cas / KT;
-    this.tape(xs, cy, spd, met ? 50 : 20, -1);
+    this.tape(xs, cy, spd, met ? 50 : 20, -1, tapeH);
     this.valueBox(xs, cy, `${Math.round(spd)}`, -1);
     g.fillStyle = GREEN;
     g.textAlign = 'right';
     this.font(11);
-    g.fillText(met ? 'IAS km/h' : 'IAS kt', xs, cy - TAPE_H - 14);
+    g.fillText(met ? 'IAS km/h' : 'IAS kt', xs, cy - tapeH - 14);
     this.font(14);
-    g.fillText(`M ${o.mach.toFixed(2)}`, xs, cy + TAPE_H + 16);
-    g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, xs, cy + TAPE_H + 34);
+    g.fillText(`M ${o.mach.toFixed(2)}`, xs, cy + tapeH + 16);
+    g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, xs, cy + tapeH + 34);
 
     // ---- altitude (right) ----
     const xa = cx + TAPE_X;
     const alt = met ? o.alt : o.alt / FT;
-    this.tape(xa, cy, alt, met ? 100 : 500, 1);
+    this.tape(xa, cy, alt, met ? 100 : 500, 1, tapeH);
     this.valueBox(xa, cy, `${Math.round(alt)}`, 1);
     g.fillStyle = GREEN;
     g.textAlign = 'left';
     this.font(11);
-    g.fillText(met ? 'ALT m' : 'ALT ft', xa, cy - TAPE_H - 14);
+    g.fillText(met ? 'ALT m' : 'ALT ft', xa, cy - tapeH - 14);
     this.font(14);
     const vs = met ? o.vs : (o.vs / FT) * 60;
-    g.fillText(`VS ${vs >= 0 ? '+' : ''}${Math.round(vs)}${met ? ' m/s' : ' fpm'}`, xa, cy + TAPE_H + 16);
-    g.fillText(`AGL ${Math.round(met ? o.agl : o.agl / FT)}`, xa, cy + TAPE_H + 34);
+    g.fillText(`VS ${vs >= 0 ? '+' : ''}${Math.round(vs)}${met ? ' m/s' : ' fpm'}`, xa, cy + tapeH + 16);
+    g.fillText(`AGL ${Math.round(met ? o.agl : o.agl / FT)}`, xa, cy + tapeH + 34);
 
     // ---- heading (top) ----
     this.headingTape(cx, 46, o.heading * RAD);
 
-    // ---- G / AoA (left, below the speed readouts) ----
-    const yb = cy + TAPE_H + 66;
+    // ---- G / AoA (left, below the speed readouts; above the tape label in the cockpit) ----
+    const yb = cockpit ? cy - tapeH - 116 : cy + tapeH + 66;
     const gCol = o.nz > f.ac.data.fcs.limits.nzMax + 0.05 || o.nz < f.ac.data.fcs.limits.nzMin - 0.05 ? RED : GREEN;
     g.textAlign = 'right';
     g.fillStyle = gCol;
@@ -203,11 +214,12 @@ export class Hud {
     if (f.ac.fcs.status.gLimiting) flags.push(['G LIMIT', AMBER]);
     if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
     if (f.paused) flags.push(['PAUSED', AMBER]);
+    if (cockpit) g.restore();
     g.textAlign = 'center';
     this.font(14);
     flags.forEach(([t, c], i) => {
       g.fillStyle = c;
-      g.fillText(t, cx, H - 70 - (flags.length - 1 - i) * 19);
+      g.fillText(t, cx, cockpit ? 92 + i * 19 : H - 70 - (flags.length - 1 - i) * 19);
     });
     if (f.message) {
       this.font(22, 700);
@@ -364,7 +376,7 @@ export class Hud {
   }
 
   /** Vertical tape: line at x, ticks and labels on the outboard side (side −1 = left, +1 = right). */
-  private tape(x: number, y: number, value: number, step: number, side: -1 | 1) {
+  private tape(x: number, y: number, value: number, step: number, side: -1 | 1, halfH = TAPE_H) {
     const g = this.g;
     const pxPer = TAPE_PX / step;
     g.strokeStyle = 'rgba(134,255,106,0.8)';
@@ -372,14 +384,14 @@ export class Hud {
     g.textAlign = side < 0 ? 'right' : 'left';
     this.font(12, 500);
     g.beginPath();
-    g.moveTo(x, y - TAPE_H);
-    g.lineTo(x, y + TAPE_H);
+    g.moveTo(x, y - halfH);
+    g.lineTo(x, y + halfH);
     const half = step / 2;
     const base = Math.floor(value / half) * half;
     for (let k = -10; k <= 10; k++) {
       const v = base + k * half;
       const yy = y - (v - value) * pxPer;
-      if (Math.abs(yy - y) > TAPE_H) continue;
+      if (Math.abs(yy - y) > halfH) continue;
       const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
       g.moveTo(x, yy);
       g.lineTo(x + side * (major ? 10 : 5), yy);

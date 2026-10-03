@@ -21,6 +21,7 @@ import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
 import { Sky } from '../render/sky/Sky';
 import { SkyEnvironment } from '../render/sky/SkyEnvironment';
+import { CloudField } from '../render/sky/Clouds';
 import { TerrainLOD } from '../render/terrain/TerrainLOD';
 import { createTerrainMaterial, updateTerrainDetail } from '../render/terrain/TerrainMaterial';
 import { Ocean } from '../render/ocean/Ocean';
@@ -41,6 +42,7 @@ export class App {
   readonly origin = new FloatingOrigin();
   readonly sky = new Sky();
   readonly skyEnv: SkyEnvironment;
+  readonly clouds = new CloudField(this.sky);
   readonly terrain: TerrainLOD;
   readonly ocean: Ocean;
   readonly runway: RunwayMesh;
@@ -119,17 +121,18 @@ export class App {
     this.scene.add(this.sky.background);
     this.skyEnv = new SkyEnvironment(renderer, this.sky);
     this.scene.add(this.sun, this.sun.target, this.hemi);
-    this.terrain = new TerrainLOD(createTerrainMaterial(this.sky, import.meta.env.BASE_URL));
+    this.terrain = new TerrainLOD(createTerrainMaterial(this.sky, this.clouds, import.meta.env.BASE_URL));
     this.scene.add(this.terrain.group);
-    this.ocean = new Ocean(this.sky);
+    this.ocean = new Ocean(this.sky, this.clouds);
     this.scene.add(this.ocean.mesh);
-    this.runway = new RunwayMesh(this.sky, renderer);
+    this.runway = new RunwayMesh(this.sky, this.clouds, renderer);
+    this.scene.add(this.clouds.mesh);
     this.scene.add(this.runway.group);
     this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType });
     this.input = new InputManager(renderer.domElement);
     this.hud = new Hud(container);
     this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
-    this.debug = new DebugPanel(this.sky);
+    this.debug = new DebugPanel(this.sky, this.clouds);
     this.menu = new Menu(container, aircraftList);
     this.menu.onStart = (c) => void this.start(c);
     renderer.domElement.addEventListener('click', () => {
@@ -356,7 +359,13 @@ export class App {
       this.origin.set(rig.pos.x, rig.pos.y, rig.pos.z);
       rig.applyTo(this.camera);
       visual.update(ac, s, this.origin);
-      visual.root.visible = rig.view !== 'cockpit';
+      const inCockpit = rig.view === 'cockpit';
+      visual.setCockpitView(inCockpit);
+      const near = inCockpit ? 0.05 : 0.3;
+      if (this.camera.near !== near) {
+        this.camera.near = near;
+        this.camera.updateProjectionMatrix();
+      }
       this.effects?.update(ac, this.camera, this.origin, this.time);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions
@@ -384,6 +393,7 @@ export class App {
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
     this.ocean.update(this.time, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     this.runway.update(this.origin.n, this.origin.e, this.origin.d);
+    this.clouds.update(dtReal, this.origin.n, this.origin.e, camAlt);
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
     this.stats.drawCalls = info.calls;
@@ -438,7 +448,10 @@ export class App {
     const E = this.sky.sunIrradiance;
     const m = Math.max(E.x, E.y, E.z, 1e-6);
     this.sun.color.setRGB(E.x / m, E.y / m, E.z / m);
-    this.sun.intensity = m;
+    // the aircraft flies in and out of cloud shadows
+    const ac = this.ac;
+    const cs = ac && this.sim ? this.clouds.shadowAt(this.sim.curr.pos.x, this.sim.curr.pos.y, -this.sim.curr.pos.z, sh.uSunDir.value) : 1;
+    this.sun.intensity = m * cs;
     const au = sh.uAmbientUp.value;
     const ma = Math.max(au.x, au.y, au.z, 1e-6);
     this.hemi.color.setRGB(au.x / ma, au.y / ma, au.z / ma);

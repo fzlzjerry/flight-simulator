@@ -7,12 +7,13 @@ import * as THREE from 'three';
 import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
 import type { Sky } from '../sky/Sky';
+import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
 
 export class Ocean {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
 
-  constructor(sky: Sky) {
+  constructor(sky: Sky, clouds: CloudField) {
     const rings = 96,
       segs = 160;
     const r0 = 2,
@@ -39,7 +40,7 @@ export class Ocean {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
     this.material = new THREE.ShaderMaterial({
-      uniforms: { ...sky.shared, uOriginNE: { value: new THREE.Vector2() }, uTime: { value: 0 }, uSeaY: { value: 0 }, uPixelAngle: { value: 0.001 } },
+      uniforms: { ...sky.shared, ...clouds.uniforms, uOriginNE: { value: new THREE.Vector2() }, uTime: { value: 0 }, uSeaY: { value: 0 }, uPixelAngle: { value: 0.001 } },
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
@@ -61,6 +62,7 @@ export class Ocean {
         #include <common>
         #include <logdepthbuf_pars_fragment>
         ${SKY_SAMPLE_GLSL}
+        ${CLOUD_COMMON_GLSL}
         uniform float uTime;
         uniform float uPixelAngle; // radians per pixel (vertical)
         varying vec3 vRel;
@@ -125,7 +127,7 @@ export class Ocean {
           float tan2 = (1.0 - cH * cH) / (cH * cH);
           float D = exp(-tan2 / m2) / (PI * m2 * cH * cH * cH * cH);
           float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-          col += uSunColor * PI * Fs * D / (4.0 * cosV) * step(0.0, uSunDir.y);
+          col += uSunColor * PI * Fs * D / (4.0 * cosV) * step(0.0, uSunDir.y) * cloudShadow(vec2(-vRel.z, vRel.x), 0.0);
           vec3 T;
           vec3 ins = aerialPerspective(vd, dist, uCamAlt, 0.0, T);
           gl_FragColor = vec4(col * T + ins, 1.0);
