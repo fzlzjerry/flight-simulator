@@ -170,12 +170,14 @@ describe('F-35B hover law', () => {
     }, () => (peak = Math.max(peak, ac.obs.agl)));
     expect(peak - hRel, 'climb overshoot').toBeLessThan(8);
     expect(Math.abs(ac.obs.agl - peak), 'settles where it stopped').toBeLessThan(0.5);
-    run(ac, cmd, 20, (t, k) => {
+    // descent: released low (≈ 30 m), where the sink is sized for a stop in about stopDist_m
+    const d = hover(40);
+    run(d.ac, d.cmd, 18, (t, k) => {
       k.climb = t < 4 ? -1 : 0;
-      if (t < 4) hRel = ac.obs.agl;
-    }, () => (low = Math.min(low, ac.obs.agl)));
+      if (t < 4) hRel = d.ac.obs.agl;
+    }, () => (low = Math.min(low, d.ac.obs.agl)));
     expect(hRel - low, 'descent overshoot').toBeLessThan(1.4 * Math.max(stop, 0.25 * hRel));
-    expect(Math.abs(ac.obs.agl - low), 'settles where it stopped').toBeLessThan(0.5);
+    expect(Math.abs(d.ac.obs.agl - low), 'settles where it stopped').toBeLessThan(0.5);
   });
 
   it('translates on the stick and stops where released; holds the heading where the pedals leave it', () => {
