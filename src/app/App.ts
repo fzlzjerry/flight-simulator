@@ -338,14 +338,18 @@ export class App {
     for (let i = 0; i < n; i++) this.frameAt(1 / fps);
   }
 
-  /** Testing hook: average/p95 cost (ms) of full frames including GPU completion (gl.finish). */
+  /**
+   * Testing hook: average/p95 cost (ms) of full frames including GPU completion. Each frame ends with a one-pixel
+   * readPixels, which has to wait for the GPU (Chrome's gl.finish() does not: it measured ~2 ms for ~8 ms frames).
+   */
   benchmark(frames = 120): { avgMs: number; p95Ms: number; maxMs: number } {
     const gl = this.renderer.getContext();
+    const px = new Uint8Array(4);
     const t: number[] = [];
     for (let i = 0; i < frames; i++) {
       const t0 = performance.now();
       this.frameAt(1 / 60);
-      gl.finish();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       t.push(performance.now() - t0);
     }
     t.sort((a, b) => a - b);
