@@ -125,9 +125,12 @@ shared height function, skirts, visual earth-curvature drop d²/2R in the vertex
 Ocean: camera-centred polar grid; a wind sea of 12 wave trains (spread about the wind, irregular wavelengths,
 random phases) whose trains fade out as the pixel footprint approaches their wavelength, the faded slope variance
 moving into a Beckmann roughness for the sun glint; Fresnel sky reflection over a dark deep-water colour.
-Aircraft: GLB (converted FlightGear models, node map + hinge pivots inserted at load) or, for aircraft without a
-licensable model (J-20), a procedural model (`ProceduralAircraft.ts`). With a `procedural` description in the data
-file it lofts the fuselage, pods and canopy through cross-sections with sharp chines (`loft.ts`: PCHIP along x,
+Aircraft: GLB (converted FlightGear models, and the J-20 converted from a CC BY Sketchfab model by
+`tools/sketchfab/j20-miopass.py` in Blender; node map + hinge pivots inserted at load, struts riding up with the
+physics compression) or, when a GLB is missing, a procedural model (`ProceduralAircraft.ts`). Where a model draws
+a lifting surface elsewhere than the estimated aero planform (`model.drawnSurfaces`, `procedural.surfaceOffsets_m`),
+vapour sheets and wingtip vortices follow the drawn surface. With a `procedural` description in the data
+file the procedural builder lofts the fuselage, pods and canopy through cross-sections with sharp chines (`loft.ts`: PCHIP along x,
 centripetal Catmull–Rom round the section, separate vertices per smooth patch), builds open duct intakes (lip,
 converging dark duct) and serrated nozzle flaps, and paints panel lines in body coordinates; otherwise a
 superellipse fuselage through the planform stations. Either way the lifting surfaces are NACA-00xx slabs with the
@@ -157,8 +160,9 @@ aim circle; key names in the menu and messages come from `config/controls.json`.
   roads along district edges, and villages (buildings on a 24 m grid with sun-direction shadows, yard trees,
   streets) in some districts. Lines are antialiased against the pixel footprint; each pattern fades to its mean
   colour once it is a few pixels across.
-* **Cockpit view** (`render/aircraft/CockpitShell.ts`): a generic cockpit around `pilotEye_m` (glareshield,
-  instrument panel with three displays, HUD frame and combiner, sill rails, side consoles, headrest). The exterior
+* **Cockpit view** (`render/aircraft/CockpitShell.ts`): a generic cockpit around `pilotEye_m` (full-width
+  glareshield over an instrument panel with three displays, HUD frame and combiner, sill rails, side consoles, a tub
+  of side walls, floor and footwell bulkhead, headrest). The exterior
   model stays visible with front faces only, so the fuselage seen from inside drops out while wings, tails and
   effects remain; canopy glazing, pilot figures and partial interiors are hidden from the seat. The HUD clips its
   symbology above the glareshield in this view.

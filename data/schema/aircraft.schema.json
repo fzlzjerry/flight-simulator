@@ -2018,6 +2018,72 @@
             "nodes",
             "openDeg"
           ]
+        },
+        "authoredPbr": {
+          "type": "boolean"
+        },
+        "drawnSurfaces": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "rootLE_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "rootChord_m": {
+                "type": "number"
+              },
+              "tipChord_m": {
+                "type": "number"
+              },
+              "span_m": {
+                "type": "number"
+              },
+              "sweepLE_deg": {
+                "type": "number"
+              },
+              "dihedral_deg": {
+                "type": "number"
+              },
+              "offset_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "source": {
+                "type": "string"
+              }
+            }
+          }
         }
       },
       "required": [

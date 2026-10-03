@@ -29,7 +29,7 @@
     "span_m": 13,
     "height_m": 4.45,
     "wingArea_m2": 73,
-    "pilotEye_m": [-4.4, 0, -1],
+    "pilotEye_m": [-4.48, 0, -1.13],
     "source": "wiki-j20 (length 20.3–21.2 m, span 12.9–13.0 m, height 4.45–4.69 m, S ≈73 m² — all secondary); est-geom",
     "planform": {
       "surfaces": [
@@ -354,7 +354,7 @@
         "id": "nose",
         "attach_m": [-6.2, 0, 0.9],
         "stroke_m": 0.35,
-        "length_m": 1.3,
+        "length_m": 1.43,
         "k_Npm": 220000,
         "c_Nspm": 45000,
         "tireRadius_m": 0.34,
@@ -368,7 +368,7 @@
         "id": "left",
         "attach_m": [-13.4, -1.75, 1],
         "stroke_m": 0.4,
-        "length_m": 1.2,
+        "length_m": 1.32,
         "k_Npm": 620000,
         "c_Nspm": 115000,
         "tireRadius_m": 0.5,
@@ -382,7 +382,7 @@
         "id": "right",
         "attach_m": [-13.4, 1.75, 1],
         "stroke_m": 0.4,
-        "length_m": 1.2,
+        "length_m": 1.32,
         "k_Npm": 620000,
         "c_Nspm": 115000,
         "tireRadius_m": 0.5,
@@ -398,8 +398,28 @@
     "maxSinkRate_ms": 4,
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
-    "source": "estimated (positions from three-view; struts sized for ≈30 t)",
+    "source": "estimated (positions from three-view; extended lengths from the visual model's wheels; struts sized for ≈30 t)",
     "estimated": true
+  },
+  "model": {
+    "path": "models/j20.glb",
+    "license": "CC-BY-4.0 (\"Chengdu J-20 fighter\" by miopass, https://sketchfab.com/miopass)",
+    "source": "https://sketchfab.com/3d-models/chengdu-j-20-fighter-735da22f59d04542b5b33e5b8fd699b1 (glb sha256 df83be45…4fd6), converted by tools/sketchfab/j20-miopass.py",
+    "transform": { "axes": ["-z", "x", "-y"], "scale": 1, "offset_m": [0, 0, 0] },
+    "nodesFile": "data/raw/j20-model-nodes.json",
+    "authoredPbr": true,
+    "drawnSurfaces": {
+      "wing": {
+        "rootLE_m": [-9.262, 0, -0.431],
+        "rootChord_m": 9.64,
+        "tipChord_m": 1.24,
+        "span_m": 6.62,
+        "sweepLE_deg": 46.8,
+        "dihedral_deg": -5.1,
+        "source": "measured on the model: leading edge of the LE flaps, trailing edge of the flaperons and ailerons, mid-plane of both"
+      },
+      "lerx": { "offset_m": [-1.31, 0, -0.65], "source": "moved with the drawn wing's leading edge at the LERX tip" }
+    }
   },
   "procedural": {
     "source": "shape from the Wikimedia Commons three-view 'Chengdu J-20.svg' (Kaboldy, CC BY-SA 3.0; used as a dimensional reference only, not redistributed) scaled to the 20.4 m length; the estimated aero planform's surfaces are drawn at the reference positions (surfaceOffsets_m: wing, LERX, canard, fins 0.75–1.3 m aft; fins/ventrals onto the tail booms)",

@@ -23,7 +23,10 @@ npx tsx tools/build-aircraft.ts [id…]   # rebuild estimated aircraft from data
 npx tsx tools/calibrate.ts <id>         # fit calibration knobs to the level-A targets
 npx tsx tools/aero-backtest.ts --write  # estimator vs NASA F-16 → docs/reports/aero-backtest.md
 npx tsx tools/fetch-textures.ts         # (re)fetch the CC0 terrain textures (SHA-256 verified)
-npx tsx tools/j20-hull.ts               # regenerate the J-20 procedural model block (then build-aircraft j20)
+npx tsx tools/j20-hull.ts               # regenerate the J-20 procedural (fallback) model block (then build-aircraft j20)
+blender -b --factory-startup --disable-autoexec --python tools/sketchfab/j20-miopass.py -- \
+  vendor/sketchfab/j20-miopass/chengdu_j-20_fighter.glb public/models/j20.glb data/raw/j20-model-nodes.json
+                                        # re-convert the J-20 model (Sketchfab download, CC BY 4.0; then build-aircraft j20)
 ```
 
 ## Controls
@@ -64,3 +67,7 @@ Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `
 * `docs/` — architecture, data format, data sources, phase reports.
 
 See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSETS.md`.
+
+3-D models: F-16C, Su-27, F-22A, F-35A, Su-57 from FlightGear (GPL); J-20: "Chengdu J-20 fighter" by miopass
+(https://sketchfab.com/miopass), CC BY 4.0, converted and modified for this project — details and licence
+obligations in `ASSETS.md`.

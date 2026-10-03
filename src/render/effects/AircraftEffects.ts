@@ -27,7 +27,7 @@ export class AircraftEffects {
   constructor(ac: Aircraft, visual: AircraftVisual, sky: Sky, scene: THREE.Object3D) {
     // flame radiance relative to a white Lambertian surface under the unattenuated sun (E_TOA / π)
     this.afterburner = new AfterburnerEffect(ac, visual.root, () => sky.sunIntensity / Math.PI);
-    this.vapour = new VapourEffect(ac.data, visual.root, sky, visual.surfaceOffsets);
+    this.vapour = new VapourEffect(ac.data, visual.root, sky, visual.drawn);
     const tips = Object.keys(visual.anchors)
       .filter((k) => k.startsWith('wingtip'))
       .map((k) => visual.anchors[k]);

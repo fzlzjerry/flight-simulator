@@ -4,7 +4,7 @@ import { buildProceduralAircraft } from '../src/render/aircraft/ProceduralAircra
 import { allAircraftIds, loadAircraftData } from './helpers/load';
 
 /**
- * The planform-driven procedural model (used for aircraft without a licensable model, e.g. the J-20): every
+ * The planform-driven procedural model (the fallback whenever a GLB is missing; the J-20 keeps a detailed one): every
  * control effector in the planform gets a node on its hinge line with the documented rotation sense, the gear
  * units are mapped, and the overall dimensions match the data file.
  */

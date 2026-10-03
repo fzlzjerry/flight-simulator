@@ -16,7 +16,7 @@ import { axesToQuaternion, bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { buildProceduralAircraft } from './ProceduralAircraft';
 import { buildCockpitShell } from './CockpitShell';
-import type { SurfaceOffsets } from './placement';
+import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './placement';
 import { RAD } from '../../sim/units';
 
 interface Part {
@@ -43,8 +43,8 @@ export class AircraftVisual {
   readonly anchors: Record<string, THREE.Object3D> = {};
   source: 'glb' | 'procedural' = 'procedural';
   missingNodes: string[] = [];
-  /** placement offsets of the drawn planform surfaces (procedural model only; effects follow them) */
-  surfaceOffsets: SurfaceOffsets = undefined;
+  /** where the model draws planform surfaces that differ from the aero planform (effects follow them) */
+  drawn: DrawnSurfaces = undefined;
   /** generic cockpit (cockpit view only) and the exterior parts hidden from the seat */
   private cockpit: THREE.Group | null = null;
   private cockpitHidden: THREE.Object3D[] = [];
@@ -86,7 +86,8 @@ export class AircraftVisual {
           if (mat && mat.isMeshStandardMaterial && mat.map) mat.map.anisotropy = 8;
         }
       });
-      tunePbr(scene);
+      if (!m.authoredPbr) tunePbr(scene);
+      this.drawn = m.drawnSurfaces;
       this.modelFrame.add(scene);
       this.buildParts(scene, m.nodes);
       if (m.petals) this.buildParts(scene, petalHinges(scene, m.petals, this.modelFrame.quaternion));
@@ -95,7 +96,7 @@ export class AircraftVisual {
       this.modelFrame.add(proc.object);
       this.buildParts(proc.object, proc.nodes);
       this.source = 'procedural';
-      this.surfaceOffsets = this.data.procedural?.surfaceOffsets_m;
+      this.drawn = fromOffsets(this.data.procedural?.surfaceOffsets_m);
     }
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
@@ -120,12 +121,14 @@ export class AircraftVisual {
       this.root.add(a);
       this.anchors[`nozzle${i}`] = a;
     }
-    // wingtips move with the drawn wing
+    // wingtips move with the drawn wing (by the shift of its tip trailing edge)
     const wing = this.data.geometry.planform?.surfaces.find((s) => s.kind === 'wing');
-    const wo = (wing && this.surfaceOffsets?.[wing.id]) ?? [0, 0, 0];
     (this.data.effects?.wingtips_m ?? []).forEach((p, i) => {
+      const side = p[1] < 0 ? -1 : 1;
+      const d = wing ? tipTrailingEdge(placed(wing, this.drawn), side) : p;
+      const w = wing ? tipTrailingEdge(wing, side) : p;
       const a = new THREE.Object3D();
-      a.position.set(p[0] + wo[0], p[1] + wo[1], p[2] + wo[2]);
+      a.position.set(p[0] + d[0] - w[0], p[1] + d[1] - w[1], p[2] + d[2] - w[2]);
       this.root.add(a);
       this.anchors[`wingtip${i}`] = a;
     });
@@ -251,7 +254,7 @@ export class AircraftVisual {
     }
   }
 
-  /** Drive value: effector deflection in DEGREES, or 0..1 for gear/canopy/nozzle area. */
+  /** Drive value: effector deflection in DEGREES, 0..1 for gear/canopy/nozzle area, metres for strut compression. */
   private driveValue(ac: Aircraft, drive: string): number {
     const i = this.effIndex.get(drive);
     if (i !== undefined) return ac.effPos[i] * RAD;
@@ -269,8 +272,14 @@ export class AircraftVisual {
         const ratio = pw <= 50 ? r.idle + (r.mil - r.idle) * (pw / 50) : ab ? r.mil + (r.maxAB - r.mil) * ((pw - 50) / 50) : r.mil;
         return THREE.MathUtils.clamp((ratio - r.mil) / Math.max(r.maxAB - r.mil, 1e-3), 0, 1);
       }
-      default:
+      default: {
+        // strut compression (m) of one gear unit, up to its stroke (wheels and struts ride up with it)
+        if (drive.startsWith('gearCompression:')) {
+          const i = this.data.gear.units.findIndex((u) => u.id === drive.slice(16));
+          return i < 0 ? 0 : Math.min(ac.gear.wheels[i].compression, this.data.gear.units[i].stroke_m);
+        }
         return 0;
+      }
     }
   }
 }

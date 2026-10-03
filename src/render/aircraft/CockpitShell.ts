@@ -85,12 +85,14 @@ export function buildCockpitShell(data: AircraftData): THREE.Group {
     g.add(mesh);
     return mesh;
   };
-  // glareshield: aft lip ~14° below the eye line, sloping down forward; the instrument panel is recessed under it
-  rbox(0.52, 0.64, 0.06, ex + 0.85, 0, ez + 0.18, coaming, -0.1, 0.03);
+  // glareshield (full cockpit width): aft lip ~12° below the eye line, sloping down forward; the instrument panel
+  // is recessed under it
+  rbox(0.52, 0.94, 0.06, ex + 0.85, 0, ez + 0.18, coaming, -0.1, 0.03);
+  // its top reaches up under the glareshield's aft lip, so no gap opens between them
   const PX = ex + 0.72,
-    PZ = ez + 0.41,
+    PZ = ez + 0.36,
     LEAN = 0.3;
-  rbox(0.05, 0.6, 0.38, PX, 0, PZ, panel, LEAN, 0.02);
+  rbox(0.05, 0.92, 0.48, PX, 0, PZ, panel, LEAN, 0.02);
   /** x of the panel's aft face at height z (the panel leans back by LEAN), minus a small stand-off */
   const panelFaceX = (z: number) => {
     const zl = (z - PZ - 0.025 * Math.sin(LEAN)) / Math.cos(LEAN);
@@ -124,6 +126,11 @@ export function buildCockpitShell(data: AircraftData): THREE.Group {
     rbox(1.55, 0.022, 0.03, ex - 0.12, s * 0.45, ez + 0.3, frame, 0, 0.008);
     rbox(0.8, 0.18, 0.07, ex - 0.15, s * 0.34, ez + 0.5, panel, 0, 0.02);
   }
+  // tub: side walls under the sills, floor and a bulkhead under the panel (the fuselage is drawn front faces
+  // only from the seat, so without them the ground shows through beside and below the panel)
+  for (const s of [-1, 1]) rbox(1.7, 0.02, 0.62, ex - 0.05, s * 0.47, ez + 0.62, coaming, 0, 0.008);
+  rbox(1.7, 0.96, 0.02, ex - 0.05, 0, ez + 0.93, coaming, 0, 0.008);
+  rbox(0.02, 0.96, 0.42, ex + 0.8, 0, ez + 0.73, coaming, 0, 0.008);
   // seat headrest behind the eye (seen when looking back)
   rbox(0.18, 0.38, 0.5, ex - 0.36, 0, ez + 0.05, coaming, 0, 0.04);
   return g;

@@ -311,7 +311,10 @@ export const ModelNodeS = z.object({
   node: z.union([z.string(), z.array(z.string())]).describe('node name(s) in the GLB'),
   /** hinge axis as two points (model space) — the mesh is re-parented under a pivot on this line */
   hinge: z.tuple([Vec3S, Vec3S]).optional(),
-  /** what drives it: effector id, 'gear', 'gearDoor', 'nozzleArea', 'tvcPitch', 'tvcYaw', 'canopy' */
+  /**
+   * what drives it: effector id, 'gear', 'gearDoor', 'nozzleArea', 'tvcPitch', 'tvcYaw', 'canopy', or
+   * 'gearCompression:<gear unit id>' (strut compression in metres, for a `translate_m` along the strut)
+   */
   drive: z.string(),
   /** gain from drive value to rotation (deg per deg for effectors, deg per unit for 0..1 drives) */
   gain: Num.default(1),
@@ -326,6 +329,22 @@ export const ModelNodeS = z.object({
   translate_m: Vec3S.optional(),
   /** scale drive (nozzle): uniform scale at drive 0 and 1 (the hinge, if any, is then only the scale axis) */
   scale: z.tuple([Num, Num]).optional(),
+});
+
+/**
+ * Where a visual model draws a planform surface when that differs from the (estimated) aero planform: geometry
+ * fields replacing the planform's, and/or an offset of the root leading edge (m, body frame). Vapour sheets and
+ * wingtip vortices follow the drawn surface; the flight model always uses the planform as is.
+ */
+export const DrawnSurfaceS = z.object({
+  rootLE_m: Vec3S.optional(),
+  rootChord_m: Num.optional(),
+  tipChord_m: Num.optional(),
+  span_m: Num.optional(),
+  sweepLE_deg: Num.optional(),
+  dihedral_deg: Num.optional(),
+  offset_m: Vec3S.optional(),
+  source: z.string().optional(),
 });
 
 export const ModelS = z.object({
@@ -348,6 +367,10 @@ export const ModelS = z.object({
    * ring tangent and opens outward by `openDeg` with the nozzle-area drive (0 = MIL-closed … 1 = full AB)
    */
   petals: z.object({ nodes: z.array(z.string()), openDeg: Num, source: z.string().optional() }).optional(),
+  /** the materials carry their own PBR values (skip the heuristic pass made for converted AC3D materials) */
+  authoredPbr: z.boolean().optional(),
+  /** where this model draws planform surfaces (effects tied to a surface follow it; see DrawnSurfaceS) */
+  drawnSurfaces: z.record(z.string(), DrawnSurfaceS).optional(),
 });
 
 const SurfaceS = z.object({

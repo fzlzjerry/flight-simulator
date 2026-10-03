@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { AircraftData } from '../../sim/data/schema';
 import type { Sky } from '../sky/Sky';
-import { placed, type SurfaceOffsets } from '../aircraft/placement';
+import { placed, type DrawnSurfaces } from '../aircraft/placement';
 
 type Planform = NonNullable<AircraftData['geometry']['planform']>;
 type Surface = Planform['surfaces'][number];
@@ -144,11 +144,11 @@ export class VapourEffect {
   private readonly sheets: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
   private cone: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
 
-  /** `offsets`: procedural placement of the drawn surfaces (the sheets follow the visible wing) */
-  constructor(data: AircraftData, parent: THREE.Object3D, sky: Sky, offsets?: SurfaceOffsets) {
+  /** `drawn`: where the visual model draws the surfaces (the sheets follow the visible wing) */
+  constructor(data: AircraftData, parent: THREE.Object3D, sky: Sky, drawn?: DrawnSurfaces) {
     const pf0 = data.geometry.planform;
     if (!pf0) return;
-    const pf = { ...pf0, surfaces: pf0.surfaces.map((s) => placed(s, offsets)) };
+    const pf = { ...pf0, surfaces: pf0.surfaces.map((s) => placed(s, drawn)) };
     const light = { uSunDir: sky.shared.uSunDir, uSunColor: sky.shared.uSunColor, uAmbientUp: sky.shared.uAmbientUp };
     const listed = data.effects?.vaporSurfaces;
     const surfaces = pf.surfaces.filter((s) => (listed ? listed.includes(s.id) : s.kind === 'wing' || s.kind === 'lex' || s.kind === 'levcon'));

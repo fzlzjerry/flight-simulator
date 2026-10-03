@@ -1,0 +1,414 @@
+{
+  "canard_L": {
+    "node": "canard_L",
+    "hinge": [
+      [
+        -2.8749,
+        0.3234,
+        7.9352
+      ],
+      [
+        -1.8749,
+        0.3217,
+        7.9352
+      ]
+    ],
+    "drive": "canard_L",
+    "gain": 1
+  },
+  "lef_L": {
+    "node": "lef_L",
+    "hinge": [
+      [
+        -2.7078,
+        0.2451,
+        12.5712
+      ],
+      [
+        -5.7707,
+        -0.0649,
+        15.7353
+      ]
+    ],
+    "drive": "lef_L",
+    "gain": 1
+  },
+  "flaperon_L": {
+    "node": "flaperon_L",
+    "hinge": [
+      [
+        -4.9453,
+        -0.0113,
+        17.1095
+      ],
+      [
+        -2.6045,
+        0.1911,
+        17.5814
+      ]
+    ],
+    "drive": "flaperon_L",
+    "gain": 1
+  },
+  "aileron_L": {
+    "node": "aileron_L",
+    "hinge": [
+      [
+        -6.5531,
+        -0.1537,
+        16.7245
+      ],
+      [
+        -5.0024,
+        -0.0206,
+        17.0838
+      ]
+    ],
+    "drive": "ail_L",
+    "gain": 1
+  },
+  "vtail_L": {
+    "node": "vtail_L",
+    "hinge": [
+      [
+        -2.6762,
+        1.4978,
+        18.9448
+      ],
+      [
+        -2.2703,
+        0.5839,
+        18.9448
+      ]
+    ],
+    "drive": "vtail_L",
+    "gain": 1
+  },
+  "canard_R": {
+    "node": "canard_R",
+    "hinge": [
+      [
+        2.8749,
+        0.3234,
+        7.9352
+      ],
+      [
+        3.8749,
+        0.325,
+        7.9352
+      ]
+    ],
+    "drive": "canard_R",
+    "gain": 1
+  },
+  "lef_R": {
+    "node": "lef_R",
+    "hinge": [
+      [
+        5.7707,
+        -0.0649,
+        15.7353
+      ],
+      [
+        2.7078,
+        0.2451,
+        12.5712
+      ]
+    ],
+    "drive": "lef_R",
+    "gain": 1
+  },
+  "flaperon_R": {
+    "node": "flaperon_R",
+    "hinge": [
+      [
+        2.6045,
+        0.1911,
+        17.5814
+      ],
+      [
+        4.9453,
+        -0.0113,
+        17.1095
+      ]
+    ],
+    "drive": "flaperon_R",
+    "gain": 1
+  },
+  "aileron_R": {
+    "node": "aileron_R",
+    "hinge": [
+      [
+        5.0024,
+        -0.0207,
+        17.0837
+      ],
+      [
+        6.5532,
+        -0.1537,
+        16.7245
+      ]
+    ],
+    "drive": "ail_R",
+    "gain": 1
+  },
+  "vtail_R": {
+    "node": "vtail_R",
+    "hinge": [
+      [
+        2.6762,
+        1.4978,
+        18.9448
+      ],
+      [
+        2.2703,
+        0.5839,
+        18.9448
+      ]
+    ],
+    "drive": "vtail_R",
+    "gain": 1
+  },
+  "nozzle_L": {
+    "node": "nozzle_L",
+    "hinge": [
+      [
+        -0.7407,
+        -0.0769,
+        18.4096
+      ],
+      [
+        -0.7407,
+        -0.0769,
+        19.4096
+      ]
+    ],
+    "drive": "nozzleArea",
+    "gain": 1,
+    "scale": [
+      0.96,
+      1.06
+    ]
+  },
+  "nozzle_R": {
+    "node": "nozzle_R",
+    "hinge": [
+      [
+        0.7407,
+        -0.0769,
+        18.4096
+      ],
+      [
+        0.7407,
+        -0.0769,
+        19.4096
+      ]
+    ],
+    "drive": "nozzleArea",
+    "gain": 1,
+    "scale": [
+      0.96,
+      1.06
+    ]
+  },
+  "gear_door_main_R": {
+    "node": "gear_door_main_R",
+    "hinge": [
+      [
+        2.0904,
+        0.0166,
+        11.8784
+      ],
+      [
+        2.4107,
+        0.1485,
+        10.9403
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0,
+      0.3
+    ],
+    "angle_deg": 70.57
+  },
+  "gear_door_main_L": {
+    "node": "gear_door_main_L",
+    "hinge": [
+      [
+        -2.0845,
+        -0.0085,
+        11.8597
+      ],
+      [
+        -2.4004,
+        0.0965,
+        10.9167
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0,
+      0.3
+    ],
+    "angle_deg": -67.95
+  },
+  "gear_door_nose_side": {
+    "node": "gear_door_nose_side",
+    "hinge": [
+      [
+        0.3176,
+        -0.9874,
+        11.1291
+      ],
+      [
+        0.3132,
+        -0.9554,
+        10.1296
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0,
+      0.3
+    ],
+    "angle_deg": 91.95
+  },
+  "gear_door_nose_aft": {
+    "node": "gear_door_nose_aft",
+    "hinge": [
+      [
+        0.0,
+        -0.9953,
+        7.7027
+      ],
+      [
+        1.0,
+        -0.9953,
+        7.7027
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0,
+      0.3
+    ],
+    "angle_deg": 10.6
+  },
+  "gearMain_L": {
+    "node": [
+      "gear_leg_main_L",
+      "gear_wheel_main_L"
+    ],
+    "hinge": [
+      [
+        -1.2766,
+        -0.211,
+        13.2643
+      ],
+      [
+        -0.2766,
+        -0.211,
+        13.2643
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0.3,
+      1
+    ],
+    "angle_deg": 90
+  },
+  "gearMain_R": {
+    "node": [
+      "gear_leg_main_R",
+      "gear_wheel_main_R"
+    ],
+    "hinge": [
+      [
+        1.2766,
+        -0.211,
+        13.2643
+      ],
+      [
+        2.2766,
+        -0.211,
+        13.2643
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0.3,
+      1
+    ],
+    "angle_deg": 90
+  },
+  "gearNose": {
+    "node": [
+      "gear_leg_nose",
+      "gear_wheel_nose"
+    ],
+    "hinge": [
+      [
+        0.0,
+        -0.3845,
+        6.5967
+      ],
+      [
+        1.0,
+        -0.3845,
+        6.5967
+      ]
+    ],
+    "drive": "gear",
+    "range": [
+      0.3,
+      1
+    ],
+    "angle_deg": 90
+  },
+  "gearStroke_L": {
+    "node": [
+      "gear_leg_main_L",
+      "gear_wheel_main_L"
+    ],
+    "drive": "gearCompression:left",
+    "translate_m": [
+      0,
+      1,
+      0
+    ]
+  },
+  "gearStroke_R": {
+    "node": [
+      "gear_leg_main_R",
+      "gear_wheel_main_R"
+    ],
+    "drive": "gearCompression:right",
+    "translate_m": [
+      0,
+      1,
+      0
+    ]
+  },
+  "gearStrokeNose": {
+    "node": [
+      "gear_leg_nose",
+      "gear_wheel_nose"
+    ],
+    "drive": "gearCompression:nose",
+    "translate_m": [
+      0,
+      1,
+      0
+    ]
+  },
+  "gearBays": {
+    "node": [
+      "gear_bay_main_L",
+      "gear_bay_main_R",
+      "gear_bay_nose"
+    ],
+    "drive": "gear"
+  }
+}

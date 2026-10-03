@@ -32,7 +32,7 @@
     "wingArea_m2": 73,
     "mac_m": 6.2674,
     "aeroRefPoint_m": [-12.6822, 0, 0.15],
-    "pilotEye_m": [-4.4, 0, -1],
+    "pilotEye_m": [-4.48, 0, -1.13],
     "contactPoints_m": [
       [0, 0, 0],
       [-20.4, 0, 0.525],
@@ -1952,7 +1952,7 @@
         "id": "nose",
         "attach_m": [-6.2, 0, 0.9],
         "stroke_m": 0.35,
-        "length_m": 1.3,
+        "length_m": 1.43,
         "k_Npm": 220000,
         "c_Nspm": 45000,
         "tireRadius_m": 0.34,
@@ -1966,7 +1966,7 @@
         "id": "left",
         "attach_m": [-13.4, -1.75, 1],
         "stroke_m": 0.4,
-        "length_m": 1.2,
+        "length_m": 1.32,
         "k_Npm": 620000,
         "c_Nspm": 115000,
         "tireRadius_m": 0.5,
@@ -1980,7 +1980,7 @@
         "id": "right",
         "attach_m": [-13.4, 1.75, 1],
         "stroke_m": 0.4,
-        "length_m": 1.2,
+        "length_m": 1.32,
         "k_Npm": 620000,
         "c_Nspm": 115000,
         "tireRadius_m": 0.5,
@@ -1996,8 +1996,123 @@
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
     "dragArea_m2": 1.1,
-    "source": "estimated (positions from three-view; struts sized for ≈30 t)",
+    "source": "estimated (positions from three-view; extended lengths from the visual model's wheels; struts sized for ≈30 t)",
     "estimated": true
+  },
+  "model": {
+    "path": "models/j20.glb",
+    "license": "CC-BY-4.0 (\"Chengdu J-20 fighter\" by miopass, https://sketchfab.com/miopass)",
+    "source": "https://sketchfab.com/3d-models/chengdu-j-20-fighter-735da22f59d04542b5b33e5b8fd699b1 (glb sha256 df83be45…4fd6), converted by tools/sketchfab/j20-miopass.py",
+    "transform": { "axes": ["-z", "x", "-y"], "scale": 1, "offset_m": [0, 0, 0] },
+    "nodes": {
+      "canard_L": { "node": "canard_L", "hinge": [[-2.8749, 0.3234, 7.9352], [-1.8749, 0.3217, 7.9352]], "drive": "canard_L", "gain": 1 },
+      "lef_L": { "node": "lef_L", "hinge": [[-2.7078, 0.2451, 12.5712], [-5.7707, -0.0649, 15.7353]], "drive": "lef_L", "gain": 1 },
+      "flaperon_L": {
+        "node": "flaperon_L",
+        "hinge": [[-4.9453, -0.0113, 17.1095], [-2.6045, 0.1911, 17.5814]],
+        "drive": "flaperon_L",
+        "gain": 1
+      },
+      "aileron_L": { "node": "aileron_L", "hinge": [[-6.5531, -0.1537, 16.7245], [-5.0024, -0.0206, 17.0838]], "drive": "ail_L", "gain": 1 },
+      "vtail_L": { "node": "vtail_L", "hinge": [[-2.6762, 1.4978, 18.9448], [-2.2703, 0.5839, 18.9448]], "drive": "vtail_L", "gain": 1 },
+      "canard_R": { "node": "canard_R", "hinge": [[2.8749, 0.3234, 7.9352], [3.8749, 0.325, 7.9352]], "drive": "canard_R", "gain": 1 },
+      "lef_R": { "node": "lef_R", "hinge": [[5.7707, -0.0649, 15.7353], [2.7078, 0.2451, 12.5712]], "drive": "lef_R", "gain": 1 },
+      "flaperon_R": { "node": "flaperon_R", "hinge": [[2.6045, 0.1911, 17.5814], [4.9453, -0.0113, 17.1095]], "drive": "flaperon_R", "gain": 1 },
+      "aileron_R": { "node": "aileron_R", "hinge": [[5.0024, -0.0207, 17.0837], [6.5532, -0.1537, 16.7245]], "drive": "ail_R", "gain": 1 },
+      "vtail_R": { "node": "vtail_R", "hinge": [[2.6762, 1.4978, 18.9448], [2.2703, 0.5839, 18.9448]], "drive": "vtail_R", "gain": 1 },
+      "nozzle_L": {
+        "node": "nozzle_L",
+        "hinge": [[-0.7407, -0.0769, 18.4096], [-0.7407, -0.0769, 19.4096]],
+        "drive": "nozzleArea",
+        "gain": 1,
+        "scale": [0.96, 1.06]
+      },
+      "nozzle_R": {
+        "node": "nozzle_R",
+        "hinge": [[0.7407, -0.0769, 18.4096], [0.7407, -0.0769, 19.4096]],
+        "drive": "nozzleArea",
+        "gain": 1,
+        "scale": [0.96, 1.06]
+      },
+      "gear_door_main_R": {
+        "node": "gear_door_main_R",
+        "hinge": [[2.0904, 0.0166, 11.8784], [2.4107, 0.1485, 10.9403]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0, 0.3],
+        "angle_deg": 70.57
+      },
+      "gear_door_main_L": {
+        "node": "gear_door_main_L",
+        "hinge": [[-2.0845, -0.0085, 11.8597], [-2.4004, 0.0965, 10.9167]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0, 0.3],
+        "angle_deg": -67.95
+      },
+      "gear_door_nose_side": {
+        "node": "gear_door_nose_side",
+        "hinge": [[0.3176, -0.9874, 11.1291], [0.3132, -0.9554, 10.1296]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0, 0.3],
+        "angle_deg": 91.95
+      },
+      "gear_door_nose_aft": {
+        "node": "gear_door_nose_aft",
+        "hinge": [[0, -0.9953, 7.7027], [1, -0.9953, 7.7027]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0, 0.3],
+        "angle_deg": 10.6
+      },
+      "gearMain_L": {
+        "node": ["gear_leg_main_L", "gear_wheel_main_L"],
+        "hinge": [[-1.2766, -0.211, 13.2643], [-0.2766, -0.211, 13.2643]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0.3, 1],
+        "angle_deg": 90
+      },
+      "gearMain_R": {
+        "node": ["gear_leg_main_R", "gear_wheel_main_R"],
+        "hinge": [[1.2766, -0.211, 13.2643], [2.2766, -0.211, 13.2643]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0.3, 1],
+        "angle_deg": 90
+      },
+      "gearNose": {
+        "node": ["gear_leg_nose", "gear_wheel_nose"],
+        "hinge": [[0, -0.3845, 6.5967], [1, -0.3845, 6.5967]],
+        "drive": "gear",
+        "gain": 1,
+        "range": [0.3, 1],
+        "angle_deg": 90
+      },
+      "gearStroke_L": { "node": ["gear_leg_main_L", "gear_wheel_main_L"], "drive": "gearCompression:left", "gain": 1, "translate_m": [0, 1, 0] },
+      "gearStroke_R": {
+        "node": ["gear_leg_main_R", "gear_wheel_main_R"],
+        "drive": "gearCompression:right",
+        "gain": 1,
+        "translate_m": [0, 1, 0]
+      },
+      "gearStrokeNose": { "node": ["gear_leg_nose", "gear_wheel_nose"], "drive": "gearCompression:nose", "gain": 1, "translate_m": [0, 1, 0] },
+      "gearBays": { "node": ["gear_bay_main_L", "gear_bay_main_R", "gear_bay_nose"], "drive": "gear", "gain": 1 }
+    },
+    "authoredPbr": true,
+    "drawnSurfaces": {
+      "wing": {
+        "rootLE_m": [-9.262, 0, -0.431],
+        "rootChord_m": 9.64,
+        "tipChord_m": 1.24,
+        "span_m": 6.62,
+        "sweepLE_deg": 46.8,
+        "dihedral_deg": -5.1,
+        "source": "measured on the model: leading edge of the LE flaps, trailing edge of the flaperons and ailerons, mid-plane of both"
+      },
+      "lerx": { "offset_m": [-1.31, 0, -0.65], "source": "moved with the drawn wing's leading edge at the LERX tip" }
+    }
   },
   "procedural": {
     "source": "shape from the Wikimedia Commons three-view 'Chengdu J-20.svg' (Kaboldy, CC BY-SA 3.0; used as a dimensional reference only, not redistributed) scaled to the 20.4 m length; the estimated aero planform's surfaces are drawn at the reference positions (surfaceOffsets_m: wing, LERX, canard, fins 0.75–1.3 m aft; fins/ventrals onto the tail booms)",

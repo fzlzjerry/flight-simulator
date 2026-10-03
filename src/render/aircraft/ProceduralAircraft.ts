@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { AircraftData } from '../../sim/data/schema';
 import { intakeDuct, loftBody, loftShell, mirrorY, pchip, shellCurve, type LoftSection } from './loft';
-import { placed } from './placement';
+import { fromOffsets, placed } from './placement';
 
 type Nodes = NonNullable<AircraftData['model']>['nodes'];
 type Planform = NonNullable<AircraftData['geometry']['planform']>;
@@ -113,7 +113,8 @@ export function buildProceduralAircraft(data: AircraftData): { object: THREE.Obj
       intakes(pf, mat, obj);
       canopy(pf, mat, obj);
     }
-    for (const s of pf.surfaces) surface(placed(s, pd?.surfaceOffsets_m), mat, obj, nodes);
+    const drawn = fromOffsets(pd?.surfaceOffsets_m);
+    for (const s of pf.surfaces) surface(placed(s, drawn), mat, obj, nodes);
     nozzles(pf, mat, obj, nodes, pd?.nozzles);
   } else standIn(data, mat, obj);
   gear(data, mat, obj, nodes);
