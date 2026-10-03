@@ -6,7 +6,8 @@
  * Rendering: a slab-shaped box follows the camera (front faces from outside, back faces from inside the layer).
  * A copy of it marches the view rays at half resolution into an offscreen target (steps proportional to distance;
  * where a ray enters a cloud the surface is found by bisection and the lit skin behind it marched finely; far
- * samples from a blurred mip), and the slab in the scene composites that target. The march integrates extinction
+ * samples from a blurred mip); the frames are accumulated (rays jittered within the pixel, reprojected through the
+ * cloud distance), and the slab in the scene composites the result. The march integrates extinction
  * and in-scattering: sun light attenuated by the cloud above the sample (a two-lobe
  * transmittance standing in for multiple scattering), a forward/back Henyey–Greenstein phase, sky light from
  * above and ground bounce from below, then the same aerial perspective as the terrain. The same coverage gives
@@ -154,11 +155,25 @@ export class CloudField {
   /** the same slab with the ray-march shader, rendered into a half-resolution target before the scene */
   private readonly marchMesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
   private readonly marchScene = new THREE.Scene();
-  private target: THREE.WebGLRenderTarget | null = null;
+  /** march output (half resolution): premultiplied radiance + coverage, and the cloud distance for reprojection */
+  private march: THREE.WebGLRenderTarget | null = null;
+  /** the march accumulated over frames (ping-pong): what the slab composites */
+  private readonly history: THREE.WebGLRenderTarget[] = [];
+  private cur = 0;
+  private historyValid = false;
+  private frame = 0;
+  /** the camera with this frame's sub-pixel jitter (the march rays sweep each pixel's footprint over the frames) */
+  private readonly marchCam = new THREE.PerspectiveCamera();
+  private readonly resolveScene = new THREE.Scene();
+  private readonly resolveCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly resolveMat: THREE.ShaderMaterial;
+  private readonly prevViewProj = new THREE.Matrix4();
   private readonly bufSize = new THREE.Vector2();
   private readonly clearColor = new THREE.Color();
   private camN = 0;
   private camE = 0;
+  private camAlt = 0;
+  private readonly prevCam = new THREE.Vector3();
 
   constructor(sky: Sky) {
     this.cov = tileableFbm(COV_SIZE, 6, 5, 11, 0.12);
@@ -178,7 +193,7 @@ export class CloudField {
     // the march writes linear, premultiplied radiance + coverage into the half-resolution target (no tone mapping
     // there: three.js applies it only on the way to the canvas, in the composite below)
     const march = new THREE.ShaderMaterial({
-      uniforms: { ...sky.shared, ...this.uniforms },
+      uniforms: { ...sky.shared, ...this.uniforms, uJitter: { value: 0 } },
       vertexShader,
       fragmentShader: /* glsl */ `
         precision highp float;
@@ -187,6 +202,9 @@ export class CloudField {
         ${SKY_SAMPLE_GLSL}
         ${CLOUD_COMMON_GLSL}
         varying vec3 vPos;
+        uniform float uJitter;
+        // transmittance-weighted cloud distance (m), for the temporal reprojection
+        layout(location = 1) out highp vec4 gDist;
         const float MAXD = 38000.0;
         const float SIGMA = 0.028;
         float hg(float mu, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
@@ -224,8 +242,8 @@ export class CloudField {
           float phase = mix(hg(mu, 0.6), hg(mu, -0.2), 0.3);
           vec3 sunE = uSunColor * PI;
           vec3 ground = vec3(0.1, 0.11, 0.08) * (uSunColor * max(uSunDir.y, 0.0) + uAmbientUp);
-          // interleaved gradient noise: a fixed per-pixel jitter (no banding, no flicker)
-          float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          // interleaved gradient noise, its phase advanced every frame (golden ratio): the frames are accumulated
+          float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uJitter);
           // steps proportional to the distance (≥ 12 m, 1.2 %), long strides through clear air (the further below
           // zero the coverage, the further the next cloud). The light that leaves a cloud comes from its first few
           // mean free paths (1/σ ≈ 36 m): a coarse step there makes each pixel's colour hinge on where its one
@@ -296,6 +314,7 @@ export class CloudField {
           vec3 Ta;
           vec3 ins = aerialPerspective(rd, tm, uCamAlt, max(uCamAlt + rd.y * tm, 0.0), Ta);
           gl_FragColor = vec4(L * Ta + ins * alpha, alpha);
+          gDist = vec4(tm, 0.0, 0.0, 1.0);
         }`,
       blending: THREE.NoBlending,
       depthTest: false,
@@ -332,39 +351,154 @@ export class CloudField {
     this.mesh.name = 'clouds';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+
+    // temporal resolve (half resolution): the previous result, reprojected through the cloud distance and the
+    // camera's motion, is blended with this frame's march after clamping it to the march's 3×3 neighbourhood
+    // (so a cloud that moved or a revealed patch of sky does not leave a trail)
+    this.resolveMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uCur: { value: null as THREE.Texture | null },
+        uCurDist: { value: null as THREE.Texture | null },
+        uHist: { value: null as THREE.Texture | null },
+        uTexel: { value: new THREE.Vector2() },
+        uInvProj: { value: new THREE.Matrix4() },
+        uCamRot: { value: new THREE.Matrix4() },
+        uPrevViewProj: { value: new THREE.Matrix4() },
+        uCamDelta: { value: new THREE.Vector3() },
+        uHistW: { value: 0 },
+        uLayer: { value: new THREE.Vector2() },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform sampler2D uCur;
+        uniform sampler2D uCurDist;
+        uniform sampler2D uHist;
+        uniform vec2 uTexel;
+        uniform mat4 uInvProj;
+        uniform mat4 uCamRot;
+        uniform mat4 uPrevViewProj;
+        uniform vec3 uCamDelta;
+        uniform float uHistW;
+        uniform vec2 uLayer; // layer base and top relative to the camera altitude (m)
+        varying vec2 vUv;
+        void main() {
+          vec4 cur = texture2D(uCur, vUv);
+          vec4 mn = cur, mx = cur;
+          for (int j = -1; j <= 1; j++)
+            for (int i = -1; i <= 1; i++) {
+              vec4 c = texture2D(uCur, vUv + vec2(float(i), float(j)) * uTexel);
+              mn = min(mn, c);
+              mx = max(mx, c);
+            }
+          // this pixel's (unjittered) view ray and the cloud point it sees; where there is no cloud now, the
+          // ray's entry into the layer stands in
+          vec4 v = uInvProj * vec4(vUv * 2.0 - 1.0, 0.5, 1.0);
+          vec3 dir = normalize((uCamRot * vec4(v.xyz / v.w, 0.0)).xyz);
+          float dist = texture2D(uCurDist, vUv).r;
+          if (dist < 1.0) {
+            float tl = abs(dir.y) > 1e-4 ? (dir.y > 0.0 ? uLayer.x : uLayer.y) / dir.y : -1.0;
+            dist = tl > 0.0 ? tl : 3000.0;
+          }
+          dist = clamp(dist, 50.0, 38000.0);
+          vec4 res = cur;
+          vec4 pc = uPrevViewProj * vec4(dir * dist + uCamDelta, 1.0);
+          if (uHistW > 0.0 && pc.w > 0.0) {
+            vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
+            if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+              res = mix(cur, clamp(texture2D(uHist, puv), mn, mx), uHistW);
+          }
+          gl_FragColor = res;
+        }`,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NoBlending,
+    });
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    const quad = new THREE.Mesh(tri, this.resolveMat);
+    quad.frustumCulled = false;
+    this.resolveScene.add(quad);
   }
 
   /**
-   * Ray-march the layer into the half-resolution target; call after `update` and before rendering the scene, whose
-   * slab composites the result (bilinear upsampling, depth-tested against the scene).
+   * Ray-march the layer at half resolution and accumulate it over frames; call after `update` and before rendering
+   * the scene, whose slab composites the result (bilinear upsampling, depth-tested against the scene).
    */
-  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    if (!this.mesh.visible) return;
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    if (!this.mesh.visible) {
+      this.historyValid = false;
+      return;
+    }
     renderer.getDrawingBufferSize(this.bufSize);
     const w = Math.max(1, Math.floor(this.bufSize.x / 2)),
       h = Math.max(1, Math.floor(this.bufSize.y / 2));
-    if (!this.target || this.target.width !== w || this.target.height !== h) {
-      this.target?.dispose();
-      this.target = new THREE.WebGLRenderTarget(w, h, {
-        type: THREE.HalfFloatType,
-        depthBuffer: false,
-        minFilter: THREE.LinearFilter,
-        magFilter: THREE.LinearFilter,
-        generateMipmaps: false,
-      });
+    if (!this.march || this.march.width !== w || this.march.height !== h) {
+      this.march?.dispose();
+      for (const t of this.history) t.dispose();
+      const opts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+      this.march = new THREE.WebGLRenderTarget(w, h, { ...opts, count: 2 });
+      this.march.textures[1].minFilter = this.march.textures[1].magFilter = THREE.NearestFilter;
+      this.history.length = 0;
+      this.history.push(new THREE.WebGLRenderTarget(w, h, opts), new THREE.WebGLRenderTarget(w, h, opts));
+      this.historyValid = false;
     }
-    const cu = this.mesh.material.uniforms;
-    cu.uCloudTex.value = this.target.texture;
-    (cu.uInvBuf.value as THREE.Vector2).set(1 / this.bufSize.x, 1 / this.bufSize.y);
+    // camera displacement since the previous frame (three axes: east, up, south); a jump (spawn) restarts
+    const delta = (this.resolveMat.uniforms.uCamDelta.value as THREE.Vector3).set(this.camE - this.prevCam.y, this.camAlt - this.prevCam.z, -(this.camN - this.prevCam.x));
+    if (delta.length() > 500) this.historyValid = false;
+    this.prevCam.set(this.camN, this.camE, this.camAlt);
+    // this frame's jitter: sub-pixel ray offset (Halton 2, 3 over 16 frames) and step phase (golden ratio)
+    this.frame++;
+    const halton = (i: number, b: number) => {
+      let f = 1,
+        r = 0;
+      for (; i > 0; i = Math.floor(i / b)) r += (f /= b) * (i % b);
+      return r;
+    };
+    const k = (this.frame % 16) + 1;
+    this.marchCam.copy(camera);
+    this.marchCam.setViewOffset(w, h, halton(k, 2) - 0.5, halton(k, 3) - 0.5, w, h);
+    this.marchCam.updateMatrixWorld(true);
+    this.marchMesh.material.uniforms.uJitter.value = (this.frame * 0.6180339887498949) % 1;
+
     const prevTarget = renderer.getRenderTarget();
     renderer.getClearColor(this.clearColor);
     const prevAlpha = renderer.getClearAlpha();
-    renderer.setRenderTarget(this.target);
     renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(this.march);
     renderer.clear(true, false, false);
-    renderer.render(this.marchScene, camera);
+    renderer.render(this.marchScene, this.marchCam);
+
+    const ru = this.resolveMat.uniforms;
+    const src = this.history[this.cur],
+      dst = this.history[1 - this.cur];
+    ru.uCur.value = this.march.textures[0];
+    ru.uCurDist.value = this.march.textures[1];
+    ru.uHist.value = src.texture;
+    (ru.uTexel.value as THREE.Vector2).set(1 / w, 1 / h);
+    (ru.uInvProj.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+    (ru.uCamRot.value as THREE.Matrix4).copy(camera.matrixWorld);
+    (ru.uPrevViewProj.value as THREE.Matrix4).copy(this.prevViewProj);
+    ru.uHistW.value = this.historyValid ? 0.9 : 0;
+    const base = this.uniforms.uCloudBase.value;
+    (ru.uLayer.value as THREE.Vector2).set(base - this.camAlt, base + this.uniforms.uCloudThick.value - this.camAlt);
+    renderer.setRenderTarget(dst);
+    renderer.render(this.resolveScene, this.resolveCam);
+    this.cur = 1 - this.cur;
+    this.historyValid = true;
+    this.prevViewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+
     renderer.setRenderTarget(prevTarget);
     renderer.setClearColor(this.clearColor, prevAlpha);
+    const cu = this.mesh.material.uniforms;
+    cu.uCloudTex.value = dst.texture;
+    (cu.uInvBuf.value as THREE.Vector2).set(1 / this.bufSize.x, 1 / this.bufSize.y);
   }
 
   /** Per frame: drift, camera-relative texture offsets, slab placement around the camera. */
@@ -373,6 +507,7 @@ export class CloudField {
     this.drift.addScaledVector(this.wind, dt);
     this.camN = camN;
     this.camE = camE;
+    this.camAlt = camAlt;
     const m = (x: number, tile: number) => x - Math.floor(x / tile) * tile;
     // texture u ↔ N, v ↔ E (the field moves with the wind: sample at position − drift)
     u.uCloudCovOff.value.set(m(camN - this.drift.x, COV_TILE), m(camE - this.drift.y, COV_TILE));

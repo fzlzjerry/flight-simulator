@@ -177,7 +177,11 @@ aim circle; key names in the menu and messages come from `config/controls.json`.
   comes from its first few mean free paths (1/σ ≈ 36 m), so where a ray enters a cloud the surface is located within
   the last step by bisection and the skin behind it is marched in fine steps (≤ 6 m + 0.06 % of the distance) — with
   the coarse step alone each pixel's colour hinged on where its single sample landed (speckled edges, the jitter
-  pattern on the bases). Lighting: sun through the cloud above
+  pattern on the bases). The march is accumulated over frames: each frame jitters the rays within the pixel
+  (Halton 2,3) and the step phase (golden ratio), writes the transmittance-weighted cloud distance next to the colour
+  (two render targets), and a resolve pass blends it with the previous result reprojected through that distance and
+  the camera's motion (weight 0.9), the history clamped to the current 3×3 neighbourhood so moving edges and revealed
+  sky leave no trail; a resize or a camera jump > 500 m restarts it. Lighting: sun through the cloud above
   the sample plus two probes along the sun ray (turrets shade each other), a two-lobe transmittance standing in for
   multiple scattering, forward/back Henyey–Greenstein phase, sky light from above, ground bounce from below; then
   the terrain's aerial perspective. The same coverage gives cloud shadows on terrain, runway and ocean
