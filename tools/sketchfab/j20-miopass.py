@@ -414,7 +414,9 @@ nodes = {}
 for side in 'LR':
     for part, drive in [('canard', 'canard'), ('lef', 'lef'), ('flaperon', 'flaperon'), ('aileron', 'ail'), ('vtail', 'vtail')]:
         p1, p2 = H[f'{part}_{side}']
-        nodes[f'{part}_{side}'] = {'node': f'{part}_{side}', 'hinge': [model(p1), model(p2)], 'drive': f'{drive}_{side}', 'gain': 1}
+        # the fin-tip lights were children of the fins in the source hierarchy: they move with them
+        names = [f'{part}_{side}', f'light_fin_{side}'] if part == 'vtail' else f'{part}_{side}'
+        nodes[f'{part}_{side}'] = {'node': names, 'hinge': [model(p1), model(p2)], 'drive': f'{drive}_{side}', 'gain': 1}
 # nozzles: scaled about the centre of their forward ring with the nozzle-area drive
 for side in 'LR':
     V = verts(OBJ[f'nozzle_{side}'])

@@ -68,7 +68,10 @@
     "gain": 1
   },
   "vtail_L": {
-    "node": "vtail_L",
+    "node": [
+      "vtail_L",
+      "light_fin_L"
+    ],
     "hinge": [
       [
         -2.6762,
@@ -153,7 +156,10 @@
     "gain": 1
   },
   "vtail_R": {
-    "node": "vtail_R",
+    "node": [
+      "vtail_R",
+      "light_fin_R"
+    ],
     "hinge": [
       [
         2.6762,

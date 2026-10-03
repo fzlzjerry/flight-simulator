@@ -178,7 +178,8 @@ export class VapourEffect {
       const halfW = Math.max(...st.map((x) => x.width_m)) / 2;
       const semi = Math.abs(wing.rootLE_m[1]) + wing.span_m;
       const xFront = wing.rootLE_m[0] - 0.25 * wing.rootChord_m;
-      const xBack = wing.rootLE_m[0] - 1.25 * wing.rootChord_m;
+      // no further aft than the fuselage (a drawn wing's root chord extrapolated to the centre line is long)
+      const xBack = Math.max(wing.rootLE_m[0] - 1.25 * wing.rootChord_m, st[st.length - 1].x_m);
       const r0 = halfW + 0.4,
         r1 = 0.8 * semi;
       const geo = new THREE.CylinderGeometry(r0, r1, xFront - xBack, 48, 6, true);
