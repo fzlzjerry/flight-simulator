@@ -252,6 +252,8 @@ export const FcsS = z.object({
     /** g-command reduction above α thresholds: Nz_lim(α) = nzMax − Σ slope·max(0, α−α0) */
     alphaGReduction: z.array(z.object({ alpha_deg: Num, slope_g_per_deg: Num })).optional(),
     alphaLimiterSwitchable: z.boolean(),
+    /** the switch is a game feature: the real FCS cannot turn its AoA limiter off (menu label only) */
+    alphaLimiterSwitchGameOnly: z.boolean().optional(),
     alphaMaxLimiterOff_deg: Num,
     /** pitch-rate limit (deg/s) with the α limiter switched off (post-stall manoeuvres); default pitch.qMax_degs */
     qMaxLimiterOff_degs: Num.optional(),

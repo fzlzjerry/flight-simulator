@@ -828,6 +828,23 @@
                         "default": 0,
                         "type": "number"
                       },
+                      "pivot_m": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
                       "source": {
                         "type": "string",
                         "description": "source id (see sources[]) or free text"
@@ -943,6 +960,114 @@
               "data"
             ]
           }
+        },
+        "stovl": {
+          "type": "object",
+          "properties": {
+            "engine": {
+              "type": "string",
+              "description": "id of the engine driving the lift system (its TVC pitch effector is the swivel nozzle)"
+            },
+            "lift_N": {
+              "type": "number",
+              "description": "total vertical thrust of the converted system at MIL power, sea level static"
+            },
+            "shares": {
+              "type": "object",
+              "properties": {
+                "fan": {
+                  "type": "number"
+                },
+                "main": {
+                  "type": "number"
+                },
+                "rollPosts": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "fan",
+                "main",
+                "rollPosts"
+              ],
+              "description": "fractions of the total from the lift fan, the swivelled main nozzle and both roll posts"
+            },
+            "liftFan_m": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "lift-fan thrust point (body frame); thrust along body −z"
+            },
+            "rollPost_m": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "right roll post (body frame; the left one mirrored in y); thrust along body −z"
+            },
+            "splitEffector": {
+              "type": "string",
+              "description": "pitch control: moves thrust between the lift fan and the main nozzle (+ = more fan, nose up)"
+            },
+            "splitGain": {
+              "type": "number",
+              "description": "share of the total moved from the main nozzle to the fan at the split effector’s positive limit"
+            },
+            "rollPostEffector": {
+              "type": "string",
+              "description": "roll control: differential roll-post thrust (+ = more on the left post, right wing down; ±limit = all on one post)"
+            },
+            "conversion_s": {
+              "type": "number",
+              "description": "time to convert either way (doors, clutch)"
+            },
+            "convertMaxSpeed_ms": {
+              "type": "number",
+              "description": "conversion either way allowed below this true airspeed"
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            },
+            "estimated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "engine",
+            "lift_N",
+            "shares",
+            "liftFan_m",
+            "rollPost_m",
+            "splitEffector",
+            "splitGain",
+            "rollPostEffector",
+            "conversion_s",
+            "convertMaxSpeed_ms"
+          ]
         }
       },
       "required": [
@@ -1364,6 +1489,9 @@
             "alphaLimiterSwitchable": {
               "type": "boolean"
             },
+            "alphaLimiterSwitchGameOnly": {
+              "type": "boolean"
+            },
             "alphaMaxLimiterOff_deg": {
               "type": "number"
             },
@@ -1662,6 +1790,139 @@
             "none",
             "always",
             "whenSaturated"
+          ]
+        },
+        "stovl": {
+          "type": "object",
+          "properties": {
+            "hoverBlend_ms": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "hover mode entered below the first true airspeed, left above the second (the laws blend over ~1 s)"
+            },
+            "vFwdMax_ms": {
+              "type": "number",
+              "description": "forward ground speed commanded at full forward stick"
+            },
+            "vBackMax_ms": {
+              "type": "number",
+              "description": "backward ground speed at full aft stick"
+            },
+            "vLatMax_ms": {
+              "type": "number",
+              "description": "sideways ground speed at full roll stick"
+            },
+            "kVel": {
+              "type": "number",
+              "description": "velocity error → acceleration (1/s)"
+            },
+            "accelMax_ms2": {
+              "type": "number",
+              "description": "horizontal acceleration limit (sets the largest tilt)"
+            },
+            "kAtt": {
+              "type": "number",
+              "description": "attitude error → body rate (rad/s per rad)"
+            },
+            "yawRateMax_degs": {
+              "type": "number"
+            },
+            "kHeading": {
+              "type": "number",
+              "description": "heading error → yaw rate (1/s) while the pedals are centred"
+            },
+            "vsMax_ms": {
+              "type": "number",
+              "description": "vertical speed at full climb input"
+            },
+            "stopDist_m": {
+              "type": "number",
+              "description": "full descent input: the sink rate that 60 % of the thrust margin stops in this distance, or in a quarter of the height if more (let go, the jet stops within about it)"
+            },
+            "kVs": {
+              "type": "number",
+              "description": "vertical speed error → vertical acceleration (1/s)"
+            },
+            "kiVs": {
+              "type": "number",
+              "description": "integral of the vertical speed error (1/s²)"
+            },
+            "touchdown_ms": {
+              "type": "number",
+              "description": "sink rate at the wheels (near the ground the descent eases to it)"
+            },
+            "swivel": {
+              "type": "object",
+              "properties": {
+                "v_ms": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "deg": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "v_ms",
+                "deg"
+              ],
+              "description": "main nozzle angle vs true airspeed (converted)"
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            },
+            "estimated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hoverBlend_ms",
+            "vFwdMax_ms",
+            "vBackMax_ms",
+            "vLatMax_ms",
+            "kVel",
+            "accelMax_ms2",
+            "kAtt",
+            "yawRateMax_degs",
+            "kHeading",
+            "vsMax_ms",
+            "stopDist_m",
+            "kVs",
+            "kiVs",
+            "touchdown_ms",
+            "swivel"
           ]
         },
         "source": {
@@ -1983,6 +2244,9 @@
                 "items": false,
                 "minItems": 2,
                 "maxItems": 2
+              },
+              "spinRate_degs": {
+                "type": "number"
               }
             },
             "required": [

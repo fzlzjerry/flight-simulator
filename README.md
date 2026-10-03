@@ -6,7 +6,8 @@ entirely by aircraft data files, War-Thunder-style **Mouse Aim** and **Full Real
 Aircraft: **F-16C Block 50** (NASA TP-1538 wind-tunnel data), **Su-27S** (switchable AoA limiter — Cobra),
 **F-22A** (2-D pitch thrust vectoring, supercruise, 60° AoA, switchable limiter), **F-35A**, **F-35B** (STOVL: shaft-driven
 lift fan, swivelling main nozzle and roll posts — vertical take-off, hover and vertical landing), **Su-57** (3-D TVC, LEVCONs, all-moving
-fins, switchable limiter), **J-20** (canard delta, all-moving fins). All but the F-16 are estimated from geometry
+fins, switchable limiter), **J-20** (canard delta, all-moving fins); the F-16 and F-35s have the limiter switch as a game
+override. All but the F-16 are estimated from geometry
 and public performance figures (marked `estimated` in the data). Start in the air or on the runway (gear,
 brakes, nose-wheel steering, take-off and landing). Afterburner plumes with shock diamonds, wing vapour,
 transonic vapour cones and wingtip vortex trails follow the flight state (humidity in the debug panel); the
@@ -44,7 +45,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | V | cycle view: chase / cockpit / fly-by |
 | G · Y · H | gear · flaps · speedbrake |
 | K | STOVL mode (F-35B, below ≈ 460 km/h): doors open, lift fan engages and the nozzle swivels down over 8 s. Slow, it hovers: W/S A/D move (ground speed), R/F climb / descend, mouse or Q/E turn, let go = hold position; descend with F to touch down softly. Vertical take-off: runway start, K, wait for the conversion, hold R. Hold W (or push the throttle) to accelerate out; K again above ≈ 300 km/h returns to conventional flight (refused while hovering — the jet would drop) |
-| L | AoA limiter on/off (Su-27, Su-57, F-22): with it off, the aft half of the stick pulls through the limit — Cobra: full aft stick (Full Real stick, or hold S / ↓ in Mouse Aim) below the entry speed the HUD shows (≈ 450–500 km/h at low level; faster, the G limit still caps the pull); centring the stick recovers (add afterburner); the HUD suggests L after a full aft pull against the limit |
+| L | AoA limiter on/off (Su-27, Su-57, F-22; F-16, F-35A/B as a game override — their real FCS has no such switch): with it off, the aft half of the stick pulls through the limit — Cobra: full aft stick (Full Real stick, or hold S / ↓ in Mouse Aim) below the entry speed the HUD shows (≈ 450–560 km/h at low level; faster, the G limit still caps the pull); centring the stick recovers (add afterburner; after a long pull, push — the F-22 and F-35 otherwise stay at their normal 50–60° limit); the HUD suggests L after a full aft pull against the limit |
 | B | wheel brakes (runway start: the parking brake releases above 70 % throttle or with B) |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |

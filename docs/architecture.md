@@ -103,7 +103,10 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   reached joins the α limit (the authority-aware approach then also governs the G onset). Instructor-generated
   stick never pulls through. `postStallEntrySpeed()` is the speed below which the pull-through is fully open
   (q̄ can no longer make the G limit with the broadside normal force): the HUD's Cobra entry speed, and its hint to
-  press L after a full aft pull held against the α or G limit in a switchable aircraft.
+  press L after a full aft pull held against the α or G limit in a switchable aircraft. Centred, the stick asks for
+  1 g again: after a long pull the jet is slow and that holds the normal α limit, so jets whose normal limit is high
+  (F-22 60°, F-35 50°) stay nose-high until the pilot pushes. `alphaLimiterSwitchGameOnly` marks the switch as a
+  game feature (F-16, F-35: the real FCS has none); it only changes the menu label.
 * Roll: stability-axis roll-rate command, p_max scheduled with q̄ and α. Yaw: β command + turn coordination +
   yaw damping, pedal authority fades with α. Scheduled effectors (LEF, LEVCON, …) come from data.
 * On the wheels a ground law takes over (weight filtered 0.1 s / 1 s): feed-forward pitch-rate command with the
@@ -196,7 +199,9 @@ control surfaces split out on their hinge lines under the standard node names, a
 root is the body frame at the data datum (state position − R·CG); stowed gear is hidden.
 HUD (Canvas 2D): pitch ladder projected from world directions (bank and view follow from the projection), speed
 and altitude tapes with outboard value boxes, heading tape, G/AoA, throttle/fuel, flight-path marker, nose cross,
-aim circle; key names in the menu and messages come from `config/controls.json`.
+aim circle; key names in the menu and messages come from `config/controls.json`. The amber coaching line (STOVL
+phases, post-stall manoeuvres) is shown briefly (`ui/CoachLine.ts`): 6 s, then a 1 s fade; a message read in the
+last minute stays hidden when it comes back, the key it is about (K, L) shows it again.
 
 ## Clouds, land cover, cockpit (Phase 4)
 * **Clouds** (`render/sky/Clouds.ts`): a fair-weather cumulus layer (base 1.7 km, up to 1.1 km thick, coverage

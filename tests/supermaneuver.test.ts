@@ -9,7 +9,7 @@ import { Vec3 } from '../src/sim/math/vec3';
 
 /**
  * Post-stall behaviour (plan §12: the estimated aircraft's post-stall flight is a behavioural demonstration):
- *  - Su-27 / Su-57 / F-22A with the α limiter switched OFF: Pugachev's Cobra — full aft stick, then centred stick
+ *  - Su-27 / Su-57 / F-22A (and, as a game override, F-16C / F-35A / F-35B) with the α limiter switched OFF: Pugachev's Cobra — full aft stick, then centred stick
  *    and afterburner; the nose comes up far past the normal limit and the aircraft recovers by itself, wings level;
  *    below the entry speed the HUD gives (`postStallEntrySpeed`) the pull-through is open, well above it G-capped.
  *  - the same input with the limiter ON stays at the normal α limit.
@@ -64,6 +64,10 @@ describe('Cobra (α limiter off)', () => {
     ['su27', 60], // estimated aero: the peak stays below the 90–110° flown by the real aircraft (docs/reports/phase-2.md)
     ['su57', 80], // 3-D TVC keeps nose-up authority past the tail's stall
     ['f22a', 60], // 2-D TVC
+    // game override (the real FCS has no limiter switch): the airframes themselves can do it
+    ['f16c', 70], // NASA wind-tunnel data
+    ['f35a', 55],
+    ['f35b', 55],
   ] as const) {
     it(`${id}: nose far past the normal limit, then self-recovery wings level`, () => {
       const r = cobra(id, 125, 2.5, false);

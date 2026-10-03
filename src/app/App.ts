@@ -17,6 +17,7 @@ import { RUNWAY } from '../world/runway';
 import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, type Action } from '../input/bindings';
+import { CoachLine } from '../ui/CoachLine';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
 import { Instructor } from '../control/Instructor';
@@ -86,6 +87,9 @@ export class App {
   private wasHover = false;
   /** s left of the "accelerate before converting back" hint (K refused while slow and airborne) */
   private stovlRefused = 0;
+  /** the HUD's coaching line (shown briefly), and whether the pilot just pressed the key it is about */
+  private readonly coachLine = new CoachLine();
+  private coachRenew = false;
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
   private gMax = 1;
@@ -219,6 +223,7 @@ export class App {
     }
     this.limiterOn = true;
     this.cmd.alphaLimiter = true;
+    this.coachLine.reset();
     this.joy = { x: 0, y: 0 };
     this.gMax = 1;
     this.instructor.reset();
@@ -293,8 +298,12 @@ export class App {
     if (inp.consume('gear')) this.cmd.gearDown = !this.cmd.gearDown;
     if (inp.consume('flaps')) this.cmd.flaps = this.cmd.flaps >= 1 ? 0 : this.cmd.flaps + 0.5;
     if (inp.consume('speedbrake')) this.cmd.speedbrake = this.cmd.speedbrake > 0 ? 0 : 1;
-    if (inp.consume('alphaLimiter') && ac.data.fcs.limits.alphaLimiterSwitchable) this.limiterOn = !this.limiterOn;
+    if (inp.consume('alphaLimiter') && ac.data.fcs.limits.alphaLimiterSwitchable) {
+      this.limiterOn = !this.limiterOn;
+      this.coachRenew = true;
+    }
     if (inp.consume('stovl') && ac.lift) {
+      this.coachRenew = true;
       // converting back to conventional while hovering would stop the lift fan: only on the wheels or once flying fast
       const slowAirborne = ac.wow === 0 && ac.obs.V < (ac.data.fcs.stovl?.hoverBlend_ms[1] ?? 0);
       if (this.stovlReq && ac.lift.conv > 0 && slowAirborne) this.stovlRefused = 4;
@@ -476,6 +485,8 @@ export class App {
     this.stats.triangles = info.triangles;
     this.stats.terrainChunks = this.terrain.visibleCount;
     if (ac && sim && rig) {
+      this.coachLine.update(this.coachText(ac, dtReal), dtReal, this.coachRenew);
+      this.coachRenew = false;
       this.hud.draw({
         ac,
         camera: this.camera,
@@ -494,20 +505,23 @@ export class App {
         gMax: this.gMax,
         message: ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
-        coach: this.stovlCoach(ac, dtReal) || this.postStallCoach(ac, dtReal),
+        coach: this.coachLine.text,
+        coachAlpha: this.coachLine.alpha,
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
   }
 
-  /**
-   * Post-stall manoeuvres are behind the α-limiter switch and a speed window: say so. With the limiter off, how to
-   * fly the Cobra; with it on, after the pilot's own full aft pull has been held against the α or G limit, that the
-   * switch exists (switchable aircraft only).
-   */
   /** a speed in the HUD's units, rounded */
   private speedText(v: number): string {
     return this.hud.units === 'metric' ? `${Math.round((v * 3.6) / 10) * 10} km/h` : `${Math.round((v * 1.94384) / 5) * 5} kt`;
+  }
+
+  /** The coaching line: a STOVL phase, else post-stall manoeuvres, else the offer of STOVL mode (all run: timers). */
+  private coachText(ac: Aircraft, dt: number): string {
+    const stovl = this.stovlCoach(ac, dt);
+    const postStall = this.postStallCoach(ac, dt);
+    return stovl || postStall || this.stovlOffer(ac);
   }
 
   /** STOVL (aircraft with a lift system): what to press in each phase. */
@@ -523,15 +537,26 @@ export class App {
     if (ls.conv > 0 && ls.conv < 1) return this.stovlReq ? 'converting to STOVL…' : 'converting to conventional…';
     if (ls.conv >= 1)
       return `STOVL: throttle back (${actionKey('throttleDown')}) — below ${this.speedText(law.hoverBlend_ms[0])} the hover law takes over and stops the jet · ${k}: conventional`;
-    if (ac.obs.V < ls.data.convertMaxSpeed_ms) return `${k}: STOVL mode — vertical take-off and landing (below ${this.speedText(ls.data.convertMaxSpeed_ms)})`;
     return '';
   }
 
+  /** STOVL mode exists: say so while slow enough to convert. */
+  private stovlOffer(ac: Aircraft): string {
+    const ls = ac.lift;
+    if (!ls || !ac.data.fcs.stovl || ac.crashed || ls.conv > 0 || ac.obs.V >= ls.data.convertMaxSpeed_ms) return '';
+    return `${actionKey('stovl')}: STOVL mode — vertical take-off and landing (below ${this.speedText(ls.data.convertMaxSpeed_ms)})`;
+  }
+
+  /**
+   * Post-stall manoeuvres are behind the α-limiter switch and a speed window: say so. With the limiter off, how to
+   * fly the Cobra; with it on, after the pilot's own full aft pull has been held against the α or G limit, that the
+   * switch exists (switchable aircraft only).
+   */
   private postStallCoach(ac: Aircraft, dt: number): string {
     if (!ac.data.fcs.limits.alphaLimiterSwitchable || ac.crashed || ac.wow > 0) return '';
-    const v = ac.fcs.postStallEntrySpeed(ac.obs);
-    const below = this.hud.units === 'metric' ? `${Math.round((v * 3.6) / 10) * 10} km/h` : `${Math.round((v * 1.94384) / 5) * 5} kt`;
-    if (!this.limiterOn) return `post-stall: full aft stick below ${below} — Cobra · centre the stick to recover`;
+    const below = this.speedText(ac.fcs.postStallEntrySpeed(ac.obs));
+    // centred, the stick asks for 1 g again: once slow, that holds the normal α limit (50–60° on some jets)
+    if (!this.limiterOn) return `post-stall: full aft stick below ${below} — Cobra · centre the stick to recover, push if the nose stays up`;
     const c = this.cmd,
       st = ac.fcs.status;
     if (!c.pitchByInstructor && c.pitch > 0.9 && (st.alphaLimiting || st.gLimiting)) this.postStallHint = 6;

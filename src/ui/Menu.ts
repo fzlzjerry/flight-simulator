@@ -24,7 +24,7 @@ const KEY_HELP: [string, string][] = [
   [`${k('freeLook')} (hold)`, 'free look'],
   [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
   [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')}`, 'gear · flaps · speedbrake'],
-  [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover'],
+  [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover (push if the nose stays up)'],
   [k('stovl'), 'STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: W/S A/D move, R/F up / down, mouse or Q/E turn, let go = hold; hold W to fly out, K again above 300 km/h'],
   [k('brakes'), 'wheel brakes'],
   [k('debugPanel'), 'debug panel'],
@@ -43,7 +43,7 @@ export class Menu {
     const opts = aircraft
       .map(
         (a, i) => `<label class="ac"><input type="radio" name="ac" value="${a.id}" ${i === 0 ? 'checked' : ''}/>
-        <span class="name">${a.name}</span><span class="desc">${a.origin} · ${(a.propulsion.engines.length > 1 ? 'twin' : 'single')}-engine${a.propulsion.engines.some((e) => e.tvc) ? ' · TVC' : ''}${a.fcs.limits.alphaLimiterSwitchable ? ' · AoA limiter switchable' : ''}</span></label>`,
+        <span class="name">${a.name}</span><span class="desc">${a.origin} · ${(a.propulsion.engines.length > 1 ? 'twin' : 'single')}-engine${a.propulsion.engines.some((e) => e.tvc) ? ' · TVC' : ''}${a.fcs.limits.alphaLimiterSwitchable ? ` · AoA limiter switchable${a.fcs.limits.alphaLimiterSwitchGameOnly ? ' (game)' : ''}` : ''}</span></label>`,
       )
       .join('');
     this.el.innerHTML = `
