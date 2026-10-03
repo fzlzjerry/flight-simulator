@@ -29,6 +29,9 @@ interface Part {
   angle: number | null;
   translate: THREE.Vector3 | null;
   scale: [number, number] | null;
+  /** spinning part: rate (deg/s per unit drive) and the angle turned so far */
+  spin: number | null;
+  spinAngle: number;
   basePos: THREE.Vector3;
   baseQuat: THREE.Quaternion;
   baseScale: THREE.Vector3;
@@ -212,6 +215,8 @@ export class AircraftVisual {
           angle: spec.angle_deg ?? null,
           translate: spec.translate_m ? new THREE.Vector3().fromArray(spec.translate_m) : null,
           scale: spec.scale ?? null,
+          spin: spec.spinRate_degs ?? null,
+          spinAngle: 0,
           basePos: pivot.position.clone(),
           baseQuat: pivot.quaternion.clone(),
           baseScale: pivot.scale.clone(),
@@ -228,7 +233,7 @@ export class AircraftVisual {
    * Place/orient the jet and animate all mapped parts. The state position is the CG; the root is the body
    * frame at the data datum, i.e. at pos − R·cg.
    */
-  update(ac: Aircraft, s: Readonly<BodyState>, origin: FloatingOrigin): void {
+  update(ac: Aircraft, s: Readonly<BodyState>, origin: FloatingOrigin, dt = 1 / 60): void {
     origin.place(s.pos.x, s.pos.y, s.pos.z, this.root.position);
     bodyQuatToThree(s.quat, this.root.quaternion);
     const cg = ac.massModel.cg;
@@ -238,9 +243,15 @@ export class AircraftVisual {
     for (const p of this.parts) {
       if (p.drive === 'gear' && !/door/i.test(p.name)) p.pivot.visible = !gearHidden;
       const v = this.driveValue(ac, p.drive);
+      if (p.spin !== null) {
+        // a fan: turns at its rate × the drive, hidden while stopped (FlightGear shows the F-35B's only in STOVL)
+        p.pivot.visible = v > 1e-3;
+        p.spinAngle = (p.spinAngle + p.spin * v * dt) % 360;
+      }
       if (p.axis) {
         let angleDeg: number;
-        if (p.angle !== null) {
+        if (p.spin !== null) angleDeg = p.spinAngle;
+        else if (p.angle !== null) {
           // 0..1 drives: gear parts are modelled extended (rotation zero at gear = 1); others rotate with t
           let t = v;
           if (p.range) t = THREE.MathUtils.clamp((v - p.range[0]) / Math.max(p.range[1] - p.range[0], 1e-6), 0, 1);
@@ -263,6 +274,14 @@ export class AircraftVisual {
         return ac.gearPos;
       case 'canopy':
         return 0;
+      case 'stovl':
+        return ac.lift?.conv ?? 0;
+      case 'liftFan': {
+        // the clutch couples the fan to the engine while converted: its speed follows the spool
+        const ls = ac.lift;
+        if (!ls || ls.conv <= 0) return 0;
+        return ls.conv * (0.3 + 0.7 * THREE.MathUtils.clamp(ac.engines[ls.engineIndex].power / 50, 0, 1));
+      }
       case 'nozzleArea': {
         // nozzle "openness" 0..1: 0 = most closed (MIL), 1 = full AB; idle sits in between
         const e = ac.engines[0];

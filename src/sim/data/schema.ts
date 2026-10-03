@@ -366,7 +366,8 @@ export const ModelNodeS = z.object({
   /** hinge axis as two points (model space) — the mesh is re-parented under a pivot on this line */
   hinge: z.tuple([Vec3S, Vec3S]).optional(),
   /**
-   * what drives it: effector id, 'gear', 'gearDoor', 'nozzleArea', 'tvcPitch', 'tvcYaw', 'canopy', or
+   * what drives it: effector id, 'gear', 'gearDoor', 'nozzleArea', 'tvcPitch', 'tvcYaw', 'canopy', 'stovl' (lift
+   * system conversion 0..1), 'liftFan' (lift fan speed 0..1: converted × engine spool), or
    * 'gearCompression:<gear unit id>' (strut compression in metres, for a `translate_m` along the strut)
    */
   drive: z.string(),
@@ -383,6 +384,8 @@ export const ModelNodeS = z.object({
   translate_m: Vec3S.optional(),
   /** scale drive (nozzle): uniform scale at drive 0 and 1 (the hinge, if any, is then only the scale axis) */
   scale: z.tuple([Num, Num]).optional(),
+  /** continuous rotation about the hinge (a fan) at this rate (deg/s) × the drive value; hidden while the drive is 0 */
+  spinRate_degs: Num.optional(),
 });
 
 /**

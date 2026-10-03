@@ -470,11 +470,11 @@
     "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, sustained_turn, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
   },
   "model": {
-    "path": "models/f35a.glb",
-    "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
+    "path": "models/f35b.glb",
+    "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown)",
     "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
-    "nodesFile": "data/raw/f35a-model-nodes.json",
+    "nodesFile": "data/raw/f35b-model-nodes.json",
     "petals": {
       "nodes": [
         "NozzlePetal.009",

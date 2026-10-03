@@ -1848,8 +1848,8 @@
     "estimated": true
   },
   "model": {
-    "path": "models/f35a.glb",
-    "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
+    "path": "models/f35b.glb",
+    "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown)",
     "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
     "nodes": {
@@ -1996,6 +1996,88 @@
         "gain": 1,
         "range": [0, 1],
         "angle_deg": 35
+      },
+      "nozzleSwivel": {
+        "node": [
+          "ReheatL",
+          "NozzlePlug",
+          "NozzlePetal.009",
+          "NozzlePetal.013",
+          "NozzlePetal.014",
+          "NozzlePetal.015",
+          "NozzlePetal.016",
+          "NozzlePetal.017",
+          "NozzlePetal.018",
+          "NozzlePetal.019",
+          "NozzlePetal.020",
+          "NozzlePetal.021",
+          "NozzlePetal.022",
+          "NozzlePetal.023"
+        ],
+        "hinge": [[4.5, 0, 0], [4.5, 0, -1]],
+        "drive": "nozzleSwivel",
+        "gain": 1
+      },
+      "nozzleYaw": {
+        "node": [
+          "ReheatL",
+          "NozzlePlug",
+          "NozzlePetal.009",
+          "NozzlePetal.013",
+          "NozzlePetal.014",
+          "NozzlePetal.015",
+          "NozzlePetal.016",
+          "NozzlePetal.017",
+          "NozzlePetal.018",
+          "NozzlePetal.019",
+          "NozzlePetal.020",
+          "NozzlePetal.021",
+          "NozzlePetal.022",
+          "NozzlePetal.023"
+        ],
+        "hinge": [[4.5, 0, 0], [4.5, 1, 0]],
+        "drive": "nozzleYaw",
+        "gain": -1
+      },
+      "liftFanDoor": { "node": ["door fan"], "hinge": [[-1.97, 1.33, 0.49], [-1.97, 1.33, -0.49]], "drive": "stovl", "gain": 1, "angle_deg": 80 },
+      "liftFanDoorLower_L": {
+        "node": ["door fanL"],
+        "hinge": [[-3.57, -0.33, 0.52], [-1.82, -0.74, 0.44]],
+        "drive": "stovl",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "liftFanDoorLower_R": {
+        "node": ["door fanR"],
+        "hinge": [[-3.57, -0.33, -0.52], [-1.82, -0.74, -0.44]],
+        "drive": "stovl",
+        "gain": 1,
+        "angle_deg": 100
+      },
+      "auxInletDoor_L": { "node": ["door topL"], "hinge": [[-1.11, 1.26, 0.61], [-0.07, 1.2, 0.61]], "drive": "stovl", "gain": 1, "angle_deg": 95 },
+      "auxInletDoor_R": { "node": ["door topR"], "hinge": [[-1.11, 1.26, -0.61], [-0.07, 1.2, -0.61]], "drive": "stovl", "gain": 1, "angle_deg": -95 },
+      "nozzleBayDoor_L": {
+        "node": ["door engineL"],
+        "hinge": [[3.68, -0.38, 0.64], [5.47, -0.07, 0.68]],
+        "drive": "stovl",
+        "gain": 1,
+        "angle_deg": -90
+      },
+      "nozzleBayDoor_R": {
+        "node": ["door engineR"],
+        "hinge": [[3.68, -0.38, -0.64], [5.47, -0.07, -0.68]],
+        "drive": "stovl",
+        "gain": 1,
+        "angle_deg": 90
+      },
+      "rollPostDoor_L": { "node": ["thrusterL"], "hinge": [[1.74, 0.47, 3], [2.35, 0.47, 3]], "drive": "stovl", "gain": 1, "angle_deg": -95 },
+      "rollPostDoor_R": { "node": ["thrusterR"], "hinge": [[1.74, 0.47, -3], [2.35, 0.47, -3]], "drive": "stovl", "gain": 1, "angle_deg": 95 },
+      "liftFan": {
+        "node": ["fan"],
+        "hinge": [[-2.9674, 1.3679, 0], [-2.9674, 2.3679, 0]],
+        "drive": "liftFan",
+        "gain": 1,
+        "spinRate_degs": 900
       }
     },
     "petals": {

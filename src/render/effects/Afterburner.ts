@@ -91,6 +91,7 @@ export class AfterburnerEffect {
   private readonly plumes: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
   private readonly atm = newAtmosphereState();
   private readonly dir = new Vec3();
+  private readonly pt = new Vec3();
   private readonly v = new THREE.Vector3();
   private readonly camLocal = new THREE.Vector3();
   private static readonly X = new THREE.Vector3(1, 0, 0);
@@ -148,7 +149,9 @@ export class AfterburnerEffect {
       m.visible = p.flame > 0.01 && e.thrust > 0;
       if (!m.visible) continue;
       ac.thrustDirection(i, this.dir);
-      m.position.set(e.pos.x, e.pos.y, e.pos.z);
+      // at the nozzle exit as vectored (a swivelling nozzle moves its exit about the pivot)
+      ac.thrustPointOf(i, this.pt);
+      m.position.set(this.pt.x, this.pt.y, this.pt.z);
       m.quaternion.setFromUnitVectors(AfterburnerEffect.X, new THREE.Vector3(-this.dir.x, -this.dir.y, -this.dir.z));
       const rMax = p.rExit * p.expand;
       m.scale.set(p.length, rMax, rMax);

@@ -1,0 +1,228 @@
+{
+  "stab_L": { "node": ["elevators_L"], "hinge": [[6.18, 0.32, 0.87], [6.18, 0.32, -0.87]], "drive": "stab_L", "gain": 1 },
+  "stab_R": { "node": ["elevators_R"], "hinge": [[6.18, 0.32, 0.87], [6.18, 0.32, -0.87]], "drive": "stab_R", "gain": 1 },
+  "flaperon_L": { "node": ["flaperonL"], "hinge": [[3.55, 0.47, 1.79], [2.92, 0.51, 4.85]], "drive": "flaperon_L", "gain": -1 },
+  "flaperon_R": { "node": ["flaperonR"], "hinge": [[3.55, 0.47, -1.79], [2.92, 0.51, -4.85]], "drive": "flaperon_R", "gain": 1 },
+  "rudder_L": { "node": ["rudderL"], "hinge": [[5.14, 0.61, 1.3], [6.08, 2.83, 2.1]], "drive": "rudder_L", "gain": -1 },
+  "rudder_R": { "node": ["rudderR"], "hinge": [[5.14, 0.61, -1.3], [6.08, 2.83, -2.1]], "drive": "rudder_R", "gain": -1 },
+  "lef_L": { "node": ["spoilerL"], "hinge": [[2.7, 0.52, 5.41], [0.76, 0.51, 2.46]], "drive": "lef_L", "gain": -1 },
+  "lef_R": { "node": ["spoilerR"], "hinge": [[2.7, 0.52, -5.41], [0.76, 0.51, -2.46]], "drive": "lef_R", "gain": 1 },
+  "gearNoseDoor_L": {
+    "node": ["doorFL"],
+    "hinge": [[-5.78, -0.16, 0.41], [-3.64, -0.36, 0.47]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.7],
+    "angle_deg": 90
+  },
+  "gearNoseDoor_R": {
+    "node": ["doorFR"],
+    "hinge": [[-5.78, -0.16, -0.41], [-3.64, -0.36, -0.47]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.7],
+    "angle_deg": -90
+  },
+  "gearNose": {
+    "node": ["gear1.F", "gear2.F", "gear3.F", "wheel.F"],
+    "hinge": [[-3.74, 0.07, 0], [-3.74, 0.07, -1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.7, 1],
+    "angle_deg": 100
+  },
+  "gearNoseBrace": {
+    "node": ["gear2.F"],
+    "hinge": [[-3.8, -0.72, -1], [-3.8, -0.72, 1]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.7, 1],
+    "angle_deg": 110
+  },
+  "gearDoorFwd_L": {
+    "node": ["doorB1L"],
+    "hinge": [[0.36, 0.42, 2.3], [1.18, 0.41, 2.28]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.1],
+    "angle_deg": 90
+  },
+  "gearDoorFwd_L_2": {
+    "node": ["doorB1L"],
+    "hinge": [[0.36, 0.42, 2.3], [1.18, 0.41, 2.28]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.9, 1],
+    "angle_deg": -90
+  },
+  "gearDoorAft_L": {
+    "node": ["doorB2L"],
+    "hinge": [[1.97, 0.42, 2.26], [1.18, 0.41, 2.28]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.1, 0.7],
+    "angle_deg": -40
+  },
+  "gearMain_L": {
+    "node": ["gear1.L", "gear2.L", "gear3.L", "gear4.L", "wheel.L"],
+    "hinge": [[1.97, 0.15, 1.85], [1.97, 0.15, 2.85]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.1, 0.9],
+    "angle_deg": -90
+  },
+  "gearMainTwist_L": {
+    "node": ["gear1.L", "gear3.L", "gear4.L", "wheel.L"],
+    "hinge": [[1.97, 0.15, 1.85], [1.97, 1.15, 1.85]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.1, 0.9],
+    "angle_deg": -90
+  },
+  "gearMainBrace_L": {
+    "node": ["gear2.L"],
+    "hinge": [[1.81, -0.49, 1.88], [1.81, -0.49, -1.88]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 1],
+    "angle_deg": -150
+  },
+  "gearDoorFwd_R": {
+    "node": ["doorB1R"],
+    "hinge": [[0.36, 0.42, -2.3], [1.18, 0.41, -2.28]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 0.1],
+    "angle_deg": -90
+  },
+  "gearDoorFwd_R_2": {
+    "node": ["doorB1R"],
+    "hinge": [[0.36, 0.42, -2.3], [1.18, 0.41, -2.28]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.9, 1],
+    "angle_deg": 90
+  },
+  "gearDoorAft_R": {
+    "node": ["doorB2R"],
+    "hinge": [[1.97, 0.42, -2.26], [1.18, 0.41, -2.28]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.1, 0.7],
+    "angle_deg": 40
+  },
+  "gearMain_R": {
+    "node": ["gear1.R", "gear2.R", "gear3.R", "gear4.R", "wheel.R"],
+    "hinge": [[1.97, 0.15, -1.85], [1.97, 0.15, -0.85]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.1, 0.9],
+    "angle_deg": -90
+  },
+  "gearMainTwist_R": {
+    "node": ["gear1.R", "gear3.R", "gear4.R", "wheel.R"],
+    "hinge": [[1.97, 0.15, -1.85], [1.97, 1.15, -1.85]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0.1, 0.9],
+    "angle_deg": 90
+  },
+  "gearMainBrace_R": {
+    "node": ["gear2.R"],
+    "hinge": [[1.81, -0.49, 1.88], [1.81, -0.49, -1.88]],
+    "drive": "gear",
+    "gain": 1,
+    "range": [0, 1],
+    "angle_deg": -150
+  },
+  "canopy": {
+    "node": ["canopy", "arch"],
+    "hinge": [[-5.9, 0.9, 0], [-5.9, 0.9, 1]],
+    "drive": "canopy",
+    "gain": 1,
+    "range": [0, 1],
+    "angle_deg": 35
+  },
+  "nozzleSwivel": {
+    "node": [
+      "ReheatL",
+      "NozzlePlug",
+      "NozzlePetal.009",
+      "NozzlePetal.013",
+      "NozzlePetal.014",
+      "NozzlePetal.015",
+      "NozzlePetal.016",
+      "NozzlePetal.017",
+      "NozzlePetal.018",
+      "NozzlePetal.019",
+      "NozzlePetal.020",
+      "NozzlePetal.021",
+      "NozzlePetal.022",
+      "NozzlePetal.023"
+    ],
+    "hinge": [[4.5, 0, 0], [4.5, 0, -1]],
+    "drive": "nozzleSwivel",
+    "gain": 1
+  },
+  "nozzleYaw": {
+    "node": [
+      "ReheatL",
+      "NozzlePlug",
+      "NozzlePetal.009",
+      "NozzlePetal.013",
+      "NozzlePetal.014",
+      "NozzlePetal.015",
+      "NozzlePetal.016",
+      "NozzlePetal.017",
+      "NozzlePetal.018",
+      "NozzlePetal.019",
+      "NozzlePetal.020",
+      "NozzlePetal.021",
+      "NozzlePetal.022",
+      "NozzlePetal.023"
+    ],
+    "hinge": [[4.5, 0, 0], [4.5, 1, 0]],
+    "drive": "nozzleYaw",
+    "gain": -1
+  },
+  "liftFanDoor": { "node": ["door fan"], "hinge": [[-1.97, 1.33, 0.49], [-1.97, 1.33, -0.49]], "drive": "stovl", "gain": 1, "angle_deg": 80 },
+  "liftFanDoorLower_L": {
+    "node": ["door fanL"],
+    "hinge": [[-3.57, -0.33, 0.52], [-1.82, -0.74, 0.44]],
+    "drive": "stovl",
+    "gain": 1,
+    "angle_deg": -100
+  },
+  "liftFanDoorLower_R": {
+    "node": ["door fanR"],
+    "hinge": [[-3.57, -0.33, -0.52], [-1.82, -0.74, -0.44]],
+    "drive": "stovl",
+    "gain": 1,
+    "angle_deg": 100
+  },
+  "auxInletDoor_L": { "node": ["door topL"], "hinge": [[-1.11, 1.26, 0.61], [-0.07, 1.2, 0.61]], "drive": "stovl", "gain": 1, "angle_deg": 95 },
+  "auxInletDoor_R": { "node": ["door topR"], "hinge": [[-1.11, 1.26, -0.61], [-0.07, 1.2, -0.61]], "drive": "stovl", "gain": 1, "angle_deg": -95 },
+  "nozzleBayDoor_L": {
+    "node": ["door engineL"],
+    "hinge": [[3.68, -0.38, 0.64], [5.47, -0.07, 0.68]],
+    "drive": "stovl",
+    "gain": 1,
+    "angle_deg": -90
+  },
+  "nozzleBayDoor_R": {
+    "node": ["door engineR"],
+    "hinge": [[3.68, -0.38, -0.64], [5.47, -0.07, -0.68]],
+    "drive": "stovl",
+    "gain": 1,
+    "angle_deg": 90
+  },
+  "rollPostDoor_L": { "node": ["thrusterL"], "hinge": [[1.74, 0.47, 3], [2.35, 0.47, 3]], "drive": "stovl", "gain": 1, "angle_deg": -95 },
+  "rollPostDoor_R": { "node": ["thrusterR"], "hinge": [[1.74, 0.47, -3], [2.35, 0.47, -3]], "drive": "stovl", "gain": 1, "angle_deg": 95 },
+  "liftFan": {
+    "node": ["fan"],
+    "hinge": [[-2.9674, 1.3679, 0], [-2.9674, 2.3679, 0]],
+    "drive": "liftFan",
+    "gain": 1,
+    "spinRate_degs": 900
+  }
+}

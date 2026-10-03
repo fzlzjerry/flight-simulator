@@ -446,6 +446,12 @@ export class Aircraft implements FcsPlant {
     return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, (tv.yaw >= 0 ? this.effPos[tv.yaw] : 0) * yawLive, out);
   }
 
+  /** Current thrust point of engine `i` (body axes): the nozzle exit, moved about the swivel pivot when vectored. */
+  thrustPointOf(i: number, out: Vec3): Vec3 {
+    const tv = this.tvc[i];
+    return this.engines[i].thrustPoint(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, out);
+  }
+
   /** FcsPlant (STOVL): power level 0..50 giving this vertical lift-system thrust with the main nozzle at `swivel` (rad). */
   stovlPowerFor(lift: number, swivel: number): number {
     const ls = this.lift;

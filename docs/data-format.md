@@ -79,11 +79,17 @@ never contain CG-shift terms.
 — the GLB file is never modified. Rotation = right-hand rule about p1→p2:
 * effector drives: `gain × deflection(deg)`;
 * `gear` (0 = up, 1 = down; parts modelled extended): `angle_deg × (1 − t)` with t from `range`;
-* other 0..1 drives (`canopy`, …): `angle_deg × t`;
+* other 0..1 drives (`canopy`, `stovl` = the lift system's conversion state, …): `angle_deg × t`;
 * `nozzleArea` (0 = MIL-closed … 1 = full-AB open): rotation `gain × t`, or `scale` [at 0, at 1];
 * `gearCompression:<gear unit id>` (strut compression in metres, up to the stroke) with `translate_m` (model-frame
   direction, usually up): legs and wheels ride up with the physics strut, so the tyres stay on the ground.
+* `spinRate_degs` (a fan): continuous rotation at that rate × the drive value, the part hidden while the drive is 0 —
+  `liftFan` (0..1: converted × engine spool) spins the F-35B's lift fan.
+
 Entries sharing nodes nest in file order (earlier entry = outer rotation); all hinges are in the unrotated model frame.
+The F-35B's nozzle end swivels with `nozzleSwivel` and, nested inside it, yaws with `nozzleYaw` — so the yaw turns the
+nozzle in its own frame, as the physics applies it. STOVL-only effectors (split, roll posts, nozzle yaw) are held
+centred by the FCS while fully conventional.
 Doors are drawn in both gear states; other `gear` parts are hidden when the gear is fully up.
 
 `model.drawnSurfaces` (visual only): where the model draws a planform surface when that differs from the

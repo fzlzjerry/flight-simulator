@@ -430,7 +430,7 @@ export class App {
       rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
       this.origin.set(rig.pos.x, rig.pos.y, rig.pos.z);
       rig.applyTo(this.camera);
-      visual.update(ac, s, this.origin);
+      visual.update(ac, s, this.origin, dtReal);
       const inCockpit = rig.view === 'cockpit';
       visual.setCockpitView(inCockpit);
       const near = inCockpit ? 0.05 : 0.3;

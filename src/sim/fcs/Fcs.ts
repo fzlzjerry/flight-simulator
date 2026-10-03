@@ -188,6 +188,9 @@ export class Fcs {
   /** STOVL hover mode (hysteresis on airspeed) and its blend weight */
   private hoverMode = false;
   private hoverW = 0;
+  /** effectors acting only through the lift system (1), live while any conversion is in progress or done */
+  private readonly stovlOnly: Uint8Array;
+  private stovlLive = false;
   /** the hover law's tilt and nozzle angle, held while it blends out */
   private thHeld = 0;
   private swHeld = Math.PI / 2;
@@ -198,6 +201,16 @@ export class Fcs {
     this.nEff = plant.effectorIds.length;
     const effIndex = new Map(plant.effectorIds.map((id, i) => [id, i]));
     const stovl = data.propulsion.stovl;
+    this.stovlOnly = new Uint8Array(this.nEff);
+    if (stovl) {
+      // effectors that act only through the converted lift system (split, roll posts, the nozzle's yaw): held
+      // centred while fully conventional — the F-35B's 3BSM nozzle is locked straight then
+      const ye = data.propulsion.engines.find((e) => e.id === stovl.engine)?.tvc?.yawEffector;
+      for (const id of [stovl.splitEffector, stovl.rollPostEffector, ye]) {
+        const i = id ? effIndex.get(id) : undefined;
+        if (i !== undefined) this.stovlOnly[i] = 1;
+      }
+    }
     if (stovl && data.fcs.stovl) {
       const pe = data.propulsion.engines.find((e) => e.id === stovl.engine)?.tvc?.pitchEffector;
       this.swivelIdx = pe ? (effIndex.get(pe) ?? -1) : -1;
@@ -371,6 +384,7 @@ export class Fcs {
   /** Reset internal state so that the outputs equal the given channel commands (trim / spawn). */
   reset(u: [number, number, number], o: FcsObservables): void {
     this.u.set(u);
+    this.stovlLive = o.stovl > 0;
     this.nzInt = 0;
     this.nzCmdF = 1;
     this.prevNz = o.nz;
@@ -393,7 +407,7 @@ export class Fcs {
   /** Compute effector commands from channel values + schedules + flaps/speedbrake. */
   composeCommands(u: Float64Array, flaps: number, sb: number, sched: Float64Array, out: Float64Array): void {
     for (let e = 0; e < this.nEff; e++) {
-      let d = this.alloc[0][e] * u[0] + this.alloc[1][e] * u[1] + this.alloc[2][e] * u[2];
+      let d = this.stovlOnly[e] && !this.stovlLive ? 0 : this.alloc[0][e] * u[0] + this.alloc[1][e] * u[1] + this.alloc[2][e] * u[2];
       d += this.flapAlloc[e] * flaps + this.sbAlloc[e] * sb;
       d = d * DEG + sched[e];
       out[e] = clamp(d, this.plant.effMin[e], this.plant.effMax[e]);
@@ -402,6 +416,7 @@ export class Fcs {
 
   /** Effector commands for given channel values (schedules evaluated without filter dynamics). */
   commandsFor(u: [number, number, number], c: PilotCommand, o: FcsObservables): Float64Array {
+    this.stovlLive = o.stovl > 0;
     const sched = this.evalSchedules(o, 0, true);
     const uu = Float64Array.from(u);
     const out = new Float64Array(this.nEff);
@@ -497,6 +512,7 @@ export class Fcs {
    * One FCS update. Returns effector commands (rad) in `this.cmd`.
    */
   update(c: PilotCommand, o: FcsObservables, dt: number): Float64Array {
+    this.stovlLive = o.stovl > 0;
     const sched = this.evalSchedules(o, dt);
     const st = this.status;
     const stv = this.swivelIdx >= 0 ? this.data.stovl : undefined;

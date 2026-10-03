@@ -99,7 +99,8 @@ const SOURCES: Record<string, Source> = {
     seen: '10590553 bytes, Last-Modified 2026-03-18',
     model: 'Models/F-35B.xml',
     license: 'GPL-3.0 (License.txt: full GNU GPL v3 text; -set.xml author "Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown")',
-    notes: 'convert (as the F-35A, STOVL parts static/closed): --id f35a --xml vendor/fgaddon/f35b/Models/F-35B.xml --out public/models/f35a.glb',
+    notes:
+      'convert as the F-35A (STOVL parts static/closed): --id f35a --xml vendor/fgaddon/f35b/Models/F-35B.xml --out public/models/f35a.glb; as the F-35B (STOVL parts animated): --id f35b --xml vendor/fgaddon/f35b/Models/F-35B.xml --out public/models/f35b.glb --nodes data/raw/f35b-model-nodes.json',
   },
   t50: {
     kind: 'zip',

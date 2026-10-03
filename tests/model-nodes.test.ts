@@ -55,7 +55,12 @@ for (const id of allAircraftIds()) {
       const units = new Set(data.gear.units.map((u) => u.id));
       for (const [name, n] of Object.entries(m.nodes)) {
         const d = n.drive;
-        const ok = effectors.has(d) || ['gear', 'canopy', 'nozzleArea'].includes(d) || (d.startsWith('gearCompression:') && units.has(d.slice(16)));
+        // the 0..1 drives of AircraftVisual.driveValue; the lift-system ones only with a lift system
+        const ok =
+          effectors.has(d) ||
+          ['gear', 'canopy', 'nozzleArea'].includes(d) ||
+          (!!data.propulsion.stovl && ['stovl', 'liftFan'].includes(d)) ||
+          (d.startsWith('gearCompression:') && units.has(d.slice(16)));
         expect(ok, `${name}: drive ${d}`).toBe(true);
       }
     });

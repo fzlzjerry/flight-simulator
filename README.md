@@ -72,6 +72,7 @@ Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `
 
 See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSETS.md`.
 
-3-D models: F-16C, Su-27, F-22A, F-35A, Su-57 from FlightGear (GPL); J-20: "Chengdu J-20 fighter" by miopass
+3-D models: F-16C, Su-27, F-22A, F-35A, F-35B (lift-fan, inlet, nozzle-bay and roll-post doors, swivelling
+3BSM nozzle and lift fan animated), Su-57 from FlightGear (GPL); J-20: "Chengdu J-20 fighter" by miopass
 (https://sketchfab.com/miopass), CC BY 4.0, converted and modified for this project — details and licence
 obligations in `ASSETS.md`.

@@ -6,6 +6,7 @@
  *   npx tsx tools/convert-fg.ts --id su27 --xml vendor/fgaddon/su27/Models/Su-27-Model-Common.xml --out public/models/su27.glb
  *   npx tsx tools/convert-fg.ts --id f22a --xml vendor/fgaddon/f22/Models/F-22-JSBSIM-Model-File.xml --out public/models/f22a.glb
  *   npx tsx tools/convert-fg.ts --id f35a --xml vendor/fgaddon/f35b/Models/F-35B.xml --out public/models/f35a.glb
+ *   npx tsx tools/convert-fg.ts --id f35b --xml vendor/fgaddon/f35b/Models/F-35B.xml --out public/models/f35b.glb --nodes data/raw/f35b-model-nodes.json
  *   npx tsx tools/convert-fg.ts --id su57 --xml vendor/fgaddon/t50/Models/T-50.xml --out public/models/su57.glb
  *       [--tex-max 2048] [--hide a,b,…] [--show a,b,…] [--no-default-hide] [--submodels a,b,…]
  *       [--hinges tools/out/<id>-hinges.json] [--nodes tools/out/<id>-nodes.json] [--keypoints tools/out/<id>-keypoints.json]
@@ -66,8 +67,8 @@ interface AnimRef {
   prop: string;
   /** n-th matching animation in file order (default 0) */
   nth?: number;
-  /** animation type (default rotate; translate for sliding canopies) */
-  type?: 'rotate' | 'translate';
+  /** animation type (default rotate; translate for sliding canopies, spin for fans) */
+  type?: 'rotate' | 'translate' | 'spin';
 }
 interface MappingSpec {
   logical: string;
@@ -80,8 +81,14 @@ interface MappingSpec {
   nodes?: string[];
   /** FG animation that provides the hinge (default: first property-driven rotate of nodes[0]) */
   anim?: AnimRef;
-  /** 0..1 drive (gear/canopy): emit angle_deg + range from the FG factor/offset/clamps */
-  staged?: 'gear' | 'canopy';
+  /**
+   * 0..1 drive (gear/canopy): emit angle_deg + range from the FG factor/offset/clamps. 'stovl': a STOVL part on FG's
+   * `mixture` (1 = conventional, the modelled pose; fully converted at the low end of its active range) driven by the
+   * conversion state 0..1 (angle_deg at full conversion, no range)
+   */
+  staged?: 'gear' | 'canopy' | 'stovl';
+  /** continuous rotation (FG `spin`, e.g. a fan) at this rate (deg/s) × the drive value; hidden while the drive is 0 */
+  spin?: number;
   /** the FG hinge centre may be mirrored to the wrong side: test as-written vs mirrored lines against the forward edge */
   checkMirror?: boolean;
   /**
@@ -536,6 +543,37 @@ const PRESETS: Record<string, Preset> = {
     },
   },
 };
+// FlightGear F-35B as itself: the F-35A preset plus the STOVL parts. Doors open with the lift system's conversion
+// state (FG `mixture`: 1 = conventional, ≤ 0.5 = converted); the 3BSM nozzle end (plug and petals) swivels about FG
+// x = 4.5 m with the nozzleSwivel effector and yaws in its own frame (nested inside the swivel — FG yaws it about the
+// body axis); the lift fan shows and spins while converted.
+{
+  const base = PRESETS.f35a;
+  const hide = Object.fromEntries(Object.entries(base.hide).filter(([k]) => k !== 'fan'));
+  const nozzleEnd = ['ReheatL', 'plume', 'FlameModel', 'NozzlePlug', ...['009', '013', '014', '015', '016', '017', '018', '019', '020', '021', '022', '023'].map((n) => `NozzlePetal.${n}`)];
+  const doors: [string, string][] = [
+    ['liftFanDoor', 'door fan'],
+    ['liftFanDoorLower_L', 'door fanL'],
+    ['liftFanDoorLower_R', 'door fanR'],
+    ['auxInletDoor_L', 'door topL'],
+    ['auxInletDoor_R', 'door topR'],
+    ['nozzleBayDoor_L', 'door engineL'],
+    ['nozzleBayDoor_R', 'door engineR'],
+    ['rollPostDoor_L', 'thrusterL'],
+    ['rollPostDoor_R', 'thrusterR'],
+  ];
+  PRESETS.f35b = {
+    ...base,
+    hide,
+    mapping: [
+      ...base.mapping,
+      { logical: 'nozzleSwivel', nodes: nozzleEnd, anim: { obj: 'NozzlePlug', prop: 'mixture' }, drive: 'nozzleSwivel', sense: 'teDown', note: '3BSM swivel (FG: one rotation about the pivot at x = 4.5 m) driven by the physics swivel angle; exit down for positive' },
+      { logical: 'nozzleYaw', nodes: nozzleEnd, anim: { obj: 'NozzlePlug', prop: 'nozzle-yaw' }, drive: 'nozzleYaw', sense: 'teLeft', note: 'nested inside the swivel: the yaw turns the nozzle in its own frame, as the physics does' },
+      ...doors.map(([logical, obj]): MappingSpec => ({ logical, anim: { obj, prop: 'mixture' }, drive: 'stovl', staged: 'stovl' })),
+      { logical: 'liftFan', anim: { obj: 'fan', prop: 'n2' }, drive: 'liftFan', spin: 900, note: 'FG shows the fan only in STOVL mode; spins with the engine while the clutch is engaged' },
+    ],
+  };
+}
 // FG multiplay aliases used in the F-16 XML (f16-base.xml) — documentation for hinges.json
 const MP_ALIASES: Record<string, string> = {
   'sim/multiplay/generic/float[0]': 'engines/engine[0]/nozzle-pos-norm',
@@ -942,8 +980,8 @@ for (const part of parts) {
       selects.push({ file, objects, condition: kid(a, 'condition') ? compactXml(kid(a, 'condition')!) : null });
       continue;
     }
-    if (type !== 'rotate' && type !== 'translate') continue;
-    const unit = type === 'rotate' ? 'deg' : 'm';
+    if (type !== 'rotate' && type !== 'translate' && type !== 'spin') continue;
+    const unit = type === 'translate' ? 'm' : 'deg';
     const property = txt(a, 'property') ?? null;
     const interp = kid(a, 'interpolation');
     const rec: AnimRec = {
@@ -966,7 +1004,7 @@ for (const part of parts) {
     if (property && MP_ALIASES[property]) rec.propertyAlias = MP_ALIASES[property];
     const ax = animAxis(a);
     if (!ax) warn(`${file}: ${type} of ${objects.join(',')} has no usable axis`);
-    else if (type === 'rotate') {
+    else if (type === 'rotate' || type === 'spin') {
       rec.fg = ax.twoPoint ? { p1: ax.p1, p2: ax.p2 } : { center: ax.center, axis: rv(ax.dir, r6) };
       rec.p1 = rv(toGlb(ax.p1), r6);
       rec.p2 = rv(toGlb(ax.p2), r6);
@@ -1147,6 +1185,7 @@ interface NodeMap {
   gain: number;
   range?: [number, number];
   angle_deg?: number;
+  spinRate_degs?: number;
   translate_m?: Vec3;
   scale?: [number, number];
 }
@@ -1157,7 +1196,7 @@ const note = (k: string, s: string) => (mapNotes[k] ??= []).push(s);
 /** extra entries (table segments) emitted for a logical name, kept next to it in the output */
 const segmentKeys: Record<string, string[]> = {};
 
-const propertyAnims = (obj: string, prop: string | undefined, type: 'rotate' | 'translate') =>
+const propertyAnims = (obj: string, prop: string | undefined, type: 'rotate' | 'translate' | 'spin') =>
   anims.filter((a) => a.type === type && !a.constant && a.objects.includes(obj) && (prop === undefined || (a.property ?? '').includes(prop) || (a.propertyAlias ?? '').includes(prop)));
 const propertyRotates = (obj: string, prop?: string) => propertyAnims(obj, prop, 'rotate');
 function findAnim(ref: AnimRef): AnimRec | undefined {
@@ -1422,6 +1461,18 @@ function mapEffector(spec: MappingSpec) {
   if (spec.note) note(L, spec.note);
 }
 
+/** continuously spinning part (FG `spin`): its axis, a rate per unit drive; the visual hides it while the drive is 0 */
+function mapSpin(spec: MappingSpec) {
+  const L = spec.logical;
+  const a = spec.anim ? findAnim({ ...spec.anim, type: 'spin' }) : undefined;
+  if (!a || !a.p1 || !a.p2) return warn(`${L}: FG spin animation not found ${JSON.stringify(spec.anim)}`);
+  const nodes = presentNodes(spec.nodes ?? a.objects, L);
+  if (!nodes.length) return warn(`${L}: none of the nodes exist`);
+  mapping[L] = { node: nodes, hinge: [a.p1, a.p2], drive: spec.drive, gain: 1, spinRate_degs: spec.spin };
+  note(L, `spin axis from ${a.file} spin #${a.order} (${a.property}); ${spec.spin}°/s at drive 1`);
+  if (spec.note) note(L, spec.note);
+}
+
 function mapStaged(spec: MappingSpec) {
   const L = spec.logical;
   const a = spec.anim ? findAnim(spec.anim) : undefined;
@@ -1429,11 +1480,13 @@ function mapStaged(spec: MappingSpec) {
   if (!a || !a.p1 || !a.p2) return warn(`${L}: FG animation not found ${JSON.stringify(spec.anim)}`);
   const nodes = presentNodes(spec.nodes ?? a.objects, L);
   if (!nodes.length) return warn(`${L}: none of the nodes exist`);
-  const vModel = spec.staged === 'gear' ? 1 : 0; // pose the GLB should show: gear extended (1), canopy closed (0)
-  const vOther = 1 - vModel;
+  // pose the GLB should show: gear extended (1), canopy closed (0), STOVL parts conventional (FG mixture 1)
+  const stovl = spec.staged === 'stovl';
+  const vModel = spec.staged === 'gear' || stovl ? 1 : 0;
+  const range = activeRange(a);
+  const vOther = stovl ? range[0] : 1 - vModel;
   const aModel = animValue(a, vModel);
   const aOther = animValue(a, vOther);
-  const range = activeRange(a);
   // hinge: as written in FG, or moved onto the part's edge (before any baking: the .ac pose is FG's zero rotation)
   const hinge: [Vec3, Vec3] = spec.fit
     ? fitHinge(L, nodes.flatMap((n) => worldVerts(byName.get(n)!)), a.p1, a.p2, spec.fit, 'aft')
@@ -1455,7 +1508,8 @@ function mapStaged(spec: MappingSpec) {
     note(L, `baked ${r4(aModel)}° (FG value at p=${vModel}) into the node transform so the GLB shows the ${spec.staged === 'gear' ? 'gear-down' : 'closed'} pose`);
   }
   if (spec.angleSign === -1 && Math.abs(aModel) > 1e-9) warn(`${L}: angleSign with a baked model pose is not supported`);
-  const out: NodeMap = { node: nodes, hinge, drive: spec.drive, gain: 1, range, angle_deg: r4((spec.angleSign ?? 1) * (aOther - aModel)) };
+  const out: NodeMap = { node: nodes, hinge, drive: spec.drive, gain: 1, ...(stovl ? {} : { range }), angle_deg: r4((spec.angleSign ?? 1) * (aOther - aModel)) };
+  if (stovl) note(L, `STOVL part: FG p=${vModel} (conventional, modelled) → p=${vOther} (converted) = ${r4(aOther - aModel)}° at conversion 1`);
   mapping[L] = out;
   if (spec.angleSign === -1) note(L, `rotation reversed relative to FG (${r4(aOther - aModel)}° → ${r4(-(aOther - aModel))}°)`);
   if (spec.note) note(L, spec.note);
@@ -1747,7 +1801,8 @@ updateWorld(root, I4());
 for (const spec of preset.mapping.filter((s) => s.scale)) mapScale(spec);
 for (const spec of preset.mapping) {
   if (spec.scale) continue;
-  if (spec.staged) mapStaged(spec);
+  if (spec.spin) mapSpin(spec);
+  else if (spec.staged) mapStaged(spec);
   else mapEffector(spec);
 }
 if (!PRESETS[ID]) {
