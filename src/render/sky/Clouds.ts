@@ -108,12 +108,15 @@ uniform float uCloudThick;
 uniform float uCloudCover;  // 0 = clear … 1 = overcast
 // coverage at a camera-relative N/E position (m): x = large-scale coverage (> 0 under a cloud group, sets the
 // dome height), y = footprint coverage with the detail eroding the edges (> 0 inside a cloud), z = turret
-// relief 0..1 (two scales of the detail field: the cauliflower tops). lod = mip bias for distant samples.
+// relief 0..1 (two scales of the detail field: the cauliflower tops). lod = the detail texture's level of detail,
+// given explicitly: the ray march calls this in divergent loops, where implicit derivatives are undefined — the two
+// rows of each 2×2 pixel quad got different filtering, and distant clouds came out in horizontal stripes (rows
+// alternating ~8 % in brightness). The coverage texels are 8× larger, the half-frequency detail sample's 2×.
 vec3 cloudCover3(vec2 relNE, float lod) {
-  float c = texture2D(uCloudCov, (relNE + uCloudCovOff) / ${COV_TILE.toFixed(1)}, lod).r - (1.0 - uCloudCover);
+  float c = textureLod(uCloudCov, (relNE + uCloudCovOff) / ${COV_TILE.toFixed(1)}, max(lod - 3.0, 0.0)).r - (1.0 - uCloudCover);
   vec2 du = (relNE + uCloudDetOff) / ${DET_TILE.toFixed(1)};
-  float d1 = texture2D(uCloudDet, du, lod).r;
-  float d2 = texture2D(uCloudDet, du * 0.5 + 0.37, lod).r;
+  float d1 = textureLod(uCloudDet, du, lod).r;
+  float d2 = textureLod(uCloudDet, du * 0.5 + 0.37, max(lod - 1.0, 0.0)).r;
   return vec3(c, c + (d1 - 0.5) * 0.14, 0.4 * d1 + 0.6 * d2);
 }
 float cloudCover(vec2 relNE) {
@@ -213,7 +216,7 @@ export class CloudField {
           vec3 pos = rd * t;
           float hd = length(pos.xz);
           alt = uCamAlt + pos.y - hd * hd / 12742000.0;
-          // mip bias from the pixel footprint at this distance vs the detail texel (5.9 m)
+          // level of detail from the pixel footprint at this distance vs the detail texel (5.9 m)
           float lod = clamp(log2(max(t * 0.0006, 1.0) / 5.9), 0.0, 5.0);
           cc = cloudCover3(vec2(-pos.z, pos.x), lod);
           top = 0.0;
@@ -278,7 +281,7 @@ export class CloudField {
                 continue;
               }
               vec3 pos = rd * t;
-              // mip bias from the pixel footprint at this distance vs the detail texel (5.9 m)
+              // level of detail from the pixel footprint at this distance vs the detail texel (5.9 m)
               float lod = clamp(log2(max(t * 0.0006, 1.0) / 5.9), 0.0, 5.0);
               float hf = clamp((alt - bot) / max(top - bot, 1.0), 0.0, 1.0);
               // optical depth toward the sun: this column's cloud above the sample, plus two probes along the sun
