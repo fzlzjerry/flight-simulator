@@ -21,7 +21,7 @@ const headlessRestriction = {
 };
 
 export default defineConfig(
-  { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'public/**', 'data/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'public/**', 'data/**', 'tmp/**', 'tools/out/**'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
