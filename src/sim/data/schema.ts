@@ -76,7 +76,9 @@ export const AeroS = z.object({
       CNmax: Num.describe('normal-force coefficient at α=90°'),
       CYmax: Num.describe('side-force coefficient at β=90°'),
       CA0: Num.describe('axial force coefficient at α=0 (skin friction)'),
-      xcp_frac_cbar: z.tuple([Num, Num]).describe('centre of pressure aft of ref point in cbar at α=0 and α=90°'),
+      xcp_frac_cbar: z
+        .union([z.tuple([Num, Num]), z.tuple([Num, Num, Num])])
+        .describe('centre of pressure aft of ref point in cbar at α = 0, 90° and (optional) 180° — the reversed-flow aerodynamic centre; default mirrored about the 90° value'),
       Cmq: Num,
       Clp: Num,
       Cnr: Num,

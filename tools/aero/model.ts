@@ -449,6 +449,26 @@ export class StripModel {
    * Force and moment coefficients (body axes, about the reference point) at a flight point.
    * Zero-lift drag is NOT included (see drag.ts).
    */
+  /**
+   * Reversed-flow (α ≈ 180°) aerodynamic centre, aft of the reference point in c̄. The trailing edges lead, so each
+   * horizontal surface acts at its own three-quarter chord, and the tail no longer sits in the wing's downwash
+   * (plain area weighting); the fuselage's Munk couple, destabilising either way round, adds its equivalent shift
+   * for the normal-force slope `cnSlope` (per rad) the flat-plate model uses there.
+   */
+  reversedFlowCentre(cnSlope: number): number {
+    const { S, cbar, ref } = this.ref;
+    let w = 0,
+      wx = 0;
+    for (const s of this.strips) {
+      if (s.role === 'fin') continue;
+      const a = s.area * Math.abs(s.n[2]);
+      w += a;
+      wx += a * (ref[0] - (s.xLE - 0.75 * s.chord));
+    }
+    const munk = (2 * this.st.bodyMunk * this.body.volume) / S;
+    return wx / Math.max(w, 1e-9) / cbar + munk / (cbar * Math.max(cnSlope, 0.1));
+  }
+
   evaluate(fp: FlightPoint, opts: { body?: boolean; only?: (s: Strip) => boolean } = {}): Coeffs {
     const { S, b, cbar, ref } = this.ref;
     const st = this.st;

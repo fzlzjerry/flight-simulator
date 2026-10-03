@@ -244,6 +244,8 @@ export function estimateAero(inp: EstimateInput): EstimateResult {
   const cn90 = -c90.CZ;
   const xcp0 = -((c5.Cm - c0.Cm) / (-(c5.CZ - c0.CZ) || 1e-6)); // aft of ref, in c̄
   const xcp90 = -(c90.Cm / (cn90 || 1e-6));
+  // reversed flow (tail slide): the flat plate's normal-force slope there is CNmax per rad
+  const xcp180 = m.reversedFlowCentre(cn90);
   const sideArea = m.strips.filter((s) => s.panel.vertical).reduce((a, s) => a + s.area, 0);
   const aero: Aero = {
     ref: { S_m2: inp.S, b_m: inp.b, cbar_m: inp.cbar },
@@ -258,7 +260,7 @@ export function estimateAero(inp: EstimateInput): EstimateResult {
         CNmax: r6(cn90),
         CYmax: r6(1.1 * (sideArea + (m.fus.length * m.fus.maxHeight * 0.8)) / inp.S),
         CA0: r6(dm.cd0(0.2)),
-        xcp_frac_cbar: [r6(xcp0), r6(xcp90)],
+        xcp_frac_cbar: [r6(xcp0), r6(xcp90), r6(xcp180)],
         // rotary damping consistent with the tables at α = 90° (same multipliers)
         Cmq: r6(Math.min(-1, rateDerivative(m, fp(90 * DEG, 0.2), 'qhat', 'Cm', hq, kq))),
         Clp: r6(Math.min(-0.1, rateDerivative(m, fp(90 * DEG, 0.2), 'phat', 'Cl', hr, DAMPING.roll))),
@@ -273,7 +275,7 @@ export function estimateAero(inp: EstimateInput): EstimateResult {
   return {
     aero,
     model: m,
-    report: { Amax_m2: dm.info.Amax, swet_m2: dm.info.swet, cd0_M05: dm.cd0(0.5), wave_M12: dm.wave(1.2), cn90, xcp0, xcp90, dEdA: m.dEdA0 },
+    report: { Amax_m2: dm.info.Amax, swet_m2: dm.info.swet, cd0_M05: dm.cd0(0.5), wave_M12: dm.wave(1.2), cn90, xcp0, xcp90, xcp180, dEdA: m.dEdA0 },
   };
 }
 

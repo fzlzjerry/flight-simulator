@@ -152,9 +152,13 @@ flight model. Body frame. The J-20's block (its fallback since it has a GLB) is 
 ## High-α flat-plate model
 `aero.highAlpha`: inside `validAlpha_deg`/`validBeta_deg` only the tables are used; beyond them the coefficients
 blend over `blend_deg` into a flat plate with normal force `CNmax`, side force `CYmax`, axial `CA0`, rotary damping
-`Cmq/Clp/Cnr`, and a centre of pressure `xcp_frac_cbar` = [at η = 0, at η = 90°] (aft of the reference point in c̄;
-η = angle between the relative wind and the body x axis). Beyond 90° the CP keeps moving aft, mirrored about its
-90° position (reversed-flow aerodynamic centre at 180°).
+`Cmq/Clp/Cnr`, and a centre of pressure `xcp_frac_cbar` = [at η = 0, at η = 90°, optional at η = 180°] (aft of the
+reference point in c̄; η = angle between the relative wind and the body x axis). Beyond 90° the CP moves on to the
+reversed-flow aerodynamic centre at 180° — the tail-slide instability that turns the jet nose first again. Without
+the third value it is the 90° value mirrored (2·x90 − x0; the F-16's 0.58 c̄). The estimator gives it from the
+geometry: each horizontal surface at its own ¾ chord (the trailing edges lead; no wing downwash on the tail),
+area-weighted, plus the fuselage Munk couple as an equivalent shift for the plate's normal-force slope CNmax
+(`StripModel.reversedFlowCentre`; on the F-16 geometry 0.61–0.68 c̄).
 
 ## Spec files (`data/specs/<id>.json`, estimated aircraft)
 | block | content |
