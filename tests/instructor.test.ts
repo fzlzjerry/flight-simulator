@@ -112,6 +112,30 @@ for (const id of allAircraftIds())
   });
 
 /**
+ * Slow climbing turns (aim flicked 90° aside and 10° up at 180–220 m/s, cruise thrust): the flight path lags the
+ * nose by a large excess α, so the nose swings past the aim before the path arrives. The instructor used to keep
+ * the banked pull going and then roll the lift plane round toward a target a few degrees away — the jet departed
+ * (errors of 30–60°). The overshoot bound is wider than the acceptance cases' 4°: here the nose must lead the
+ * path, and it comes back as the path catches up.
+ */
+for (const id of allAircraftIds())
+  describe(`Mouse-Aim instructor (${id}): slow climbing turn`, () => {
+    for (const [alt, V] of [
+      [6000, 180],
+      [8000, 220],
+    ] as const)
+      it(`aim 90° left, 10° up at ${alt} m, ${V} m/s: arrives without departing`, () => {
+        const r = track(id, alt, V, -90, 10, 18, 'cruise');
+        if (!r) return;
+        const msg = JSON.stringify(r);
+        expect(r.t2, msg).toBeGreaterThan(0);
+        expect(r.finalErr, msg).toBeLessThan(2);
+        expect(r.overshoot, msg).toBeLessThan(12);
+        expect(r.rollReversals, msg).toBeLessThanOrEqual(2);
+      });
+  });
+
+/**
  * Regressions of "the instructor fights the pilot": a freshly started instructor in straight level flight must
  * not roll (it used to start in the lift-plane regime and roll at full rate toward a sub-degree offset), and an aim
  * point moved moderately below the nose is pushed to without banking (it used to roll inverted and pull).

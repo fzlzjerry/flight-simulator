@@ -86,7 +86,6 @@ export class Instructor {
   private initialized = false;
   private readonly q = new Quat();
   private readonly db = new Vec3();
-  private readonly nx = new Vec3();
   private readonly st = { pos: new Vec3(), vel: new Vec3(), quat: new Quat(), omega: new Vec3() };
 
   /** Continue one stick axis from a given value (the pilot's keys held it until now). */
@@ -164,7 +163,12 @@ export class Instructor {
     const below = Math.abs(phiLift);
     if (this.push) this.push = thetaE < g.pushExit && below > 130 * DEG;
     else this.push = (this.wFromTarget || this.w < 0.5) && thetaE > g.blend0 && thetaE < g.pushEnter && below > 150 * DEG;
-    const wTarget = o.onGround ? 0 : vertical ? 1 : this.push ? 0 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
+    // a target behind the pull and not far off: the nose has swung past it. At low speed the flight path lags the
+    // nose by the excess α and is still turning toward the target — the fine regime (which flies the path) finishes
+    // the turn, and the path error no longer holds the lift-plane regime (which would keep the banked pull going,
+    // carry the nose further past and then roll the lift plane round toward a target a few degrees away)
+    const behind = Math.cos(phiLift) < 0 && thetaE < g.pushEnter;
+    const wTarget = o.onGround ? 0 : vertical ? 1 : this.push ? 0 : smoothstep(g.blend0, g.blend1, behind ? thetaE : Math.max(thetaE, pathErr));
     const tauW = wTarget < this.w ? g.blendTauIn : g.blendTauOut;
     // a (re)started instructor begins in the regime of the current error; the push cone takes over at once
     if (this.wFromTarget || (this.push && !vertical)) this.w = wTarget;
@@ -193,12 +197,15 @@ export class Instructor {
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
     const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector
-    // the lift plane of a vanishing offset is meaningless: its roll fades out below a few degrees
-    const eRollLarge = (phiLift - leadRoll * pStab) * smoothstep(1 * DEG, 5 * DEG, thetaE);
-    const pullLift = Math.max(thetaE * Math.cos(phiLift), 0);
+    // the lift plane of a vanishing offset is meaningless: its roll fades out below a few degrees. A target behind
+    // the pull and not far off is reached by easing the pull (below the bank's level-turn g if need be), never by
+    // rolling the lift plane round toward it.
+    const rollGate = behind ? smoothstep(g.blend1, g.pushEnter, thetaE) : smoothstep(1 * DEG, 5 * DEG, thetaE);
+    const eRollLarge = (phiLift - leadRoll * pStab) * rollGate;
+    const pullLift = behind ? thetaE * Math.cos(phiLift) : Math.max(thetaE * Math.cos(phiLift), 0);
     const qPath = o.q * Math.cos(o.alpha); // body pitch rate ≈ path rotation in the lift plane
     const qDesL = sqrtLaw(pullLift - g.leadPitch * qPath, g.kPitch, qAcc);
-    const nzLarge = n0 + (Math.max(qDesL, 0) * V) / G0;
+    const nzLarge = n0 + ((behind ? qDesL : Math.max(qDesL, 0)) * V) / G0;
 
     // ---- small-error regime: coordinated flight director on the FLIGHT PATH (heading/elevation of the
     // velocity vector, plus the slowly-filtered nose-to-path offset so the nose ends on the aim). Using the

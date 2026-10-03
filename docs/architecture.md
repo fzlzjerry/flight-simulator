@@ -85,7 +85,12 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   PI Nz loop whose gains are scheduled from the current lift slope (critically damped, ωn = wnz, the bandwidth
   limited by the net pitch authority so that a full-stick α swing of ~0.5 rad stays within it — with rate-limited
   canards or thrust vectoring at low q̄ a higher bandwidth sustained a ±2–3 g limit cycle after a stick doublet); Nz fed back at the instantaneous centre of rotation of the pitch-control
-  force (removes the non-minimum-phase tail-force response); stick prefilter; predictive G limiter.
+  force (removes the non-minimum-phase tail-force response); stick prefilter; predictive G limiter. A large Nz error
+  is a large α change (target α from the lift slope, clamped to the α limits): its pitch rate is bounded by the same
+  authority- and slew-aware square-root law as the α limiter, so the rotation is stopped in time — with the linear
+  loop alone, releasing a 4 g pull at 8–11 km drove the rate-limited stabilator to the stop, reversed it too late and
+  left a sustained −2…+2.7 g oscillation (F-16; Su-57, F-22, J-20 similar). A pull through a switched-off α limiter
+  (Cobra) is exempt.
 * α limiter: an α loop on the flight-path rotation rate (q − α̇) with a square-root approach law sized by the
   NET pitch acceleration available against the airframe's own moment (evaluated now and at the limit) and by the
   time the pitch channel needs to slew to the opposite stop; plus authority ceilings recomputed at 20 Hz — the α
@@ -114,7 +119,13 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal;
 * push cone — a target mostly below the nose (within ±30° of straight below in the lift plane) and less than ~35°
   off is flown to by the flight director with negative g (down to −1.5 g) instead of rolling inverted and pulling;
-  entered only from the fine regime, so a lift-plane manoeuvre is not interrupted when the nose passes the target.
+  entered only from the fine regime, so a lift-plane manoeuvre is not interrupted when the nose passes the target;
+* target behind the pull and less than ~35° off (the nose has swung past it — at low speed the flight path lags the
+  nose by the excess α and is still turning toward the target): no lift-plane roll toward it below 15° (fading in up
+  to 35°), the pull eases (below the bank's level-turn g if need be), and the flight-path error no longer holds the
+  lift-plane regime, so the fine regime finishes the turn on the path. Before, a slow climbing 90° turn kept the
+  banked pull going past the target and then rolled the lift plane round toward a target a few degrees away — the
+  jet departed.
 A (re)started instructor starts in the regime of the current error (it used to start in the lift-plane regime and
 roll at full rate toward a sub-degree offset after every spawn). Keyboard and mouse work
 together (`control/MouseAimMixer.ts`): the mouse always moves the aim; a held flight key takes over its own stick

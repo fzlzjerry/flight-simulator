@@ -167,6 +167,41 @@ for (const id of allAircraftIds()) {
       }
     });
 
+    it('releasing a hard pull at medium and high altitude settles at 1 g without a pitch oscillation', () => {
+      // the linear Nz loop drove the rate-limited pitch controls to the stop and reversed them too late: an F-16
+      // released from 4 g at 8000 m undershot to −0.8 g and kept oscillating (−2.2…+2.7 g at 11 km)
+      for (const [alt, V] of [
+        [8000, 205],
+        [6000, 180],
+        [11000, 250],
+      ]) {
+        const { ac, cmd } = trimmedAircraft(id, { alt, V });
+        ac.freezeFuel = true;
+        let peak = 0,
+          min = 9,
+          lo = 9,
+          hi = -9;
+        fly(
+          ac,
+          8,
+          (t) => ({ ...cmd, pitch: t > 0.3 && t < 2.5 ? 0.5 : 0 }),
+          (t) => {
+            if (t < 2.5) peak = Math.max(peak, ac.obs.nz);
+            else min = Math.min(min, ac.obs.nz);
+            if (t > 5) {
+              lo = Math.min(lo, ac.obs.nz);
+              hi = Math.max(hi, ac.obs.nz);
+            }
+          },
+        );
+        const what = `${alt} m ${V} m/s`;
+        expect(peak, what).toBeGreaterThan(3.5);
+        expect(min, what).toBeGreaterThan(-0.2);
+        expect(lo, what).toBeGreaterThan(0.5);
+        expect(hi, what).toBeLessThan(1.3);
+      }
+    });
+
     it('α limit at low Mach: settles at the data limit unless authority-limited (closed loop, full aft stick)', () => {
       const { ac, cmd } = trimmedAircraft(id, { alt: 3000, V: 135 });
       let a = 0;

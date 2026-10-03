@@ -1,6 +1,6 @@
 # Performance report
 
-Generated 2026-10-03T08:08:41.937Z by `tools/perf-report.ts` from the same 6-DOF model the simulator integrates.
+Generated 2026-10-03T09:08:41.852Z by `tools/perf-report.ts` from the same 6-DOF model the simulator integrates.
 
 Level **A** = hard acceptance (|error| ≤ tolerance, normally 15 %); **R** = report only (estimated or ill-conditioned public figure).
 
@@ -14,7 +14,7 @@ Level **A** = hard acceptance (|error| ≤ tolerance, normally 15 %); **R** = re
 | sustained_turn_sl | A | 21.5 deg/s | 21.098 | -1.9 % | ✅ | n=9.00 α=11.5° limited by g | hellenic-manual -1-1 charts as read on f-16.net (21.5–21.75°/s at 9 g, M0.69–0.70, 22 000 lb, DI 0) — secondary source |
 | instant_turn_sl | R | 24.9 deg/s | 23.878 | -4.1 % | — | n=7.87 α=18.5° limited by g | hellenic-manual charts (forum reading) |
 | climb_sl | R | 254 m/s | 304.961 | 20.1 % | — | best at 315 m/s, γ=75.5° | mason-f16 / usaf-f16: 50 000 ft/min, conditions not stated → report only |
-| alpha_limit | A | 25.5 deg | 24.356 | -4.5 % | ✅ | full aft stick at M0.40, 3000 m: mean α over 3–5 s | hellenic-manual (Cat I ≈25.5° at 1 g) |
+| alpha_limit | A | 25.5 deg | 24.355 | -4.5 % | ✅ | full aft stick at M0.40, 3000 m: mean α over 3–5 s | hellenic-manual (Cat I ≈25.5° at 1 g) |
 
 ## F-22A Raptor (`f22a`)
 
@@ -32,7 +32,7 @@ Level **A** = hard acceptance (|error| ≤ tolerance, normally 15 %); **R** = re
 |---|---|---|---|---|---|---|---|
 | vmax_11km | A | 1.6 mach | 1.626 | 1.6 % | ✅ | M1.626 / 479.8 m/s at 11000 m | f35-com (Mach 1.6) |
 | sustained_turn | A | 10.57 deg/s | 11.555 | 9.3 % | ✅ | n=5.40 α=9.7° limited by thrust | dote-fy2012: the sustained-turn KPP was relaxed from 5.3 g to 4.6 g because the F-35A could not meet 5.3 g → capability between 4.6 and 5.3 g; the midpoint 4.95 g at M 0.8 / 15 000 ft = 10.57°/s is taken (combat weight taken as 50 % fuel) |
-| alpha_limit | A | 50 deg | 45.462 | -9.1 % | ✅ | full aft stick at M0.40, 3000 m: mean α over 3–5 s | wiki-f35 (50° AoA limit) |
+| alpha_limit | A | 50 deg | 45.435 | -9.1 % | ✅ | full aft stick at M0.40, 3000 m: mean α over 3–5 s | wiki-f35 (50° AoA limit) |
 | vmax_sl | R | 1.06 mach | 1.026 | -3.2 % | — | M1.026 / 349.1 m/s at 0 m | M 1.06 at sea level = the 700 KCAS airspeed limit, not a thrust-limited speed → report only |
 | climb_sl | R | 230 m/s | 299.954 | 30.4 % | — | best at 300 m/s, γ=89.0° | estimated — report only |
 | stall_alpha | R | 35 deg | 35.000 | 0.0 % | — | CLmax 1.849 at α 35.0° (M0.3) | estimated (est-aero) — consistency report only |
@@ -52,7 +52,7 @@ Level **A** = hard acceptance (|error| ≤ tolerance, normally 15 %); **R** = re
 |---|---|---|---|---|---|---|---|
 | vmax_11km | A | 2500 km/h | 2348.995 | -6.0 % | ✅ | M2.211 / 652.5 m/s at 11000 m | wiki-su27 / fomin (2 500 km/h at altitude, M 2.35) |
 | climb_sl | A | 300 m/s | 321.659 | 7.2 % | ✅ | best at 330 m/s, γ=77.1° | wiki-su27 (300 m/s; standard assumption 50 % fuel, clean, full AB) |
-| alpha_limit | A | 24.7 deg | 25.686 | 4.0 % | ✅ | full aft stick at M0.40, 3000 m: mean α over 3–5 s | su27sk-manual (α limit ≈25° at low Mach, limiter on) |
+| alpha_limit | A | 24.7 deg | 25.603 | 3.7 % | ✅ | full aft stick at M0.40, 3000 m: mean α over 3–5 s | su27sk-manual (α limit ≈25° at low Mach, limiter on) |
 | vmax_sl | R | 1380 km/h | 1569.214 | 13.7 % | — | M1.281 / 435.9 m/s at 0 m | wiki-su27 (1 380–1 400 km/h at sea level) — the published figure is the 1 400 km/h IAS structural limit, not a thrust-limited speed → report only |
 | sustained_turn | R | 17 deg/s | 20.220 | 18.9 % | — | n=7.33 α=11.7° limited by thrust | secondary sources quote 17°/s (conditions unknown, conflicting figures) → report only |
 | stall_alpha | R | 33 deg | 35.000 | 6.1 % | — | CLmax 2.178 at α 35.0° (M0.3) | estimated (est-aero) — consistency report only |
@@ -73,9 +73,9 @@ All at 50 % internal fuel, clean. Roll rate: full stick at 5 km, M0.8. Turns at 
 
 | aircraft | max roll rate °/s | sustained turn °/s (5 km, best M) | instantaneous turn °/s (5 km, M0.6) | speed after 180° turn m/s | M0.8→1.2 time s |
 |---|---|---|---|---|---|
-| F-16C Block 50 | 307 | 13.7 @M0.85 | 15.9 | 202 | 30.1 |
-| F-22A Raptor | 240 | 14.7 @M0.95 | 23.3 | 140 | 21.7 |
-| F-35A Lightning II | 222 | 11.3 @M0.90 | 19.6 | 90 | 46.5 |
-| J-20 Mighty Dragon | 230 | 13.5 @M0.90 | 20.1 | 133 | 25.7 |
-| Su-27S Flanker-B | 259 | 15.3 @M0.90 | 22.5 | 155 | 27.5 |
-| Su-57 Felon | 269 | 14.0 @M0.90 | 21.9 | 119 | 26.0 |
+| F-16C Block 50 | 307 | 13.7 @M0.85 | 15.9 | 205 | 30.2 |
+| F-22A Raptor | 240 | 14.7 @M0.95 | 23.3 | 129 | 21.8 |
+| F-35A Lightning II | 222 | 11.3 @M0.90 | 19.6 | 112 | 46.8 |
+| J-20 Mighty Dragon | 230 | 13.5 @M0.90 | 20.1 | 131 | 25.9 |
+| Su-27S Flanker-B | 259 | 15.3 @M0.90 | 22.5 | 158 | 27.8 |
+| Su-57 Felon | 269 | 14.0 @M0.90 | 21.9 | 129 | 26.2 |

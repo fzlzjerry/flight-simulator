@@ -484,19 +484,19 @@ export class Fcs {
     if (st.gLimiting) qCmd = qG;
     const qGneg = qss(L.nzMin) + 3 * knz * (L.nzMin - o.nz);
     if (qCmd < qGneg) qCmd = qGneg;
-    // α limiter with a square-root approach law sized by the NET pitch acceleration the controls can produce
-    // against the airframe's own moment (evaluated now and at the limit α), so the approach is decelerated in
-    // time even for unstable airframes whose nose-down authority shrinks with α (no overshoot, no limit cycle)
-    // stopping from rate w takes w·T (surfaces still slewing to the opposite stop) + w²/2a  →  allowed
+    // α changes are approached with a square-root law sized by the NET pitch acceleration the controls can produce
+    // against the airframe's own moment (evaluated now and at the limit α), so the rotation is decelerated in time
+    // even for unstable airframes whose nose-down authority shrinks with α (no overshoot, no limit cycle).
+    // Stopping from rate w takes w·T (surfaces still slewing to the opposite stop) + w²/2a  →  allowed
     // rate w = a(√(T² + 2|e|/a) − T); T from the pitch channel's remaining travel at its rate limit
-    const sqrtLaw = (e: number) => {
-      // e > 0: below the upper limit, stopping the rise needs nose-down authority; e < 0: the reverse
+    const stopRate = (e: number) => {
+      // e > 0: α rising toward a target above, stopping the rise needs nose-down authority; e < 0: the reverse
       const acc = 0.7 * (e > 0 ? this.decelDown : this.decelUp);
       const travel = e > 0 ? this.chMax[1] - this.u[1] : this.u[1] - this.chMin[1];
       const T = (0.5 * Math.max(travel, 0)) / this.pitchChannelRate + 0.05;
-      const w = acc * (Math.sqrt(T * T + (2 * Math.abs(e)) / acc) - T);
-      return Math.sign(e) * Math.min(g.kalpha * Math.abs(e), w);
+      return Math.sign(e) * acc * (Math.sqrt(T * T + (2 * Math.abs(e)) / acc) - T);
     };
+    const sqrtLaw = (e: number) => Math.sign(e) * Math.min(g.kalpha * Math.abs(e), Math.abs(stopRate(e)));
     // α loop: q = (flight-path rotation rate q − α̇) + desired α̇. Using the measured path rate rather than
     // qss(Nz) matters at high α, where drag·sin α inflates the body-axis Nz and would bias α above the limit
     const qPath = o.q - o.alphaDot;
@@ -510,10 +510,16 @@ export class Fcs {
       const wG = smoothstep(0.8, 1.1, reach);
       if (wG > 0) aUp = Math.min(aLim, o.alpha + Math.max(nzLim - nzFb, 0) / nzPerRad + (1 - wG) * Math.PI);
     }
+    const aMin = -0.5 * aLim;
+    // a large Nz error is a large α change: approached with the same law, the rotation stops in time (at low q̄ the
+    // linear loop drove the pitch controls to the stop and reversed them too late — an F-16 at 8000 m released
+    // from 4 g undershot to −0.8 g and oscillated). An α beyond the limits is the α limiter's to approach, and a
+    // pull through a switched-off limiter (the Cobra) asks for the rotation itself.
+    const qN = qPath + stopRate(clamp(o.alpha + eNz / nzPerRad, aMin, aUp) - o.alpha);
+    if (gw < 0.01 && overPull === 0 && (eNz > 0 ? qCmd > qN : qCmd < qN)) qCmd = qN;
     const qA = qPath + sqrtLaw(aUp - o.alpha);
     st.alphaLimiting = qCmd > qA;
     if (st.alphaLimiting) qCmd = qA;
-    const aMin = -0.5 * aLim;
     const qAneg = qPath + sqrtLaw(aMin - o.alpha);
     if (qCmd < qAneg) qCmd = qAneg;
     qCmd = clamp(qCmd, -qMax, qMax);
