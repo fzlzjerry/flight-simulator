@@ -8,6 +8,7 @@ import { newBodyState, copyBodyState, type BodyState } from './body/RigidBody6DO
 import { Vec3 } from './math/vec3';
 import { Quat } from './math/quat';
 import type { PilotCommand } from './control';
+import type { Battlespace } from './combat/Battlespace';
 
 export class Simulation {
   readonly dt: number;
@@ -22,6 +23,8 @@ export class Simulation {
   lastSteps = 0;
   /** wall time of the last advance's physics work, ms */
   lastPhysicsMs = 0;
+  /** everything else in the world (bots, later missiles), stepped right after this aircraft every step */
+  battle: Battlespace | null = null;
 
   constructor(
     public aircraft: Aircraft,
@@ -61,6 +64,7 @@ export class Simulation {
     copyBodyState(this.curr, this.prev);
     this.aircraft.step(this.dt, cmd);
     this.aircraft.readState(this.curr);
+    this.battle?.step(this.dt);
     this.lastSteps++;
   }
 

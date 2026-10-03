@@ -65,8 +65,7 @@ export class AircraftVisual {
     let scene: THREE.Object3D | null = null;
     if (m) {
       try {
-        const gltf = await new GLTFLoader().loadAsync(baseUrl + m.path);
-        scene = gltf.scene;
+        scene = cloneTemplate(await modelTemplate(baseUrl + m.path, !!m.authoredPbr));
         this.source = 'glb';
       } catch (e) {
         console.warn(`[AircraftVisual] ${m.path} not loadable (${(e as Error).message}); using procedural model`);
@@ -80,16 +79,6 @@ export class AircraftVisual {
         const n = scene.getObjectByName(name);
         if (n) n.visible = false;
       }
-      scene.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.isMesh) {
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          if (mat && mat.isMeshStandardMaterial && mat.map) mat.map.anisotropy = 8;
-        }
-      });
-      if (!m.authoredPbr) tunePbr(scene);
       this.drawn = m.drawnSurfaces;
       this.modelFrame.add(scene);
       this.buildParts(scene, m.nodes);
@@ -308,6 +297,51 @@ export class AircraftVisual {
  * near-dielectric semi-matte coat, exhaust hardware is bare metal, glazing is smooth glass. Shared materials
  * are cloned where one mesh needs a different treatment.
  */
+/**
+ * A model file is loaded and prepared (shadows, texture filtering, material tuning) once; every aircraft of that type
+ * gets its own copy of the node tree (its control surfaces are re-parented on their hinges) and of the materials (the
+ * cockpit view changes the player's), sharing the geometry and textures.
+ */
+const templates = new Map<string, Promise<THREE.Object3D>>();
+function modelTemplate(url: string, authoredPbr: boolean): Promise<THREE.Object3D> {
+  let t = templates.get(url);
+  if (!t) {
+    t = new GLTFLoader().loadAsync(url).then((gltf) => {
+      gltf.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (mat && mat.isMeshStandardMaterial && mat.map) mat.map.anisotropy = 8;
+        }
+      });
+      if (!authoredPbr) tunePbr(gltf.scene);
+      return gltf.scene;
+    });
+    templates.set(url, t);
+    // a failed load is retried next time
+    t.catch(() => templates.delete(url));
+  }
+  return t;
+}
+
+function cloneTemplate(template: THREE.Object3D): THREE.Object3D {
+  const scene = template.clone(true);
+  const copies = new Map<THREE.Material, THREE.Material>();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const one = (mat: THREE.Material) => {
+      let c = copies.get(mat);
+      if (!c) copies.set(mat, (c = mat.clone()));
+      return c;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(one) : one(mesh.material);
+  });
+  return scene;
+}
+
 function tunePbr(scene: THREE.Object3D): void {
   const metalRe = /nozzle|petal|exhaust|engine|burner|turbine/i;
   const glassRe = /canopy|glass|window|windshield|hud/i;

@@ -3,6 +3,7 @@
  */
 import type { AircraftData } from '../sim/data/schema';
 import { CONTROLS, actionKey } from '../input/bindings';
+import type { OpponentChoice } from '../app/BattleView';
 
 export interface SpawnChoice {
   id: string;
@@ -10,6 +11,7 @@ export interface SpawnChoice {
   alt: number; // m
   speedKmh: number;
   heading: number; // deg
+  opponents: OpponentChoice;
 }
 
 const k = actionKey;
@@ -62,6 +64,12 @@ export class Menu {
               <label>Speed (km/h) <input name="speed" type="number" value="800" step="50" min="300" max="2200"/></label>
               <label>Heading (°) <input name="hdg" type="number" value="0" step="15" min="0" max="359"/></label>
             </div>
+            <h2>Opponents</h2>
+            <div class="spawn">
+              <label>Number <select name="opp"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
+              <label>Aircraft <select name="oppType"><option value="same">Same as mine</option><option value="random">Random</option>${aircraft.map((a) => `<option value="${a.id}">${a.name}</option>`).join('')}</select></label>
+              <label>They fly <select name="oppBehaviour"><option value="chase">at you (chase)</option><option value="patrol">a patrol orbit</option></select></label>
+            </div>
             <button class="go">Fly</button>
             <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
             <p class="hint resume" style="display: none">${k('menu')}: back to the flight (paused)</p>
@@ -78,12 +86,14 @@ export class Menu {
       const q = (n: string) => this.el.querySelector<HTMLInputElement>(`[name="${n}"]`)!;
       const id = this.el.querySelector<HTMLInputElement>('input[name="ac"]:checked')!.value;
       this.hide();
+      const sel = (n: string) => this.el.querySelector<HTMLSelectElement>(`select[name="${n}"]`)!.value;
       this.onStart({
         id,
-        start: (this.el.querySelector<HTMLSelectElement>('select[name="start"]')!.value as 'air' | 'runway') ?? 'air',
+        start: (sel('start') as 'air' | 'runway') ?? 'air',
         alt: Number(q('alt').value),
         speedKmh: Number(q('speed').value),
         heading: Number(q('hdg').value),
+        opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: sel('oppBehaviour') === 'patrol' ? 'patrol' : 'chase' },
       });
     };
   }
@@ -106,6 +116,10 @@ export class Menu {
     set('alt', c.alt);
     set('speed', c.speedKmh);
     set('hdg', c.heading);
+    const choose = (n: string, v: string) => (this.el.querySelector<HTMLSelectElement>(`select[name="${n}"]`)!.value = v);
+    choose('opp', String(c.opponents.count));
+    choose('oppType', c.opponents.type);
+    choose('oppBehaviour', c.opponents.behaviour);
   }
 
   /** a flight is under way: say how to get back to it */

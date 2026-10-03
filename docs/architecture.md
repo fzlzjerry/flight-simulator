@@ -207,6 +207,18 @@ between the tapes (crossed out there), the tapes end at zero. M opens the start 
 phases, post-stall manoeuvres) is shown briefly (`ui/CoachLine.ts`): 6 s, then a 1 s fade; a message read in the
 last minute stays hidden when it comes back, the key it is about (K, L) shows it again.
 
+## Combat (Phase 5, see `docs/plan-combat.md`)
+* `sim/combat/Battlespace`: every aircraft in one world, stepped in lockstep at the physics rate in id order (the
+  Simulation steps the player's aircraft, then the battlespace the rest), each with a team and a controller that
+  produces its `PilotCommand`; serialisable snapshots for a later network layer.
+* `control/AiPilot`: bots fly with the same Mouse-Aim instructor and FCS as the player — patrol (an orbit at their
+  altitude and cruise speed) or chase (nearest hostile: lead pursuit, closing fast from afar, matching speed and
+  easing to lag pursuit when close and overtaking), never aiming below a climb that clears the terrain under the next
+  6 s of flight path and 2 km ahead by 300 m. Throttle by a PI loop on airspeed, afterburner only far below it.
+* `app/BattleView`: the bots' models (each model file loaded and prepared once, cloned per aircraft with its own
+  materials), effects and sound voices; HUD contacts (box and range on screen, an arrow on a circle off screen).
+  Opponents are chosen in the menu (number, aircraft, chase or patrol) and start over with the player.
+
 ## Sound
 `src/audio`: procedural Web Audio, no recordings. `soundModel.ts` (pure, tested headless) turns the physics state
 and where the camera is into numbers: per engine a fan and a core tone whose pitch follows the spool speed (idle

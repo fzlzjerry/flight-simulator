@@ -12,6 +12,7 @@ import type { Aircraft } from '../sim/Aircraft';
 import { KMH, KT, FT, RAD, DEG, smoothstep } from '../sim/units';
 import { nedToThree } from '../render/frames';
 import { Vec3 } from '../sim/math/vec3';
+import type { Contact } from '../app/BattleView';
 
 export type HudUnits = 'metric' | 'imperial';
 
@@ -39,9 +40,13 @@ export interface HudFrame {
   /** coaching line (STOVL, post-stall manoeuvres), above the hint, and its opacity (it is shown briefly) */
   coach: string;
   coachAlpha: number;
+  /** other aircraft: boxed where they are, an arrow on a circle when off screen */
+  contacts: readonly Contact[];
 }
 
 const GREEN = '#86ff6a';
+const HOSTILE = '#ff6a5a';
+const FRIEND = '#6ad0ff';
 const AMBER = '#ffcf4a';
 const RED = '#ff5a4a';
 const FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
@@ -58,6 +63,7 @@ export class Hud {
   private dpr = 1;
   private readonly v = new THREE.Vector3();
   private readonly d = new Vec3();
+  private readonly qInv = new THREE.Quaternion();
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -115,6 +121,7 @@ export class Hud {
     }
 
     this.ladder(f, cx, cy, H);
+    this.contacts(f, cx, cy, W, H);
 
     // ---- markers ----
     const nose = this.project(f.nose, f.camera);
@@ -262,6 +269,45 @@ export class Hud {
     g.fillStyle = 'rgba(255,255,255,0.75)';
     g.fillText(`${f.fps.toFixed(0)} FPS  ${f.view.toUpperCase()}`, W - 14, 18);
     g.shadowBlur = 0;
+  }
+
+  /**
+   * Other aircraft: a box and "TYPE range" where one is on screen; off screen (or behind), an arrow on a circle about
+   * the centre pointing the way to turn the view.
+   */
+  private contacts(f: HudFrame, cx: number, cy: number, W: number, H: number): void {
+    const g = this.g;
+    const qi = this.qInv.copy(f.camera.quaternion).invert();
+    const R = 0.36 * Math.min(W, H);
+    this.font(11, 600);
+    g.textAlign = 'center';
+    for (const c of f.contacts) {
+      const col = c.hostile ? HOSTILE : FRIEND;
+      g.strokeStyle = col;
+      g.fillStyle = col;
+      const km = c.range >= 10000 ? (c.range / 1000).toFixed(0) : (c.range / 1000).toFixed(1);
+      // camera space (three looks along −z)
+      nedToThree(c.dir.x, c.dir.y, c.dir.z, this.v).applyQuaternion(qi);
+      const p = this.v.z < 0 ? this.project(c.dir, f.camera) : null;
+      if (p && p[0] > 8 && p[0] < W - 8 && p[1] > 8 && p[1] < H - 8) {
+        const s = 9;
+        g.beginPath();
+        g.rect(p[0] - s, p[1] - s, 2 * s, 2 * s);
+        g.stroke();
+        g.fillText(`${c.label} ${km}`, p[0], p[1] + s + 10);
+      } else {
+        const a = Math.atan2(-this.v.y, this.v.x);
+        const x = cx + R * Math.cos(a),
+          y = cy + R * Math.sin(a);
+        g.beginPath();
+        g.moveTo(x + 12 * Math.cos(a), y + 12 * Math.sin(a));
+        g.lineTo(x + 6 * Math.cos(a + 2.3), y + 6 * Math.sin(a + 2.3));
+        g.lineTo(x + 6 * Math.cos(a - 2.3), y + 6 * Math.sin(a - 2.3));
+        g.closePath();
+        g.fill();
+        g.fillText(km, x - 14 * Math.cos(a), y - 14 * Math.sin(a) + 4);
+      }
+    }
   }
 
   /**

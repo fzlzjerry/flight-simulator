@@ -19,6 +19,8 @@ import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, type Action } from '../input/bindings';
 import { CoachLine } from '../ui/CoachLine';
 import { AudioEngine } from '../audio/AudioEngine';
+import { Battlespace, type AircraftEntity } from '../sim/combat/Battlespace';
+import { BattleView } from './BattleView';
 import type { ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
@@ -96,9 +98,17 @@ export class App {
   private pausedBeforeMenu = false;
   /** procedural sound; the listener is the camera */
   readonly audio = new AudioEngine();
+  /** every aircraft in the world (the player's and the bots'), and the bots on screen */
+  readonly battle = new Battlespace();
+  private battleView!: BattleView;
+  private playerEntity: AircraftEntity | null = null;
+  private readonly heard: { ac: Aircraft; L: ListenerGeometry }[] = [];
+  private readonly botVel = new Vec3();
+  private readonly botNose = new Vec3();
   private readonly listener: ListenerGeometry = { view: 'chase', dist: 15, cosAft: 1, pan: 0, rel: [0, 0, 15], relVel: [0, 0, 0] };
-  /** camera position last frame (NED), for its velocity */
+  /** camera position last frame and its velocity (NED) */
   private readonly prevCam = new Vec3();
+  private readonly camVel = new Vec3();
   private readonly acVelNed = new Vec3();
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
@@ -165,6 +175,7 @@ export class App {
     this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
     this.debug = new DebugPanel(this.sky, this.clouds);
     this.menu = new Menu(container, aircraftList);
+    this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
     this.menu.onStart = (c) => void this.start(c);
     renderer.domElement.addEventListener('click', () => {
       this.audio.resume();
@@ -201,6 +212,10 @@ export class App {
       if (this.visual) this.scene.remove(this.visual.root);
       this.ac = new Aircraft(data, this.world);
       this.sim = new Simulation(this.ac, 240);
+      this.battle.clear();
+      this.battleView.clear();
+      this.playerEntity = this.battle.add(this.ac, 0, 'player', null);
+      this.sim.battle = this.battle;
       this.visual = visual;
       this.scene.add(this.visual.root);
       const humidity = this.effects?.humidity;
@@ -242,12 +257,15 @@ export class App {
     // Mouse Aim starts where the nose points: level on the runway, at the trimmed attitude in the air (aimed at the
     // horizon, a slow start — α 7° at 400 km/h — pushed over into a 13 m/s descent)
     let aimEl = 0;
+    // where the opponents gather around: the player's start (a runway start: 3 km up over the field)
+    let start: { n: number; e: number; alt: number; hdg: number; V: number };
     if (c.start === 'runway') {
       // lined up on the runway centre line, 150 m past the threshold, at rest on the gear, idle, parking brake
       hdg = RUNWAY.heading;
       const n = 150 * Math.cos(hdg),
         e = 150 * Math.sin(hdg);
       trimGround(ac, { north: n, east: e, heading: hdg, fuelFraction: ac.data.mass.defaultFuelFraction, power: 0 });
+      start = { n, e, alt: 3000, hdg, V: 220 };
       this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
       this.parkingBrake = true;
     } else {
@@ -258,6 +276,7 @@ export class App {
       const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
       const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
       ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
+      start = { n, e, alt, hdg, V };
       aimEl = tr.alpha;
       this.cmd = { ...neutralCommand(), throttle: tr.lever };
       this.parkingBrake = false;
@@ -276,6 +295,11 @@ export class App {
     this.wasHover = false;
     sim.resync();
     this.rig!.reset(sim.curr);
+    // the opponents start over with the player
+    for (const e of [...this.battle.aircraft]) if (e !== this.playerEntity) this.battle.remove(e);
+    this.playerEntity?.resync();
+    if (c.opponents.count > 0) this.battleView.spawnOpponents(this.battle, c.opponents, this.aircraftList, ac.data.id, this.world, start);
+    this.battleView.sync(this.battle, this.playerEntity);
   }
 
   /** Per-physics-step command (instructor runs at the physics rate). */
@@ -503,9 +527,22 @@ export class App {
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
       s.quat.rotate(s.vel, this.velDir).normalize();
       s.quat.rotate(s.vel, this.acVelNed);
-      this.audio.update(ac, this.hearing(s.pos, this.acVelNed, rig, dtReal), !sim.paused && !this.menu.visible, this.time);
+      // bots: crashed ones leave after a while; models, effects, HUD contacts
+      for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > 6) this.battle.remove(e);
+      this.battleView.sync(this.battle, this.playerEntity);
+      this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.time, dtReal);
+      this.heard.length = 0;
+      this.heard.push({ ac, L: { ...this.hearing(s.pos, this.acVelNed, this.noseDir, rig, dtReal) } });
+      for (const e of this.battle.aircraft) {
+        const bs = e === this.playerEntity ? null : this.battleView.stateOf(e);
+        if (!bs) continue;
+        bs.quat.rotate(bs.vel, this.botVel);
+        bs.quat.rotate(this.botNose.set(1, 0, 0), this.botNose);
+        this.heard.push({ ac: e.ac, L: { ...this.hearing(bs.pos, this.botVel, this.botNose, rig, 0) } });
+      }
+      this.audio.update(this.heard, ac, !sim.paused && !this.menu.visible, this.time);
     } else {
-      this.audio.update(null, this.listener, false, this.time);
+      this.audio.update([], null, false, this.time);
       // menu backdrop: slow orbit over the airfield
       const a = this.time * 0.03;
       this.origin.set(-6000 * Math.cos(a), -6000 * Math.sin(a), -1500);
@@ -560,25 +597,30 @@ export class App {
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
+        contacts: this.battleView.contacts,
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
   }
 
-  /** Where the camera hears the aircraft from (NED; the HUD's nose direction must be current). */
-  private hearing(acPos: Vec3, acVel: Vec3, rig: CameraRig, dt: number): ListenerGeometry {
+  /**
+   * Where the camera hears an aircraft from (NED). `dt` > 0 (once per frame, the player's call) also updates the
+   * camera's velocity; the other aircraft use it as it is.
+   */
+  private hearing(acPos: Vec3, acVel: Vec3, nose: Vec3, rig: CameraRig, dt: number): ListenerGeometry {
     const L = this.listener;
     const dx = acPos.x - rig.pos.x,
       dy = acPos.y - rig.pos.y,
       dz = acPos.z - rig.pos.z;
-    // the camera's own velocity (a jump — a new fly-by spot, a view change — is not a velocity)
-    const cx = dt > 0 ? (rig.pos.x - this.prevCam.x) / dt : 0,
-      cy = dt > 0 ? (rig.pos.y - this.prevCam.y) / dt : 0,
-      cz = dt > 0 ? (rig.pos.z - this.prevCam.z) / dt : 0;
-    const jump = Math.hypot(cx, cy, cz) > 2000;
-    this.prevCam.copy(rig.pos);
+    if (dt > 0) {
+      // the camera's own velocity (a jump — a new fly-by spot, a view change — is not a velocity)
+      const v = this.camVel.set((rig.pos.x - this.prevCam.x) / dt, (rig.pos.y - this.prevCam.y) / dt, (rig.pos.z - this.prevCam.z) / dt);
+      if (v.length() > 2000) v.set(0, 0, 0);
+      this.prevCam.copy(rig.pos);
+    }
+    const c = this.camVel;
     L.rel = [dx, dy, dz];
-    L.relVel = jump ? [acVel.x, acVel.y, acVel.z] : [acVel.x - cx, acVel.y - cy, acVel.z - cz];
+    L.relVel = [acVel.x - c.x, acVel.y - c.y, acVel.z - c.z];
     const d = Math.hypot(dx, dy, dz);
     const inv = d > 1e-6 ? 1 / d : 0;
     // camera right (three x column) in NED: (N, E, D) = (−z, x, −y)
@@ -586,7 +628,7 @@ export class App {
     L.view = rig.view;
     L.dist = d;
     // the exhaust points along −nose: the listener is behind the jet when the jet is ahead of it along its nose
-    L.cosAft = d > 1e-6 ? (dx * this.noseDir.x + dy * this.noseDir.y + dz * this.noseDir.z) * inv : 1;
+    L.cosAft = d > 1e-6 ? (dx * nose.x + dy * nose.y + dz * nose.z) * inv : 1;
     L.pan = (dx * -e[2] + dy * e[0] + dz * -e[1]) * inv;
     return L;
   }

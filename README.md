@@ -51,6 +51,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
 | N | sound on / off (procedural engine, airflow, buffet, wheels, warnings; volume in `config/controls.json`) |
+| (menu) | Opponents: 1–4 AI aircraft of any type that chase you or fly a patrol orbit; the HUD boxes them (range in km) and points to them when off screen |
 | M | menu during a flight (pauses; pick another aircraft or spawn and Fly), M again goes back |
 | wheel, + / − | camera distance |
 

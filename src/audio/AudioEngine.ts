@@ -212,9 +212,8 @@ export class AudioEngine {
   private warnBus!: GainNode;
   private noiseBuf!: AudioBuffer;
   private crackleBuf!: AudioBuffer;
-  private voice: AircraftVoice | null = null;
-  private voiceFor: Aircraft | null = null;
-  private readonly detector = new SoundEventDetector();
+  /** one voice per aircraft heard (the player's and the bots'), with its own event detector */
+  private readonly voices = new Map<Aircraft, { voice: AircraftVoice; detector: SoundEventDetector }>();
   private warnOsc: OscillatorNode | null = null;
   private warnGain: GainNode | null = null;
   /** for tests in the browser: the master's analyser */
@@ -284,31 +283,33 @@ export class AudioEngine {
   };
 
   /**
-   * Per frame. `active` false (paused, menu, no flight) fades everything out.
+   * Per frame: every aircraft heard and where from; warnings come from `player`. `active` false (paused, menu, no
+   * flight) fades everything out. Aircraft no longer listed lose their voice.
    */
-  update(ac: Aircraft | null, L: ListenerGeometry, active: boolean, time: number): void {
+  update(heard: readonly { ac: Aircraft; L: ListenerGeometry }[], player: Aircraft | null, active: boolean, time: number): void {
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime;
     this.master.gain.setTargetAtTime(active && !this.muted ? this.volume : 0, t, 0.08);
-    if (!ac) return;
-    if (this.voiceFor !== ac) {
-      this.voice?.dispose();
-      this.voice = new AircraftVoice(c, ac.engines.length, this.noise, this.crackle, this.master);
-      this.voiceFor = ac;
-      this.detector.reset();
-    }
+    for (const [ac, v] of this.voices)
+      if (!heard.some((h) => h.ac === ac)) {
+        v.voice.dispose();
+        this.voices.delete(ac);
+      }
+    for (const { ac } of heard)
+      if (!this.voices.has(ac)) this.voices.set(ac, { voice: new AircraftVoice(c, ac.engines.length, this.noise, this.crackle, this.master), detector: new SoundEventDetector() });
     if (!active) return;
-    this.voice!.set(soundParams(ac, L));
-    for (const e of this.detector.update(ac)) this.play(e);
-    this.warn(warnings(ac), time);
+    for (const { ac, L } of heard) {
+      const v = this.voices.get(ac)!;
+      v.voice.set(soundParams(ac, L));
+      for (const e of v.detector.update(ac)) this.play(e, v.voice);
+    }
+    if (player) this.warn(warnings(player), time);
   }
 
   /** One-shot sounds, through the aircraft's bus (delayed, panned and attenuated like the rest of it). */
-  private play(e: SoundEvent): void {
+  private play(e: SoundEvent, v: AircraftVoice): void {
     const c = this.ctx!;
-    const v = this.voice;
-    if (!v) return;
     const t = c.currentTime;
     const burst = (dur: number, type: BiquadFilterType, f0: number, f1: number, peak: number, q = 1) => {
       const s = c.createBufferSource();
