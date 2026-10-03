@@ -17,6 +17,7 @@ import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, type Action } from '../input/bindings';
 import { AimState } from '../control/AimState';
+import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
 import { Sky } from '../render/sky/Sky';
@@ -35,8 +36,6 @@ import { Menu, type SpawnChoice } from '../ui/Menu';
 
 type Mode = 'mouseAim' | 'fullReal';
 
-const FLIGHT_KEYS: Action[] = ['pitchUp', 'pitchDown', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight'];
-
 export class App {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -52,6 +51,8 @@ export class App {
   readonly input: InputManager;
   readonly aim = new AimState();
   readonly instructor = new Instructor();
+  /** Mouse Aim with the keyboard mixed in (held flight keys take over their axis; the mouse always aims) */
+  private readonly mixer = new MouseAimMixer(this.aim, this.instructor);
   readonly hud: Hud;
   readonly debug: DebugPanel;
   readonly menu: Menu;
@@ -69,8 +70,9 @@ export class App {
   private keyRoll = 0;
   private keyYaw = 0;
   private keyPitch = 0;
-  /** a flight key (pitch/roll/yaw) is held: in Mouse Aim the keys fly the jet and the aim follows the nose */
-  private keysFlying = false;
+  /** stick values of the held flight-key axes (null = no key of that axis held) */
+  private readonly keyAxes: KeyAxes = { pitch: null, roll: null, yaw: null };
+  private readonly mixed: MixedStick = { pitch: 0, roll: 0, yaw: 0, pitchByInstructor: true };
   private joy = { x: 0, y: 0 };
   private limiterOn = true;
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
@@ -205,6 +207,7 @@ export class App {
     this.joy = { x: 0, y: 0 };
     this.gMax = 1;
     this.instructor.reset();
+    this.mixer.reset();
     this.aim.reset(hdg, 0);
     sim.resync();
     this.rig!.reset(sim.curr);
@@ -214,30 +217,23 @@ export class App {
   private commandFn = (): PilotCommand => {
     const ac = this.ac!;
     const c = this.cmd;
-    c.pitchByInstructor = this.mode === 'mouseAim' && !this.keysFlying;
-    if (this.mode === 'mouseAim' && this.keysFlying) {
-      // flying with the keys in Mouse Aim: the keys own the jet (unheld axes centred), the instructor rests
-      c.pitch = c.roll = c.yaw = 0;
-    } else if (this.mode === 'mouseAim') {
-      const o = this.instructor.update(this.aim.direction(this.aimDir), ac, this.sim!.dt, this.limiterOn);
+    if (this.mode === 'mouseAim') {
+      const o = this.mixer.command(this.keyAxes, ac, this.sim!.dt, this.limiterOn, this.mixed);
       c.pitch = o.pitch;
       c.roll = o.roll;
       c.yaw = o.yaw;
+      c.pitchByInstructor = o.pitchByInstructor;
     } else {
+      c.pitchByInstructor = false;
       const m = CONTROLS.mouse;
       const shape = (v: number) => {
         const a = Math.max(0, (Math.abs(v) - m.joystickDeadzone) / (1 - m.joystickDeadzone));
         return Math.sign(v) * ((1 - m.joystickExpo) * a + m.joystickExpo * a * a * a);
       };
-      c.pitch = -shape(this.joy.y);
-      c.roll = shape(this.joy.x);
-      c.yaw = 0;
-    }
-    if (this.input.isHeld('rollLeft') || this.input.isHeld('rollRight')) c.roll = this.keyRoll;
-    if (this.input.isHeld('yawLeft') || this.input.isHeld('yawRight')) c.yaw = this.keyYaw;
-    if (this.input.isHeld('pitchUp') || this.input.isHeld('pitchDown')) {
-      c.pitch = this.keyPitch;
-      c.pitchByInstructor = false;
+      // Full Real: held keys take over their axis from the mouse stick
+      c.pitch = this.keyAxes.pitch ?? -shape(this.joy.y);
+      c.roll = this.keyAxes.roll ?? shape(this.joy.x);
+      c.yaw = this.keyAxes.yaw ?? 0;
     }
     c.alphaLimiter = this.limiterOn;
     const brake = this.parkingBrake || this.input.isHeld('brakes') ? 1 : 0;
@@ -261,6 +257,7 @@ export class App {
         const f = this.interp.quat.rotate(new Vec3(1, 0, 0));
         this.aim.reset(Math.atan2(f.y, f.x), Math.asin(clamp(-f.z, -1, 1)));
         this.instructor.reset();
+        this.mixer.reset();
       }
       this.joy = { x: 0, y: 0 };
     }
@@ -303,26 +300,14 @@ export class App {
     }
     const [dx, dy] = inp.takeMouse();
     const m = CONTROLS.mouse;
-    // Mouse Aim + flight keys: the pilot flies the jet directly and the aim rides with the nose, so the
-    // instructor neither fights the keys nor pulls the jet back when they are released — it carries on from
-    // wherever the jet points
-    const flying = FLIGHT_KEYS.some((a) => inp.isHeld(a));
-    if (this.keysFlying && !flying && this.mode === 'mouseAim') {
-      // keys released: aim where the jet settles — its flight path raised by the 1-g angle of attack (in a hard pull
-      // the nose is far above the path) — and the instructor takes over from the stick the keys left
-      const o = ac.obs;
-      const a1g = clamp(o.alpha - (o.nz - o.gRatio * Math.cos(o.gamma)) / Math.max(ac.nzPerAlpha(), 0.5), -5 * DEG, 25 * DEG);
-      this.sim.interpolated(1, this.interp);
-      this.aim.pointAt(this.interp.quat.rotate(this.noseDir.set(Math.cos(o.alpha - a1g), 0, Math.sin(o.alpha - a1g)), this.noseDir));
-      this.instructor.reset({ pitch: this.cmd.pitch, roll: this.cmd.roll, yaw: this.cmd.yaw });
-    }
-    this.keysFlying = flying;
-    if (this.mode === 'mouseAim' && flying) {
-      this.sim.interpolated(1, this.interp);
-      this.aim.pointAt(this.interp.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir));
-      if (this.aim.freeLook) this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
-    } else if (this.mode === 'mouseAim' || this.aim.freeLook) {
+    // held flight keys take over their own stick axis (the ramped key value); the mouse keeps aiming
+    const held = (a: Action, b: Action) => inp.isHeld(a) || inp.isHeld(b);
+    this.keyAxes.pitch = held('pitchUp', 'pitchDown') ? this.keyPitch : null;
+    this.keyAxes.roll = held('rollLeft', 'rollRight') ? this.keyRoll : null;
+    this.keyAxes.yaw = held('yawLeft', 'yawRight') ? this.keyYaw : null;
+    if (this.mode === 'mouseAim' || this.aim.freeLook) {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
+      if (this.mode === 'mouseAim') this.mixer.frame(this.keyAxes, ac, dt);
     } else {
       this.joy.x = clamp(this.joy.x + dx / m.joystickRadiusPx, -1, 1);
       this.joy.y = clamp(this.joy.y + dy / m.joystickRadiusPx, -1, 1);

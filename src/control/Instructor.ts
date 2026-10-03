@@ -19,6 +19,16 @@ import { Quat } from '../sim/math/quat';
 import type { Aircraft } from '../sim/Aircraft';
 import { DEG, G0, clamp, smoothstep, wrapPi } from '../sim/units';
 
+/**
+ * Angle of attack the jet would fly at 1 g on its current path: lift ∝ α at high load (the local lift slope there is
+ * flat and would put it far below zero), the local lift slope near 1 g.
+ */
+export function alphaOneG(o: { alpha: number; nz: number; gRatio: number; gamma: number }, nzPerAlpha: number): number {
+  const n1 = o.gRatio * Math.cos(o.gamma);
+  const a = o.nz > 1.5 ? (o.alpha * n1) / o.nz : o.alpha - (o.nz - n1) / Math.max(nzPerAlpha, 0.5);
+  return clamp(a, -5 * DEG, 25 * DEG);
+}
+
 export interface InstructorOutput {
   pitch: number;
   roll: number;
@@ -79,7 +89,12 @@ export class Instructor {
   private readonly nx = new Vec3();
   private readonly st = { pos: new Vec3(), vel: new Vec3(), quat: new Quat(), omega: new Vec3() };
 
-  /** Restart (spawn, mode change, end of keyboard flying); `stick` = the stick it takes over from (default centred). */
+  /** Continue one stick axis from a given value (the pilot's keys held it until now). */
+  seed(axis: keyof InstructorOutput, value: number): void {
+    this.out[axis] = value;
+  }
+
+  /** Restart (spawn, mode change); `stick` = the stick it takes over from (default centred). */
   reset(stick?: InstructorOutput): void {
     this.out = stick ? { ...stick } : { pitch: 0, roll: 0, yaw: 0 };
     this.initialized = false;
@@ -94,12 +109,12 @@ export class Instructor {
     const L = fcs.data.limits;
     ac.readState(this.st);
     const nzPerA0 = Math.max(ac.nzPerAlpha(), 0.5);
-    const a1g = o.alpha - (o.nz - o.gRatio * Math.cos(o.gamma)) / nzPerA0;
+    const a1g = alphaOneG(o, nzPerA0);
     if (!this.initialized) {
       this.alphaF = o.alpha;
       this.betaF = o.beta;
       // the 1-g α estimate, not the current α (a restart in the middle of a hard pull would aim the path low)
-      this.alpha1g = clamp(a1g, -5 * DEG, 25 * DEG);
+      this.alpha1g = a1g;
       this.w = 1;
       this.initialized = true;
     }
@@ -107,7 +122,7 @@ export class Instructor {
     const d = this.q.rotateInverse(aimNED, this.db).normalize();
 
     // 1-g angle of attack estimate (linearized lift), filtered
-    this.alpha1g += (clamp(a1g, -5 * DEG, 25 * DEG) - this.alpha1g) * (1 - Math.exp(-dt / g.offsetTau));
+    this.alpha1g += (a1g - this.alpha1g) * (1 - Math.exp(-dt / g.offsetTau));
     // virtual pointer = velocity vector offset by the LOW-PASSED α/β → equals the nose in steady state but
     // does not jump when α changes quickly (prevents a fast nose↔α loop)
     const kOffA = 1 - Math.exp(-dt / g.offsetTau);

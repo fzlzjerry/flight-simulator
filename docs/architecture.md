@@ -116,11 +116,14 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   off is flown to by the flight director with negative g (down to −1.5 g) instead of rolling inverted and pulling;
   entered only from the fine regime, so a lift-plane manoeuvre is not interrupted when the nose passes the target.
 A (re)started instructor starts in the regime of the current error (it used to start in the lift-plane regime and
-roll at full rate toward a sub-degree offset after every spawn). While a flight key (pitch/roll/yaw) is held in
-Mouse Aim, the keys fly the jet directly (the other axes centred), the instructor rests and the aim follows the
-nose — it never fights the keys. On release the aim is set where the jet settles (its flight path raised by the 1-g
-angle of attack; in a hard pull the nose is far above the path) and the instructor takes over from the stick the
-keys left, so the g unloads smoothly instead of the nose being chased back up.
+roll at full rate toward a sub-degree offset after every spawn). Keyboard and mouse work
+together (`control/MouseAimMixer.ts`): the mouse always moves the aim; a held flight key takes over its own stick
+axis and the instructor keeps flying the others. While pitch or yaw keys are held the aim is carried along with the
+nose's swing (keeping the offset the mouse set), so the instructor never fights them; when the pitch keys are released
+the aim moves to where the jet settles (its flight path raised by the 1-g angle of attack, plus the turn the path
+still makes while the g unloads) and rides with that point until the g has unloaded, the instructor restarting there
+from the keys' stick. With roll keys the aim stays put and the instructor rolls back toward it once they are released.
+Released axes continue from the stick the keys left.
 Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits. The
 instructor plans against the FCS's active α limit, optionally capped per aircraft (`mouseAimAlphaMax_deg`, post-stall
 flight is left to Full Real); roll acceleration and lead come from the FCS's measured roll authority, and the

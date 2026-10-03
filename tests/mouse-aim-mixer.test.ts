@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { trimmedAircraft } from './helpers/sim';
+import { Instructor } from '../src/control/Instructor';
+import { AimState } from '../src/control/AimState';
+import { MouseAimMixer, type KeyAxes, type MixedStick } from '../src/control/MouseAimMixer';
+import type { Aircraft } from '../src/sim/Aircraft';
+import { Vec3 } from '../src/sim/math/vec3';
+import { newBodyState } from '../src/sim/body/RigidBody6DOF';
+import { RAD } from '../src/sim/units';
+
+/**
+ * Mouse Aim with the keyboard mixed in (same frame/step structure as the app: 60 Hz frames, 240 Hz physics): held
+ * keys take over their own axis, the mouse keeps aiming, and the instructor flies the rest without fighting them.
+ */
+const RAMP = 0.18;
+type Input = { pitch?: number; roll?: number; yaw?: number; mouse?: [number, number] };
+interface Frame {
+  t: number;
+  ac: Aircraft;
+  aim: AimState;
+  /** angle between the aim and the nose (deg) */
+  offset: number;
+  /** aim direction (NED) */
+  aimDir: Vec3;
+}
+
+function fly(id: string, T: number, input: (t: number) => Input, each: (f: Frame) => void): Aircraft {
+  const { ac, cmd } = trimmedAircraft(id, { alt: 4000, V: 230 });
+  ac.freezeFuel = true;
+  const aim = new AimState();
+  aim.reset(0, 0);
+  const mix = new MouseAimMixer(aim, new Instructor());
+  const keys: KeyAxes = { pitch: null, roll: null, yaw: null };
+  const ramped = { pitch: 0, roll: 0, yaw: 0 };
+  const out: MixedStick = { pitch: 0, roll: 0, yaw: 0, pitchByInstructor: true };
+  const st = newBodyState();
+  const nose = new Vec3(),
+    aimDir = new Vec3();
+  const frame = 1 / 60;
+  for (let t = 0; t < T; t += frame) {
+    const k = input(t);
+    for (const a of ['pitch', 'roll', 'yaw'] as const) {
+      ramped[a] += Math.max(-frame / RAMP, Math.min(frame / RAMP, (k[a] ?? 0) - ramped[a]));
+      keys[a] = k[a] !== undefined ? ramped[a] : null;
+    }
+    if (k.mouse) aim.applyMouse(k.mouse[0], k.mouse[1], 0.0022, false);
+    mix.frame(keys, ac, frame);
+    for (let i = 0; i < 4; i++) {
+      const s = mix.command(keys, ac, frame / 4, true, out);
+      ac.step(frame / 4, { ...cmd, pitch: s.pitch, roll: s.roll, yaw: s.yaw, pitchByInstructor: s.pitchByInstructor });
+    }
+    ac.readState(st);
+    st.quat.rotate(nose.set(1, 0, 0), nose);
+    aim.direction(aimDir);
+    each({ t: t + frame, ac, aim, offset: Math.acos(Math.min(1, nose.dot(aimDir))) * RAD, aimDir });
+  }
+  expect(ac.crashed).toBe(false);
+  return ac;
+}
+
+for (const id of ['f16c', 'j20', 'su57'])
+  describe(`Mouse Aim + keyboard (${id})`, () => {
+    it('a held pull (S) pitches up without rolling; the aim rides with the nose; no snap back on release', () => {
+      let maxRoll = 0,
+        maxOffset = 0,
+        pitchAtRelease = 0;
+      const ac = fly(
+        id,
+        7,
+        (t) => (t > 0.5 && t < 2 ? { pitch: 1 } : {}),
+        (f) => {
+          maxRoll = Math.max(maxRoll, Math.abs(f.ac.obs.roll * RAD));
+          if (f.t > 0.6 && f.t < 2) {
+            maxOffset = Math.max(maxOffset, f.offset);
+            pitchAtRelease = f.ac.obs.pitch * RAD;
+          }
+        },
+      );
+      expect(maxRoll).toBeLessThan(8);
+      expect(maxOffset).toBeLessThan(1.5);
+      expect(pitchAtRelease).toBeGreaterThan(20);
+      // the g unloads onto the climb the pull started instead of diving back to the old aim at 0°
+      expect(ac.obs.pitch * RAD).toBeGreaterThan(8);
+    });
+
+    it('mouse and keys together: aim moved right while S is held → a tighter right turn, never inverted', () => {
+      const turn = (pull: boolean) => {
+        let hdg = 0,
+          maxRoll = 0;
+        fly(
+          id,
+          4,
+          (t) => ({ ...(pull && t > 0.3 && t < 3 ? { pitch: 0.6 } : {}), ...(t > 0.3 && t < 0.6 ? { mouse: [12, 0] as [number, number] } : {}) }),
+          (f) => {
+            hdg = f.ac.obs.heading * RAD;
+            maxRoll = Math.max(maxRoll, Math.abs(f.ac.obs.roll * RAD));
+          },
+        );
+        return { hdg: hdg > 180 ? hdg - 360 : hdg, maxRoll };
+      };
+      const mouseOnly = turn(false),
+        withKey = turn(true);
+      expect(mouseOnly.hdg).toBeGreaterThan(8);
+      expect(withKey.hdg).toBeGreaterThan(mouseOnly.hdg + 3);
+      expect(withKey.maxRoll).toBeLessThan(100);
+    });
+
+    it('a held roll (A) rolls without moving the aim; released, the instructor levels the wings again', () => {
+      let maxRoll = 0,
+        aimDrift = 0;
+      const start = new Vec3(1, 0, 0);
+      const ac = fly(
+        id,
+        7,
+        (t) => (t > 0.5 && t < 1.1 ? { roll: -1 } : {}),
+        (f) => {
+          maxRoll = Math.max(maxRoll, Math.abs(f.ac.obs.roll * RAD));
+          aimDrift = Math.max(aimDrift, Math.acos(Math.min(1, start.dot(f.aimDir))) * RAD);
+        },
+      );
+      expect(maxRoll).toBeGreaterThan(30);
+      expect(aimDrift).toBeLessThan(1e-6);
+      expect(Math.abs(ac.obs.roll * RAD)).toBeLessThan(5);
+    });
+  });

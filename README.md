@@ -38,7 +38,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | Tab | toggle Mouse Aim / Full Real |
 | R / F | throttle up / down (beyond 100 % = afterburner) |
 | A / D · Q / E | roll · yaw (override the instructor in Mouse Aim) |
-| W / S (or ↑ / ↓) | stick forward / back: nose down / up. In Mouse Aim the flight keys (W/S/A/D/Q/E) fly the jet directly while held (the aim point follows the nose); on release the jet carries on along its flight path |
+| W / S (or ↑ / ↓) | stick forward / back: nose down / up. In Mouse Aim the keys and the mouse work together: a held flight key takes over its own axis (W/S pitch, A/D roll, Q/E yaw) and the instructor flies the others toward the mouse aim; with W/S or Q/E the aim point travels with the nose (the mouse can still move it), so nothing snaps back on release; after A/D the jet rolls back to the mouse aim |
 | C (hold) | free look (aim stays frozen) |
 | V | cycle view: chase / cockpit / fly-by |
 | G · Y · H | gear · flaps · speedbrake |
