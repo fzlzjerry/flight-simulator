@@ -170,9 +170,14 @@ aim circle; key names in the menu and messages come from `config/controls.json`.
   adjustable in the debug panel) defined by two tileable fbm coverage textures made on the CPU at start-up (a
   warped 24 km field for cloud groups, a 1.5 km field for detail). Each cloud is a heightfield: flat base, domed
   top whose height follows the smooth coverage, broad turrets from the detail field. A camera-following slab box
-  (front faces from outside, back faces from inside the layer) marches each view ray: fine steps near and inside
-  clouds (≥ 12 m, 1.2 % of the distance), long strides through clear air sized by the coverage deficit,
-  refinement where a ray enters a cloud, mip bias from the pixel footprint. Lighting: sun through the cloud above
+  (front faces from outside, back faces from inside the layer) marches each view ray at half resolution into an
+  offscreen target (linear, premultiplied); the slab in the scene composites it (bilinear upsampling, depth-tested
+  against the scene, tone mapping on the way to the canvas). Steps of ≥ 12 m / 1.2 % of the distance, long strides
+  through clear air sized by the coverage deficit, mip bias from the pixel footprint. The light leaving a cloud
+  comes from its first few mean free paths (1/σ ≈ 36 m), so where a ray enters a cloud the surface is located within
+  the last step by bisection and the skin behind it is marched in fine steps (≤ 6 m + 0.06 % of the distance) — with
+  the coarse step alone each pixel's colour hinged on where its single sample landed (speckled edges, the jitter
+  pattern on the bases). Lighting: sun through the cloud above
   the sample plus two probes along the sun ray (turrets shade each other), a two-lobe transmittance standing in for
   multiple scattering, forward/back Henyey–Greenstein phase, sky light from above, ground bounce from below; then
   the terrain's aerial perspective. The same coverage gives cloud shadows on terrain, runway and ocean

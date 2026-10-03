@@ -404,6 +404,7 @@ export class App {
     this.ocean.update(this.time, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     this.runway.update(this.origin.n, this.origin.e, this.origin.d);
     this.clouds.update(dtReal, this.origin.n, this.origin.e, camAlt);
+    this.clouds.render(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
     this.stats.drawCalls = info.calls;

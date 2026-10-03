@@ -3,9 +3,11 @@
  * start-up: a warped 24 km field for the cloud groups and a 1.5 km one for the cauliflower detail); where the
  * coverage is positive there is a cloud with a flat base and a domed top whose height grows with the coverage.
  *
- * Rendering: a slab-shaped box follows the camera (front faces from outside, back faces from inside the layer);
- * its fragment shader marches the view ray through the slab (steps proportional to distance, refined where a ray
- * enters a cloud, far samples from a blurred mip) and integrates extinction and in-scattering: sun light attenuated by the cloud above the sample (a two-lobe
+ * Rendering: a slab-shaped box follows the camera (front faces from outside, back faces from inside the layer).
+ * A copy of it marches the view rays at half resolution into an offscreen target (steps proportional to distance;
+ * where a ray enters a cloud the surface is found by bisection and the lit skin behind it marched finely; far
+ * samples from a blurred mip), and the slab in the scene composites that target. The march integrates extinction
+ * and in-scattering: sun light attenuated by the cloud above the sample (a two-lobe
  * transmittance standing in for multiple scattering), a forward/back Henyey–Greenstein phase, sky light from
  * above and ground bounce from below, then the same aerial perspective as the terrain. The same coverage gives
  * cloud shadows on the terrain, runway and ocean (`CLOUD_SHADOW_GLSL`) and on the aircraft (`shadowAt`).
@@ -147,7 +149,14 @@ export class CloudField {
   private readonly drift = new THREE.Vector2();
   private readonly cov: Float32Array;
   private readonly det: Float32Array;
+  /** the slab in the scene: composites the march (depth-tested against the scene like the old full-res march) */
   readonly mesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
+  /** the same slab with the ray-march shader, rendered into a half-resolution target before the scene */
+  private readonly marchMesh: THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
+  private readonly marchScene = new THREE.Scene();
+  private target: THREE.WebGLRenderTarget | null = null;
+  private readonly bufSize = new THREE.Vector2();
+  private readonly clearColor = new THREE.Color();
   private camN = 0;
   private camE = 0;
 
@@ -156,9 +165,7 @@ export class CloudField {
     this.det = tileableFbm(DET_SIZE, 8, 4, 29);
     this.uniforms.uCloudCov.value = dataTexture(this.cov, COV_SIZE);
     this.uniforms.uCloudDet.value = dataTexture(this.det, DET_SIZE);
-    const material = new THREE.ShaderMaterial({
-      uniforms: { ...sky.shared, ...this.uniforms },
-      vertexShader: /* glsl */ `
+    const vertexShader = /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
         varying vec3 vPos;
@@ -167,7 +174,12 @@ export class CloudField {
           vPos = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
           #include <logdepthbuf_vertex>
-        }`,
+        }`;
+    // the march writes linear, premultiplied radiance + coverage into the half-resolution target (no tone mapping
+    // there: three.js applies it only on the way to the canvas, in the composite below)
+    const march = new THREE.ShaderMaterial({
+      uniforms: { ...sky.shared, ...this.uniforms },
+      vertexShader,
       fragmentShader: /* glsl */ `
         precision highp float;
         #include <common>
@@ -178,6 +190,21 @@ export class CloudField {
         const float MAXD = 38000.0;
         const float SIGMA = 0.028;
         float hg(float mu, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+        // cloud density (0..1) at distance t along rd; also the coverage sample, the (earth-curved) altitude, base and top
+        float cloudDensity(float t, vec3 rd, out vec3 cc, out float alt, out float top, out float bot) {
+          vec3 pos = rd * t;
+          float hd = length(pos.xz);
+          alt = uCamAlt + pos.y - hd * hd / 12742000.0;
+          // mip bias from the pixel footprint at this distance vs the detail texel (5.9 m)
+          float lod = clamp(log2(max(t * 0.0006, 1.0) / 5.9), 0.0, 5.0);
+          cc = cloudCover3(vec2(-pos.z, pos.x), lod);
+          top = 0.0;
+          bot = 0.0;
+          if (cc.y <= 0.0) return 0.0;
+          top = cloudTop(cc.x, cc.z);
+          bot = cloudBottom(cc.y);
+          return smoothstep(bot, bot + 50.0, alt) * (1.0 - smoothstep(top - 110.0, top, alt)) * smoothstep(0.0, 0.08, cc.y);
+        }
         void main() {
           #include <logdepthbuf_fragment>
           vec3 rd = normalize(vPos);
@@ -199,59 +226,64 @@ export class CloudField {
           vec3 ground = vec3(0.1, 0.11, 0.08) * (uSunColor * max(uSunDir.y, 0.0) + uAmbientUp);
           // interleaved gradient noise: a fixed per-pixel jitter (no banding, no flicker)
           float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          // fine steps near and inside clouds (≥ 12 m, 1.2 % of the distance), long strides through clear air
-          // (the further below zero the coverage, the further the next cloud); on entering a cloud, back up and
-          // march the next stretch at a quarter step so edges are resolved instead of dithered
+          // steps proportional to the distance (≥ 12 m, 1.2 %), long strides through clear air (the further below
+          // zero the coverage, the further the next cloud). The light that leaves a cloud comes from its first few
+          // mean free paths (1/σ ≈ 36 m): a coarse step there makes each pixel's colour hinge on where its one
+          // sample lands (speckle at the edges, the jitter pattern on the bases). So on entering a cloud the
+          // surface is located within the last step (bisection) and the skin behind it is marched in fine steps.
           vec3 L = vec3(0.0);
           float T = 1.0, tw = 0.0, w = 0.0;
           float t = t0 + jit * max(12.0, t0 * 0.012);
           int fine = 0;
           bool inCloud = false;
           float lastStep = 0.0;
-          for (int i = 0; i < 200; i++) {
+          for (int i = 0; i < 240; i++) {
             if (t > t1) break;
-            float dt = max(12.0, t * 0.012) * (fine > 0 ? 0.25 : 1.0);
-            vec3 pos = rd * t;
-            float hd = length(pos.xz);
-            float alt = uCamAlt + pos.y - hd * hd / 12742000.0;
-            // mip bias from the pixel footprint at this distance vs the detail texel (5.9 m)
-            float lod = clamp(log2(max(t * 0.0006, 1.0) / 5.9), 0.0, 5.0);
-            vec3 cc = cloudCover3(vec2(-pos.z, pos.x), lod);
-            float d = 0.0;
-            if (cc.y > 0.0) {
-              float top = cloudTop(cc.x, cc.z), bot = cloudBottom(cc.y);
-              d = smoothstep(bot, bot + 50.0, alt) * (1.0 - smoothstep(top - 110.0, top, alt)) * smoothstep(0.0, 0.08, cc.y);
-              if (d > 0.002) {
-                if (!inCloud && fine == 0 && i > 0) {
-                  inCloud = true;
-                  fine = 16;
-                  t -= lastStep * 0.9;
-                  continue;
+            float dt = max(12.0, t * 0.012);
+            if (fine > 0) dt = min(0.5 * dt, 6.0 + t * 0.0006);
+            vec3 cc;
+            float alt, top, bot;
+            float d = cloudDensity(t, rd, cc, alt, top, bot);
+            if (d > 0.002) {
+              if (!inCloud && i > 0) {
+                float a0 = t - lastStep, a1 = t;
+                for (int k = 0; k < 6; k++) {
+                  float m = 0.5 * (a0 + a1);
+                  vec3 c2;
+                  float al2, tp2, bt2;
+                  if (cloudDensity(m, rd, c2, al2, tp2, bt2) > 0.002) a1 = m;
+                  else a0 = m;
                 }
-                float hf = clamp((alt - bot) / max(top - bot, 1.0), 0.0, 1.0);
-                // optical depth toward the sun: this column's cloud above the sample, plus two probes along the sun
-                // ray (neighbouring turrets shade each other)
-                float sy = max(uSunDir.y, 0.12);
-                float tauS = SIGMA * min(max(top - alt, 0.0) / sy, 150.0);
-                for (int k = 1; k <= 2; k++) {
-                  float sd = k == 1 ? 150.0 : 450.0;
-                  vec3 q = pos + uSunDir * sd;
-                  vec3 cq = cloudCover3(vec2(-q.z, q.x), lod);
-                  float aq = alt + uSunDir.y * sd;
-                  float inq = cq.y > 0.0 ? smoothstep(-30.0, 60.0, cloudTop(cq.x, cq.z) - aq) * smoothstep(0.0, 0.08, cq.y) : 0.0;
-                  tauS += SIGMA * inq * (k == 1 ? 150.0 : 300.0);
-                }
-                float Ts = exp(-tauS) * 0.6 + exp(-tauS * 0.18) * 0.4;
-                vec3 S = sunE * phase * Ts * 3.2 + uAmbientUp * mix(0.45, 1.15, hf) + ground * (1.0 - hf) * 0.8;
-                float a = 1.0 - exp(-SIGMA * d * dt);
-                L += T * a * S;
-                tw += T * a * t;
-                w += T * a;
-                T *= 1.0 - a;
-                if (T < 0.015) break;
+                inCloud = true;
+                fine = 24;
+                t = a0 + jit * min(0.5 * max(12.0, a0 * 0.012), 6.0 + a0 * 0.0006);
+                continue;
               }
-            }
-            if (d <= 0.002) inCloud = false;
+              vec3 pos = rd * t;
+              // mip bias from the pixel footprint at this distance vs the detail texel (5.9 m)
+              float lod = clamp(log2(max(t * 0.0006, 1.0) / 5.9), 0.0, 5.0);
+              float hf = clamp((alt - bot) / max(top - bot, 1.0), 0.0, 1.0);
+              // optical depth toward the sun: this column's cloud above the sample, plus two probes along the sun
+              // ray (neighbouring turrets shade each other)
+              float sy = max(uSunDir.y, 0.12);
+              float tauS = SIGMA * min(max(top - alt, 0.0) / sy, 150.0);
+              for (int k = 1; k <= 2; k++) {
+                float sd = k == 1 ? 150.0 : 450.0;
+                vec3 q = pos + uSunDir * sd;
+                vec3 cq = cloudCover3(vec2(-q.z, q.x), lod);
+                float aq = alt + uSunDir.y * sd;
+                float inq = cq.y > 0.0 ? smoothstep(-30.0, 60.0, cloudTop(cq.x, cq.z) - aq) * smoothstep(0.0, 0.08, cq.y) : 0.0;
+                tauS += SIGMA * inq * (k == 1 ? 150.0 : 300.0);
+              }
+              float Ts = exp(-tauS) * 0.6 + exp(-tauS * 0.18) * 0.4;
+              vec3 S = sunE * phase * Ts * 3.2 + uAmbientUp * mix(0.45, 1.15, hf) + ground * (1.0 - hf) * 0.8;
+              float a = 1.0 - exp(-SIGMA * d * dt);
+              L += T * a * S;
+              tw += T * a * t;
+              w += T * a;
+              T *= 1.0 - a;
+              if (T < 0.015) break;
+            } else if (fine == 0) inCloud = false;
             // clear air: stride by the coverage deficit (coverage changes over kilometres)
             if (cc.y < -0.02 && fine == 0) dt = max(dt, min(-cc.y * 3500.0, 900.0));
             t += dt;
@@ -264,6 +296,30 @@ export class CloudField {
           vec3 Ta;
           vec3 ins = aerialPerspective(rd, tm, uCamAlt, max(uCamAlt + rd.y * tm, 0.0), Ta);
           gl_FragColor = vec4(L * Ta + ins * alpha, alpha);
+        }`,
+      blending: THREE.NoBlending,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+    const slab = new THREE.BoxGeometry(76000, 1, 76000);
+    this.marchMesh = new THREE.Mesh(slab, march);
+    this.marchMesh.frustumCulled = false;
+    this.marchScene.add(this.marchMesh);
+    const composite = new THREE.ShaderMaterial({
+      uniforms: { uCloudTex: { value: null as THREE.Texture | null }, uInvBuf: { value: new THREE.Vector2() } },
+      vertexShader,
+      fragmentShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        uniform sampler2D uCloudTex;
+        uniform vec2 uInvBuf;
+        varying vec3 vPos;
+        void main() {
+          #include <logdepthbuf_fragment>
+          vec4 c = texture2D(uCloudTex, gl_FragCoord.xy * uInvBuf);
+          if (c.a < 0.004) discard;
+          gl_FragColor = c;
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -272,10 +328,43 @@ export class CloudField {
       depthWrite: false,
       side: THREE.FrontSide,
     });
-    this.mesh = new THREE.Mesh(new THREE.BoxGeometry(76000, 1, 76000), material);
+    this.mesh = new THREE.Mesh(slab, composite);
     this.mesh.name = 'clouds';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+  }
+
+  /**
+   * Ray-march the layer into the half-resolution target; call after `update` and before rendering the scene, whose
+   * slab composites the result (bilinear upsampling, depth-tested against the scene).
+   */
+  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    if (!this.mesh.visible) return;
+    renderer.getDrawingBufferSize(this.bufSize);
+    const w = Math.max(1, Math.floor(this.bufSize.x / 2)),
+      h = Math.max(1, Math.floor(this.bufSize.y / 2));
+    if (!this.target || this.target.width !== w || this.target.height !== h) {
+      this.target?.dispose();
+      this.target = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        depthBuffer: false,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        generateMipmaps: false,
+      });
+    }
+    const cu = this.mesh.material.uniforms;
+    cu.uCloudTex.value = this.target.texture;
+    (cu.uInvBuf.value as THREE.Vector2).set(1 / this.bufSize.x, 1 / this.bufSize.y);
+    const prevTarget = renderer.getRenderTarget();
+    renderer.getClearColor(this.clearColor);
+    const prevAlpha = renderer.getClearAlpha();
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear(true, false, false);
+    renderer.render(this.marchScene, camera);
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(this.clearColor, prevAlpha);
   }
 
   /** Per frame: drift, camera-relative texture offsets, slab placement around the camera. */
@@ -290,12 +379,14 @@ export class CloudField {
     u.uCloudDetOff.value.set(m(camN - this.drift.x, DET_TILE), m(camE - this.drift.y, DET_TILE));
     const base = u.uCloudBase.value,
       thick = u.uCloudThick.value;
-    this.mesh.visible = u.uCloudCover.value > 0;
-    this.mesh.scale.y = thick;
-    this.mesh.position.set(0, base + thick / 2 - camAlt, 0);
     // from inside the layer the entry faces are behind the camera: draw the exit faces instead
     const inside = camAlt > base - 2 && camAlt < base + thick + 2;
-    this.mesh.material.side = inside ? THREE.BackSide : THREE.FrontSide;
+    for (const m of [this.mesh, this.marchMesh]) {
+      m.visible = u.uCloudCover.value > 0;
+      m.scale.y = thick;
+      m.position.set(0, base + thick / 2 - camAlt, 0);
+      m.material.side = inside ? THREE.BackSide : THREE.FrontSide;
+    }
   }
 
   /** Footprint coverage (as `cloudCover` in the shader) at absolute N/E (m). */
