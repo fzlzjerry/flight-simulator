@@ -23,6 +23,7 @@ npx tsx tools/build-aircraft.ts [id…]   # rebuild estimated aircraft from data
 npx tsx tools/calibrate.ts <id>         # fit calibration knobs to the level-A targets
 npx tsx tools/aero-backtest.ts --write  # estimator vs NASA F-16 → docs/reports/aero-backtest.md
 npx tsx tools/fetch-textures.ts         # (re)fetch the CC0 terrain textures (SHA-256 verified)
+npx tsx tools/j20-hull.ts               # regenerate the J-20 procedural model block (then build-aircraft j20)
 ```
 
 ## Controls
