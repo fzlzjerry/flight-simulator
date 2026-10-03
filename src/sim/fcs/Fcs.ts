@@ -896,6 +896,29 @@ export class Fcs {
       const x = solveDampedSubset(Bn, r, free);
       free.forEach((ch, k) => (uNew[ch] = this.u[ch] + x[k]));
     }
+    // a pitch control stalled at its stop has no local slope left, while the other stop may still work (canards past
+    // their own stall with the airframe at large negative α): the linearised step would hold the channel at the
+    // useless stop. When it ends against a stop that does not move the static pitch moment (rate terms are the same
+    // for every setting) toward the requirement at all, while the other stop does, the channel slews to the other
+    // stop. With attached flow the moment is monotonic in the channel and this never triggers.
+    if (uNew[1] >= this.chMax[1] || uNew[1] <= this.chMin[1]) {
+      const stop = uNew[1] >= this.chMax[1] ? this.chMax[1] : this.chMin[1];
+      const other = stop === this.chMax[1] ? this.chMin[1] : this.chMax[1];
+      const uP = this.u[1];
+      const staticMy = (u: number) => {
+        this.u[1] = u;
+        this.composeCommands(this.u, c.flaps, c.speedbrake, sched, this.trial);
+        pl.forceMomentAtAlpha(o.alpha, this.trial, this.f1, this.m1);
+        return this.m1.y;
+      };
+      const mNow = staticMy(uP),
+        mStop = staticMy(stop),
+        mOther = staticMy(other);
+      this.u[1] = uP;
+      const dir = Math.sign(MreqY - M0y);
+      const tol = 0.005 * o.qbar * this.refSc;
+      if ((mStop - mNow) * dir <= tol && (mOther - mNow) * dir > 2 * tol) uNew[1] = other;
+    }
     for (let ch = 0; ch < 3; ch++) {
       const vv = clamp(uNew[ch], this.chMin[ch], this.chMax[ch]);
       // the inversion never asks for more than the actuators can slew this step (its state stays achievable,

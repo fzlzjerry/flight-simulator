@@ -79,7 +79,9 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   degree), so a channel without useful effect (surfaces in fully separated flow) holds still instead of being
   driven stop-to-stop. Saturated channels are clamped and the free channels re-solved on their own axes
   (redistribution); every channel is slew-limited to what its actuators can follow (rate limiting counts as
-  saturation). The allocation table maps channels to physical effectors (differential stabilators, flaperons,
+  saturation). A pitch channel driven against a stop that no longer moves the static pitch moment toward the
+  requirement (a canard stalled at full deflection, airframe at large negative α), while the other stop does, slews
+  to the other stop — the local linearisation alone kept it at the useless one. The allocation table maps channels to physical effectors (differential stabilators, flaperons,
   all-moving tails, canards, LEVCONs, 2-D/3-D TVC).
 * Pitch: g command; neutral stick = flight-path hold (n = g_local·cosγ / cosφ, bank compensation ≤ 60°);
   PI Nz loop whose gains are scheduled from the current lift slope (critically damped, ωn = wnz, the bandwidth

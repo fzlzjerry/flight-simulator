@@ -138,10 +138,10 @@
     }
   },
   "reference": {
-    "staticMargin": -0.03,
+    "staticMargin": 0.01,
     "mach": 0.4,
     "cgZ_m": 0.15,
-    "source": "estimated (canard-delta, statically unstable; limited so that the canards keep nose-down authority to the α limit)"
+    "source": "estimated: no public CG data. Set 1 % c̄ statically stable (was −3 %): with the estimated canard-delta geometry the long chined forebody and the canards ahead of the CG pitch the airframe up between α ≈ 50° and 115° (90°: wing −0.20, fuselage crossflow +0.22), and below about +1 % even full nose-down canards could not stop a zoom-climb stall from settling at α ≈ 116°; the canards still keep nose-down authority to the α limit"
   },
   "mass": {
     "empty_kg": 17000,

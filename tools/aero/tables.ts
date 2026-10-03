@@ -16,7 +16,9 @@ import { dragModel, type DragSettings } from './drag';
 import type { PlanformData } from './planform';
 
 const DEG = Math.PI / 180;
-export const A_GRID = [-20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90];
+// down to −90°: past −20° the flat plate has no control power, and an airframe whose plate is near neutral there
+// (the J-20) could not be flown out of an inverted stall
+export const A_GRID = [-90, -75, -60, -50, -40, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90];
 export const M_GRID = [0.2, 0.5, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.5];
 export const M3_GRID = [0.2, 0.6, 0.85, 0.95, 1.05, 1.2, 1.6, 2.0, 2.5];
 const B_GRID = [-30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30];
@@ -253,7 +255,7 @@ export function estimateAero(inp: EstimateInput): EstimateResult {
     build: build as Aero['build'],
     tables,
     highAlpha: {
-      validAlpha_deg: [-20, 90],
+      validAlpha_deg: [A_GRID[0], A_GRID[A_GRID.length - 1]],
       validBeta_deg: [-30, 30],
       blend_deg: 10,
       flatPlate: {

@@ -150,7 +150,8 @@ flight model. Body frame. The J-20's block (its fallback since it has a GLB) is 
 | `paint` | `base`, `panel` colours, `metalness`, `roughness`, canopy `glass` tint and `glassOpacity`; paint and panels get procedural panel lines and per-panel tint/roughness variation in body coordinates |
 
 ## High-α flat-plate model
-`aero.highAlpha`: inside `validAlpha_deg`/`validBeta_deg` only the tables are used; beyond them the coefficients
+`aero.highAlpha`: inside `validAlpha_deg`/`validBeta_deg` only the tables are used (NASA F-16: α −20…90°; the
+estimated aircraft −90…90°, so their controls keep working in an inverted stall); beyond them the coefficients
 blend over `blend_deg` into a flat plate with normal force `CNmax`, side force `CYmax`, axial `CA0`, rotary damping
 `Cmq/Clp/Cnr`, and a centre of pressure `xcp_frac_cbar` = [at η = 0, at η = 90°, optional at η = 180°] (aft of the
 reference point in c̄; η = angle between the relative wind and the body x axis). Beyond 90° the CP moves on to the
