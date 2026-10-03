@@ -92,6 +92,8 @@ export class MouseAimMixer {
     this.pitchHeld = keys.pitch !== null;
     this.prevNose.copy(this.nose);
     this.prevSettle.copy(this.settleDir);
+    // a nose that went past the vertical and came back (Cobra) left the aim's frame upside down: right it
+    this.aim.uprightIfLevel(-q.rotate(this.dir.set(0, 0, -1), this.dir).z);
   }
 
   /** rotate the aim by the swing that takes direction a to direction b (no twist about them) */

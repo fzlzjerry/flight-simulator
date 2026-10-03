@@ -124,8 +124,15 @@ export class Instructor {
     this.alpha1g += (a1g - this.alpha1g) * (1 - Math.exp(-dt / g.offsetTau));
     // virtual pointer = velocity vector offset by the LOW-PASSED α/β → equals the nose in steady state but
     // does not jump when α changes quickly (prevents a fast nose↔α loop)
+    // the α the instructor plans to: the FCS's ACTIVE limit (data, g-dependent, authority ceilings) capped by the
+    // aircraft's Mouse-Aim α (post-stall manoeuvring is left to Full Real or the held pitch keys)
+    const maCap = L.mouseAimAlphaMax_deg !== undefined ? L.mouseAimAlphaMax_deg * DEG : Infinity;
+    const aActive = Math.min(limiterOn ? fcs.status.alphaLimit : fcs.alphaLimit(o.mach, true), maCap);
     const kOffA = 1 - Math.exp(-dt / g.offsetTau);
     this.alphaF += (o.alpha - this.alphaF) * kOffA;
+    // past the planning limit (a post-stall manoeuvre the keys flew, a Cobra) the pointer is the nose itself: the
+    // filter would trail α's fast recovery by tens of degrees and put the target far "below" the pointer
+    if (o.alpha > aActive) this.alphaF = o.alpha;
     this.betaF += (o.beta - this.betaF) * kOffA;
     const da = o.alpha - this.alphaF,
       dbb = o.beta - this.betaF;
@@ -185,10 +192,6 @@ export class Instructor {
     const sqrtLaw = (e: number, k: number, acc: number) => Math.sign(e) * Math.min(k * Math.abs(e), Math.sqrt(2 * acc * Math.abs(e)));
     const nzMax = L.nzMax - g.nzMargin;
     const nzMin = Math.max(L.nzMin + g.nzMargin, -2);
-    // the α the instructor plans to: the FCS's ACTIVE limit (data, g-dependent, authority ceilings) capped by the
-    // aircraft's Mouse-Aim α (post-stall manoeuvring is left to Full Real)
-    const maCap = L.mouseAimAlphaMax_deg !== undefined ? L.mouseAimAlphaMax_deg * DEG : Infinity;
-    const aActive = Math.min(limiterOn ? fcs.status.alphaLimit : fcs.alphaLimit(o.mach, true), maCap);
     // load factor actually available now (lift-limited at low q̄, G-limited at high q̄)
     const aLimNow = aActive - g.alphaMargin;
     const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
@@ -237,8 +240,10 @@ export class Instructor {
       if (Math.abs(a - b) > Math.PI) b += a > b ? 2 * Math.PI : -2 * Math.PI;
       eRoll = wrapPi(w * a + (1 - w) * b);
     }
-    // roll demand fades as α approaches the planning limit (lateral authority and stability shrink at high α)
-    const pFade = 1 - 0.6 * smoothstep(0.5, 0.95, o.alpha / Math.max(aActive, 5 * DEG));
+    // roll demand fades as α approaches the planning limit (lateral authority and stability shrink at high α), and
+    // goes to zero past it: after a post-stall manoeuvre the keys flew (Cobra) the FCS brings the nose down by itself,
+    // and a lift-plane roll toward a target "below" a nose at 90° α would roll the jet over
+    const pFade = (1 - 0.6 * smoothstep(0.5, 0.95, o.alpha / Math.max(aActive, 5 * DEG))) * (1 - smoothstep(aActive + 3 * DEG, aActive + 10 * DEG, o.alpha));
     const pDes = clamp(sqrtLaw(eRoll, g.kRoll, rollAcc * pFade), -pMax * pFade, pMax * pFade);
     let nzDes = w * nzLarge + (1 - w) * nzSmall;
     const qDes = ((nzDes - n0) * G0) / V;

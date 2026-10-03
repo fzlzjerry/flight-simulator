@@ -75,6 +75,8 @@ export class App {
   private readonly mixed: MixedStick = { pitch: 0, roll: 0, yaw: 0, pitchByInstructor: true };
   private joy = { x: 0, y: 0 };
   private limiterOn = true;
+  /** s left of the "switch the limiter off" hint (shown after a full aft pull against the limiter) */
+  private postStallHint = 0;
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
   private gMax = 1;
@@ -436,9 +438,27 @@ export class App {
         gMax: this.gMax,
         message: ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
+        coach: this.postStallCoach(ac, dtReal),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
+  }
+
+  /**
+   * Post-stall manoeuvres are behind the α-limiter switch and a speed window: say so. With the limiter off, how to
+   * fly the Cobra; with it on, after the pilot's own full aft pull has been held against the α or G limit, that the
+   * switch exists (switchable aircraft only).
+   */
+  private postStallCoach(ac: Aircraft, dt: number): string {
+    if (!ac.data.fcs.limits.alphaLimiterSwitchable || ac.crashed || ac.wow > 0) return '';
+    const v = ac.fcs.postStallEntrySpeed(ac.obs);
+    const below = this.hud.units === 'metric' ? `${Math.round((v * 3.6) / 10) * 10} km/h` : `${Math.round((v * 1.94384) / 5) * 5} kt`;
+    if (!this.limiterOn) return `post-stall: full aft stick below ${below} — Cobra · centre the stick to recover`;
+    const c = this.cmd,
+      st = ac.fcs.status;
+    if (!c.pitchByInstructor && c.pitch > 0.9 && (st.alphaLimiting || st.gLimiting)) this.postStallHint = 6;
+    this.postStallHint = Math.max(this.postStallHint - dt, 0);
+    return this.postStallHint > 0 ? `${actionKey('alphaLimiter')}: AoA limiter off for post-stall manoeuvres (Cobra: full aft stick below ${below})` : '';
   }
 
   /** three.js lights in the same radiometric units as the sky (BRDF_Lambert divides by π). */

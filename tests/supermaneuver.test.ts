@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { trimmedAircraft, fly } from './helpers/sim';
+import { allAircraftIds, loadAircraftData } from './helpers/load';
 import { DEG, RAD } from '../src/sim/units';
 import type { Aircraft } from '../src/sim/Aircraft';
 import { Instructor } from '../src/control/Instructor';
@@ -8,8 +9,9 @@ import { Vec3 } from '../src/sim/math/vec3';
 
 /**
  * Post-stall behaviour (plan §12: the estimated aircraft's post-stall flight is a behavioural demonstration):
- *  - Su-27 / Su-57 with the α limiter switched OFF: Pugachev's Cobra — full aft stick, then centred stick and
- *    afterburner; the nose comes up far past the normal limit and the aircraft recovers by itself, wings level.
+ *  - Su-27 / Su-57 / F-22A with the α limiter switched OFF: Pugachev's Cobra — full aft stick, then centred stick
+ *    and afterburner; the nose comes up far past the normal limit and the aircraft recovers by itself, wings level;
+ *    below the entry speed the HUD gives (`postStallEntrySpeed`) the pull-through is open, well above it G-capped.
  *  - the same input with the limiter ON stays at the normal α limit.
  *  - F-22A: 60° α held under full aft stick and full power (2-D TVC), no lateral departure, recovers on release.
  */
@@ -61,6 +63,7 @@ describe('Cobra (α limiter off)', () => {
   for (const [id, alphaMin] of [
     ['su27', 60], // estimated aero: the peak stays below the 90–110° flown by the real aircraft (docs/reports/phase-2.md)
     ['su57', 80], // 3-D TVC keeps nose-up authority past the tail's stall
+    ['f22a', 60], // 2-D TVC
   ] as const) {
     it(`${id}: nose far past the normal limit, then self-recovery wings level`, () => {
       const r = cobra(id, 125, 2.5, false);
@@ -82,8 +85,38 @@ describe('Cobra (α limiter off)', () => {
   });
 });
 
+const SWITCHABLE = allAircraftIds().filter((id) => loadAircraftData(id).fcs.limits.alphaLimiterSwitchable);
+
+describe('Cobra entry speed (HUD hint)', () => {
+  for (const id of SWITCHABLE)
+    it(`${id}: a limiter-off pull 15 % below the entry speed goes post-stall, 50 % above it stays G-capped`, () => {
+      const peak = (f: number) => {
+        const probe = trimmedAircraft(id, { alt: 1000, V: 150 }).ac;
+        const vEntry = probe.fcs.postStallEntrySpeed(probe.obs);
+        const { ac, cmd } = trimmedAircraft(id, { alt: 1000, V: f * vEntry });
+        let aMax = 0,
+          nzMax = 0;
+        fly(
+          ac,
+          3.5,
+          (t) => ({ ...cmd, alphaLimiter: false, pitch: t > 0.3 ? 1 : 0 }),
+          () => {
+            aMax = Math.max(aMax, ac.obs.alpha * RAD);
+            nzMax = Math.max(nzMax, ac.obs.nz);
+          },
+        );
+        console.log(`REPORT cobra entry ${id}: ${(vEntry * 3.6).toFixed(0)} km/h at 1000 m; ${f}× → α max ${aMax.toFixed(0)}°, Nz max ${nzMax.toFixed(1)}`);
+        expect(ac.crashed).toBe(false);
+        expect(nzMax).toBeLessThanOrEqual(ac.data.fcs.limits.nzMax + 0.2);
+        return aMax;
+      };
+      expect(peak(0.85)).toBeGreaterThan(50);
+      expect(peak(1.5)).toBeLessThan(50);
+    });
+});
+
 describe('α limiter off: protections that stay active', () => {
-  for (const id of ['su27', 'su57']) {
+  for (const id of SWITCHABLE) {
     it(`${id}: full aft stick at high q̄ (5 000 m, 250 m/s) stays within the G limit`, () => {
       const { ac, cmd } = trimmedAircraft(id, { alt: 5000, V: 250 });
       let nzMax = 0;

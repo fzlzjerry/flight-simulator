@@ -72,7 +72,9 @@ export class CameraRig {
           tu = Vec3.lerp(new Vec3(0, 0, -1), bodyUp, 0.35, new Vec3()).normalize();
         }
         lerpDir(this.smFwd, tf, k);
-        lerpDir(this.smUp, tu, k);
+        // the up vector may turn round completely (the aim's frame righted after a Cobra): rotate it about the view
+        // axis rather than lerp it (a lerp toward the opposite vector never moves)
+        rotateToward(this.smUp, tu, k, this.smFwd);
         const dist = this.length * 2.4 * this.zoom + 6;
         this.fwd.copy(this.smFwd);
         orthoUp(this.fwd, this.smUp, this.up);
@@ -138,6 +140,27 @@ export class CameraRig {
 function lerpDir(cur: Vec3, target: Vec3, k: number): void {
   cur.set(cur.x + (target.x - cur.x) * k, cur.y + (target.y - cur.y) * k, cur.z + (target.z - cur.z) * k);
   if (cur.lengthSq() < 1e-8) cur.copy(target);
+  cur.normalize();
+}
+
+/** Rotate unit vector `cur` toward `target` by the fraction k of the angle between them (about `axisHint` if opposite). */
+function rotateToward(cur: Vec3, target: Vec3, k: number, axisHint: Vec3): void {
+  const c = Math.max(-1, Math.min(1, cur.dot(target)));
+  const angle = Math.acos(c) * k;
+  if (angle < 1e-9) return;
+  const axis = Vec3.cross(cur, target, new Vec3());
+  if (axis.lengthSq() < 1e-12) axis.copy(axisHint);
+  axis.normalize();
+  // Rodrigues: v cos θ + (a × v) sin θ + a (a·v)(1 − cos θ)
+  const cs = Math.cos(angle),
+    sn = Math.sin(angle);
+  const ax = Vec3.cross(axis, cur, new Vec3());
+  const d = axis.dot(cur);
+  cur.set(
+    cur.x * cs + ax.x * sn + axis.x * d * (1 - cs),
+    cur.y * cs + ax.y * sn + axis.y * d * (1 - cs),
+    cur.z * cs + ax.z * sn + axis.z * d * (1 - cs),
+  );
   cur.normalize();
 }
 

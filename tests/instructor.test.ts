@@ -177,6 +177,30 @@ for (const id of allAircraftIds())
       });
   });
 
+describe('AimState.uprightIfLevel (the frame righted after the nose passed the vertical and came back)', () => {
+  it('flips an over-the-top aim back to the upright frame when the jet is upright and the aim is not near the vertical', () => {
+    const aim = new AimState();
+    aim.yaw = -140 * DEG;
+    aim.pitch = 162 * DEG;
+    const before = aim.direction();
+    aim.uprightIfLevel(-1); // jet inverted (top of a loop): unchanged
+    expect(aim.pitch * RAD).toBeCloseTo(162, 9);
+    aim.uprightIfLevel(1);
+    expect(aim.pitch * RAD).toBeCloseTo(18, 9);
+    expect(aim.yaw * RAD).toBeCloseTo(40, 9);
+    const after = aim.direction();
+    expect(after.x).toBeCloseTo(before.x, 9);
+    expect(after.y).toBeCloseTo(before.y, 9);
+    expect(after.z).toBeCloseTo(before.z, 9);
+    expect(Math.cos(aim.pitch)).toBeGreaterThan(0);
+    // still near the vertical (80° up): left alone
+    aim.yaw = 0;
+    aim.pitch = 100 * DEG;
+    aim.uprightIfLevel(1);
+    expect(aim.pitch * RAD).toBeCloseTo(100, 9);
+  });
+});
+
 describe('AimState.pointAt (aim riding with the nose while the keys fly the jet)', () => {
   it('keeps yaw/pitch continuous over the top of a loop', () => {
     const aim = new AimState();

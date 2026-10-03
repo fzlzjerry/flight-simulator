@@ -69,6 +69,11 @@ export interface FcsPlant {
 
 type FcsData = AircraftData['fcs'];
 const CH = ['roll', 'pitch', 'yaw'] as const;
+/**
+ * Limiter off: the pull-through is capped by the G limit where q̄ can produce it — the share `reach` of the G limit
+ * that the broadside normal force can make; fully open below the first value, fully G-capped above the second.
+ */
+const POST_STALL_REACH: [number, number] = [0.8, 1.1];
 
 export interface FcsStatus {
   nzCmd: number;
@@ -226,6 +231,17 @@ export class Fcs {
   }
 
   /** Inverse of nzLimitAt: the α (deg) at which the g-reduction schedule allows load factor n. */
+  /**
+   * True airspeed (m/s) below which a pull through the switched-off α limiter is no longer capped by the G limit
+   * (q̄ can no longer produce it): the entry speed of post-stall manoeuvres such as the Cobra, at the current air
+   * density and mass.
+   */
+  postStallEntrySpeed(o: FcsObservables): number {
+    const rho = (2 * o.qbar) / Math.max(o.V * o.V, 1);
+    const qbar = (POST_STALL_REACH[0] * this.nzMaxNow(o) * this.plant.mass * G0) / this.cnMaxS;
+    return Math.sqrt((2 * qbar) / Math.max(rho, 1e-6));
+  }
+
   alphaLimitForNz(n: number): number {
     const red = this.data.limits.alphaGReduction;
     if (!red || red.length === 0) return 90;
@@ -507,7 +523,7 @@ export class Fcs {
     let aUp = aLim;
     if (!limiterOn) {
       const reach = (this.cnMaxS * o.qbar) / (this.plant.mass * G0) / nzLim;
-      const wG = smoothstep(0.8, 1.1, reach);
+      const wG = smoothstep(POST_STALL_REACH[0], POST_STALL_REACH[1], reach);
       if (wG > 0) aUp = Math.min(aLim, o.alpha + Math.max(nzLim - nzFb, 0) / nzPerRad + (1 - wG) * Math.PI);
     }
     const aMin = -0.5 * aLim;

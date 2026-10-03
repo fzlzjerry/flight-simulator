@@ -36,6 +36,8 @@ export interface HudFrame {
   message: string;
   /** small neutral hint (mouse capture) */
   hint: string;
+  /** coaching line (post-stall manoeuvres), above the hint */
+  coach: string;
 }
 
 const GREEN = '#86ff6a';
@@ -230,6 +232,11 @@ export class Hud {
       this.font(12, 500);
       g.fillStyle = 'rgba(255,255,255,0.7)';
       g.fillText(f.hint, cx, H - 36);
+    }
+    if (f.coach) {
+      this.font(14, 600);
+      g.fillStyle = AMBER;
+      g.fillText(f.coach, cx, H - 54);
     }
     this.font(14);
     g.textAlign = 'right';

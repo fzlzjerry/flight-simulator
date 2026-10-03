@@ -46,6 +46,23 @@ export class AimState {
     this.pitch = best[1];
   }
 
+  /**
+   * Back to the upright frame after the nose has passed the vertical and come back on the same side (a Cobra, an
+   * Immelmann rolled out, the bottom of a split-S): the aim is "over the top" (its frame — and the camera — upside
+   * down) while the direction is well away from the vertical and the jet itself flies upright. The direction is
+   * unchanged; only its yaw/pitch representation (and so the camera's up) flips. In a loop the jet is inverted at
+   * the top, so the frame stays over the top there.
+   * @param jetUp world-up component of the jet's own up axis (1 upright, −1 inverted)
+   */
+  uprightIfLevel(jetUp: number): void {
+    const cp = Math.cos(this.pitch);
+    if (cp >= 0 || jetUp < 0.3) return;
+    const elev = Math.asin(Math.max(-1, Math.min(1, Math.sin(this.pitch))));
+    if (Math.abs(elev) > (70 * Math.PI) / 180) return;
+    this.yaw = Math.atan2(Math.sin(this.yaw + Math.PI), Math.cos(this.yaw + Math.PI));
+    this.pitch = elev;
+  }
+
   /** Apply a mouse delta (px). */
   applyMouse(dx: number, dy: number, sensitivity: number, invertY: boolean): void {
     const sy = invertY ? 1 : -1;

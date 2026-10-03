@@ -24,7 +24,7 @@ const KEY_HELP: [string, string][] = [
   [`${k('freeLook')} (hold)`, 'free look'],
   [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
   [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')}`, 'gear · flaps · speedbrake'],
-  [k('alphaLimiter'), 'AoA limiter (some aircraft)'],
+  [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover'],
   [k('brakes'), 'wheel brakes'],
   [k('debugPanel'), 'debug panel'],
   [`${k('pause')} · ${k('hudUnits')}`, 'pause · HUD units'],

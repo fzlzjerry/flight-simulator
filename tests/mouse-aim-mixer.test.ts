@@ -24,8 +24,15 @@ interface Frame {
   aimDir: Vec3;
 }
 
-function fly(id: string, T: number, input: (t: number) => Input, each: (f: Frame) => void): Aircraft {
-  const { ac, cmd } = trimmedAircraft(id, { alt: 4000, V: 230 });
+function fly(
+  id: string,
+  T: number,
+  input: (t: number) => Input,
+  each: (f: Frame) => void,
+  opts: { alt?: number; V?: number; limiterOff?: boolean; throttle?: (t: number) => number } = {},
+): Aircraft {
+  const { ac, cmd } = trimmedAircraft(id, { alt: opts.alt ?? 4000, V: opts.V ?? 230 });
+  const limiterOn = !opts.limiterOff;
   ac.freezeFuel = true;
   const aim = new AimState();
   aim.reset(0, 0);
@@ -46,8 +53,9 @@ function fly(id: string, T: number, input: (t: number) => Input, each: (f: Frame
     if (k.mouse) aim.applyMouse(k.mouse[0], k.mouse[1], 0.0022, false);
     mix.frame(keys, ac, frame);
     for (let i = 0; i < 4; i++) {
-      const s = mix.command(keys, ac, frame / 4, true, out);
-      ac.step(frame / 4, { ...cmd, pitch: s.pitch, roll: s.roll, yaw: s.yaw, pitchByInstructor: s.pitchByInstructor });
+      const s = mix.command(keys, ac, frame / 4, limiterOn, out);
+      const throttle = opts.throttle ? opts.throttle(t) : cmd.throttle;
+      ac.step(frame / 4, { ...cmd, throttle, alphaLimiter: limiterOn, pitch: s.pitch, roll: s.roll, yaw: s.yaw, pitchByInstructor: s.pitchByInstructor });
     }
     ac.readState(st);
     st.quat.rotate(nose.set(1, 0, 0), nose);
@@ -123,3 +131,24 @@ for (const id of ['f16c', 'j20', 'su57'])
       expect(Math.abs(ac.obs.roll * RAD)).toBeLessThan(5);
     });
   });
+
+describe('Mouse Aim + keyboard: Cobra (Su-57, α limiter off)', () => {
+  it('a held pull (S) at 450 km/h goes past 80° α; released, the jet recovers wings level and the aim (and camera) are upright', () => {
+    let aMax = 0,
+      maxTilt = 0;
+    const ac = fly(
+      'su57',
+      12,
+      (t) => (t > 0.5 && t < 3 ? { pitch: 1 } : {}),
+      (f) => {
+        aMax = Math.max(aMax, f.ac.obs.alpha * RAD);
+        maxTilt = Math.max(maxTilt, Math.abs(Math.asin(Math.sin(f.ac.obs.roll) * Math.cos(f.ac.obs.pitch)) * RAD));
+        if (f.t > 9) expect(Math.cos(f.aim.pitch), `aim frame at ${f.t.toFixed(1)} s`).toBeGreaterThan(0);
+      },
+      { alt: 1000, V: 125, limiterOff: true, throttle: (t) => (t < 3 ? 0.4 : 1.1) },
+    );
+    expect(aMax).toBeGreaterThan(80);
+    expect(maxTilt).toBeLessThan(30);
+    expect(ac.obs.alpha * RAD).toBeLessThan(30);
+  });
+});

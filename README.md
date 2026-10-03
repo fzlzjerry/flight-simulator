@@ -4,7 +4,7 @@ Browser 6-DOF jet-fighter simulator (TypeScript · Three.js · Vite). Physically
 entirely by aircraft data files, War-Thunder-style **Mouse Aim** and **Full Real** (mouse joystick) control.
 
 Aircraft: **F-16C Block 50** (NASA TP-1538 wind-tunnel data), **Su-27S** (switchable AoA limiter — Cobra),
-**F-22A** (2-D pitch thrust vectoring, supercruise, 60° AoA), **F-35A**, **Su-57** (3-D TVC, LEVCONs, all-moving
+**F-22A** (2-D pitch thrust vectoring, supercruise, 60° AoA, switchable limiter), **F-35A**, **Su-57** (3-D TVC, LEVCONs, all-moving
 fins, switchable limiter), **J-20** (canard delta, all-moving fins). All but the F-16 are estimated from geometry
 and public performance figures (marked `estimated` in the data). Start in the air or on the runway (gear,
 brakes, nose-wheel steering, take-off and landing). Afterburner plumes with shock diamonds, wing vapour,
@@ -42,7 +42,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | C (hold) | free look (aim stays frozen) |
 | V | cycle view: chase / cockpit / fly-by |
 | G · Y · H | gear · flaps · speedbrake |
-| L | AoA limiter on/off (Su-27, Su-57): with it off, the aft half of the stick pulls through the limit (Cobra: Full Real stick, or S / ↓ in Mouse Aim); centring the stick recovers; the G limit stays protected |
+| L | AoA limiter on/off (Su-27, Su-57, F-22): with it off, the aft half of the stick pulls through the limit — Cobra: full aft stick (Full Real stick, or hold S / ↓ in Mouse Aim) below the entry speed the HUD shows (≈ 450–500 km/h at low level; faster, the G limit still caps the pull); centring the stick recovers (add afterburner); the HUD suggests L after a full aft pull against the limit |
 | B | wheel brakes (runway start: the parking brake releases above 70 % throttle or with B) |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |

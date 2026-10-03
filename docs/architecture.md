@@ -101,7 +101,9 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   through" — the α limit opens toward the limiter-off value (Cobra); centred or forward stick restores the normal
   limit, so releasing the stick recovers the aircraft. Where q̄ can reach the G limit, the α at which it would be
   reached joins the α limit (the authority-aware approach then also governs the G onset). Instructor-generated
-  stick never pulls through.
+  stick never pulls through. `postStallEntrySpeed()` is the speed below which the pull-through is fully open
+  (q̄ can no longer make the G limit with the broadside normal force): the HUD's Cobra entry speed, and its hint to
+  press L after a full aft pull held against the α or G limit in a switchable aircraft.
 * Roll: stability-axis roll-rate command, p_max scheduled with q̄ and α. Yaw: β command + turn coordination +
   yaw damping, pedal authority fades with α. Scheduled effectors (LEF, LEVCON, …) come from data.
 * On the wheels a ground law takes over (weight filtered 0.1 s / 1 s): feed-forward pitch-rate command with the
@@ -125,7 +127,13 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   to 35°), the pull eases (below the bank's level-turn g if need be), and the flight-path error no longer holds the
   lift-plane regime, so the fine regime finishes the turn on the path. Before, a slow climbing 90° turn kept the
   banked pull going past the target and then rolled the lift plane round toward a target a few degrees away — the
-  jet departed.
+  jet departed;
+* past the planning α limit (a post-stall manoeuvre flown with the held pitch keys, a Cobra) the roll demand fades
+  to zero and the pointer is the nose itself: the FCS brings the nose down by itself, and the filtered pointer would
+  trail α's fast recovery by tens of degrees — the target looked far "below" and the instructor rolled the jet over.
+  The aim's frame is righted (`AimState.uprightIfLevel`) when the nose passed the vertical and came back on the same
+  side with the jet upright, and the chase camera turns its up vector round the view axis (a lerp toward the
+  opposite vector never moves), so the view is not left upside down after a Cobra.
 A (re)started instructor starts in the regime of the current error (it used to start in the lift-plane regime and
 roll at full rate toward a sub-degree offset after every spawn). Keyboard and mouse work
 together (`control/MouseAimMixer.ts`): the mouse always moves the aim; a held flight key takes over its own stick
