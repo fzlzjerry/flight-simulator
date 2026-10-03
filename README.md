@@ -27,6 +27,8 @@ npx tsx tools/j20-hull.ts               # regenerate the J-20 procedural (fallba
 blender -b --factory-startup --disable-autoexec --python tools/sketchfab/j20-miopass.py -- \
   vendor/sketchfab/j20-miopass/chengdu_j-20_fighter.glb public/models/j20.glb data/raw/j20-model-nodes.json
                                         # re-convert the J-20 model (Sketchfab download, CC BY 4.0; then build-aircraft j20)
+blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py -- su27 f22a f35a su57 j20
+                                        # crash-detection points from the visual models (then build-aircraft)
 ```
 
 ## Controls
@@ -36,7 +38,7 @@ blender -b --factory-startup --disable-autoexec --python tools/sketchfab/j20-mio
 | Tab | toggle Mouse Aim / Full Real |
 | R / F | throttle up / down (beyond 100 % = afterburner) |
 | A / D · Q / E | roll · yaw (override the instructor in Mouse Aim) |
-| W / S (or ↑ / ↓) | stick forward / back: nose down / up (overrides the instructor in Mouse Aim) |
+| W / S (or ↑ / ↓) | stick forward / back: nose down / up. In Mouse Aim the flight keys (W/S/A/D/Q/E) fly the jet directly while held; the aim point follows the nose, so the jet carries on from there when they are released |
 | C (hold) | free look (aim stays frozen) |
 | V | cycle view: chase / cockpit / fly-by |
 | G · Y · H | gear · flaps · speedbrake |

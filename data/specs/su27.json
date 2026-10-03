@@ -39,6 +39,7 @@
     "height_m": 5.932,
     "wingArea_m2": 62.04,
     "pilotEye_m": [-5.224, -0.001, -1.532],
+    "contactPointsFile": "data/raw/su27-contacts.json",
     "source": "fomin, wiki-su27 (overall dimensions, S 62.04 m², AR 3.5, taper 1/3.4, Λ 42°); est-geom (positions)",
     "planform": {
       "surfaces": [

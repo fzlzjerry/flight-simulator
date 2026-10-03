@@ -40,6 +40,7 @@
     "height_m": 4.38,
     "wingArea_m2": 42.7,
     "pilotEye_m": [-3.042, 0, -0.905],
+    "contactPointsFile": "data/raw/f35a-contacts.json",
     "source": "f35-com, wiki-f35 (dimensions, S 42.7 m²); est-geom",
     "planform": {
       "surfaces": [

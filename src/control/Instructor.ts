@@ -3,9 +3,12 @@
  * commands for the aircraft's own FCS. It never touches the aircraft state.
  *
  *  1. target into body axes: angle off the nose θe, lift-plane roll error φ_lp = atan2(y, −z)
- *  2. large errors: roll the target into the lift plane, pull proportionally to the part already in it
+ *  2. large errors: roll the target into the lift plane, pull proportionally to the part already in it;
+ *     a target mostly below the nose and within ~35° (push cone) is flown to on the flight path with negative g
+ *     instead of rolling inverted and pulling
  *     small errors (θe ≲ 3–10°, smoothly blended): stop chasing the lift plane (no roll hunting), hold
- *     wings level and correct with pitch (push allowed) + pedal
+ *     wings level and correct with pitch (push allowed) + pedal. The lift-plane roll fades out as θe → 0
+ *     (the plane of a vanishing offset is meaningless), and the regime starts from the current error
  *  3. square-root approach laws (sized by the achievable roll/pitch acceleration) → no overshoot
  *  4. predicted α and Nz kept inside the aircraft's limits (FCS limiters are the backstop)
  *  5. outputs mapped through the FCS's inverse stick maps, then rate-limited/low-passed
@@ -52,6 +55,9 @@ export class Instructor {
     blendTauOut: 0.9, // s, … back toward the lift-plane regime
     blend0: 4 * DEG, // below: small-error regime
     blend1: 15 * DEG, // above: lift-plane regime
+    pushEnter: 35 * DEG, // push cone: targets below the nose closer than this are pushed to (left beyond pushExit)
+    pushExit: 45 * DEG,
+    nzPush: -1.5, // load factor floor of a push (g)
     alphaMargin: 1.5 * DEG,
     nzMargin: 0.15,
     betaMax: 4 * DEG,
@@ -60,6 +66,9 @@ export class Instructor {
   readonly debug: InstructorDebug = { eElev: 0, eHdg: 0, bankDes: 0, nzSmall: 1, nzLarge: 1, thetaErr: 0, rollErr: 0, phiLift: 0, weight: 0, pDes: 0, qDes: 0, nzDes: 1, betaDes: 0 };
   private out: InstructorOutput = { pitch: 0, roll: 0, yaw: 0 };
   private liftSign = 1;
+  /** target in the push cone (mostly below the nose, not far off): fly to it on the flight path, pushing */
+  private push = false;
+  private wFromTarget = true;
   private alphaF = 0;
   private w = 1;
   private alpha1g = 0;
@@ -73,6 +82,8 @@ export class Instructor {
   reset(): void {
     this.out = { pitch: 0, roll: 0, yaw: 0 };
     this.initialized = false;
+    this.wFromTarget = true;
+    this.push = false;
   }
 
   update(aimNED: Vec3, ac: Aircraft, dt: number, limiterOn = true): InstructorOutput {
@@ -105,8 +116,8 @@ export class Instructor {
     const px = Math.cos(da) * Math.cos(dbb),
       py = Math.sin(dbb),
       pz = Math.sin(da) * Math.cos(dbb);
-    // "up" (lift side) axis perpendicular to the pointer in the body x-z plane
-    const ux = -Math.sin(da),
+    // "up" (lift side) axis perpendicular to the pointer in the body x-z plane (the pointer sits da below the nose)
+    const ux = Math.sin(da),
       uz = -Math.cos(da);
     const thetaE = Math.acos(clamp(d.x * px + d.y * py + d.z * pz, -1, 1));
     // target elevation above the pointer in its lift plane (negative = below)
@@ -130,9 +141,18 @@ export class Instructor {
     // regime weight is a filtered state (enters the fine regime faster than it leaves it), so fast
     // α/attitude transients near the transition cannot flip the roll command back and forth
     // on the ground: flight-path director only (no lift-plane rolling)
-    const wTarget = o.onGround ? 0 : vertical ? 1 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
+    // a target mostly below the nose and not far off is pushed to on the flight path (fine regime) rather than
+    // reached by rolling inverted and pulling (hysteresis on both edges); entered only from the fine regime, so a
+    // lift-plane manoeuvre in progress is not interrupted when the nose passes the target
+    const below = Math.abs(phiLift);
+    if (this.push) this.push = thetaE < g.pushExit && below > 130 * DEG;
+    else this.push = (this.wFromTarget || this.w < 0.5) && thetaE < g.pushEnter && below > 150 * DEG;
+    const wTarget = o.onGround ? 0 : vertical ? 1 : this.push ? 0 : smoothstep(g.blend0, g.blend1, Math.max(thetaE, pathErr));
     const tauW = wTarget < this.w ? g.blendTauIn : g.blendTauOut;
-    this.w += (wTarget - this.w) * (1 - Math.exp(-dt / tauW));
+    // a (re)started instructor begins in the regime of the current error; the push cone takes over at once
+    if (this.wFromTarget || (this.push && !vertical)) this.w = wTarget;
+    else this.w += (wTarget - this.w) * (1 - Math.exp(-dt / tauW));
+    this.wFromTarget = false;
     const w = this.w;
 
     const V = Math.max(o.V, 40);
@@ -156,9 +176,10 @@ export class Instructor {
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
     const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector
-    const eRollLarge = phiLift - leadRoll * pStab;
+    // the lift plane of a vanishing offset is meaningless: its roll fades out below a few degrees
+    const eRollLarge = (phiLift - leadRoll * pStab) * smoothstep(1 * DEG, 5 * DEG, thetaE);
     const pullLift = Math.max(thetaE * Math.cos(phiLift), 0);
-    const qPath = o.q * Math.cos(o.alpha) ; // body pitch rate ≈ path rotation in the lift plane
+    const qPath = o.q * Math.cos(o.alpha); // body pitch rate ≈ path rotation in the lift plane
     const qDesL = sqrtLaw(pullLift - g.leadPitch * qPath, g.kPitch, qAcc);
     const nzLarge = n0 + (Math.max(qDesL, 0) * V) / G0;
 
@@ -205,9 +226,10 @@ export class Instructor {
     // Mouse-Aim cap binds, the cap is strict — at low speed even the neutral (bank-compensated) Nz needs too much α
     const capBinds = maCap < (limiterOn ? fcs.status.alphaLimit : Infinity) - 0.5 * DEG;
     if (nzDes > nzAtLimit) nzDes = capBinds ? nzAtLimit : Math.max(nzAtLimit, Math.min(n0, nzDes));
-    // tracking never pushes below ~0 g unless the target is genuinely below the nose (beyond the blend band)
-    const allowPush = ePitchBody < -g.blend1;
-    nzDes = clamp(nzDes, allowPush ? nzMin : 0, nzMax);
+    // tracking never pushes below ~0 g unless the target is genuinely below the nose (push cone, or beyond the
+    // blend band)
+    const allowPush = this.push || ePitchBody < -g.blend1;
+    nzDes = clamp(nzDes, allowPush ? Math.max(nzMin, g.nzPush) : 0, nzMax);
 
     // ---- yaw: small residual lateral errors only ----
     const betaDes = clamp(-g.kYaw * eHdg * (1 - w) * (1 - smoothstep(1 * DEG, 3 * DEG, Math.abs(eHdg))), -g.betaMax, g.betaMax);

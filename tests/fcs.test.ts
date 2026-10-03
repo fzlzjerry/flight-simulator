@@ -107,6 +107,34 @@ for (const id of allAircraftIds()) {
       expect(maxBeta).toBeLessThan(ac.data.fcs.yaw.betaCmdMax_deg + 1.5);
     });
 
+    it('no pitch limit cycle at low dynamic pressure: a stick doublet dies out once the stick is released', () => {
+      // rate-limited, weakly authoritative pitch controls at low q̄ (canards, thrust vectoring) used to sustain a
+      // ±2–3 g oscillation after a doublet; the Nz-loop bandwidth is capped by the available pitch authority
+      for (const [alt, V] of [
+        [6000, 180],
+        [200, 120],
+      ]) {
+        const { ac, cmd } = trimmedAircraft(id, { alt, V });
+        ac.freezeFuel = true;
+        const stick = (t: number) => (t < 0.5 ? 0 : t < 1.5 ? -0.6 : t < 2.5 ? -0.2 : t < 3.5 ? -0.6 : 0);
+        let lo = 9,
+          hi = -9;
+        fly(
+          ac,
+          9,
+          (t) => ({ ...cmd, pitch: stick(t) }),
+          (t) => {
+            if (t > 6) {
+              lo = Math.min(lo, ac.obs.nz);
+              hi = Math.max(hi, ac.obs.nz);
+            }
+          },
+        );
+        expect(lo, `${alt} m ${V} m/s`).toBeGreaterThan(0.4);
+        expect(hi, `${alt} m ${V} m/s`).toBeLessThan(1.6);
+      }
+    });
+
     it('α limit at low Mach: settles at the data limit unless authority-limited (closed loop, full aft stick)', () => {
       const { ac, cmd } = trimmedAircraft(id, { alt: 3000, V: 135 });
       let a = 0;

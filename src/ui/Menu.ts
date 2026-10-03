@@ -20,6 +20,7 @@ const KEY_HELP: [string, string][] = [
   [`${k('rollLeft')} / ${k('rollRight')}`, 'roll'],
   [`${k('yawLeft')} / ${k('yawRight')}`, 'yaw'],
   [`${k('pitchDown')} / ${k('pitchUp')}`, 'stick forward / back (nose down / up)'],
+  ['', 'Mouse Aim: held flight keys fly the jet, the aim follows the nose'],
   [`${k('freeLook')} (hold)`, 'free look'],
   [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
   [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')}`, 'gear · flaps · speedbrake'],

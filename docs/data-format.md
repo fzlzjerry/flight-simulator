@@ -32,7 +32,7 @@ Two ways to produce a file:
 ## Top-level blocks
 | block | content |
 |---|---|
-| `geometry` | length/span/height, reference wing area & MAC, `aeroRefPoint_m` (moment reference), `pilotEye_m`, `contactPoints_m` (crash detection), optional `planform` (lifting surfaces with control-surface spans, fuselage stations, nozzles, intakes, canopy — used by the estimator and the procedural model) |
+| `geometry` | length/span/height, reference wing area & MAC, `aeroRefPoint_m` (moment reference), `pilotEye_m`, `contactPoints_m` (crash detection: for the estimated aircraft measured on the visual model — the airframe's extreme points without the gear, `tools/model-contacts.py`, spec `geometry.contactPointsFile` — otherwise generated from the planform), optional `planform` (lifting surfaces with control-surface spans, fuselage stations, nozzles, intakes, canopy — used by the estimator and the procedural model) |
 | `mass` | empty mass, empty CG, empty inertia (Ixx, Iyy, Izz, Ixz with tensor off-diagonal −Ixz), fixed point masses, fuel tanks (capacity, position, optional distributed inertia per kg), default fuel fraction |
 | `propulsion` | engines: thrust point/axis, thrust model (`table`: idle/MIL/MAX tables of (alt_m, mach) in N, or `lapse`: Mattingly mixed-flow turbofan lapse with throttle ratio), Stevens & Lewis spool dynamics, AB light-off delay, TSFC (dry/AB, Mach slope, θ exponent), nozzle area ratios (visual), TVC (`pitchEffector`, `yawEffector`, `planeCant_deg` for canted single-plane nozzles), rotor angular momentum; throttle detent (`abDetent`) and max lever |
 | `effectors` | every actuator: id, kind, min/max (deg), rate (deg/s), first-order τ (s) |

@@ -98,6 +98,11 @@ interface MappingSpec {
   angleSign?: 1 | -1;
   /** scale entry (nozzle): scale at drive 0 and 1 */
   scale?: [number, number];
+  /**
+   * single-plane TVC nozzle whose deflection plane is canted (the data's propulsion.engines[].tvc.planeCant_deg, about
+   * the body x axis): FG animates it in the pitch plane, so the axis is tilted by this angle about the longitudinal axis
+   */
+  cantDeg?: number;
   /** free-text note copied into hinges.json mappingNotes */
   note?: string;
 }
@@ -491,8 +496,8 @@ const PRESETS: Record<string, Preset> = {
       { logical: 'levcon_L', anim: { obj: 'left-lerx', prop: 'elevator' }, drive: 'levcon_L', sense: 'leDown' },
       { logical: 'levcon_R', anim: { obj: 'right-lerx', prop: 'elevator' }, drive: 'levcon_R', sense: 'leDown' },
       // whole nozzle (inner cone 'orb' + 16 petals) about the gimbal; the nozzle 'base' is not moved by FG
-      { logical: 'tvc_L', anim: { obj: 'orb', prop: 'elevator', nth: 0 }, nodes: ['orb', ...Array.from({ length: 16 }, (_, i) => String(i))], drive: 'tvc_L', sense: 'teDown' },
-      { logical: 'tvc_R', anim: { obj: 'orb', prop: 'elevator', nth: 1 }, nodes: ['orb.dup1', ...Array.from({ length: 16 }, (_, i) => `${i}.dup1`)], drive: 'tvc_R', sense: 'teDown' },
+      { logical: 'tvc_L', anim: { obj: 'orb', prop: 'elevator', nth: 0 }, nodes: ['orb', ...Array.from({ length: 16 }, (_, i) => String(i))], drive: 'tvc_L', sense: 'teDown', cantDeg: -32 },
+      { logical: 'tvc_R', anim: { obj: 'orb', prop: 'elevator', nth: 1 }, nodes: ['orb.dup1', ...Array.from({ length: 16 }, (_, i) => `${i}.dup1`)], drive: 'tvc_R', sense: 'teDown', cantDeg: 32 },
       // landing gear (doors in T-50.xml, legs in Gear.xml); front-gear-door-3 and front-post are not animated in FG
       ...(['L', 'R'] as const).flatMap((s): MappingSpec[] => {
         const side = s === 'L' ? 'left' : 'right';
@@ -1367,6 +1372,13 @@ function mapEffector(spec: MappingSpec) {
     p2 = rv(best.p2, r6);
   }
   if (spec.fit) [p1, p2] = fitHinge(L, verts, p1, p2, spec.fit, spec.sense === 'leDown' ? 'fwd' : 'aft');
+  if (spec.cantDeg) {
+    // body rotation +c about +x (forward) = model rotation −c about the model x axis (aft)
+    const c = (-spec.cantDeg * Math.PI) / 180;
+    const d = sub3(p2, p1);
+    p2 = rv(add3(p1, [d[0], d[1] * Math.cos(c) - d[2] * Math.sin(c), d[1] * Math.sin(c) + d[2] * Math.cos(c)]), r6);
+    note(L, `axis tilted ${spec.cantDeg}° about the longitudinal axis: the nozzle deflects in its canted plane (physics tvc.planeCant_deg)`);
+  }
   const u = norm3(sub3(p2, p1));
   // gain sign: rotate the farthest vertex on the moving edge +5° about p1→p2 (right-hand rule)
   const le = spec.sense === 'leDown';

@@ -40,6 +40,7 @@
     "height_m": 5.08,
     "wingArea_m2": 78.04,
     "pilotEye_m": [-4.405, 0.001, -1.195],
+    "contactPointsFile": "data/raw/f22a-contacts.json",
     "source": "usaf-f22, wiki-f22 (dimensions, S 78.04 m²); est-geom",
     "planform": {
       "surfaces": [

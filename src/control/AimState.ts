@@ -21,6 +21,31 @@ export class AimState {
     this.lookYaw = this.lookPitch = 0;
   }
 
+  /**
+   * Point the aim along a NED direction (the jet's nose while the pilot flies with the keys), keeping yaw/pitch
+   * continuous: a direction past the vertical stays "over the top" instead of flipping the heading by 180°.
+   */
+  pointAt(d: Vec3): void {
+    const p0 = Math.asin(Math.max(-1, Math.min(1, -d.z)));
+    const y0 = Math.atan2(d.y, d.x);
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    let best: [number, number] = [y0, p0],
+      cost = Infinity;
+    for (const [y, p] of [
+      [y0, p0],
+      [y0 + Math.PI, Math.PI - p0],
+      [y0 + Math.PI, -Math.PI - p0],
+    ]) {
+      const c = Math.abs(wrap(y - this.yaw)) + Math.abs(p - this.pitch);
+      if (c < cost) {
+        cost = c;
+        best = [y, p];
+      }
+    }
+    this.yaw = wrap(best[0]);
+    this.pitch = best[1];
+  }
+
   /** Apply a mouse delta (px). */
   applyMouse(dx: number, dy: number, sensitivity: number, invertY: boolean): void {
     const sy = invertY ? 1 : -1;

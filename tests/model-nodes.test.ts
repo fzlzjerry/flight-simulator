@@ -37,6 +37,20 @@ for (const id of allAircraftIds()) {
       }
       expect(checked).toBeGreaterThan(0);
     });
+    it('thrust-vectoring nozzles swivel in the same (canted) plane and sense as the thrust vector', () => {
+      for (const e of data.propulsion.engines) {
+        if (!e.tvc?.pitchEffector) continue;
+        const c = ((e.tvc.planeCant_deg ?? 0) * Math.PI) / 180;
+        // physics: +deflection rotates the thrust (and the nozzle) about e_p = (0, cos c, sin c) → exit down/inboard
+        const ep = new THREE.Vector3(0, Math.cos(c), Math.sin(c));
+        for (const [name, n] of Object.entries(m.nodes)) {
+          if (n.drive !== e.tvc.pitchEffector || !n.hinge || n.scale) continue;
+          const [p1, p2] = n.hinge.map((p) => new THREE.Vector3().fromArray(p));
+          const a = p2.sub(p1).applyQuaternion(q).normalize().multiplyScalar(Math.sign(n.gain ?? 1));
+          expect(a.dot(ep), `${name} (${n.drive})`).toBeGreaterThan(0.98);
+        }
+      }
+    });
     it('every drive is an effector, a gear unit or a known model drive', () => {
       const units = new Set(data.gear.units.map((u) => u.id));
       for (const [name, n] of Object.entries(m.nodes)) {

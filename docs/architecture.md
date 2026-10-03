@@ -83,7 +83,8 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   all-moving tails, canards, LEVCONs, 2-D/3-D TVC).
 * Pitch: g command; neutral stick = flight-path hold (n = g_local·cosγ / cosφ, bank compensation ≤ 60°);
   PI Nz loop whose gains are scheduled from the current lift slope (critically damped, ωn = wnz, the bandwidth
-  limited by the net pitch authority); Nz fed back at the instantaneous centre of rotation of the pitch-control
+  limited by the net pitch authority so that a full-stick α swing of ~0.5 rad stays within it — with rate-limited
+  canards or thrust vectoring at low q̄ a higher bandwidth sustained a ±2–3 g limit cycle after a stick doublet); Nz fed back at the instantaneous centre of rotation of the pitch-control
   force (removes the non-minimum-phase tail-force response); stick prefilter; predictive G limiter.
 * α limiter: an α loop on the flight-path rotation rate (q − α̇) with a square-root approach law sized by the
   NET pitch acceleration available against the airframe's own moment (evaluated now and at the limit) and by the
@@ -107,9 +108,17 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
 World-space aim direction (FPS-style yaw/pitch, unbounded pitch for loops). The camera lags the aim (τ ≈ 0.18 s),
 so the aim circle moves away from the centre on a flick and recentres. Two regimes, blended by a filtered weight:
 * large errors — roll the target into the lift plane (measured from a pointer = velocity vector offset by
-  low-passed α/β), pull for the part already in it (square-root law with lead);
+  low-passed α/β), pull for the part already in it (square-root law with lead); the lift-plane roll fades out
+  below ~5° off (the plane of a vanishing offset is noise);
 * small errors — a coordinated flight director on the flight path (heading rate → bank, elevation rate → Nz,
-  aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal.
+  aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal;
+* push cone — a target mostly below the nose (within ±30° of straight below in the lift plane) and less than ~35°
+  off is flown to by the flight director with negative g (down to −1.5 g) instead of rolling inverted and pulling;
+  entered only from the fine regime, so a lift-plane manoeuvre is not interrupted when the nose passes the target.
+A (re)started instructor starts in the regime of the current error (it used to start in the lift-plane regime and
+roll at full rate toward a sub-degree offset after every spawn). While a flight key (pitch/roll/yaw) is held in
+Mouse Aim, the keys fly the jet directly (the other axes centred), the instructor rests and the aim follows the
+nose — it never fights the keys and carries on from wherever the jet points when they are released.
 Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits. The
 instructor plans against the FCS's active α limit, optionally capped per aircraft (`mouseAimAlphaMax_deg`, post-stall
 flight is left to Full Real); roll acceleration and lead come from the FCS's measured roll authority, and the

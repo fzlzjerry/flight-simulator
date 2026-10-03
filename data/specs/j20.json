@@ -30,6 +30,7 @@
     "height_m": 4.45,
     "wingArea_m2": 73,
     "pilotEye_m": [-4.48, 0, -1.13],
+    "contactPointsFile": "data/raw/j20-contacts.json",
     "source": "wiki-j20 (length 20.3–21.2 m, span 12.9–13.0 m, height 4.45–4.69 m, S ≈73 m² — all secondary); est-geom",
     "planform": {
       "surfaces": [

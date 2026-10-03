@@ -15,7 +15,7 @@ import { DEG, KMH, clamp } from '../sim/units';
 import { RUNWAY } from '../world/runway';
 import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
-import { CONTROLS, actionKey } from '../input/bindings';
+import { CONTROLS, actionKey, type Action } from '../input/bindings';
 import { AimState } from '../control/AimState';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
@@ -34,6 +34,8 @@ import { DebugPanel } from '../ui/DebugPanel';
 import { Menu, type SpawnChoice } from '../ui/Menu';
 
 type Mode = 'mouseAim' | 'fullReal';
+
+const FLIGHT_KEYS: Action[] = ['pitchUp', 'pitchDown', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight'];
 
 export class App {
   readonly renderer: THREE.WebGLRenderer;
@@ -67,6 +69,8 @@ export class App {
   private keyRoll = 0;
   private keyYaw = 0;
   private keyPitch = 0;
+  /** a flight key (pitch/roll/yaw) is held: in Mouse Aim the keys fly the jet and the aim follows the nose */
+  private keysFlying = false;
   private joy = { x: 0, y: 0 };
   private limiterOn = true;
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
@@ -210,8 +214,11 @@ export class App {
   private commandFn = (): PilotCommand => {
     const ac = this.ac!;
     const c = this.cmd;
-    c.pitchByInstructor = this.mode === 'mouseAim';
-    if (this.mode === 'mouseAim') {
+    c.pitchByInstructor = this.mode === 'mouseAim' && !this.keysFlying;
+    if (this.mode === 'mouseAim' && this.keysFlying) {
+      // flying with the keys in Mouse Aim: the keys own the jet (unheld axes centred), the instructor rests
+      c.pitch = c.roll = c.yaw = 0;
+    } else if (this.mode === 'mouseAim') {
       const o = this.instructor.update(this.aim.direction(this.aimDir), ac, this.sim!.dt, this.limiterOn);
       c.pitch = o.pitch;
       c.roll = o.roll;
@@ -296,7 +303,16 @@ export class App {
     }
     const [dx, dy] = inp.takeMouse();
     const m = CONTROLS.mouse;
-    if (this.mode === 'mouseAim' || this.aim.freeLook) {
+    // Mouse Aim + flight keys: the pilot flies the jet directly and the aim rides with the nose, so the
+    // instructor neither fights the keys nor pulls the jet back when they are released — it carries on from
+    // wherever the jet points
+    this.keysFlying = FLIGHT_KEYS.some((a) => inp.isHeld(a));
+    if (this.mode === 'mouseAim' && this.keysFlying) {
+      this.sim.interpolated(1, this.interp);
+      this.aim.pointAt(this.interp.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir));
+      this.instructor.reset();
+      if (this.aim.freeLook) this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
+    } else if (this.mode === 'mouseAim' || this.aim.freeLook) {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
     } else {
       this.joy.x = clamp(this.joy.x + dx / m.joystickRadiusPx, -1, 1);

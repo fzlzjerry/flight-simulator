@@ -456,9 +456,10 @@ export class Fcs {
     // critically damped 2nd-order system with ωn = wnz at any dynamic pressure:
     //   ṅz ≈ (∂Nz/∂α)·Δq  →  kP = 2·wnz/(∂Nz/∂α) − g/V (the qss feed-forward already supplies g/V), kI = wnz²/(∂Nz/∂α)
     const nzPerRad = Math.max(this.plant.nzPerAlpha(), 0.5);
-    // bandwidth limited by the net pitch authority: a ≈ ω²·Δα must stay achievable for Δα ≈ 0.2 rad, otherwise
-    // the loop saturates the pitch controls and limit-cycles (weak/slow pitch control at low q̄)
-    const wnz = Math.min(g.wnz, Math.sqrt(Math.min(this.decelUp, this.decelDown) / 0.2));
+    // bandwidth limited by the net pitch authority: a ≈ ω²·Δα must stay achievable for Δα ≈ 0.5 rad (the α swing
+    // of a full-stick transient), otherwise the loop saturates the rate-limited pitch controls and limit-cycles —
+    // canards and thrust vectoring at low q̄ sustained a ±2–3 g oscillation after a stick doublet with 0.2 rad
+    const wnz = Math.min(g.wnz, Math.sqrt(Math.min(this.decelUp, this.decelDown) / 0.5));
     const knz = clamp((2 * wnz) / nzPerRad - G0 / Veff, 0, 2);
     const kinz = Math.min((wnz * wnz) / nzPerRad, 2);
     st.knz = knz;

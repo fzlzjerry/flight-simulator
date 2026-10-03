@@ -1,6 +1,6 @@
 # Performance report
 
-Generated 2026-10-02T19:35:44.641Z by `tools/perf-report.ts` from the same 6-DOF model the simulator integrates.
+Generated 2026-10-03T07:58:16.968Z by `tools/perf-report.ts` from the same 6-DOF model the simulator integrates.
 
 Level **A** = hard acceptance (|error| ≤ tolerance, normally 15 %); **R** = report only (estimated or ill-conditioned public figure).
 
@@ -73,9 +73,9 @@ All at 50 % internal fuel, clean. Roll rate: full stick at 5 km, M0.8. Turns at 
 
 | aircraft | max roll rate °/s | sustained turn °/s (5 km, best M) | instantaneous turn °/s (5 km, M0.6) | speed after 180° turn m/s | M0.8→1.2 time s |
 |---|---|---|---|---|---|
-| F-16C Block 50 | 307 | 13.7 @M0.85 | 15.9 | 197 | 30.1 |
-| F-22A Raptor | 240 | 14.7 @M0.95 | 23.3 | 128 | 21.7 |
-| F-35A Lightning II | 222 | 11.3 @M0.90 | 19.6 | 120 | 46.5 |
-| J-20 Mighty Dragon | 230 | 13.5 @M0.90 | 20.1 | 123 | 25.6 |
-| Su-27S Flanker-B | 259 | 15.3 @M0.90 | 22.5 | 156 | 27.5 |
-| Su-57 Felon | 268 | 14.0 @M0.90 | 21.9 | 120 | 26.0 |
+| F-16C Block 50 | 307 | 13.7 @M0.85 | 15.9 | 202 | 30.1 |
+| F-22A Raptor | 240 | 14.7 @M0.95 | 23.3 | 116 | 21.7 |
+| F-35A Lightning II | 222 | 11.3 @M0.90 | 19.6 | 74 | 46.5 |
+| J-20 Mighty Dragon | 230 | 13.5 @M0.90 | 20.1 | 131 | 25.7 |
+| Su-27S Flanker-B | 259 | 15.3 @M0.90 | 22.5 | 155 | 27.5 |
+| Su-57 Felon | 268 | 14.0 @M0.90 | 21.9 | 117 | 26.0 |

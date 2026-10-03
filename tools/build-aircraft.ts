@@ -49,7 +49,12 @@ export interface Spec {
   origin: string;
   description: string;
   sources: AircraftInput['sources'];
-  geometry: Omit<AircraftInput['geometry'], 'aeroRefPoint_m' | 'contactPoints_m' | 'mac_m'> & { planform: PlanformData; extraContactPoints_m?: V3[] };
+  geometry: Omit<AircraftInput['geometry'], 'aeroRefPoint_m' | 'contactPoints_m' | 'mac_m'> & {
+    planform: PlanformData;
+    extraContactPoints_m?: V3[];
+    /** contact points measured on the visual model (tools/model-contacts.py) instead of the planform-generated ones */
+    contactPointsFile?: string;
+  };
   reference: { staticMargin: number; mach: number; cgZ_m: number; source: string };
   mass: {
     empty_kg: number;
@@ -215,25 +220,31 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
     };
   });
 
-  // ---- contact points (crash detection): nose, tail, tips, belly, nozzles ----
+  // ---- contact points (crash detection): measured on the visual model when available (the estimated planform
+  // only approximates the airframe), else nose, tail, tips, belly and nozzles of the planform ----
   const fus = est.model.fus;
-  const contacts: V3[] = [];
-  contacts.push([fus.xNose, 0, fus.zc(fus.xNose)]);
-  contacts.push([fus.xTail, 0, fus.zc(fus.xTail) + 0.3 * fus.maxHeight]);
-  for (const pn of est.model.panels) {
-    const tip = pn.span;
-    const y = pn.yAt(tip),
-      z = pn.zAt(tip);
-    const x = pn.xLE(tip) - 0.5 * pn.ct;
-    if (pn.n === 2) contacts.push([x, y, z], [x, -y, z]);
-    else contacts.push([x, pn.rootLE[1], z]);
-  }
-  for (let i = 1; i < 6; i++) {
-    const x = fus.xNose - (i / 6) * fus.length;
-    const h = Math.sqrt((fus.area(x) * 4) / Math.PI / Math.max(2 * fus.halfWidth(x), 0.1));
-    contacts.push([x, 0, fus.zc(x) + 0.5 * h]);
-  }
-  for (const n of pf.nozzles) contacts.push([n.pos_m[0], n.pos_m[1], n.pos_m[2] + n.radius_m]);
+  const planformContacts = (): V3[] => {
+    const c: V3[] = [];
+    c.push([fus.xNose, 0, fus.zc(fus.xNose)]);
+    c.push([fus.xTail, 0, fus.zc(fus.xTail) + 0.3 * fus.maxHeight]);
+    for (const pn of est.model.panels) {
+      const tip = pn.span;
+      const y = pn.yAt(tip),
+        z = pn.zAt(tip);
+      const x = pn.xLE(tip) - 0.5 * pn.ct;
+      if (pn.n === 2) c.push([x, y, z], [x, -y, z]);
+      else c.push([x, pn.rootLE[1], z]);
+    }
+    for (let i = 1; i < 6; i++) {
+      const x = fus.xNose - (i / 6) * fus.length;
+      const h = Math.sqrt((fus.area(x) * 4) / Math.PI / Math.max(2 * fus.halfWidth(x), 0.1));
+      c.push([x, 0, fus.zc(x) + 0.5 * h]);
+    }
+    for (const n of pf.nozzles) c.push([n.pos_m[0], n.pos_m[1], n.pos_m[2] + n.radius_m]);
+    return c;
+  };
+  const contacts: V3[] =
+    g.contactPointsFile && existsSync(g.contactPointsFile) ? (JSON.parse(readFileSync(g.contactPointsFile, 'utf8')) as { points: V3[] }).points : planformContacts();
   for (const p of g.extraContactPoints_m ?? []) contacts.push(p);
 
   // ---- model ----

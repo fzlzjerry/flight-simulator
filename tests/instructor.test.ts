@@ -110,3 +110,66 @@ for (const id of allAircraftIds())
       });
     }
   });
+
+/**
+ * Regressions of "the instructor fights the pilot": a freshly started instructor in straight level flight must
+ * not roll (it used to start in the lift-plane regime and roll at full rate toward a sub-degree offset), and an aim
+ * point moved moderately below the nose is pushed to without banking (it used to roll inverted and pull).
+ */
+for (const id of allAircraftIds())
+  describe(`Mouse-Aim instructor (${id}): no unprompted rolling`, () => {
+    for (const [dElev, label] of [
+      [0, 'level flight, aim ahead: wings stay level'],
+      [-10, 'aim 10° below: pushes without banking'],
+      [-25, 'aim 25° below: pushes without banking'],
+    ] as const)
+      it(label, () => {
+        const { ac, cmd } = trimmedAircraft(id, { alt: 3000, V: 250 });
+        ac.freezeFuel = true;
+        const aim = new AimState();
+        aim.reset(0, dElev * DEG);
+        const ins = new Instructor();
+        const dir = new Vec3(),
+          nose = new Vec3();
+        const st = newBodyState();
+        let maxRoll = 0,
+          err = 90;
+        fly(
+          ac,
+          dElev === 0 ? 20 : 10,
+          () => {
+            const o = ins.update(aim.direction(dir), ac, DT);
+            return { ...cmd, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
+          },
+          () => {
+            maxRoll = Math.max(maxRoll, Math.abs(ac.obs.roll * RAD));
+            ac.readState(st);
+            st.quat.rotate(nose.set(1, 0, 0), nose);
+            err = Math.acos(Math.min(1, nose.dot(aim.direction(dir)))) * RAD;
+          },
+        );
+        expect(maxRoll).toBeLessThan(dElev === 0 ? 2 : 12);
+        expect(err).toBeLessThan(2);
+      });
+  });
+
+describe('AimState.pointAt (aim riding with the nose while the keys fly the jet)', () => {
+  it('keeps yaw/pitch continuous over the top of a loop', () => {
+    const aim = new AimState();
+    aim.reset(0, 80 * DEG);
+    const d = new Vec3();
+    // pitch the nose up through the vertical in a loop (heading 0, elevation 80° → 100° → 170°)
+    for (const el of [85, 89.9, 90.1, 100, 140, 170]) {
+      const e = el * DEG;
+      // direction of an elevation beyond 90° in the vertical plane of heading 0: back over the top
+      d.set(Math.cos(e), 0, -Math.sin(e));
+      aim.pointAt(d);
+      expect(aim.pitch * RAD).toBeCloseTo(el, 6);
+      expect(Math.abs(aim.yaw)).toBeLessThan(1e-9);
+      const back = aim.direction(new Vec3());
+      expect(back.x).toBeCloseTo(d.x, 9);
+      expect(back.z).toBeCloseTo(d.z, 9);
+    }
+  });
+});
+
