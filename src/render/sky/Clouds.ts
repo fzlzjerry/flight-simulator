@@ -13,9 +13,9 @@
  * above and ground bounce from below, then the same aerial perspective as the terrain. The same coverage gives
  * cloud shadows on the terrain, runway and ocean (`CLOUD_SHADOW_GLSL`) and on the aircraft (`shadowAt`).
  *
- * Limitation: the march does not see the depth buffer, so a mountain inside the layer is fogged by cloud behind
- * it, and an aircraft inside a cloud is drawn in front of it (the chase camera is close, so this is rarely
- * visible).
+ * The composite is depth-tested at the cloud's transmittance-weighted distance (not the slab face), so terrain and
+ * sea occlude clouds where they really are. Limitations: one distance per pixel (a mountain top inside a cloud is
+ * wholly in front of or behind it), and the player's aircraft is always drawn in front of the cloud it flies in.
  */
 import * as THREE from 'three';
 import { SKY_SAMPLE_GLSL } from './atmosphereGlsl';
@@ -326,18 +326,47 @@ export class CloudField {
     this.marchMesh.frustumCulled = false;
     this.marchScene.add(this.marchMesh);
     const composite = new THREE.ShaderMaterial({
-      uniforms: { uCloudTex: { value: null as THREE.Texture | null }, uInvBuf: { value: new THREE.Vector2() } },
+      uniforms: {
+        uCloudTex: { value: null as THREE.Texture | null },
+        uCloudDist: { value: null as THREE.Texture | null },
+        uInvBuf: { value: new THREE.Vector2() },
+        uDistTexel: { value: new THREE.Vector2() },
+        uKeepClear: { value: 0 },
+      },
       vertexShader,
       fragmentShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_fragment>
         uniform sampler2D uCloudTex;
+        uniform sampler2D uCloudDist;
         uniform vec2 uInvBuf;
+        uniform vec2 uDistTexel;
+        uniform float uKeepClear;
+        uniform mat4 projectionMatrix;
         varying vec3 vPos;
         void main() {
           #include <logdepthbuf_fragment>
-          vec4 c = texture2D(uCloudTex, gl_FragCoord.xy * uInvBuf);
+          vec2 uv = gl_FragCoord.xy * uInvBuf;
+          vec4 c = texture2D(uCloudTex, uv);
           if (c.a < 0.004) discard;
+          // the depth of the cloud itself rather than of the slab face, so terrain and sea occlude it (and it them)
+          // where they really are: the nearest cloud of the 2×2 march texels, as a soft edge may have missed the
+          // cloud in this frame's sample (then the slab face). Never nearer than the player's aircraft, which stays
+          // in front of the cloud it flies in.
+          float dist = 1e9;
+          for (int k = 0; k < 4; k++) {
+            float d = texture2D(uCloudDist, uv + (vec2(k / 2, k - 2 * (k / 2)) - 0.5) * uDistTexel).r;
+            if (d > 1.0) dist = min(dist, d);
+          }
+          if (dist > 1e8) dist = length(vPos);
+          vec4 clip = projectionMatrix * (viewMatrix * vec4(normalize(vPos) * max(dist, uKeepClear), 1.0));
+          #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
+            gl_FragDepth = log2(1.0 + clip.w) * logDepthBufFC * 0.5;
+          #elif defined( USE_REVERSED_DEPTH_BUFFER )
+            gl_FragDepth = clip.z / clip.w;
+          #else
+            gl_FragDepth = 0.5 * clip.z / clip.w + 0.5;
+          #endif
           gl_FragColor = c;
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -429,9 +458,10 @@ export class CloudField {
 
   /**
    * Ray-march the layer at half resolution and accumulate it over frames; call after `update` and before rendering
-   * the scene, whose slab composites the result (bilinear upsampling, depth-tested against the scene).
+   * the scene, whose slab composites the result (bilinear upsampling, depth-tested at the cloud's distance).
+   * `keepClear` (m): nothing nearer than this is ever hidden by cloud (the player's aircraft).
    */
-  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, keepClear = 0): void {
     if (!this.mesh.visible) {
       this.historyValid = false;
       return;
@@ -498,7 +528,10 @@ export class CloudField {
     renderer.setClearColor(this.clearColor, prevAlpha);
     const cu = this.mesh.material.uniforms;
     cu.uCloudTex.value = dst.texture;
+    cu.uCloudDist.value = this.march.textures[1];
+    cu.uKeepClear.value = keepClear;
     (cu.uInvBuf.value as THREE.Vector2).set(1 / this.bufSize.x, 1 / this.bufSize.y);
+    (cu.uDistTexel.value as THREE.Vector2).set(1 / w, 1 / h);
   }
 
   /** Per frame: drift, camera-relative texture offsets, slab placement around the camera. */

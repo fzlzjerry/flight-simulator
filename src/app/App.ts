@@ -404,7 +404,10 @@ export class App {
     this.ocean.update(this.time, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     this.runway.update(this.origin.n, this.origin.e, this.origin.d);
     this.clouds.update(dtReal, this.origin.n, this.origin.e, camAlt);
-    this.clouds.render(this.renderer, this.camera);
+    // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
+    const g = this.ac?.data.geometry;
+    const keepClear = this.visual && g ? this.visual.root.position.length() + 0.6 * Math.max(g.length_m, g.span_m) : 0;
+    this.clouds.render(this.renderer, this.camera, keepClear);
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
     this.stats.drawCalls = info.calls;

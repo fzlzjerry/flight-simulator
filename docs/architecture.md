@@ -185,9 +185,12 @@ aim circle; key names in the menu and messages come from `config/controls.json`.
   the sample plus two probes along the sun ray (turrets shade each other), a two-lobe transmittance standing in for
   multiple scattering, forward/back Henyey–Greenstein phase, sky light from above, ground bounce from below; then
   the terrain's aerial perspective. The same coverage gives cloud shadows on terrain, runway and ocean
-  (`CLOUD_SHADOW_GLSL`) and dims the aircraft's sun light under a cloud (`shadowAt`). The march does not read the
-  depth buffer: a mountain top inside the layer is fogged by cloud behind it, an aircraft inside a cloud is drawn
-  in front of it.
+  (`CLOUD_SHADOW_GLSL`) and dims the aircraft's sun light under a cloud (`shadowAt`). The composite writes the depth
+  of the cloud itself (the march's distance, nearest of the 2×2 texels, the slab face where this frame's sample
+  missed), so terrain and sea occlude clouds where they really are — testing at the slab face let distant terrain
+  cut clouds near the horizon. One distance per pixel: a mountain top inside a cloud is wholly in front of or
+  behind it. The player's aircraft is kept in front of the cloud it flies in (the depth is never nearer than the
+  aircraft), as a single mean distance would otherwise hide it completely in dense cloud.
 * **Land cover** (terrain shader, `LANDCOVER_GLSL`): farmland on the plains (away from the coast, the airfield,
   slopes and high ground) on a rotated field grid per 2.6 km district — strips cut into fields with a crop colour
   each, within-field variation, crop rows near the camera, hedgerows or tracks between fields — wandering paved
