@@ -2,7 +2,7 @@
  * Start menu: aircraft selection (auto-discovered data files), spawn parameters, key reference.
  */
 import type { AircraftData } from '../sim/data/schema';
-import { CONTROLS } from '../input/bindings';
+import { CONTROLS, actionKey } from '../input/bindings';
 
 export interface SpawnChoice {
   id: string;
@@ -12,20 +12,23 @@ export interface SpawnChoice {
   heading: number; // deg
 }
 
+const k = actionKey;
 const KEY_HELP: [string, string][] = [
   ['Mouse', 'Mouse Aim: aim direction · Full Real: virtual stick'],
-  ['Tab', 'toggle Mouse Aim / Full Real'],
-  ['W / S', 'throttle (beyond 100 % = afterburner)'],
-  ['A / D', 'roll'],
-  ['Q / E', 'yaw'],
-  ['C (hold)', 'free look'],
-  ['V', 'cycle view (chase / cockpit / fly-by)'],
-  ['G · F · H', 'gear · flaps · speedbrake'],
-  ['L', 'AoA limiter (some aircraft)'],
-  ['B', 'wheel brakes'],
-  ['` (backquote)', 'debug panel'],
-  ['P · R · U', 'pause · respawn · HUD units'],
-  ['Wheel / + −', 'camera distance'],
+  [k('toggleMode'), 'toggle Mouse Aim / Full Real'],
+  [`${k('throttleUp')} / ${k('throttleDown')}`, 'throttle up / down (beyond 100 % = afterburner)'],
+  [`${k('rollLeft')} / ${k('rollRight')}`, 'roll'],
+  [`${k('yawLeft')} / ${k('yawRight')}`, 'yaw'],
+  [`${k('pitchDown')} / ${k('pitchUp')}`, 'stick forward / back (nose down / up)'],
+  [`${k('freeLook')} (hold)`, 'free look'],
+  [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
+  [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')}`, 'gear · flaps · speedbrake'],
+  [k('alphaLimiter'), 'AoA limiter (some aircraft)'],
+  [k('brakes'), 'wheel brakes'],
+  [k('debugPanel'), 'debug panel'],
+  [`${k('pause')} · ${k('hudUnits')}`, 'pause · HUD units'],
+  [k('respawn'), 'respawn'],
+  [`Wheel / ${k('zoomIn')} ${k('zoomOut')}`, 'camera distance'],
 ];
 
 export class Menu {

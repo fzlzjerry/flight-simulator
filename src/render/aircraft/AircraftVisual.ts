@@ -15,6 +15,7 @@ import type { BodyState } from '../../sim/body/RigidBody6DOF';
 import { axesToQuaternion, bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { buildProceduralAircraft } from './ProceduralAircraft';
+import type { SurfaceOffsets } from './placement';
 import { RAD } from '../../sim/units';
 
 interface Part {
@@ -41,6 +42,8 @@ export class AircraftVisual {
   readonly anchors: Record<string, THREE.Object3D> = {};
   source: 'glb' | 'procedural' = 'procedural';
   missingNodes: string[] = [];
+  /** placement offsets of the drawn planform surfaces (procedural model only; effects follow them) */
+  surfaceOffsets: SurfaceOffsets = undefined;
 
   constructor(private readonly data: AircraftData) {
     this.root.name = `aircraft:${data.id}`;
@@ -86,6 +89,7 @@ export class AircraftVisual {
       this.modelFrame.add(proc.object);
       this.buildParts(proc.object, proc.nodes);
       this.source = 'procedural';
+      this.surfaceOffsets = this.data.procedural?.surfaceOffsets_m;
     }
     // effect anchors in body frame
     for (const [i, e] of this.data.propulsion.engines.entries()) {
@@ -95,9 +99,12 @@ export class AircraftVisual {
       this.root.add(a);
       this.anchors[`nozzle${i}`] = a;
     }
+    // wingtips move with the drawn wing
+    const wing = this.data.geometry.planform?.surfaces.find((s) => s.kind === 'wing');
+    const wo = (wing && this.surfaceOffsets?.[wing.id]) ?? [0, 0, 0];
     (this.data.effects?.wingtips_m ?? []).forEach((p, i) => {
       const a = new THREE.Object3D();
-      a.position.set(p[0], p[1], p[2]);
+      a.position.set(p[0] + wo[0], p[1] + wo[1], p[2] + wo[2]);
       this.root.add(a);
       this.anchors[`wingtip${i}`] = a;
     });

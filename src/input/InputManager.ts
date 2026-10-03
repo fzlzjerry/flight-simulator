@@ -34,7 +34,13 @@ export class InputManager {
     if (!this.pointerLocked) this.target.requestPointerLock?.();
   }
 
+  /** keys typed into form fields (start menu) are not flight controls */
+  private static isFormField(t: EventTarget | null): boolean {
+    return t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
+    if (InputManager.isFormField(e.target)) return;
     const acts = this.codeToActions.get(e.code);
     if (acts) {
       e.preventDefault();

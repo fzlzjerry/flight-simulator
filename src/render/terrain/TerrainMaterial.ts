@@ -109,12 +109,16 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
       varying float vHeight;
       varying vec2 vNE;
       varying vec2 vRelNE;
-      // texture relative to its own mean (1×1 mip): adds the real surface pattern, keeps the procedural albedo
-      // two scales, the larger one rotated 90° (rel N/E swapped), break up the tile repetition
-      vec3 detailOf(sampler2D t, vec2 rel, vec2 off, vec2 off2, float tile) {
-        vec3 a = texture2D(t, (rel + off) / tile).rgb;
+      // texture relative to its own mean (1×1 mip): adds the real surface pattern, keeps the procedural albedo.
+      // Repetition breakers: the tile is also sampled rotated 90° and shifted (an integer-period transform, so
+      // the floating-origin tile offset stays seamless) and the two are blended by world-space noise at about
+      // the tile size; a larger rotated copy (× DETAIL_SCALE2) is mixed in on top.
+      vec3 detailOf(sampler2D t, vec2 rel, vec2 off, vec2 off2, float tile, float mask) {
+        vec2 uv = (rel + off) / tile;
+        vec3 a = texture2D(t, uv).rgb;
+        vec3 a2 = texture2D(t, vec2(uv.y, -uv.x) + vec2(0.37, 0.71)).rgb;
         vec3 b = texture2D(t, (vec2(rel.y, -rel.x) + off2) / (tile * ${DETAIL_SCALE2.toFixed(2)})).rgb;
-        return (0.55 * a + 0.45 * b) / max(textureLod(t, vec2(0.5), 10.0).rgb, vec3(0.03));
+        return (0.6 * mix(a, a2, mask) + 0.4 * b) / max(textureLod(t, vec2(0.5), 10.0).rgb, vec3(0.03));
       }
       void main() {
         #include <logdepthbuf_fragment>
@@ -131,7 +135,11 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
         // linear albedos (typical measured values)
         vec3 sand = vec3(0.34, 0.29, 0.20);
         vec3 grass = mix(vec3(0.045, 0.085, 0.022), vec3(0.09, 0.12, 0.035), n1);
-        vec3 forest = vec3(0.022, 0.042, 0.016);
+        // forest canopy: crowns of ~4–8 m with dark gaps (faded to their mean with distance)
+        float crowns = mix(vnoise(p * 0.21) * 0.6 + vnoise(p * 0.53 + 1.7) * 0.4, 0.5, clamp(dist / 1500.0, 0.0, 1.0));
+        // stands of different species/age (visible from altitude), lighter broadleaf to dark conifer
+        float stands = vnoise(p * 0.0045 + 7.7) * 0.6 + vnoise(p * 0.018 + 2.1) * 0.4;
+        vec3 forest = mix(vec3(0.026, 0.048, 0.021), vec3(0.052, 0.082, 0.03), stands) * (0.55 + 0.9 * crowns);
         vec3 dry = vec3(0.15, 0.13, 0.07);
         vec3 rock = mix(vec3(0.11, 0.10, 0.09), vec3(0.19, 0.17, 0.15), n1);
         vec3 snow = vec3(0.78, 0.80, 0.84);
@@ -140,7 +148,8 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
         vec3 col = grass;
         vec4 wd = vec4(1.0, 0.0, 0.0, 0.0);
         col = mix(col, dry, smoothstep(0.55, 0.85, dryN) * 0.7);
-        col = mix(col, forest, smoothstep(0.5, 0.68, n1 + (nd - 0.5) * 0.25) * (1.0 - smoothstep(1100.0, 1700.0, h)));
+        float tForest = smoothstep(0.55, 0.6, n1 + (nd - 0.5) * 0.12) * (1.0 - smoothstep(1100.0, 1700.0, h));
+        col = mix(col, forest, tForest);
         float tSand = smoothstep(1.05, 1.6, h);
         col = mix(sand, col, tSand);
         wd = mix(vec4(0.0, 0.0, 1.0, 0.0), wd, tSand);
@@ -156,14 +165,17 @@ export function createTerrainMaterial(sky: Sky, baseUrl = '/'): THREE.ShaderMate
           wd = vec4(0.0, 0.0, 1.0, 0.0);
         }
         col *= 0.82 + 0.36 * nd;
-        // near range: real CC0 surface detail (fades out by ~5 km where the texture would only alias)
-        float fadeD = 1.0 - smoothstep(600.0, 5000.0, dist);
+        // near range: real CC0 surface detail (fades out by 1.5 km where the tiles would only repeat or alias);
+        // the forest has its own canopy pattern, so grass detail only on open ground
+        wd.x *= 1.0 - tForest * (1.0 - tRock);
+        float fadeD = 1.0 - smoothstep(200.0, 1500.0, dist);
         if (fadeD > 0.0) {
           vec3 dsum = vec3(0.0);
-          if (wd.x > 0.01) dsum += wd.x * detailOf(uTex0, vRelNE, uTexOff[0], uTexOff2[0], uTexTile.x);
-          if (wd.y > 0.01) dsum += wd.y * detailOf(uTex1, vRelNE, uTexOff[1], uTexOff2[1], uTexTile.y);
-          if (wd.z > 0.01) dsum += wd.z * detailOf(uTex2, vRelNE, uTexOff[2], uTexOff2[2], uTexTile.z);
-          if (wd.w > 0.01) dsum += wd.w * detailOf(uTex3, vRelNE, uTexOff[3], uTexOff2[3], uTexTile.w);
+          float mk = smoothstep(0.3, 0.7, vnoise(p * 0.045 + 5.3));
+          if (wd.x > 0.01) dsum += wd.x * detailOf(uTex0, vRelNE, uTexOff[0], uTexOff2[0], uTexTile.x, mk);
+          if (wd.y > 0.01) dsum += wd.y * detailOf(uTex1, vRelNE, uTexOff[1], uTexOff2[1], uTexTile.y, mk);
+          if (wd.z > 0.01) dsum += wd.z * detailOf(uTex2, vRelNE, uTexOff[2], uTexOff2[2], uTexTile.z, mk);
+          if (wd.w > 0.01) dsum += wd.w * detailOf(uTex3, vRelNE, uTexOff[3], uTexOff2[3], uTexTile.w, mk);
           dsum += (1.0 - (wd.x + wd.y + wd.z + wd.w)) * vec3(1.0);
           col *= mix(vec3(1.0), dsum, 0.7 * fadeD);
         }

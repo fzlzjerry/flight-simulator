@@ -1,13 +1,17 @@
 /**
- * HUD overlay (Canvas 2D): speed/Mach tape, altitude/VS tape, heading tape, G and AoA, throttle/AB,
- * fuel, aim circle (mouse aim direction), nose cross (actual nose), flight-path marker, status flags.
- * Units: metric (km/h, m, m/s) or imperial (kt, ft, ft/min).
+ * HUD overlay (Canvas 2D): pitch ladder, speed/Mach tape, altitude/VS tape, heading tape, G and AoA,
+ * throttle/AB, fuel, aim circle (mouse aim direction), nose cross (actual nose), flight-path marker,
+ * status flags. Units: metric (km/h, m, m/s) or imperial (kt, ft, ft/min).
+ *
+ * Layout (CSS px around the screen centre): speed tape left and altitude tape right at ±TAPE_X, each with
+ * its value box on the tape's outboard side; the unit label above and the secondary readouts below the
+ * tape's extent, so nothing shares a column with the tape scale.
  */
 import * as THREE from 'three';
 import type { Aircraft } from '../sim/Aircraft';
-import { KMH, KT, FT, RAD } from '../sim/units';
+import { KMH, KT, FT, RAD, DEG, smoothstep } from '../sim/units';
 import { nedToThree } from '../render/frames';
-import type { Vec3 } from '../sim/math/vec3';
+import { Vec3 } from '../sim/math/vec3';
 
 export type HudUnits = 'metric' | 'imperial';
 
@@ -28,12 +32,21 @@ export interface HudFrame {
   stickY: number;
   showStick: boolean;
   gMax: number;
+  /** prominent message (crash) */
   message: string;
+  /** small neutral hint (mouse capture) */
+  hint: string;
 }
 
 const GREEN = '#86ff6a';
 const AMBER = '#ffcf4a';
 const RED = '#ff5a4a';
+const FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
+/** horizontal offset of the speed / altitude tapes from the screen centre (CSS px) */
+const TAPE_X = 280;
+/** half height of the tapes (CSS px) and spacing of their major marks */
+const TAPE_H = 140;
+const TAPE_PX = 36;
 
 export class Hud {
   readonly canvas: HTMLCanvasElement;
@@ -41,6 +54,7 @@ export class Hud {
   units: HudUnits = 'metric';
   private dpr = 1;
   private readonly v = new THREE.Vector3();
+  private readonly d = new Vec3();
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -65,6 +79,10 @@ export class Hud {
     return [((this.v.x + 1) / 2) * window.innerWidth, ((1 - this.v.y) / 2) * window.innerHeight];
   }
 
+  private font(size: number, weight = 600): void {
+    this.g.font = `${weight} ${size}px ${FONT}`;
+  }
+
   draw(f: HudFrame): void {
     const g = this.g;
     const W = window.innerWidth,
@@ -72,7 +90,8 @@ export class Hud {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     g.lineWidth = 1.5;
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    g.lineCap = 'round';
+    this.font(14);
     g.textBaseline = 'middle';
     g.shadowColor = 'rgba(0,0,0,0.55)';
     g.shadowBlur = 3;
@@ -80,6 +99,8 @@ export class Hud {
     const cx = W / 2,
       cy = H / 2;
     const met = this.units === 'metric';
+
+    this.ladder(f, cx, cy, H);
 
     // ---- markers ----
     const nose = this.project(f.nose, f.camera);
@@ -99,62 +120,72 @@ export class Hud {
     }
 
     // ---- speed (left) ----
-    const ias = o.cas;
-    const spd = met ? ias / KMH : ias / KT;
-    this.box(cx - 330, cy, `${Math.round(spd)}`, met ? 'IAS km/h' : 'IAS kt', GREEN);
+    const xs = cx - TAPE_X;
+    const spd = met ? o.cas / KMH : o.cas / KT;
+    this.tape(xs, cy, spd, met ? 50 : 20, -1);
+    this.valueBox(xs, cy, `${Math.round(spd)}`, -1);
     g.fillStyle = GREEN;
     g.textAlign = 'right';
-    g.fillText(`M ${o.mach.toFixed(2)}`, cx - 288, cy + 36);
-    g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, cx - 288, cy + 56);
-    this.tape(cx - 300, cy, spd, met ? 50 : 20, true);
+    this.font(11);
+    g.fillText(met ? 'IAS km/h' : 'IAS kt', xs, cy - TAPE_H - 14);
+    this.font(14);
+    g.fillText(`M ${o.mach.toFixed(2)}`, xs, cy + TAPE_H + 16);
+    g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, xs, cy + TAPE_H + 34);
 
     // ---- altitude (right) ----
+    const xa = cx + TAPE_X;
     const alt = met ? o.alt : o.alt / FT;
-    this.box(cx + 330, cy, `${Math.round(alt)}`, met ? 'ALT m' : 'ALT ft', GREEN);
-    const vs = met ? o.vs : (o.vs / FT) * 60;
-    g.textAlign = 'left';
+    this.tape(xa, cy, alt, met ? 100 : 500, 1);
+    this.valueBox(xa, cy, `${Math.round(alt)}`, 1);
     g.fillStyle = GREEN;
-    g.fillText(`VS ${vs >= 0 ? '+' : ''}${Math.round(vs)}${met ? ' m/s' : ' fpm'}`, cx + 288, cy + 36);
-    g.fillText(`AGL ${Math.round(met ? o.agl : o.agl / FT)}`, cx + 288, cy + 56);
-    this.tape(cx + 300, cy, alt, met ? 200 : 500, false);
+    g.textAlign = 'left';
+    this.font(11);
+    g.fillText(met ? 'ALT m' : 'ALT ft', xa, cy - TAPE_H - 14);
+    this.font(14);
+    const vs = met ? o.vs : (o.vs / FT) * 60;
+    g.fillText(`VS ${vs >= 0 ? '+' : ''}${Math.round(vs)}${met ? ' m/s' : ' fpm'}`, xa, cy + TAPE_H + 16);
+    g.fillText(`AGL ${Math.round(met ? o.agl : o.agl / FT)}`, xa, cy + TAPE_H + 34);
 
     // ---- heading (top) ----
     this.headingTape(cx, 46, o.heading * RAD);
 
-    // ---- G / AoA (bottom-left) ----
+    // ---- G / AoA (left, below the speed readouts) ----
+    const yb = cy + TAPE_H + 66;
     const gCol = o.nz > f.ac.data.fcs.limits.nzMax + 0.05 || o.nz < f.ac.data.fcs.limits.nzMin - 0.05 ? RED : GREEN;
-    g.textAlign = 'left';
+    g.textAlign = 'right';
     g.fillStyle = gCol;
-    g.font = '600 18px ui-monospace, "SF Mono", Menlo, monospace';
-    g.fillText(`G  ${o.nz.toFixed(1)}`, cx - 330, cy + 150);
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    this.font(18);
+    g.fillText(`G ${o.nz.toFixed(1)}`, xs, yb);
+    this.font(13);
     g.fillStyle = GREEN;
-    g.fillText(`max ${f.gMax.toFixed(1)}`, cx - 330, cy + 172);
+    g.fillText(`max ${f.gMax.toFixed(1)}`, xs, yb + 20);
     const aoa = o.alpha * RAD;
     g.fillStyle = aoa > f.ac.fcs.alphaLimit(o.mach, f.limiterOn) * RAD - 1 ? AMBER : GREEN;
-    g.font = '600 18px ui-monospace, "SF Mono", Menlo, monospace';
-    g.fillText(`α  ${aoa.toFixed(1)}°`, cx - 330, cy + 200);
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    this.font(18);
+    g.fillText(`α ${aoa.toFixed(1)}°`, xs, yb + 46);
+    this.font(13);
     g.fillStyle = GREEN;
-    g.fillText(`β ${(o.beta * RAD).toFixed(1)}°`, cx - 330, cy + 222);
+    g.fillText(`β ${(o.beta * RAD).toFixed(1)}°`, xs, yb + 66);
 
-    // ---- throttle / fuel (bottom-right) ----
+    // ---- throttle / fuel (right, below the altitude readouts) ----
     const lever = f.ac.cmd.throttle;
     const th = f.ac.data.propulsion.throttle;
-    const pct = Math.round(Math.min(lever, th.abDetent) / th.abDetent * 100);
+    const pct = Math.round((Math.min(lever, th.abDetent) / th.abDetent) * 100);
     const ab = lever > th.abDetent + 1e-6;
     const abPct = ab ? Math.round(((lever - th.abDetent) / (th.max - th.abDetent)) * 100) : 0;
-    g.textAlign = 'right';
+    g.textAlign = 'left';
     g.fillStyle = ab ? AMBER : GREEN;
-    g.font = '600 18px ui-monospace, "SF Mono", Menlo, monospace';
-    g.fillText(ab ? `THR AB ${abPct}%` : `THR ${pct}%`, cx + 330, cy + 150);
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    this.font(18);
+    g.fillText(ab ? `AB ${abPct}%` : `THR ${pct}%`, xa, yb);
+    this.font(13);
     g.fillStyle = GREEN;
     const pw = f.ac.engines[0].power;
-    g.fillText(`N ${Math.round(pw <= 50 ? 70 + 0.6 * pw : 100)}%  T ${(o.thrust / 1000).toFixed(0)} kN`, cx + 330, cy + 172);
-    const fuelCol = o.fuelFraction < 0.1 ? RED : o.fuelFraction < 0.2 ? AMBER : GREEN;
-    g.fillStyle = fuelCol;
-    g.fillText(`FUEL ${Math.round(met ? o.fuel : o.fuel / 0.45359237)} ${met ? 'kg' : 'lb'} ${Math.round(o.fuelFraction * 100)}%`, cx + 330, cy + 200);
+    g.fillText(`N ${Math.round(pw <= 50 ? 70 + 0.6 * pw : 100)}%  T ${(o.thrust / 1000).toFixed(0)} kN`, xa, yb + 20);
+    g.fillStyle = o.fuelFraction < 0.1 ? RED : o.fuelFraction < 0.2 ? AMBER : GREEN;
+    this.font(14);
+    g.fillText(`FUEL ${Math.round(met ? o.fuel : o.fuel / 0.45359237)} ${met ? 'kg' : 'lb'}`, xa, yb + 46);
+    this.font(13);
+    g.fillText(`${Math.round(o.fuelFraction * 100)}%`, xa, yb + 66);
 
     // ---- status ----
     const flags: [string, string][] = [];
@@ -173,20 +204,93 @@ export class Hud {
     if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
     if (f.paused) flags.push(['PAUSED', AMBER]);
     g.textAlign = 'center';
+    this.font(14);
     flags.forEach(([t, c], i) => {
       g.fillStyle = c;
-      g.fillText(t, cx, H - 90 + i * 0 - (flags.length - 1 - i) * 20);
+      g.fillText(t, cx, H - 70 - (flags.length - 1 - i) * 19);
     });
     if (f.message) {
-      g.font = '700 22px ui-monospace, "SF Mono", Menlo, monospace';
+      this.font(22, 700);
       g.fillStyle = RED;
-      g.fillText(f.message, cx, cy - 140);
-      g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+      g.fillText(f.message, cx, cy - 150);
     }
+    if (f.hint) {
+      this.font(12, 500);
+      g.fillStyle = 'rgba(255,255,255,0.7)';
+      g.fillText(f.hint, cx, H - 36);
+    }
+    this.font(14);
     g.textAlign = 'right';
     g.fillStyle = 'rgba(255,255,255,0.75)';
     g.fillText(`${f.fps.toFixed(0)} FPS  ${f.view.toUpperCase()}`, W - 14, 18);
     g.shadowBlur = 0;
+  }
+
+  /**
+   * Pitch ladder: a bar every 5° of pitch along the nose heading, drawn where that world direction projects,
+   * so bank and the camera view fall out of the projection. Climb bars solid with ticks toward the horizon,
+   * dive bars dashed; only near the screen centre.
+   */
+  private ladder(f: HudFrame, cx: number, cy: number, H: number): void {
+    const g = this.g;
+    const hdg = Math.atan2(f.nose.y, f.nose.x);
+    const R = 0.4 * H;
+    const dir = (h: number, p: number) => this.d.set(Math.cos(p) * Math.cos(h), Math.cos(p) * Math.sin(h), -Math.sin(p));
+    g.save();
+    g.strokeStyle = GREEN;
+    g.fillStyle = GREEN;
+    this.font(12);
+    g.textAlign = 'center';
+    for (let deg = -85; deg <= 85; deg += 5) {
+      const p = deg * DEG;
+      const a = this.project(dir(hdg, p), f.camera);
+      if (!a) continue;
+      const b = this.project(dir(hdg + 0.01, p), f.camera);
+      if (!b) continue;
+      const dc = Math.hypot(a[0] - cx, a[1] - cy);
+      if (dc > R) continue;
+      let ux = b[0] - a[0],
+        uy = b[1] - a[1];
+      const len = Math.hypot(ux, uy);
+      if (len < 1e-6) continue;
+      ux /= len;
+      uy /= len;
+      // screen "up" (toward higher pitch)
+      const nx = uy,
+        ny = -ux;
+      g.globalAlpha = 1 - smoothstep(0.7 * R, R, dc);
+      const gap = 36;
+      const L = deg === 0 ? 150 : 64;
+      g.setLineDash(deg < 0 ? [7, 5] : []);
+      g.beginPath();
+      for (const s of [-1, 1]) {
+        const x0 = a[0] + s * ux * gap,
+          y0 = a[1] + s * uy * gap;
+        const x1 = a[0] + s * ux * (gap + L),
+          y1 = a[1] + s * uy * (gap + L);
+        g.moveTo(x0, y0);
+        g.lineTo(x1, y1);
+        if (deg !== 0) {
+          // end tick toward the horizon
+          const t = deg > 0 ? -9 : 9;
+          g.moveTo(x1, y1);
+          g.lineTo(x1 + nx * t, y1 + ny * t);
+        }
+      }
+      g.stroke();
+      if (deg !== 0) {
+        g.setLineDash([]);
+        const ang = Math.atan2(uy, ux);
+        for (const s of [-1, 1]) {
+          g.save();
+          g.translate(a[0] + s * ux * (gap + L + 15), a[1] + s * uy * (gap + L + 15));
+          g.rotate(ang);
+          g.fillText(`${Math.abs(deg)}`, 0, 0);
+          g.restore();
+        }
+      }
+    }
+    g.restore();
   }
 
   private cross(x: number, y: number, s: number, c: string) {
@@ -226,40 +330,64 @@ export class Hud {
     g.stroke();
   }
 
-  private box(x: number, y: number, text: string, label: string, c: string) {
+  /** Current-value box on the tape's outboard side (side −1 = left of the tape, +1 = right), pointer inward. */
+  private valueBox(x: number, y: number, text: string, side: -1 | 1) {
     const g = this.g;
-    g.strokeStyle = c;
-    g.fillStyle = 'rgba(0,0,0,0.25)';
-    g.fillRect(x - 46, y - 16, 92, 32);
-    g.strokeRect(x - 46, y - 16, 92, 32);
-    g.fillStyle = c;
+    const w = 74,
+      h = 28;
+    const x0 = side < 0 ? x - 10 - w : x + 10;
+    const xp = side < 0 ? x - 2 : x + 2; // pointer tip on the tape line
+    g.beginPath();
+    if (side < 0) {
+      g.moveTo(x0, y - h / 2);
+      g.lineTo(x0 + w, y - h / 2);
+      g.lineTo(xp, y);
+      g.lineTo(x0 + w, y + h / 2);
+      g.lineTo(x0, y + h / 2);
+    } else {
+      g.moveTo(x0 + w, y - h / 2);
+      g.lineTo(x0, y - h / 2);
+      g.lineTo(xp, y);
+      g.lineTo(x0, y + h / 2);
+      g.lineTo(x0 + w, y + h / 2);
+    }
+    g.closePath();
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fill();
+    g.strokeStyle = GREEN;
+    g.stroke();
+    g.fillStyle = GREEN;
     g.textAlign = 'center';
-    g.font = '700 18px ui-monospace, "SF Mono", Menlo, monospace';
-    g.fillText(text, x, y + 1);
-    g.font = '600 11px ui-monospace, "SF Mono", Menlo, monospace';
-    g.fillText(label, x, y - 26);
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    this.font(18, 700);
+    g.fillText(text, x0 + w / 2, y + 1);
+    this.font(14);
   }
 
-  private tape(x: number, y: number, value: number, step: number, left: boolean) {
+  /** Vertical tape: line at x, ticks and labels on the outboard side (side −1 = left, +1 = right). */
+  private tape(x: number, y: number, value: number, step: number, side: -1 | 1) {
     const g = this.g;
-    const pxPer = 40 / step;
+    const pxPer = TAPE_PX / step;
     g.strokeStyle = 'rgba(134,255,106,0.8)';
     g.fillStyle = 'rgba(134,255,106,0.8)';
-    g.textAlign = left ? 'right' : 'left';
-    g.font = '500 12px ui-monospace, "SF Mono", Menlo, monospace';
-    const base = Math.floor(value / step) * step;
-    for (let k = -5; k <= 5; k++) {
-      const v = base + k * step;
+    g.textAlign = side < 0 ? 'right' : 'left';
+    this.font(12, 500);
+    g.beginPath();
+    g.moveTo(x, y - TAPE_H);
+    g.lineTo(x, y + TAPE_H);
+    const half = step / 2;
+    const base = Math.floor(value / half) * half;
+    for (let k = -10; k <= 10; k++) {
+      const v = base + k * half;
       const yy = y - (v - value) * pxPer;
-      if (Math.abs(yy - y) < 20 || Math.abs(yy - y) > 150) continue;
-      g.beginPath();
+      if (Math.abs(yy - y) > TAPE_H) continue;
+      const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
       g.moveTo(x, yy);
-      g.lineTo(x + (left ? -8 : 8), yy);
-      g.stroke();
-      g.fillText(`${Math.round(v)}`, x + (left ? -12 : 12), yy);
+      g.lineTo(x + side * (major ? 10 : 5), yy);
+      // the value box covers the labels next to the centre
+      if (major && Math.abs(yy - y) > 22) g.fillText(`${Math.round(v)}`, x + side * 14, yy);
     }
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    g.stroke();
+    this.font(14);
   }
 
   private headingTape(x: number, y: number, hdg: number) {
@@ -278,9 +406,8 @@ export class Hud {
       if (dd % 10 === 0) g.fillText(dd === 0 ? 'N' : dd === 90 ? 'E' : dd === 180 ? 'S' : dd === 270 ? 'W' : `${dd / 10}`.padStart(2, '0'), xx, y - 8);
     }
     g.fillRect(x - 1, y + 12, 2, 8);
-    g.strokeRect(x - 26, y - 20, 52, 0.01);
-    g.font = '700 16px ui-monospace, "SF Mono", Menlo, monospace';
+    this.font(16, 700);
     g.fillText(`${Math.round(((hdg % 360) + 360) % 360)}`.padStart(3, '0'), x, y + 30);
-    g.font = '600 14px ui-monospace, "SF Mono", Menlo, monospace';
+    this.font(14);
   }
 }

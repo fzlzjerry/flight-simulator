@@ -62,26 +62,43 @@ export class Ocean {
         #include <logdepthbuf_pars_fragment>
         ${SKY_SAMPLE_GLSL}
         uniform float uTime;
+        uniform float uPixelAngle; // radians per pixel (vertical)
         varying vec3 vRel;
         varying vec2 vNE;
-        // sum of directional waves → slope (dh/dn, dh/de)
-        // each wave fades out once the pixel footprint approaches its wavelength (no aliasing / moiré)
-        vec2 waveSlope(vec2 p, float t, float footprint) {
+        // Wind sea: 12 wave trains spread ±70° about the wind (waves running toward the north-east), wavelengths
+        // 150 m down to a few metres in irregular steps, random phases, the same slope amplitude per train (a·k,
+        // saturation range). A train finer than the pixel footprint fades out and its slope variance moves into
+        // the statistical roughness that widens the sun glint (Cox–Munk style), so distance changes the sparkle,
+        // not the overall brightness, and nothing aliases into a regular pattern.
+        float oHash(vec2 q) { vec3 q3 = fract(vec3(q.xyx) * 0.1031); q3 += dot(q3, q3.yzx + 33.33); return fract((q3.x + q3.y) * q3.z); }
+        float oNoise(vec2 q) {
+          vec2 i = floor(q), f = fract(q);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(oHash(i), oHash(i + vec2(1.0, 0.0)), u.x), mix(oHash(i + vec2(0.0, 1.0)), oHash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        // returns (dh/dn, dh/de, unresolved mean-square slope); each train comes in groups (an amplitude envelope a
+        // few wavelengths across), so the sum never shows a regular interference pattern
+        vec3 waveSlope(vec2 p, float t, float footprint) {
           vec2 s = vec2(0.0);
-          const int K = 9;
+          float mss = 0.02; // capillary waves, always unresolved
+          const int K = 12;
           for (int i = 0; i < K; i++) {
             float fi = float(i);
-            float ang = fi * 2.399 + 0.3;
+            float h1 = fract(sin(fi * 12.9898 + 1.3) * 43758.5453);
+            float h2 = fract(sin(fi * 78.233 + 4.1) * 12543.123);
+            float ang = 0.6 + (h1 - 0.5) * 2.4;
             vec2 dir = vec2(cos(ang), sin(ang));
-            float lambda = 220.0 * pow(0.6, fi);
+            float lambda = 150.0 * pow(0.72, fi) * (0.85 + 0.3 * h2);
             float k = 2.0 * PI / lambda;
             float w = sqrt(9.81 * k);
-            float amp = 0.022 * lambda / (1.0 + fi * 0.35);
-            float ph = dot(dir, p) * k - w * t;
-            float wf = 1.0 - smoothstep(0.12 * lambda, 0.45 * lambda, footprint);
-            s += dir * (amp * k * cos(ph)) * wf;
+            const float ak = 0.045;
+            float ph = dot(dir, p) * k - w * t + h2 * 6.2831853;
+            float wf = 1.0 - smoothstep(0.1 * lambda, 0.4 * lambda, footprint);
+            float env = wf > 0.0 ? 0.25 + 1.5 * oNoise(p * (k * 0.16) + vec2(fi * 17.3, fi * 5.1)) : 1.0;
+            s += dir * (ak * env * cos(ph)) * wf;
+            mss += 0.5 * ak * ak * (1.0 - wf);
           }
-          return s;
+          return vec3(s, mss);
         }
         void main() {
           #include <logdepthbuf_fragment>
@@ -89,18 +106,26 @@ export class Ocean {
           vec3 vd = vRel / max(dist, 1e-3);
           // analytic, continuous pixel footprint (fwidth is constant per triangle → ring banding on the polar grid)
           float footprint = dist * uPixelAngle / max(abs(vd.y), 0.03);
-          vec2 sl = waveSlope(vNE, uTime, footprint);
+          vec3 ws = waveSlope(vNE, uTime, footprint);
           // three axes: x = east, z = −north → normal from slopes
-          vec3 N = normalize(vec3(-sl.y, 1.0, sl.x));
+          vec3 N = normalize(vec3(-ws.y, 1.0, ws.x));
+          vec3 V = -vd;
           vec3 R = reflect(vd, N);
           R.y = abs(R.y);
           vec3 refl = skyLut(R).rgb;
-          float cosT = max(dot(-vd, N), 0.0);
-          float F = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
-          vec3 deep = vec3(0.004, 0.018, 0.035) * (uAmbientUp * 1.6 + uSunColor * 0.25 * max(uSunDir.y, 0.0));
+          float cosV = max(dot(V, N), 0.02);
+          float F = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+          // water-leaving light: deep ocean, dark blue
+          vec3 deep = vec3(0.002, 0.009, 0.022) * (uAmbientUp * 2.0 + uSunColor * max(uSunDir.y, 0.0));
           vec3 col = mix(deep, refl, F);
-          float spec = pow(max(dot(R, uSunDir), 0.0), 600.0) * 40.0 + pow(max(dot(R, uSunDir), 0.0), 60.0) * 0.6;
-          col += uSunColor * spec * F * 4.0;
+          // sun glint: Beckmann lobe with the unresolved slope variance (radiance = E F D / 4 cosV)
+          vec3 H = normalize(uSunDir + V);
+          float cH = max(dot(H, N), 1e-3);
+          float m2 = ws.z;
+          float tan2 = (1.0 - cH * cH) / (cH * cH);
+          float D = exp(-tan2 / m2) / (PI * m2 * cH * cH * cH * cH);
+          float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+          col += uSunColor * PI * Fs * D / (4.0 * cosV) * step(0.0, uSunDir.y);
           vec3 T;
           vec3 ins = aerialPerspective(vd, dist, uCamAlt, 0.0, T);
           gl_FragColor = vec4(col * T + ins, 1.0);

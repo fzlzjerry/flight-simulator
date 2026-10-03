@@ -28,16 +28,17 @@ npx tsx tools/fetch-textures.ts         # (re)fetch the CC0 terrain textures (SH
 |---|---|
 | Mouse | Mouse Aim: aim direction · Full Real: virtual stick (offset from centre) |
 | Tab | toggle Mouse Aim / Full Real |
-| W / S | throttle (beyond 100 % = afterburner) |
+| R / F | throttle up / down (beyond 100 % = afterburner) |
 | A / D · Q / E | roll · yaw (override the instructor in Mouse Aim) |
-| ↓ / ↑ | pitch up / down (overrides the instructor in Mouse Aim) |
+| W / S (or ↑ / ↓) | stick forward / back: nose down / up (overrides the instructor in Mouse Aim) |
 | C (hold) | free look (aim stays frozen) |
 | V | cycle view: chase / cockpit / fly-by |
-| G · F · H | gear · flaps · speedbrake |
-| L | AoA limiter on/off (Su-27, Su-57): with it off, the aft half of the stick pulls through the limit (Cobra: Full Real stick, or ↓ in Mouse Aim); centring the stick recovers; the G limit stays protected |
+| G · Y · H | gear · flaps · speedbrake |
+| L | AoA limiter on/off (Su-27, Su-57): with it off, the aft half of the stick pulls through the limit (Cobra: Full Real stick, or S / ↓ in Mouse Aim); centring the stick recovers; the G limit stays protected |
 | B | wheel brakes (runway start: the parking brake releases above 70 % throttle or with B) |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
-| P · R · U | pause · respawn · HUD units (metric ↔ imperial) |
+| P · U | pause · HUD units (metric ↔ imperial) |
+| Enter | respawn |
 | wheel, + / − | camera distance |
 
 Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `config/controls.json`.

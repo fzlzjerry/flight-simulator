@@ -41,6 +41,7 @@ Two ways to produce a file:
 | `gear` | units (attach point = strut top, stroke, uncompressed length to the contact point, k, c, tyre radius, steering limit, brake yes/no, rolling/braking/lateral friction), retraction time, touchdown sink limit `maxSinkRate_ms` (default 4), nose-wheel steering fade `nwsFade_ms` [full authority below, reduced above] and high-speed authority `nwsHighSpeed` |
 | `model` | GLB path, licence, model→body `transform` (`axes`, scale, offset), `nodes` (logical part → node names, hinge line, drive, gain/range/angle/scale), nodes to hide, optional `petals` (nozzle petal nodes without authored hinges + opening angle: hinged at load on each petal's forward edge about the ring tangent, driven by the nozzle area). Without `model` (or if the GLB fails to load) a procedural model is built from `geometry.planform` with the same node names |
 | `effects` | `wingtips_m` (wingtip vortex trail origins, body frame), `vaporSurfaces` (planform surface ids that grow upper-surface vapour; default: every wing, LEX and LEVCON) |
+| `procedural` | visual-only description for the procedural model (aircraft without a licensable 3-D model; see below) |
 | `performanceTargets` | metric (`vmaxLevel`, `stallAlpha`, `sustainedTurnRate`, `instantTurnRate`, `climbRate`, `supercruise`, `alphaLimit`), level (`A` hard ≤ tol, `R` report), `compare` (`value`: \|error\| ≤ tol; `atLeast`: a published minimum, any margin above passes), condition (mass or fuel fraction, throttle), tolerance, source |
 | `calibration` | knob values used by the model (e.g. `thrustScale`, `waveDrag`) and how they were obtained |
 
@@ -92,6 +93,17 @@ applied while the limiter is off). The G limit stays protected: where q̄ can pr
 instructor (`PilotCommand.pitchByInstructor`) never pulls through — in Mouse Aim the pilot pulls through with the
 pitch keys.
 
+## Procedural model description (`procedural`, visual only)
+Used by `ProceduralAircraft.ts` when the aircraft has no GLB; nothing here reaches the flight model. Body frame.
+| field | content |
+|---|---|
+| `bodies[]` | lofted bodies: `sections` (`x_m`, `pts` = [y, z] points; every section has the same number), `form` (`half`: points from the top centreline round the right side to the bottom centreline, mirrored — the fuselage; `loop`: a closed loop — pods, booms), `creases` (point indices that are sharp chines along the whole body), `mirrored` (also build the y → −y copy), `material` (`paint`, `panel`, `dark`, `metal`). Longitudinally each point follows a PCHIP through its sections; round the section a centripetal Catmull–Rom spline, broken at creases. An aft section with area gets a dark cap |
+| `canopy` | `sections` (half sections from the top centreline down to the sill, open at the bottom), `frames_m` (frame bows at these stations); a simple cockpit (tub, headrest, helmet at the pilot eye, HUD glass) is added under it |
+| `intakes[]` | `lip` (inlet polygon, right side, [x, y, z] per vertex — swept/slanted lips), `wall_m` (lip thickness), `depth_m` (visible converging dark duct), `aft_m` (outer shell length behind the lip, ending inside the fuselage), `mirrored` |
+| `nozzles` | `petals` (external flaps, one saw tooth each), `serration_m`, `exitScale` (exit radius / planform radius); positions and sizes stay those of `geometry.planform.nozzles` |
+| `surfaceOffsets_m` | per planform surface id, a visual placement offset — where the estimated aero planform and the reference drawing disagree on a surface's position. The vapour sheets and wingtip vortex anchors follow the drawn surfaces |
+| `paint` | `base`, `panel` colours, `metalness`, `roughness`, canopy `glass` tint and `glassOpacity`; paint and panels get procedural panel lines and per-panel tint/roughness variation in body coordinates |
+
 ## High-α flat-plate model
 `aero.highAlpha`: inside `validAlpha_deg`/`validBeta_deg` only the tables are used; beyond them the coefficients
 blend over `blend_deg` into a flat plate with normal force `CNmax`, side force `CYmax`, axial `CA0`, rotary damping
@@ -107,5 +119,5 @@ blend over `blend_deg` into a flat plate with normal force `CNmax`, side force `
 | `mass` | empty mass, fixed masses, fuel tanks (x relative to the reference CG), gyration radii (Ixx = m(Rx·b/2)², Iyy = m(Ry·L/2)², Izz = m(Rz·(b+L)/4)², Ixz = IxzFrac·Izz) |
 | `propulsion` | per engine: position/axis, `deck` (MIL/MAX ratings, throttle ratio), spool time scale, AB light-off, TSFC, nozzle, TVC, rotor momentum; throttle detents |
 | `aeroEstimate` | estimator setting overrides (configuration-specific only), drag-build-up settings, which control groups get nonlinear pitch tables, speedbrake and gear drag |
-| `effectors`, `fcs`, `gear`, `performanceTargets`, `model` | copied to the aircraft file (`fcs.rollShaping`/`alphaMaxByMach` become tables) |
+| `effectors`, `fcs`, `gear`, `performanceTargets`, `model`, `procedural` | copied to the aircraft file (`fcs.rollShaping`/`alphaMaxByMach` become tables) |
 | `calibration.knobs` | `cd0Scale`, `waveDrag`, `thrustScale` (runtime knobs), `TR` (engine deck), `suction` (aero tables) — written by `tools/calibrate.ts` |

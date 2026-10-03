@@ -398,6 +398,79 @@ export const GeometryS = z.object({
   source: Src.optional(),
 });
 
+const ProcSectionS = z.object({
+  x_m: Num,
+  /** section points [y, z] (body frame, m); see ProcBodyS.form for their order */
+  pts: z.array(z.tuple([Num, Num])).min(2),
+});
+
+const ProcBodyS = z.object({
+  id: z.string(),
+  /**
+   * 'half': points run from the top centreline (y = 0) round the right side (y ≥ 0) to the bottom centreline
+   * and are mirrored — a body symmetric about y = 0 (fuselage). 'loop': a closed loop of points (pods, booms).
+   */
+  form: z.enum(['half', 'loop']).default('half'),
+  /** point indices that are sharp edges (chines) along the whole body; every section has the same number of points */
+  creases: z.array(z.number().int()).default([]),
+  /** also build a copy mirrored to the left (y → −y): paired pods */
+  mirrored: z.boolean().default(false),
+  material: z.enum(['paint', 'panel', 'dark', 'metal']).default('paint'),
+  sections: z.array(ProcSectionS).min(2),
+});
+
+/**
+ * Procedural visual model (visual only — nothing here reaches the flight model): lofted bodies with chines,
+ * canopy, open intakes, nozzle styling, paint, and per-surface placement offsets of the planform surfaces
+ * (where the estimated aero planform and the reference drawing disagree on a surface's position).
+ */
+export const ProceduralS = z.object({
+  source: Src.optional(),
+  bodies: z.array(ProcBodyS),
+  canopy: z
+    .object({
+      /** half sections from the top centreline down to the sill (open at the bottom) */
+      sections: z.array(ProcSectionS).min(2),
+      /** frame bows across the canopy at these stations (m) */
+      frames_m: z.array(Num).default([]),
+    })
+    .optional(),
+  intakes: z
+    .array(
+      z.object({
+        /** inlet lip polygon, right side, [x, y, z] per vertex in order round the opening (swept/slanted lips) */
+        lip: z.array(Vec3S).min(3),
+        /** lip wall thickness, visible duct depth, outer shell length aft of the lip (m) */
+        wall_m: Num,
+        depth_m: Num,
+        aft_m: Num,
+        mirrored: z.boolean().default(true),
+      }),
+    )
+    .optional(),
+  nozzles: z
+    .object({
+      /** number of external petals (serrated trailing edge), serration depth (m), exit radius / planform radius */
+      petals: z.number().int().min(6),
+      serration_m: Num,
+      exitScale: Num.default(1),
+    })
+    .optional(),
+  /** visual placement offsets (m, body frame) per planform surface id */
+  surfaceOffsets_m: z.record(z.string(), Vec3S).optional(),
+  paint: z
+    .object({
+      base: z.string(),
+      panel: z.string().optional(),
+      metalness: Num.default(0.1),
+      roughness: Num.default(0.55),
+      /** canopy tint (hex) and opacity */
+      glass: z.string().optional(),
+      glassOpacity: Num.default(0.55),
+    })
+    .optional(),
+});
+
 export const PerfTargetS = z.object({
   id: z.string(),
   metric: z.enum(['vmaxLevel', 'stallAlpha', 'sustainedTurnRate', 'instantTurnRate', 'climbRate', 'supercruise', 'alphaLimit']),
@@ -436,6 +509,8 @@ export const AircraftS = z.object({
   fcs: FcsS,
   gear: GearS,
   model: ModelS.optional(),
+  /** procedural visual model description (aircraft without a licensable 3-D model) */
+  procedural: ProceduralS.optional(),
   effects: z
     .object({
       wingtips_m: z.array(Vec3S).optional(),

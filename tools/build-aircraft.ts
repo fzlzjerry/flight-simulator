@@ -75,6 +75,8 @@ export interface Spec {
   fcs: AircraftInput['fcs'] & { rollShaping?: { qbar: number[]; kq: number[]; alpha_deg: number[]; ka: number[] }; alphaMaxByMach?: { mach: number[]; alpha_deg: number[] } };
   gear: AircraftInput['gear'];
   model?: Omit<NonNullable<AircraftInput['model']>, 'nodes'> & { nodesFile?: string; nodes?: NonNullable<AircraftInput['model']>['nodes'] };
+  /** procedural visual model (copied as is) */
+  procedural?: AircraftInput['procedural'];
   performanceTargets: AircraftInput['performanceTargets'];
   calibration?: { knobs: Record<string, number>; notes?: string };
 }
@@ -286,6 +288,7 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
     fcs: fcs as AircraftInput['fcs'],
     gear: spec.gear,
     model,
+    procedural: spec.procedural,
     effects: { wingtips_m: wingtips },
     hud: { units: 'metric' },
     performanceTargets: spec.performanceTargets,

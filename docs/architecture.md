@@ -122,12 +122,20 @@ Sky: single-scattering (Rayleigh, Mie, ozone) sky-view LUT re-rendered per frame
 LUT for aerial perspective and reflections; surface lighting in the same radiometric units (E_sun/π + sky
 radiance). Terrain: chunked quadtree LOD on an infinite grid, chunk meshes built in a worker pool from the
 shared height function, skirts, visual earth-curvature drop d²/2R in the vertex shader (physics stays flat).
-Ocean: camera-centred polar grid, analytic waves faded by pixel footprint, Fresnel sky reflection, sun glint.
+Ocean: camera-centred polar grid; a wind sea of 12 wave trains (spread about the wind, irregular wavelengths,
+random phases) whose trains fade out as the pixel footprint approaches their wavelength, the faded slope variance
+moving into a Beckmann roughness for the sun glint; Fresnel sky reflection over a dark deep-water colour.
 Aircraft: GLB (converted FlightGear models, node map + hinge pivots inserted at load) or, for aircraft without a
-licensable model (J-20), a procedural model built from the data file's planform (`ProceduralAircraft.ts`: lofted
-superellipse fuselage, NACA-00xx surface slabs with the control surfaces split out on their hinge lines under the
-standard node names, nozzles, intakes, canopy, retractable gear). The visual root is the body frame at the data
-datum (state position − R·CG); stowed gear is hidden.
+licensable model (J-20), a procedural model (`ProceduralAircraft.ts`). With a `procedural` description in the data
+file it lofts the fuselage, pods and canopy through cross-sections with sharp chines (`loft.ts`: PCHIP along x,
+centripetal Catmull–Rom round the section, separate vertices per smooth patch), builds open duct intakes (lip,
+converging dark duct) and serrated nozzle flaps, and paints panel lines in body coordinates; otherwise a
+superellipse fuselage through the planform stations. Either way the lifting surfaces are NACA-00xx slabs with the
+control surfaces split out on their hinge lines under the standard node names, and the gear retracts. The visual
+root is the body frame at the data datum (state position − R·CG); stowed gear is hidden.
+HUD (Canvas 2D): pitch ladder projected from world directions (bank and view follow from the projection), speed
+and altitude tapes with outboard value boxes, heading tape, G/AoA, throttle/fuel, flight-path marker, nose cross,
+aim circle; key names in the menu and messages come from `config/controls.json`.
 
 ## Effects, shadows, image-based lighting (Phase 3)
 * Effects (`src/render/effects/`, visual only — nothing feeds back into the sim). Strength laws are pure functions
@@ -148,7 +156,9 @@ datum (state position − R·CG); stowed gear is hidden.
   (≈ 1 cm texels); the aircraft is the only caster. Aircraft materials self-shadow; the terrain and runway
   ShaderMaterials receive through `shadowGlsl.ts` (`lights: true` + the r186 shadow chunks), multiplying only
   their direct sun term. three r186's PCF lookup adds the bias without regard to a reversed depth buffer, so the
-  bias sign is flipped when reversed-Z is in use.
+  bias sign is flipped when reversed-Z is in use; and its frustum test only checks z ≤ 1, so with reversed-Z a
+  point beyond the shadow camera's far plane (z < 0) counted as shadowed — a dark square on the ground under an
+  aircraft above the shadow box. `shadowGlsl.ts` patches the chunk to 0 ≤ z ≤ 1.
 * **Image-based lighting**: `SkyEnvironment` renders the sky LUT (sky above, sunlit ground albedo below, no sun
   disk) into a 64 px cube map and PMREM-filters it into `scene.environment`, refreshed on altitude/sun changes or
   every 3 s; it replaces the hemisphere fill light for the aircraft. Converted models get a PBR pass (painted
@@ -156,7 +166,9 @@ datum (state position − R·CG); stowed gear is hidden.
 * **Terrain detail**: four CC0 aerial textures (Poly Haven; grass, rock, sand, snow) modulate the procedural
   albedo near the camera as texture/mean (the 1×1 mip), weighted by the same biome mixes as the albedo, at two
   scales (one rotated) to break tiling, fading out by ~5 km. Texture coordinates use the origin reduced modulo
-  each tile size in double precision on the CPU (no float32 jitter far from the world origin).
+  each tile size in double precision on the CPU (no float32 jitter far from the world origin). (Phase 4: the tile
+  is also sampled rotated 90° and shifted — an integer-period transform, seamless with the origin offset — and
+  blended by world-space noise; fade 200 m → 1.5 km; forests get their own crown/stand pattern instead.)
 * **Performance**: aircraft data files are separate chunks fetched in parallel at start-up (main bundle
   0.9 MB / 255 kB gzip); a dynamic-resolution fallback lowers the drawing-buffer scale (down to 0.6×) when frames
   stay above ~19 ms and restores it when they are back at the refresh rate; `app.benchmark(n)` measures full

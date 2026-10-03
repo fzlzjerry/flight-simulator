@@ -2027,6 +2027,268 @@
         "nodes"
       ]
     },
+    "procedural": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "bodies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "form": {
+                "default": "half",
+                "type": "string",
+                "enum": [
+                  "half",
+                  "loop"
+                ]
+              },
+              "creases": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "mirrored": {
+                "default": false,
+                "type": "boolean"
+              },
+              "material": {
+                "default": "paint",
+                "type": "string",
+                "enum": [
+                  "paint",
+                  "panel",
+                  "dark",
+                  "metal"
+                ]
+              },
+              "sections": {
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "x_m": {
+                      "type": "number"
+                    },
+                    "pts": {
+                      "minItems": 2,
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    }
+                  },
+                  "required": [
+                    "x_m",
+                    "pts"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "sections"
+            ]
+          }
+        },
+        "canopy": {
+          "type": "object",
+          "properties": {
+            "sections": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "x_m": {
+                    "type": "number"
+                  },
+                  "pts": {
+                    "minItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                },
+                "required": [
+                  "x_m",
+                  "pts"
+                ]
+              }
+            },
+            "frames_m": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "sections"
+          ]
+        },
+        "intakes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lip": {
+                "minItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "wall_m": {
+                "type": "number"
+              },
+              "depth_m": {
+                "type": "number"
+              },
+              "aft_m": {
+                "type": "number"
+              },
+              "mirrored": {
+                "default": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "lip",
+              "wall_m",
+              "depth_m",
+              "aft_m"
+            ]
+          }
+        },
+        "nozzles": {
+          "type": "object",
+          "properties": {
+            "petals": {
+              "type": "integer",
+              "minimum": 6,
+              "maximum": 9007199254740991
+            },
+            "serration_m": {
+              "type": "number"
+            },
+            "exitScale": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "petals",
+            "serration_m"
+          ]
+        },
+        "surfaceOffsets_m": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "paint": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "panel": {
+              "type": "string"
+            },
+            "metalness": {
+              "default": 0.1,
+              "type": "number"
+            },
+            "roughness": {
+              "default": 0.55,
+              "type": "number"
+            },
+            "glass": {
+              "type": "string"
+            },
+            "glassOpacity": {
+              "default": 0.55,
+              "type": "number"
+            }
+          },
+          "required": [
+            "base"
+          ]
+        }
+      },
+      "required": [
+        "bodies"
+      ]
+    },
     "effects": {
       "type": "object",
       "properties": {

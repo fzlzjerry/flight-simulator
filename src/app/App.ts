@@ -15,7 +15,7 @@ import { DEG, KMH, clamp } from '../sim/units';
 import { RUNWAY } from '../world/runway';
 import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
-import { CONTROLS } from '../input/bindings';
+import { CONTROLS, actionKey } from '../input/bindings';
 import { AimState } from '../control/AimState';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
@@ -406,7 +406,8 @@ export class App {
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',
         gMax: this.gMax,
-        message: ac.crashed ? `CRASHED (${ac.crashReason}) — press R to respawn` : !this.input.pointerLocked ? 'click to capture the mouse' : '',
+        message: ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
+        hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }

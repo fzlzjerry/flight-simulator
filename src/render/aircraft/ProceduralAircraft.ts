@@ -1,72 +1,233 @@
 /**
- * Procedural model built in BODY axes (FRD: x fwd, y right, z down; datum = the data file's origin) from the
- * data file's planform: a lofted superellipse fuselage through the fuselage stations, every lifting surface
- * as a NACA-00xx slab with its LE/TE/all-moving controls split out under the standard node names (hinge lines
- * on the surface, rotation signs per docs/data-format.md), nozzles, intakes, canopy and retractable gear.
- * Without a planform a simple dimensional stand-in is built instead.
+ * Procedural model built in BODY axes (FRD: x fwd, y right, z down; datum = the data file's origin).
+ *
+ * With a `procedural` description in the data file (visual only): lofted bodies with chines, an open canopy
+ * shell with frames over a simple cockpit, open duct intakes, serrated nozzles, paint, and per-surface
+ * placement offsets. Without one, a superellipse fuselage is lofted through the planform's fuselage stations
+ * with box intakes and a dome canopy. Either way every lifting surface is a NACA-00xx slab with its LE/TE/
+ * all-moving controls split out under the standard node names (hinge lines on the surface, rotation signs per
+ * docs/data-format.md), and the gear retracts. Without a planform a simple dimensional stand-in is built.
  */
 import * as THREE from 'three';
 import type { AircraftData } from '../../sim/data/schema';
+import { intakeDuct, loftBody, loftShell, mirrorY, pchip, shellCurve, type LoftSection } from './loft';
+import { placed } from './placement';
 
 type Nodes = NonNullable<AircraftData['model']>['nodes'];
 type Planform = NonNullable<AircraftData['geometry']['planform']>;
 type Surface = Planform['surfaces'][number];
+type Procedural = NonNullable<AircraftData['procedural']>;
 type V3 = [number, number, number];
 
-const materials = () => ({
-  paint: new THREE.MeshStandardMaterial({ color: 0x6f7782, metalness: 0.08, roughness: 0.55, side: THREE.DoubleSide }),
-  panel: new THREE.MeshStandardMaterial({ color: 0x636b75, metalness: 0.08, roughness: 0.6, side: THREE.DoubleSide }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x24272b, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide }),
-  metal: new THREE.MeshStandardMaterial({ color: 0x8a8378, metalness: 0.85, roughness: 0.35, side: THREE.DoubleSide }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x9a7a2a, metalness: 0.6, roughness: 0.08, transparent: true, opacity: 0.75 }),
-  tyre: new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0, roughness: 0.9 }),
-});
+const materials = (p?: Procedural['paint']) => {
+  const base = new THREE.Color(p?.base ?? 0x6f7782);
+  const panel = p?.panel ? new THREE.Color(p.panel) : base.clone().multiplyScalar(0.9);
+  const met = p?.metalness ?? 0.08,
+    rough = p?.roughness ?? 0.55;
+  return {
+    paint: new THREE.MeshStandardMaterial({ color: base, metalness: met, roughness: rough, side: THREE.DoubleSide }),
+    panel: new THREE.MeshStandardMaterial({ color: panel, metalness: met, roughness: Math.min(1, rough + 0.05), side: THREE.DoubleSide }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x24272b, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide }),
+    /** duct interiors, cockpit: almost no light comes back out */
+    interior: new THREE.MeshStandardMaterial({ color: 0x0b0c0d, metalness: 0, roughness: 0.9, side: THREE.DoubleSide }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x8a8378, metalness: 0.85, roughness: 0.35, side: THREE.DoubleSide }),
+    /** hot-section titanium / ceramic nozzle petals */
+    nozzle: new THREE.MeshStandardMaterial({ color: 0x5d5a57, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide }),
+    glass: new THREE.MeshStandardMaterial({
+      color: p?.glass ?? 0x9a7a2a,
+      metalness: 0.6,
+      roughness: 0.06,
+      transparent: true,
+      opacity: p?.glassOpacity ?? 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+    tyre: new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0, roughness: 0.9 }),
+    helmet: new THREE.MeshStandardMaterial({ color: 0x8c8f86, metalness: 0.1, roughness: 0.5 }),
+  };
+};
 type Materials = ReturnType<typeof materials>;
+
+/**
+ * Panel lines and per-panel tint/roughness variation in body coordinates (the procedural geometry is built in
+ * the body frame, so the pattern stays on the skin and moves with the control surfaces). Frames every 1.3 m
+ * along x, staggered per longitudinal strip; strips 0.85 m wide, measured across y on upper/lower surfaces and
+ * across z on the sides (blended by the normal). Lines narrower than a pixel fade out instead of aliasing.
+ */
+function panelDetail(m: THREE.MeshStandardMaterial): void {
+  m.customProgramCacheKey = () => 'proc-panels';
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBodyPos;\nvarying vec3 vBodyNrm;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBodyPos = position;\nvBodyNrm = normal;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vBodyPos;
+        varying vec3 vBodyNrm;
+        float pHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float pLine(float c, float period, float width) {
+          float f = abs(fract(c / period + 0.5) - 0.5) * period;
+          float w = max(width, fwidth(c) * 0.75);
+          return (1.0 - smoothstep(0.0, w, f)) * clamp(width / w, 0.0, 1.0);
+        }
+        // x = line strength, y = panel id hash
+        vec2 pStrip(vec3 p, float across) {
+          float strip = floor(across / 0.85);
+          float xo = pHash(vec2(strip, 3.1)) * 1.3;
+          float l = max(pLine(p.x + xo, 1.3, 0.005), pLine(across, 0.85, 0.005));
+          return vec2(l, pHash(vec2(floor((p.x + xo) / 1.3), strip)));
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec3 bn = abs(normalize(vBodyNrm));
+        float wTop = smoothstep(0.35, 0.65, bn.z / (bn.y + bn.z + 1e-4));
+        vec2 pp = mix(pStrip(vBodyPos, vBodyPos.z), pStrip(vBodyPos, vBodyPos.y), wTop);
+        diffuseColor.rgb *= (1.0 - 0.38 * pp.x) * (0.955 + 0.09 * pp.y);`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + 0.1 * (pp.y - 0.5) + 0.1 * pp.x, 0.0, 1.0);');
+  };
+}
 
 export function buildProceduralAircraft(data: AircraftData): { object: THREE.Object3D; nodes: Nodes } {
   const pf = data.geometry.planform;
+  const pd = data.procedural;
   const obj = new THREE.Group();
   obj.name = 'procedural';
-  const mat = materials();
+  const mat = materials(pd?.paint);
+  if (pd) {
+    panelDetail(mat.paint);
+    panelDetail(mat.panel);
+  }
   const nodes: Nodes = {};
   if (pf) {
-    obj.add(fuselage(pf, mat));
-    for (const s of pf.surfaces) surface(s, mat, obj, nodes);
-    nozzles(pf, mat, obj, nodes);
-    intakes(pf, mat, obj);
-    canopy(pf, mat, obj);
+    if (pd) {
+      for (const b of pd.bodies) lofted(b, mat, obj);
+      if (pd.canopy) loftedCanopy(pd.canopy, data, mat, obj);
+      for (const it of pd.intakes ?? []) duct(it, mat, obj);
+    } else {
+      obj.add(fuselage(pf, mat));
+      intakes(pf, mat, obj);
+      canopy(pf, mat, obj);
+    }
+    for (const s of pf.surfaces) surface(placed(s, pd?.surfaceOffsets_m), mat, obj, nodes);
+    nozzles(pf, mat, obj, nodes, pd?.nozzles);
   } else standIn(data, mat, obj);
   gear(data, mat, obj, nodes);
   obj.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
-      m.castShadow = true;
+      const transparent = (m.material as THREE.Material).transparent;
+      m.castShadow = !transparent;
       m.receiveShadow = true;
     }
   });
   return { object: obj, nodes };
 }
 
-// ---------------------------------------------------------------- fuselage
+// ---------------------------------------------------------------- lofted bodies (procedural description)
 
-/** Monotone cubic (PCHIP) interpolant through (xs, ys), xs strictly decreasing or increasing. */
-function pchip(xs: number[], ys: number[]): (x: number) => number {
-  const n = xs.length;
-  const h = xs.slice(1).map((x, i) => x - xs[i]);
-  const d = h.map((hi, i) => (ys[i + 1] - ys[i]) / hi);
-  const m = new Array<number>(n).fill(0);
-  m[0] = d[0];
-  m[n - 1] = d[n - 2];
-  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]);
-  return (x: number) => {
-    let i = 0;
-    while (i < n - 2 && (x - xs[i + 1]) * Math.sign(h[0]) > 0) i++;
-    const t = Math.min(Math.max((x - xs[i]) / h[i], 0), 1);
-    const t2 = t * t,
-      t3 = t2 * t;
-    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1];
+function lofted(b: Procedural['bodies'][number], mat: Materials, obj: THREE.Object3D): void {
+  const { surface: geo, cap } = loftBody(b.sections as LoftSection[], b.form, b.creases);
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, name: string) => {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = name;
+    obj.add(mesh);
   };
+  const m = mat[b.material];
+  add(geo, m, `proc:${b.id}`);
+  if (cap) add(cap, mat.interior, `proc:${b.id}:cap`);
+  if (b.mirrored) {
+    add(mirrorY(geo), m, `proc:${b.id}:L`);
+    if (cap) add(mirrorY(cap), mat.interior, `proc:${b.id}:cap:L`);
+  }
 }
+
+/**
+ * Canopy: tinted glass shell with frame bows, over a dark cockpit with an ejection-seat headrest, the pilot's
+ * helmet at the eye point and a HUD combiner.
+ */
+function loftedCanopy(c: NonNullable<Procedural['canopy']>, data: AircraftData, mat: Materials, obj: THREE.Object3D): void {
+  const secs = c.sections as LoftSection[];
+  const glass = new THREE.Mesh(loftShell(secs), mat.glass);
+  glass.name = 'proc:canopy';
+  glass.renderOrder = 2;
+  obj.add(glass);
+  // frame bows: a band following the shell, slightly proud of the glass
+  for (const xf of c.frames_m) {
+    const pts = shellCurve(secs, xf);
+    const pos: number[] = [];
+    const w = 0.035,
+      t = 0.012;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x, y0, z0] = pts[i],
+        [, y1, z1] = pts[i + 1];
+      // outward offset ⟂ the curve in the y–z plane (the shell is convex: away from its base)
+      const dy = y1 - y0,
+        dz = z1 - z0;
+      const l = Math.hypot(dy, dz) || 1;
+      let ny = dz / l,
+        nz = -dy / l;
+      if (nz > 0) {
+        ny = -ny;
+        nz = -nz;
+      }
+      const q = (y: number, z: number, dx: number): V3 => [x + dx, y + ny * t, z + nz * t];
+      const a = q(y0, z0, -w),
+        b = q(y1, z1, -w),
+        cc = q(y1, z1, w),
+        d = q(y0, z0, w);
+      pos.push(...a, ...b, ...cc, ...a, ...cc, ...d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat.dark);
+    m.name = 'proc:canopyFrame';
+    obj.add(m);
+  }
+  // cockpit: dark tub under the glass, seat headrest behind the eye, helmet, HUD combiner
+  const sorted = [...secs].sort((a, b) => b.x_m - a.x_m);
+  const x0 = sorted[0].x_m,
+    x1 = sorted[sorted.length - 1].x_m;
+  const sill = sorted.map((s) => s.pts[s.pts.length - 1]);
+  const sillZ = Math.max(...sill.map((p) => p[1]));
+  const halfW = Math.max(...sill.map((p) => p[0]));
+  const tub = new THREE.BoxGeometry(Math.abs(x0 - x1) * 0.92, 2 * halfW * 0.9, 0.12);
+  tub.translate(0.5 * (x0 + x1), 0, sillZ - 0.02);
+  const tubM = new THREE.Mesh(tub, mat.interior);
+  tubM.name = 'proc:cockpit';
+  obj.add(tubM);
+  const eye = data.geometry.pilotEye_m;
+  const head = new THREE.BoxGeometry(0.22, 0.42, 0.55);
+  head.translate(eye[0] - 0.42, 0, eye[2] + 0.12);
+  const helmet = new THREE.SphereGeometry(0.15, 16, 12);
+  helmet.translate(eye[0] - 0.1, 0, eye[2] - 0.02);
+  const hud = new THREE.BoxGeometry(0.02, 0.16, 0.14);
+  hud.rotateY(0.35);
+  hud.translate(eye[0] + 0.62, 0, eye[2] + 0.12);
+  obj.add(new THREE.Mesh(head, mat.interior), new THREE.Mesh(helmet, mat.helmet), new THREE.Mesh(hud, mat.glass));
+}
+
+function duct(it: NonNullable<Procedural['intakes']>[number], mat: Materials, obj: THREE.Object3D): void {
+  const { outer, inner } = intakeDuct(it.lip as V3[], it.wall_m, it.depth_m, it.aft_m);
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, name: string) => {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = name;
+    obj.add(mesh);
+  };
+  add(outer, mat.paint, 'proc:intake_R');
+  add(inner, mat.interior, 'proc:intakeDuct_R');
+  if (it.mirrored) {
+    add(mirrorY(outer), mat.paint, 'proc:intake_L');
+    add(mirrorY(inner), mat.interior, 'proc:intakeDuct_L');
+  }
+}
+
+// ---------------------------------------------------------------- fuselage
 
 function fuselage(pf: Planform, mat: Materials): THREE.Mesh {
   const st = [...pf.fuselage.stations].sort((a, b) => b.x_m - a.x_m); // nose first
@@ -288,7 +449,7 @@ function surface(s: Surface, mat: Materials, obj: THREE.Object3D, nodes: Nodes):
 
 // ---------------------------------------------------------------- propulsion, intakes, canopy
 
-function nozzles(pf: Planform, mat: Materials, obj: THREE.Object3D, nodes: Nodes): void {
+function nozzles(pf: Planform, mat: Materials, obj: THREE.Object3D, nodes: Nodes, style?: Procedural['nozzles']): void {
   const list = pf.nozzles;
   for (const nz of list) {
     const [x, y, z] = nz.pos_m;
@@ -297,21 +458,83 @@ function nozzles(pf: Planform, mat: Materials, obj: THREE.Object3D, nodes: Nodes
     const g = new THREE.Group();
     const name = list.length === 1 ? 'nozzle' : y < 0 ? 'nozzle_L' : 'nozzle_R';
     g.name = `proc:${name}`;
-    // convergent–divergent petals (open cone) + a dark inner liner; the exit plane is at pos_m
-    const outer = new THREE.CylinderGeometry(r * 1.12, r, L, 28, 1, true);
-    outer.rotateZ(-Math.PI / 2); // cylinder axis y → body x (top = forward)
-    outer.translate(x + L / 2, y, z);
-    const inner = new THREE.CylinderGeometry(r * 1.02, r * 0.92, L * 0.98, 28, 1, true);
-    inner.rotateZ(-Math.PI / 2);
-    inner.translate(x + L / 2, y, z);
-    g.add(new THREE.Mesh(outer, mat.metal), new THREE.Mesh(inner, mat.dark));
-    const face = new THREE.CircleGeometry(r * 0.9, 24);
-    face.rotateY(-Math.PI / 2); // facing aft (−x)
-    face.translate(x + L * 0.85, y, z);
-    g.add(new THREE.Mesh(face, mat.dark));
+    if (style) {
+      const re = r * style.exitScale;
+      g.add(new THREE.Mesh(petalShell(x, y, z, r, re, L, style.petals, style.serration_m), mat.nozzle));
+      // inner liner, flame-holder ring and turbine face, all dark
+      const liner = new THREE.CylinderGeometry(r * 0.86, re * 0.95, L * 0.8, 32, 1, true);
+      liner.rotateZ(-Math.PI / 2);
+      liner.translate(x + 0.4 * L, y, z);
+      const ring = new THREE.TorusGeometry(r * 0.5, 0.035, 8, 32);
+      ring.rotateY(Math.PI / 2);
+      ring.translate(x + 0.55 * L, y, z);
+      const face = new THREE.CircleGeometry(r * 0.86, 32);
+      face.rotateY(-Math.PI / 2); // facing aft (−x)
+      face.translate(x + 0.8 * L, y, z);
+      g.add(new THREE.Mesh(liner, mat.dark), new THREE.Mesh(ring, mat.dark), new THREE.Mesh(face, mat.interior));
+    } else {
+      // convergent–divergent petals (open cone) + a dark inner liner; the exit plane is at pos_m
+      const outer = new THREE.CylinderGeometry(r * 1.12, r, L, 28, 1, true);
+      outer.rotateZ(-Math.PI / 2); // cylinder axis y → body x (top = forward)
+      outer.translate(x + L / 2, y, z);
+      const inner = new THREE.CylinderGeometry(r * 1.02, r * 0.92, L * 0.98, 28, 1, true);
+      inner.rotateZ(-Math.PI / 2);
+      inner.translate(x + L / 2, y, z);
+      g.add(new THREE.Mesh(outer, mat.metal), new THREE.Mesh(inner, mat.dark));
+      const face = new THREE.CircleGeometry(r * 0.9, 24);
+      face.rotateY(-Math.PI / 2); // facing aft (−x)
+      face.translate(x + L * 0.85, y, z);
+      g.add(new THREE.Mesh(face, mat.dark));
+    }
     obj.add(g);
     if (!nodes[name]) nodes[name] = { node: g.name, hinge: [[x, y, z], [x - 1, y, z]], drive: 'nozzleArea', gain: 1, scale: [0.94, 1.1] };
   }
+}
+
+/**
+ * External nozzle flaps: a slightly convex cone from the nacelle (radius 1.06 r, L forward of the exit) to the
+ * exit (radius re), ending in one saw tooth per flap.
+ */
+function petalShell(x: number, y: number, z: number, r: number, re: number, L: number, petals: number, serr: number): THREE.BufferGeometry {
+  const M = 2 * petals; // vertices round: tooth tip (even) / notch (odd)
+  const rings = 8;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let k = 0; k <= rings; k++) {
+    const s = k / rings;
+    const rad = 1.06 * r + (re - 1.06 * r) * Math.pow(s, 1.25);
+    for (let i = 0; i < M; i++) {
+      const phi = (2 * Math.PI * i) / M;
+      // the saw teeth only shape the last part of the flaps
+      const tooth = (i % 2 === 0 ? -0.5 : 0.5) * serr * Math.pow(s, 6);
+      pos.push(x + L * (1 - s) + tooth, y + rad * Math.cos(phi), z + rad * Math.sin(phi));
+    }
+  }
+  for (let k = 0; k < rings; k++)
+    for (let i = 0; i < M; i++) {
+      const a = k * M + i,
+        b = k * M + ((i + 1) % M),
+        c = (k + 1) * M + i,
+        d = (k + 1) * M + ((i + 1) % M);
+      idx.push(a, b, c, b, d, c);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // outward
+  const p = new THREE.Vector3(),
+    n = new THREE.Vector3();
+  const pa = geo.getAttribute('position'),
+    na = geo.getAttribute('normal');
+  p.fromBufferAttribute(pa, 0);
+  n.fromBufferAttribute(na, 0);
+  if (n.y * (p.y - y) + n.z * (p.z - z) < 0) {
+    for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+  }
+  return geo;
 }
 
 function intakes(pf: Planform, mat: Materials, obj: THREE.Object3D): void {
@@ -351,13 +574,30 @@ function gear(data: AircraftData, mat: Materials, obj: THREE.Object3D, nodes: No
     const name = nose ? 'gear_nose' : y < 0 ? 'gear_L' : 'gear_R';
     g.name = `proc:${name}:${u.id}`;
     const wz = z + u.length_m - r; // wheel centre, strut uncompressed
-    const strut = new THREE.CylinderGeometry(0.07, 0.07, wz - z, 10);
+    const h = wz - z;
+    // main strut, chromed oleo, torque link
+    const strut = new THREE.CylinderGeometry(0.08, 0.075, 0.6 * h, 12);
     strut.rotateX(Math.PI / 2); // y → z
-    strut.translate(x, y, (z + wz) / 2);
-    g.add(new THREE.Mesh(strut, mat.metal));
-    const wheel = new THREE.CylinderGeometry(r, r, nose ? 0.18 : 0.3, 20);
-    wheel.translate(x, y, wz); // axis along body y
-    g.add(new THREE.Mesh(wheel, mat.tyre));
+    strut.translate(x, y, z + 0.3 * h);
+    const oleo = new THREE.CylinderGeometry(0.05, 0.05, 0.5 * h, 12);
+    oleo.rotateX(Math.PI / 2);
+    oleo.translate(x, y, z + 0.72 * h);
+    const link = new THREE.BoxGeometry(0.04, 0.05, 0.36 * h);
+    link.rotateY(0.35);
+    link.translate(x + 0.08, y, z + 0.66 * h);
+    g.add(new THREE.Mesh(strut, mat.paint), new THREE.Mesh(oleo, mat.metal), new THREE.Mesh(link, mat.dark));
+    // wheel: rounded tyre + hub
+    const w = nose ? 0.2 : 0.32;
+    const tyre = new THREE.TorusGeometry(r - w / 2, w / 2, 12, 28);
+    tyre.rotateX(Math.PI / 2); // axle along body y
+    tyre.translate(x, y, wz);
+    const hub = new THREE.CylinderGeometry(r - w * 0.75, r - w * 0.75, w * 0.85, 20);
+    hub.translate(x, y, wz); // axis along body y
+    g.add(new THREE.Mesh(tyre, mat.tyre), new THREE.Mesh(hub, mat.metal));
+    // gear door beside the strut
+    const door = new THREE.BoxGeometry(nose ? 0.9 : 1.3, 0.02, 0.55 * h);
+    door.translate(x - (nose ? 0.1 : 0.2), y + (nose ? 0.22 : y < 0 ? -0.25 : 0.25), z + 0.3 * h);
+    g.add(new THREE.Mesh(door, mat.paint));
     obj.add(g);
     // retraction: nose gear folds forward about a lateral hinge, mains inward about a longitudinal one
     const key = nodes[name] ? `${name}_${u.id}` : name;

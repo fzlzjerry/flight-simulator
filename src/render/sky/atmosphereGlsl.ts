@@ -139,6 +139,11 @@ vec3 aerialPerspective(vec3 viewDir, float dist, float hCam, float hPt, out vec3
   T = exp(-tau);
   vec4 sky = skyLut(viewDir);
   float Tinf = clamp(sky.a, 0.0, 0.999);
-  return sky.rgb * (vec3(1.0) - T) / max(1.0 - Tinf, 0.05);
+  vec3 ins = sky.rgb * (vec3(1.0) - T) / max(1.0 - Tinf, 0.05);
+  // Short slant paths (looking down from a few km): pure single-scattering Rayleigh airlight with no aerosol
+  // and no eye adaptation turns nearby ground teal and dark forest blue. Trimmed there; untouched once the
+  // path becomes opaque, so distant terrain still merges into the sky at the horizon.
+  float f = 1.0 - dot(T, vec3(1.0 / 3.0));
+  return ins * mix(0.55, 1.0, smoothstep(0.05, 0.6, f));
 }
 `;
