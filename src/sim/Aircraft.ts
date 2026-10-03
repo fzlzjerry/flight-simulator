@@ -254,6 +254,7 @@ export class Aircraft implements FcsPlant {
       gRatio: 1,
       alt: 0,
       agl: 0,
+      aglGear: 0,
       tas: 0,
       cas: 0,
       eas: 0,
@@ -445,6 +446,31 @@ export class Aircraft implements FcsPlant {
     return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, (tv.yaw >= 0 ? this.effPos[tv.yaw] : 0) * yawLive, out);
   }
 
+  /** FcsPlant (STOVL): power level 0..50 giving this vertical lift-system thrust with the main nozzle at `swivel` (rad). */
+  stovlPowerFor(lift: number, swivel: number): number {
+    const ls = this.lift;
+    if (!ls) return 0;
+    const e = this.engines[ls.engineIndex];
+    const [idle, mil] = e.levels(isa(this.obs.alt, this.atmP), this.obs.mach, this.lvP);
+    const T = lift / Math.max(ls.verticalPerThrust(swivel), 0.05);
+    return Math.max(0, Math.min(50, (50 * (T - idle)) / Math.max(mil - idle, 1)));
+  }
+  /** FcsPlant (STOVL): vertical lift-system thrust (N) at engine power level `power` with the main nozzle at `swivel` (rad). */
+  stovlLiftAt(power: number, swivel: number): number {
+    const ls = this.lift;
+    if (!ls) return 0;
+    const e = this.engines[ls.engineIndex];
+    const [idle, mil] = e.levels(isa(this.obs.alt, this.atmP), this.obs.mach, this.lvP);
+    return (idle + ((mil - idle) * Math.max(0, Math.min(power, 50))) / 50) * ls.verticalPerThrust(swivel);
+  }
+
+  /** FcsPlant (STOVL): the lift system's engine power level now. */
+  stovlEnginePower(): number {
+    return this.lift ? this.engines[this.lift.engineIndex].power : 0;
+  }
+  private readonly atmP = newAtmosphereState();
+  private readonly lvP: [number, number, number] = [0, 0, 0];
+
   forceMomentFor(eff: Float64Array, outF: Vec3, outM: Vec3): void {
     this.gearInForces = this.wow > 0;
     this.computeForces(this.state, eff, this.fmScratch, null);
@@ -578,9 +604,10 @@ export class Aircraft implements FcsPlant {
     this.gearCmd.brakeL = c.brakeL;
     this.gearCmd.brakeR = c.brakeR;
     if (this.gearPos >= 1) this.gear.probe(this.state, this.massModel.cg, this.world.terrain, this.wheelProbe);
-    // 3. engines (a converted lift system has no afterburner)
+    // 3. engines (a converted lift system has no afterburner; the STOVL hover law flies the power itself)
     const th = this.data.propulsion.throttle;
-    const powerCmd = Engine.leverToPower(c.throttle, th.abDetent, th.max);
+    const fs = this.fcs.status;
+    const powerCmd = fs.autoPowerW > 0 ? fs.autoPowerW * fs.autoPower + (1 - fs.autoPowerW) * Engine.leverToPower(c.throttle, th.abDetent, th.max) : Engine.leverToPower(c.throttle, th.abDetent, th.max);
     const fuelOk = this.massModel.fuelMass > 0;
     const atm = isa(this.obs.alt, this.atm);
     if (this.lift) this.lift.stepConversion(!!c.stovl, this.obs.V, dt);
@@ -663,6 +690,14 @@ export class Aircraft implements FcsPlant {
     this.prevAlpha = o.alpha;
     o.alt = -s.pos.z;
     o.agl = o.alt - this.world.terrain.heightAt(s.pos.x, s.pos.y);
+    o.aglGear = o.agl;
+    if (this.gearPos > 0.5) {
+      const cgp = this.massModel.cg;
+      for (const u of this.gear.units) {
+        const w = s.quat.rotate(this.t3.copy(u.p0).sub(cgp), this.t3);
+        o.aglGear = Math.min(o.aglGear, o.agl - w.z);
+      }
+    }
     o.rho = atm.rho;
     o.sos = atm.a;
     o.ps = atm.P;

@@ -302,6 +302,32 @@ export const FcsS = z.object({
   channelLimits: z.object({ roll: z.tuple([Num, Num]), pitch: z.tuple([Num, Num]), yaw: z.tuple([Num, Num]) }),
   schedules: z.array(ScheduleS).optional(),
   tvcBlend: z.enum(['none', 'always', 'whenSaturated']).optional(),
+  /**
+   * STOVL hover law (aircraft with `propulsion.stovl`): converted and slow, the stick commands ground velocity
+   * (forward/back, sideways; centred = hold position) flown by tilting the jet, the pedals yaw rate (centred = hold
+   * heading), the `climb` input vertical speed flown by the engine power (the pilot's throttle is then ignored);
+   * it hands over to the conventional law across `hoverBlend_ms`. The main nozzle angle is scheduled with airspeed.
+   */
+  stovl: z
+    .object({
+      hoverBlend_ms: z.tuple([Num, Num]).describe('hover mode entered below the first true airspeed, left above the second (the laws blend over ~1 s)'),
+      vFwdMax_ms: Num.describe('forward ground speed commanded at full forward stick'),
+      vBackMax_ms: Num.describe('backward ground speed at full aft stick'),
+      vLatMax_ms: Num.describe('sideways ground speed at full roll stick'),
+      kVel: Num.describe('velocity error → acceleration (1/s)'),
+      accelMax_ms2: Num.describe('horizontal acceleration limit (sets the largest tilt)'),
+      kAtt: Num.describe('attitude error → body rate (rad/s per rad)'),
+      yawRateMax_degs: Num,
+      kHeading: Num.describe('heading error → yaw rate (1/s) while the pedals are centred'),
+      vsMax_ms: Num.describe('vertical speed at full climb input'),
+      kVs: Num.describe('vertical speed error → vertical acceleration (1/s)'),
+      kiVs: Num.describe('integral of the vertical speed error (1/s²)'),
+      touchdown_ms: Num.describe('descent limited to this sink rate at the ground, growing 0.5 m/s per metre above it'),
+      swivel: z.object({ v_ms: z.tuple([Num, Num]), deg: z.tuple([Num, Num]) }).describe('main nozzle angle vs true airspeed (converted)'),
+      source: Src.optional(),
+      estimated: z.boolean().optional(),
+    })
+    .optional(),
   source: Src.optional(),
   notes: z.string().optional(),
 });

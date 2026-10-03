@@ -57,6 +57,9 @@ export interface FcsObservables {
   /** attitude (rad) */
   pitch: number;
   heading: number;
+  /** height above the terrain (m): of the CG, and of the lowest wheel with the gear down (else of the CG) */
+  agl: number;
+  aglGear: number;
 }
 
 export interface FcsPlant {
@@ -70,6 +73,12 @@ export interface FcsPlant {
   readonly mass: number;
   /** total aero + thrust force and moment about the CG (body axes) at the current state for effector positions `eff` (rad) */
   forceMomentFor(eff: Float64Array, outF: Vec3, outM: Vec3): void;
+  /** STOVL: engine power level (0..50) giving this vertical lift-system thrust (N, body −z) with the main nozzle at `swivel` (rad) */
+  stovlPowerFor?(lift: number, swivel: number): number;
+  /** STOVL: vertical lift-system thrust (N) at engine power level `power` with the main nozzle at `swivel` (rad) */
+  stovlLiftAt?(power: number, swivel: number): number;
+  /** STOVL: the lift system's engine power level now (0..100) */
+  stovlEnginePower?(): number;
   /** the same at a hypothetical angle of attack (rad) — speed, sideslip, rates and attitude unchanged */
   forceMomentAtAlpha(alpha: number, eff: Float64Array, outF: Vec3, outM: Vec3): void;
   /** current ∂Nz/∂α (g per rad) of the airframe, for outer-loop gain scheduling */
@@ -98,6 +107,11 @@ export interface FcsStatus {
   gLimiting: boolean;
   saturated: [boolean, boolean, boolean];
   mode: 'fbw' | 'direct';
+  /** STOVL: hover-law weight 0..1, its engine power command (0..50, weighted by autoPowerW), main nozzle angle (rad) */
+  hover: number;
+  autoPower: number;
+  autoPowerW: number;
+  swivelCmd: number;
 }
 
 export class Fcs {
@@ -155,13 +169,34 @@ export class Fcs {
     gLimiting: false,
     saturated: [false, false, false],
     mode: 'fbw',
+    hover: 0,
+    autoPower: 0,
+    autoPowerW: 0,
+    swivelCmd: 0,
   };
+
+  /** STOVL: effector index of the swivelling main nozzle (−1 without a lift system), the main nozzle's share of the lift */
+  private readonly swivelIdx: number = -1;
+  private readonly mainShare: number = 0.4;
+  /** STOVL hover: heading held while the pedals are centred (NaN = take the current one), vertical-speed integrator */
+  private headingHold = NaN;
+  private vsInt = 0;
+  private vsCmdPrev = NaN;
+  /** STOVL hover mode (hysteresis on airspeed) and its blend weight */
+  private hoverMode = false;
+  private hoverW = 0;
 
   constructor(data: AircraftData, plant: FcsPlant) {
     this.data = data.fcs;
     this.plant = plant;
     this.nEff = plant.effectorIds.length;
     const effIndex = new Map(plant.effectorIds.map((id, i) => [id, i]));
+    const stovl = data.propulsion.stovl;
+    if (stovl && data.fcs.stovl) {
+      const pe = data.propulsion.engines.find((e) => e.id === stovl.engine)?.tvc?.pitchEffector;
+      this.swivelIdx = pe ? (effIndex.get(pe) ?? -1) : -1;
+      this.mainShare = stovl.shares.main;
+    }
     const row = (rec: Record<string, number> | undefined, what: string) => {
       const r = new Float64Array(this.nEff);
       for (const [id, g] of Object.entries(rec ?? {})) {
@@ -338,6 +373,12 @@ export class Fcs {
     this.alphaTrimMax = Infinity;
     this.trimCheckTimer = 0;
     for (const s of this.schedules) s.z = o.alpha * RAD;
+    this.headingHold = NaN;
+    this.vsInt = 0;
+    this.vsCmdPrev = NaN;
+    this.hoverMode = this.swivelIdx >= 0 && o.stovl >= 0.5 && !!this.data.stovl && o.V < this.data.stovl.hoverBlend_ms[1];
+    this.hoverW = this.hoverMode ? 1 : 0;
+    this.status.hover = this.status.autoPowerW = this.hoverW * o.stovl;
   }
 
   /** Compute effector commands from channel values + schedules + flaps/speedbrake. */
@@ -432,6 +473,14 @@ export class Fcs {
       val = clamp(val, s.min, s.max) * DEG;
       for (let i = 0; i < s.eff.length; i++) out[s.eff[i]] += val;
     }
+    // STOVL: the main nozzle angle, scheduled with airspeed and turned down as the conversion completes
+    const stv = this.swivelIdx >= 0 ? this.data.stovl : undefined;
+    if (stv) {
+      const k = smoothstep(stv.swivel.v_ms[0], stv.swivel.v_ms[1], o.V);
+      const ang = (stv.swivel.deg[0] + (stv.swivel.deg[1] - stv.swivel.deg[0]) * k) * smoothstep(0.3, 0.9, o.stovl) * DEG;
+      out[this.swivelIdx] = ang;
+      this.status.swivelCmd = ang;
+    }
     return out;
   }
 
@@ -441,6 +490,7 @@ export class Fcs {
   update(c: PilotCommand, o: FcsObservables, dt: number): Float64Array {
     const sched = this.evalSchedules(o, dt);
     const st = this.status;
+    const stv = this.swivelIdx >= 0 ? this.data.stovl : undefined;
     st.mode = this.mode;
     if (this.mode === 'direct') {
       this.directChannels(c, this.u);
@@ -556,12 +606,113 @@ export class Fcs {
     // ---------------- roll / yaw ----------------
     const pS = c.roll * this.pMax(o) * (1 - 0.9 * gw);
     const ac = clamp(o.alpha, -30 * DEG, 60 * DEG);
-    const pCmd = pS * Math.cos(ac);
+    let pCmd = pS * Math.cos(ac);
     const betaCmd = -c.yaw * this.data.yaw.betaCmdMax_deg * DEG * this.pedalFade(o.alpha);
     let rCmd = pS * Math.sin(ac) + (G0 / Veff) * o.gyb + g.kbeta * (o.beta - betaCmd);
     // on the ground: pedal = yaw-rate command (the rudder helps the nose-wheel steering, never fights it)
     if (gw > 0) rCmd = gw * c.yaw * 0.25 + (1 - gw) * rCmd;
     rCmd = clamp(rCmd, -1.5, 1.5);
+
+    // ---------------- STOVL hover: translational-rate command ----------------
+    // converted and slow: stick = ground velocity (centred = hold position) flown by tilting the jet, pedals = yaw
+    // rate (centred = hold heading), climb input = vertical speed flown by the engine power; hands over to the
+    // conventional law across hoverBlend_ms (the pilot's throttle then takes the engine back)
+    // hover mode with hysteresis on airspeed (in below the first speed, out above the second), the laws blended
+    // over ~1 s — no flip-flopping while the speed hangs between them
+    if (!stv || o.stovl < 0.5) this.hoverMode = false;
+    else if (o.V < stv.hoverBlend_ms[0]) this.hoverMode = true;
+    else if (o.V > stv.hoverBlend_ms[1]) this.hoverMode = false;
+    this.hoverW += ((this.hoverMode ? 1 : 0) - this.hoverW) * (1 - Math.exp(-dt / 0.8));
+    const wH = stv ? o.stovl * this.hoverW : 0;
+    let resting = false;
+    st.hover = wH;
+    st.autoPowerW = wH;
+    if (stv && wH > 0) {
+      const g0 = G0 * o.gRatio;
+      const ch = Math.cos(o.heading),
+        sh = Math.sin(o.heading);
+      const vf = o.vn * ch + o.ve * sh,
+        vl = -o.vn * sh + o.ve * ch;
+      const vfCmd = c.pitch < 0 ? -c.pitch * stv.vFwdMax_ms : -c.pitch * stv.vBackMax_ms;
+      const af = clamp(stv.kVel * (vfCmd - vf), -stv.accelMax_ms2, stv.accelMax_ms2);
+      const al = clamp(stv.kVel * (c.roll * stv.vLatMax_ms - vl), -stv.accelMax_ms2, stv.accelMax_ms2);
+      // the jet tilts to translate. The nose-down tilt shrinks as speed builds (negative α would make the wing push
+      // down) and so does the nose-up braking tilt (the wing would balloon the jet up); the swivelling nozzle gives
+      // what the limited tilt does not
+      const tiltMax = Math.atan(stv.accelMax_ms2 / g0);
+      const tiltUp = tiltMax - (tiltMax - 6 * DEG) * smoothstep(25, 60, o.V);
+      const thCmd = clamp(-Math.atan(af / g0), -tiltMax * (1 - smoothstep(8, 25, o.V)), tiltUp);
+      const qH = stv.kAtt * (thCmd - o.pitch);
+      // nozzle: straight down to hold or brake (its thrust then lifts without pushing forward), turned aft for the
+      // forward acceleration the tilt leaves (its thrust is about its share of the weight); the airspeed schedule is
+      // the conventional law's
+      const aRest = af + g0 * Math.tan(thCmd);
+      const maxDeg = this.plant.effMax[this.swivelIdx];
+      const swivelTrc = aRest >= 0 ? Math.acos(clamp(aRest / (this.mainShare * g0), 0, 1)) : Math.min(Math.PI / 2 + Math.asin(clamp(-aRest / (this.mainShare * g0), 0, 1)), maxDeg);
+      sched[this.swivelIdx] = wH * swivelTrc + (1 - wH) * sched[this.swivelIdx];
+      st.swivelCmd = sched[this.swivelIdx];
+      const pH = stv.kAtt * (Math.atan(al / g0) - o.roll);
+      const rMax = stv.yawRateMax_degs * DEG;
+      let rH: number;
+      if (Math.abs(c.yaw) > 0.02 || Number.isNaN(this.headingHold)) {
+        rH = c.yaw * rMax;
+        this.headingHold = o.heading;
+      } else if (Math.abs(o.r) > 2 * DEG && Math.abs(Math.atan2(Math.sin(this.headingHold - o.heading), Math.cos(this.headingHold - o.heading))) < 0.5 * DEG + Math.abs(o.r)) {
+        // pedals just released: brake the turn first and hold the heading where it stops (no swing back)
+        rH = 0;
+        this.headingHold = o.heading;
+      } else {
+        const e = Math.atan2(Math.sin(this.headingHold - o.heading), Math.cos(this.headingHold - o.heading));
+        rH = clamp(stv.kHeading * e, -rMax, rMax);
+      }
+      pCmd = wH * pH + (1 - wH) * pCmd;
+      qCmd = wH * qH + (1 - wH) * qCmd;
+      rCmd = wH * rH + (1 - wH) * rCmd;
+      this.nzInt *= 1 - wH;
+      // vertical: climb input → vertical speed, flown by the engine power. A descent is limited to what half the
+      // thrust margin can still stop before the ground (with ~9 % spare thrust an F-35B needs ~28 m to stop from
+      // 7 m/s), easing to the touchdown sink rate
+      const tilt = Math.max(Math.cos(o.roll) * Math.cos(o.pitch), 0.5);
+      const pl = this.plant;
+      const liftMax = pl.stovlLiftAt ? pl.stovlLiftAt(50, st.swivelCmd) : pl.mass * g0 * 1.1;
+      // stopping from sink v takes v·τ (the spool and the loop react) + v²/2a with a = 0.4 of the margin, so the
+      // allowed sink over height h is a(√(τ² + 2h/a) − τ)
+      const aBrake = Math.max(0.4 * ((liftMax * tilt) / pl.mass - g0), 0.1);
+      const tau = 1.5;
+      const h = Math.max(o.aglGear - 0.3, 0);
+      const vsFloor = -Math.min(stv.vsMax_ms, stv.touchdown_ms + aBrake * (Math.sqrt(tau * tau + (2 * h) / aBrake) - tau));
+      const vsCmd = Math.max((c.climb ?? 0) * stv.vsMax_ms, vsFloor);
+      // the command's own rate (the floor tightening as the jet descends) is fed forward
+      const vsDot = Number.isNaN(this.vsCmdPrev) || dt <= 0 ? 0 : clamp((vsCmd - this.vsCmdPrev) / dt, -2, 2);
+      this.vsCmdPrev = vsCmd;
+      if (o.onGround && vsCmd <= 0.05) {
+        this.vsInt = 0;
+        st.autoPower = 0;
+        resting = true;
+      } else {
+        const e = vsCmd - o.vs;
+        // a gentle push down (the spool needs time to bring the thrust back), the full margin up
+        const azRaw = stv.kVs * e + this.vsInt + vsDot;
+        const az = clamp(azRaw, -1.2, 4);
+        // thrust needed: incrementally from what the lift system gives now and the vertical acceleration measured,
+        // so the wing's share of the lift (growing with speed) is accounted for; standing on the wheels, from the weight
+        const pNow0 = pl.stovlEnginePower ? Math.min(pl.stovlEnginePower(), 50) : 50;
+        const liftNow = pl.stovlLiftAt ? pl.stovlLiftAt(pNow0, st.swivelCmd) : pl.mass * g0;
+        const lift = o.onGround ? (pl.mass * (g0 + az)) / tilt : liftNow + (pl.mass * (az - g0 * (o.nz * tilt - 1))) / tilt;
+        const pNeed = pl.stovlPowerFor ? pl.stovlPowerFor(lift, st.swivelCmd) : 50;
+        // integrate only while neither the acceleration limit nor the power (idle, MIL) holds the loop back
+        const held = (azRaw !== az && Math.sign(e) === Math.sign(azRaw)) || (pNeed >= 50 && e > 0) || (pNeed <= 0 && e < 0);
+        if (!o.onGround && !held) this.vsInt = clamp(this.vsInt + stv.kiVs * e * dt, -3, 3);
+        // the spool lags ~1 s for small changes: command it ahead of the power it has, so the thrust follows the
+        // need about three times faster
+        const pNow = pl.stovlEnginePower ? pl.stovlEnginePower() : pNeed;
+        st.autoPower = clamp(pNow + 3 * (pNeed - pNow), 0, 50);
+      }
+    } else {
+      this.headingHold = NaN;
+      this.vsInt = 0;
+      this.vsCmdPrev = NaN;
+    }
 
     st.nzCmd = nzCmd;
     st.nzLimit = Math.min(nzLim, this.nzLimitAt(o.alpha * RAD));
@@ -705,7 +856,9 @@ export class Fcs {
       this.u[ch] = vr;
     }
     // taxi speeds: control effectiveness → 0, so blend to the direct stick link (no surface banging)
-    const wd = gw * (1 - smoothstep(15, 40, o.V));
+    // (the hover law keeps the inversion on the wheels while it lifts off or sets down — only resting at idle does it
+    // hand the channels back to the stick, which keeps them from winding up against the wheels)
+    const wd = gw * (1 - smoothstep(15, 40, o.V)) * (resting ? 1 : 1 - wH);
     if (wd > 0) {
       const ud = this.directChannels(c, this.ud);
       for (let ch = 0; ch < 3; ch++) this.u[ch] = wd * ud[ch] + (1 - wd) * this.u[ch];

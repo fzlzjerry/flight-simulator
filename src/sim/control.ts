@@ -27,6 +27,8 @@ export interface PilotCommand {
   pitchByInstructor?: boolean;
   /** STOVL mode requested (aircraft with a lift system): converts below its conversion speed */
   stovl?: boolean;
+  /** STOVL hover: vertical-speed input −1..1 (+ = up; the FCS flies it with the engine power) */
+  climb?: number;
 }
 
 export const neutralCommand = (): PilotCommand => ({

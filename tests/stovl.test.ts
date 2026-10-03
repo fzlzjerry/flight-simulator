@@ -91,3 +91,178 @@ describe('F-35B lift system', () => {
     expect(fast.lift!.conv).toBe(0);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hover law (fcs.stovl): translational-rate command, vertical speed by the engine power, transitions
+// ---------------------------------------------------------------------------------------------------------------
+import { trimGround, trimLevel } from '../src/sim/trim';
+import { Instructor } from '../src/control/Instructor';
+import { AimState } from '../src/control/AimState';
+import { Engine } from '../src/sim/propulsion/Engine';
+import type { PilotCommand } from '../src/sim/control';
+import { newBodyState } from '../src/sim/body/RigidBody6DOF';
+
+const STEP = 1 / 240;
+const bs = newBodyState();
+/** NED position (m) */
+const posOf = (ac: Aircraft) => ac.readState(bs).pos;
+
+function hover(h: number): { ac: Aircraft; cmd: PilotCommand } {
+  const ac = new Aircraft(loadAircraftData('f35b'));
+  const h0 = ac.world.terrain.heightAt(0, 0);
+  ac.spawn({ pos: [0, 0, -(h0 + h)], V: 0, heading: 0, gamma: 0, alpha: 0, power: 44, stovl: 1, gearDown: true });
+  ac.freezeFuel = true;
+  return { ac, cmd: { ...neutralCommand(), stovl: true, climb: 0, gearDown: true } };
+}
+
+function run(ac: Aircraft, cmd: PilotCommand, T: number, input: (t: number, c: PilotCommand) => void, each?: (t: number) => void): void {
+  for (let t = 0; t < T; t += STEP) {
+    input(t, cmd);
+    ac.step(STEP, cmd);
+    each?.(t);
+    if (ac.crashed) break;
+  }
+  expect(ac.crashed, ac.crashReason).toBe(false);
+}
+
+describe('F-35B hover law', () => {
+  it('holds a hover hands-off: position within 2 m, height within 1 m, wings level', () => {
+    const { ac, cmd } = hover(100);
+    let drift = 0,
+      dh = 0,
+      tilt = 0;
+    run(ac, cmd, 20, () => {}, () => {
+      drift = Math.max(drift, Math.hypot(posOf(ac).x, posOf(ac).y));
+      dh = Math.max(dh, Math.abs(ac.obs.agl - 100));
+      tilt = Math.max(tilt, Math.abs(ac.obs.roll * 57.3), Math.abs(ac.obs.pitch * 57.3));
+    });
+    expect(drift).toBeLessThan(2);
+    expect(dh).toBeLessThan(1);
+    expect(tilt).toBeLessThan(2);
+  });
+
+  it('climbs and descends on the climb input; full descent from 30 m and 100 m touches down gently', () => {
+    const c = hover(100);
+    run(c.ac, c.cmd, 8, (t, k) => (k.climb = t > 1 && t < 5 ? 1 : 0));
+    expect(c.ac.obs.agl).toBeGreaterThan(105);
+    for (const h of [30, 100]) {
+      const { ac, cmd } = hover(h);
+      let sink = -1;
+      run(ac, cmd, 60, (_t, k) => (k.climb = -1), () => {
+        if (sink < 0 && ac.wow > 0) sink = ac.lastTouchdownSink;
+      });
+      expect(sink, `from ${h} m`).toBeGreaterThan(0);
+      expect(sink, `from ${h} m`).toBeLessThan(1.5);
+    }
+  });
+
+  it('translates on the stick and stops where released; holds the heading where the pedals leave it', () => {
+    const { ac, cmd } = hover(100);
+    run(ac, cmd, 16, (t, k) => {
+      k.pitch = t > 1 && t < 6 ? -0.3 : 0;
+      k.roll = t > 1 && t < 4 ? 0.5 : 0;
+    });
+    const o = ac.obs;
+    expect(posOf(ac).x).toBeGreaterThan(20); // flew forward
+    expect(posOf(ac).y).toBeGreaterThan(5); // and to the right
+    expect(Math.hypot(o.vn, o.ve)).toBeLessThan(1); // stopped
+    expect(Math.abs(o.agl - 100)).toBeLessThan(3);
+    let hdgAtRelease = 0;
+    run(ac, cmd, 12, (t, k) => {
+      k.pitch = k.roll = 0;
+      k.yaw = t < 3 ? 1 : 0;
+      if (t < 3) hdgAtRelease = ac.obs.heading;
+    });
+    const turned = ac.obs.heading * 57.3;
+    expect(turned).toBeGreaterThan(30);
+    expect(ac.obs.heading).toBeGreaterThan(hdgAtRelease - 0.02); // no swing back past the release heading
+  });
+
+  it('takes off vertically from the runway, hovers and lands vertically', () => {
+    const ac = new Aircraft(loadAircraftData('f35b'));
+    trimGround(ac, { north: 0, east: 0, heading: 0, fuelFraction: ac.data.mass.defaultFuelFraction, power: 0 });
+    ac.lift!.conv = 1;
+    ac.freezeFuel = true;
+    const cmd = { ...neutralCommand(), stovl: true, climb: 0, gearDown: true, throttle: 0 };
+    let liftoff = -1,
+      maxAgl = 0,
+      sink = -1;
+    run(ac, cmd, 40, (t, k) => (k.climb = t > 1 && t < 9 ? 1 : t > 22 ? -1 : 0), (t) => {
+      if (liftoff < 0 && ac.wow === 0) liftoff = t;
+      maxAgl = Math.max(maxAgl, ac.obs.aglGear);
+      if (liftoff > 0 && sink < 0 && ac.wow > 0) sink = ac.lastTouchdownSink;
+    });
+    expect(liftoff).toBeGreaterThan(0);
+    expect(maxAgl).toBeGreaterThan(5);
+    expect(sink).toBeGreaterThan(0);
+    expect(sink).toBeLessThan(1.5);
+    expect(ac.engines[0].power).toBeLessThan(5); // back to idle on the wheels
+  });
+
+  it('accelerates out of the hover to wing-borne flight and converts back to conventional', () => {
+    const { ac, cmd } = hover(150);
+    cmd.gearDown = false;
+    const th = ac.data.propulsion.throttle;
+    const aim = new AimState();
+    aim.reset(0, 3 * DEG);
+    const ins = new Instructor();
+    const dir = new Vec3();
+    let minAgl = 1e9,
+      inHover = true;
+    run(ac, cmd, 70, (_t, k) => {
+      if (ac.fcs.status.hover > 0.5 && inHover) {
+        k.pitch = -1; // hold W
+        k.pitchByInstructor = false;
+        k.throttle = Engine.powerToLever(ac.engines[0].power, th.abDetent, th.max);
+      } else {
+        if (inHover) ins.reset();
+        inHover = false;
+        const s = ins.update(aim.direction(dir), ac, STEP);
+        k.pitch = s.pitch;
+        k.roll = s.roll;
+        k.yaw = s.yaw;
+        k.pitchByInstructor = true;
+        k.throttle = 1;
+      }
+      if (ac.obs.V > 90) k.stovl = false;
+    }, () => (minAgl = Math.min(minAgl, ac.obs.agl)));
+    expect(ac.lift!.conv).toBe(0);
+    expect(ac.obs.V).toBeGreaterThan(120);
+    expect(minAgl).toBeGreaterThan(100);
+  });
+
+  it('converts at 100 m/s, slows down and settles into a hover at about the same height', () => {
+    const ac = new Aircraft(loadAircraftData('f35b'));
+    const h0 = ac.world.terrain.heightAt(0, 0);
+    const r = trimLevel(ac, { alt: h0 + 300, V: 100 });
+    ac.spawn({ pos: [0, 0, -(h0 + 300)], V: 100, heading: 0, gamma: 0, alpha: r.alpha, beta: r.beta, power: r.power, u: r.u });
+    ac.freezeFuel = true;
+    const cmd = { ...neutralCommand(), throttle: r.lever, stovl: true, climb: 0 };
+    const aim = new AimState();
+    aim.reset(0, 9 * DEG);
+    const ins = new Instructor();
+    const dir = new Vec3();
+    let minAgl = 1e9,
+      maxAgl = 0;
+    run(ac, cmd, 90, (_t, k) => {
+      if (ac.fcs.status.hover > 0.5) {
+        k.pitch = k.roll = k.yaw = 0;
+        k.pitchByInstructor = false;
+      } else {
+        const s = ins.update(aim.direction(dir), ac, STEP);
+        k.pitch = s.pitch;
+        k.roll = s.roll;
+        k.yaw = s.yaw;
+        k.pitchByInstructor = true;
+        k.throttle = Math.max(0, k.throttle - 0.1 * STEP);
+      }
+    }, () => {
+      minAgl = Math.min(minAgl, ac.obs.agl);
+      maxAgl = Math.max(maxAgl, ac.obs.agl);
+    });
+    expect(ac.obs.V).toBeLessThan(1);
+    expect(Math.abs(ac.obs.vs)).toBeLessThan(0.5);
+    expect(minAgl).toBeGreaterThan(220);
+    expect(maxAgl).toBeLessThan(340);
+  });
+});

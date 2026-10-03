@@ -1773,6 +1773,24 @@
       }
     ],
     "tvcBlend": "none",
+    "stovl": {
+      "hoverBlend_ms": [80, 85],
+      "vFwdMax_ms": 95,
+      "vBackMax_ms": 8,
+      "vLatMax_ms": 8,
+      "kVel": 0.5,
+      "accelMax_ms2": 2.5,
+      "kAtt": 1.5,
+      "yawRateMax_degs": 15,
+      "kHeading": 0.6,
+      "vsMax_ms": 5,
+      "kVs": 0.8,
+      "kiVs": 0.3,
+      "touchdown_ms": 0.6,
+      "swivel": { "v_ms": [15, 100], "deg": [90, 0] },
+      "source": "estimated: translational-rate command in the manner of the F-35B unified control law (stick = ground velocity, throttle inceptor = vertical speed, hands-off = hold)",
+      "estimated": true
+    },
     "source": "est-fcs"
   },
   "gear": {

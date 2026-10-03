@@ -56,11 +56,23 @@ export class LiftSystem {
     this.liftPerThrust = this.data.lift_N / Math.max(engine.milSLS(), 1);
   }
 
-  /** Move the conversion toward the request; refused (held) above the conversion speed. */
+  /**
+   * Move the conversion toward the request. Opening up (to STOVL) only below the conversion speed — above it the
+   * request is held; closing (to conventional) always, and by itself well above the conversion speed.
+   */
   stepConversion(requested: boolean, tas: number, dt: number): void {
-    if (tas > this.data.convertMaxSpeed_ms) return;
     const step = dt / Math.max(this.data.conversion_s, 0.1);
-    this.conv = requested ? Math.min(1, this.conv + step) : Math.max(0, this.conv - step);
+    const vMax = this.data.convertMaxSpeed_ms;
+    if (requested && tas <= vMax) this.conv = Math.min(1, this.conv + step);
+    else if (!requested || tas > 1.1 * vMax) this.conv = Math.max(0, this.conv - step);
+  }
+
+  /** Vertical (body −z) thrust per N of engine thrust with the main nozzle at `swivel` (rad), at the current conversion. */
+  verticalPerThrust(swivel: number): number {
+    const c = this.conv,
+      sh = this.data.shares,
+      sd = Math.sin(swivel);
+    return c * this.liftPerThrust * (sh.fan + sh.rollPosts + sh.main * sd) + (1 - c) * sd;
   }
 
   /** Normalized split command (−1..1, + = more fan) from the effector positions. */

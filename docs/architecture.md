@@ -112,6 +112,20 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
 * Bandwidth separation: actuators ~20 rad/s → NDI 4–8 rad/s → Nz/β loops ~2 rad/s → instructor ~1.3 rad/s (pitch gain
   1.3 with a 0.55 s path-rate lead; it was 0.9, and a 10° correction took up to 3 s to settle).
 
+## STOVL (F-35B)
+`sim/propulsion/LiftSystem.ts` (data `propulsion.stovl`): converted, the engine drives a lift fan, the main nozzle
+swivels down about its pivot and two roll posts fire; their thrusts enter the force/moment sum like any other thrust,
+so the FCS's plant model — and with it the NDI's finite-difference control effectiveness — includes them. Pitch,
+roll and yaw in the hover come from virtual effectors (fan↔main thrust split, roll-post split, nozzle yaw) allocated
+to the channels like surfaces: at zero airspeed the surfaces' columns vanish and the allocation flies on the lift
+system alone, through the transition the two blend by themselves. The hover law (`fcs.stovl`, in `Fcs.update`) is a
+translational-rate command: stick = ground velocity by tilting the jet (nozzle aft for the rest of a forward
+acceleration, down to brake), pedals = yaw rate with heading hold, climb input = vertical speed by the engine power
+(the FCS owns the power then: `status.autoPower`, weighted by `status.autoPowerW`, blends into the engine command in
+`Aircraft.step`). Below 80 m/s converted the hover law flies (leaving it above 85 m/s), so letting go of the stick
+slows the jet into a hover from the whole semi-jet-borne range; above, the conventional law flies with the main
+nozzle on its airspeed schedule. Measured descent limits keep a vertical landing at ≈0.5 m/s at touchdown.
+
 ## Mouse Aim instructor
 World-space aim direction (FPS-style yaw/pitch, unbounded pitch for loops). The camera lags the aim (τ ≈ 0.18 s),
 so the aim circle moves away from the centre on a flick and recentres. Two regimes, blended by a filtered weight:
