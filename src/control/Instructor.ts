@@ -55,12 +55,13 @@ export class Instructor {
   /** gains (live-tunable) */
   readonly gains = {
     kRoll: 2.2, // rad/s per rad of roll error
-    kPitch: 0.9, // rad/s per rad of pitch/elevation error
+    kPitch: 1.3, // rad/s per rad of pitch/elevation error
     kHdg: 0.6, // rad/s of heading rate per rad of heading error (small regime)
     kYaw: 0.9, // rad of β per rad of lateral error
     leadRoll: 0.22, // s, roll-rate lead (compensates the FCS roll mode lag)
-    leadPitch: 0.45, // s, path-rate lead (compensates the Nz response lag)
+    leadPitch: 0.55, // s, path-rate lead (compensates the Nz response lag)
     offsetTau: 1.2, // s, low-pass of the nose-to-flight-path offset (small regime)
+    oneGTau: 0.3, // s, low-pass of the 1-g α estimate
     blendTauIn: 0.35, // s, regime weight filter toward the fine (small-error) regime
     blendTauOut: 0.9, // s, … back toward the lift-plane regime
     blend0: 4 * DEG, // below: small-error regime
@@ -121,7 +122,7 @@ export class Instructor {
     const d = this.q.rotateInverse(aimNED, this.db).normalize();
 
     // 1-g angle of attack estimate (linearized lift), filtered
-    this.alpha1g += (a1g - this.alpha1g) * (1 - Math.exp(-dt / g.offsetTau));
+    this.alpha1g += (a1g - this.alpha1g) * (1 - Math.exp(-dt / g.oneGTau));
     // virtual pointer = velocity vector offset by the LOW-PASSED α/β → equals the nose in steady state but
     // does not jump when α changes quickly (prevents a fast nose↔α loop)
     // the α the instructor plans to: the FCS's ACTIVE limit (data, g-dependent, authority ceilings) capped by the

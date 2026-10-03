@@ -109,7 +109,8 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
 * On the wheels a ground law takes over (weight filtered 0.1 s / 1 s): feed-forward pitch-rate command with the
   integrator frozen, roll attenuated, pedal = yaw-rate command, gear-down G limit, and a blend to the direct stick
   link below 15–40 m/s.
-* Bandwidth separation: actuators ~20 rad/s → NDI 4–8 rad/s → Nz/β loops ~2 rad/s → instructor ≤ 1 rad/s.
+* Bandwidth separation: actuators ~20 rad/s → NDI 4–8 rad/s → Nz/β loops ~2 rad/s → instructor ~1.3 rad/s (pitch gain
+  1.3 with a 0.55 s path-rate lead; it was 0.9, and a 10° correction took up to 3 s to settle).
 
 ## Mouse Aim instructor
 World-space aim direction (FPS-style yaw/pitch, unbounded pitch for loops). The camera lags the aim (τ ≈ 0.18 s),
