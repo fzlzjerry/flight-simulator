@@ -199,7 +199,8 @@ control surfaces split out on their hinge lines under the standard node names, a
 root is the body frame at the data datum (state position − R·CG); stowed gear is hidden.
 HUD (Canvas 2D): pitch ladder projected from world directions (bank and view follow from the projection), speed
 and altitude tapes with outboard value boxes, heading tape, G/AoA, throttle/fuel, flight-path marker, nose cross,
-aim circle; key names in the menu and messages come from `config/controls.json`. The amber coaching line (STOVL
+aim circle; key names in the menu and messages come from `config/controls.json`. The flight-path marker is held
+between the tapes (crossed out there), the tapes end at zero. The amber coaching line (STOVL
 phases, post-stall manoeuvres) is shown briefly (`ui/CoachLine.ts`): 6 s, then a 1 s fade; a message read in the
 last minute stays hidden when it comes back, the key it is about (K, L) shows it again.
 

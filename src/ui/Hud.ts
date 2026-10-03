@@ -120,7 +120,14 @@ export class Hud {
     const nose = this.project(f.nose, f.camera);
     if (nose) this.cross(nose[0], nose[1], 12, GREEN);
     const fpm = this.project(f.velocity, f.camera);
-    if (fpm && o.V > 5) this.fpm(fpm[0], fpm[1], GREEN);
+    if (fpm && o.V > 5) {
+      // limited to the field between the tapes, as a real HUD limits it to its glass: in a hard turn the lagging chase
+      // view put it on the readouts below the speed tape. Held at the edge, it is crossed out
+      const dx = fpm[0] - cx,
+        dy = fpm[1] - cy;
+      const k = Math.max(Math.abs(dx) / (TAPE_X - 40), Math.abs(dy) / (tapeH + 10), 1);
+      this.fpm(cx + dx / k, cy + dy / k, GREEN, k > 1);
+    }
     if (f.aim) {
       const a = this.project(f.aim, f.camera);
       if (a) this.circle(a[0], a[1], 14, '#ffffff');
@@ -347,7 +354,7 @@ export class Hud {
     g.stroke();
   }
 
-  private fpm(x: number, y: number, c: string) {
+  private fpm(x: number, y: number, c: string, limited = false) {
     const g = this.g;
     g.strokeStyle = c;
     g.beginPath();
@@ -358,6 +365,12 @@ export class Hud {
     g.lineTo(x + 18, y);
     g.moveTo(x, y - 7);
     g.lineTo(x, y - 14);
+    if (limited) {
+      g.moveTo(x - 6, y - 6);
+      g.lineTo(x + 6, y + 6);
+      g.moveTo(x + 6, y - 6);
+      g.lineTo(x - 6, y + 6);
+    }
     g.stroke();
   }
 
