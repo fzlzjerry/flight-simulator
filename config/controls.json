@@ -21,6 +21,7 @@
     "pause": ["KeyP"],
     "respawn": ["Enter", "NumpadEnter"],
     "menu": ["KeyM"],
+    "mute": ["KeyN"],
     "hudUnits": ["KeyU"],
     "zoomIn": ["Equal"],
     "zoomOut": ["Minus"]
@@ -36,5 +37,6 @@
   "throttle": { "ratePerSecond": 0.55 },
   "keyboard": { "rampTime": 0.18 },
   "hud": { "units": "metric" },
+  "audio": { "volume": 0.7 },
   "camera": { "chaseDistance": 1.0, "fov": 65, "aimLag": 0.18 }
 }

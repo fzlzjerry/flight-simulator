@@ -28,7 +28,7 @@ const KEY_HELP: [string, string][] = [
   [k('stovl'), 'STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: W/S A/D move, R/F up / down, mouse or Q/E turn, let go = hold; hold W to fly out, K again above 300 km/h'],
   [k('brakes'), 'wheel brakes'],
   [k('debugPanel'), 'debug panel'],
-  [`${k('pause')} · ${k('hudUnits')}`, 'pause · HUD units'],
+  [`${k('pause')} · ${k('hudUnits')} · ${k('mute')}`, 'pause · HUD units · sound on/off'],
   [k('respawn'), 'respawn'],
   [k('menu'), 'this menu during a flight (another aircraft or spawn); again to go back'],
   [`Wheel / ${k('zoomIn')} ${k('zoomOut')}`, 'camera distance'],

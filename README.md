@@ -50,6 +50,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
+| N | sound on / off (procedural engine, airflow, buffet, wheels, warnings; volume in `config/controls.json`) |
 | M | menu during a flight (pauses; pick another aircraft or spawn and Fly), M again goes back |
 | wheel, + / − | camera distance |
 

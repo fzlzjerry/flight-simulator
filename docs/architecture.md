@@ -207,6 +207,17 @@ between the tapes (crossed out there), the tapes end at zero. M opens the start 
 phases, post-stall manoeuvres) is shown briefly (`ui/CoachLine.ts`): 6 s, then a 1 s fade; a message read in the
 last minute stays hidden when it comes back, the key it is about (K, L) shows it again.
 
+## Sound
+`src/audio`: procedural Web Audio, no recordings. `soundModel.ts` (pure, tested headless) turns the physics state
+and where the camera is into numbers: per engine a fan and a core tone whose pitch follows the spool speed (idle
+70 % → military 100 %) and the engine's size (sea-level military thrust), heard mostly ahead of the intake; jet
+roar from thrust, strongest in the rear arc; afterburner rumble and crackle; airflow noise from dynamic pressure;
+buffet past ~60 % of the α limit; wheels rolling; gear hydraulics; events (touchdown thump and tyre chirp, gear
+lock, afterburner light-off) and warning tones (stall, over-G, pull up). `AudioEngine.ts` builds the graph: each
+aircraft's voices → cockpit muffling (engines) → air absorption → a delay line driven by the retarded-time
+propagation delay |r − vτ| = cτ (a fly-by hears the moving-source Doppler shift, f/(1 − v_r/c)) → stereo pan →
+distance gain → compressor. The context starts on a user gesture (Fly, a click); N mutes.
+
 ## Clouds, land cover, cockpit (Phase 4)
 * **Clouds** (`render/sky/Clouds.ts`): a fair-weather cumulus layer (base 1.7 km, up to 1.1 km thick, coverage
   adjustable in the debug panel) defined by two tileable fbm coverage textures made on the CPU at start-up (a

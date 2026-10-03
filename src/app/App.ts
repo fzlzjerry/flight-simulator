@@ -18,6 +18,8 @@ import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, type Action } from '../input/bindings';
 import { CoachLine } from '../ui/CoachLine';
+import { AudioEngine } from '../audio/AudioEngine';
+import type { ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
 import { Instructor } from '../control/Instructor';
@@ -92,6 +94,12 @@ export class App {
   private coachRenew = false;
   /** pause state to restore when the in-flight menu (M) closes */
   private pausedBeforeMenu = false;
+  /** procedural sound; the listener is the camera */
+  readonly audio = new AudioEngine();
+  private readonly listener: ListenerGeometry = { view: 'chase', dist: 15, cosAft: 1, pan: 0, rel: [0, 0, 15], relVel: [0, 0, 0] };
+  /** camera position last frame (NED), for its velocity */
+  private readonly prevCam = new Vec3();
+  private readonly acVelNed = new Vec3();
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
   private gMax = 1;
@@ -159,8 +167,15 @@ export class App {
     this.menu = new Menu(container, aircraftList);
     this.menu.onStart = (c) => void this.start(c);
     renderer.domElement.addEventListener('click', () => {
+      this.audio.resume();
       if (this.ac && !this.menu.visible) this.input.requestPointerLock();
     });
+    this.audio.volume = CONTROLS.audio.volume;
+    try {
+      this.audio.muted = localStorage.getItem('flightsim.muted') === '1';
+    } catch {
+      /* storage unavailable: not muted */
+    }
     window.addEventListener('resize', () => this.onResize());
     (window as unknown as { app: App }).app = this;
     renderer.setAnimationLoop(() => this.frame());
@@ -174,6 +189,8 @@ export class App {
 
   async start(c: SpawnChoice): Promise<void> {
     this.menu.hide();
+    // the Fly button is a user gesture: the browser lets audio start now
+    this.audio.resume();
     const data = this.aircraftList.find((a) => a.id === c.id)!;
     this.lastSpawn = c;
     if (!this.ac || this.ac.data.id !== c.id) {
@@ -340,6 +357,14 @@ export class App {
     if (inp.consume('pause')) this.sim.paused = !this.sim.paused;
     if (inp.consume('respawn') && this.lastSpawn) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
+    if (inp.consume('mute')) {
+      this.audio.muted = !this.audio.muted;
+      try {
+        localStorage.setItem('flightsim.muted', this.audio.muted ? '1' : '0');
+      } catch {
+        /* storage unavailable */
+      }
+    }
     if (inp.isHeld('zoomIn')) this.rig.zoom = Math.max(0.4, this.rig.zoom * (1 - dt));
     if (inp.isHeld('zoomOut')) this.rig.zoom = Math.min(4, this.rig.zoom * (1 + dt));
     const wheel = inp.takeWheel();
@@ -477,7 +502,10 @@ export class App {
       // HUD directions
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
       s.quat.rotate(s.vel, this.velDir).normalize();
+      s.quat.rotate(s.vel, this.acVelNed);
+      this.audio.update(ac, this.hearing(s.pos, this.acVelNed, rig, dtReal), !sim.paused && !this.menu.visible, this.time);
     } else {
+      this.audio.update(null, this.listener, false, this.time);
       // menu backdrop: slow orbit over the airfield
       const a = this.time * 0.03;
       this.origin.set(-6000 * Math.cos(a), -6000 * Math.sin(a), -1500);
@@ -535,6 +563,32 @@ export class App {
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
+  }
+
+  /** Where the camera hears the aircraft from (NED; the HUD's nose direction must be current). */
+  private hearing(acPos: Vec3, acVel: Vec3, rig: CameraRig, dt: number): ListenerGeometry {
+    const L = this.listener;
+    const dx = acPos.x - rig.pos.x,
+      dy = acPos.y - rig.pos.y,
+      dz = acPos.z - rig.pos.z;
+    // the camera's own velocity (a jump — a new fly-by spot, a view change — is not a velocity)
+    const cx = dt > 0 ? (rig.pos.x - this.prevCam.x) / dt : 0,
+      cy = dt > 0 ? (rig.pos.y - this.prevCam.y) / dt : 0,
+      cz = dt > 0 ? (rig.pos.z - this.prevCam.z) / dt : 0;
+    const jump = Math.hypot(cx, cy, cz) > 2000;
+    this.prevCam.copy(rig.pos);
+    L.rel = [dx, dy, dz];
+    L.relVel = jump ? [acVel.x, acVel.y, acVel.z] : [acVel.x - cx, acVel.y - cy, acVel.z - cz];
+    const d = Math.hypot(dx, dy, dz);
+    const inv = d > 1e-6 ? 1 / d : 0;
+    // camera right (three x column) in NED: (N, E, D) = (−z, x, −y)
+    const e = this.camera.matrixWorld.elements;
+    L.view = rig.view;
+    L.dist = d;
+    // the exhaust points along −nose: the listener is behind the jet when the jet is ahead of it along its nose
+    L.cosAft = d > 1e-6 ? (dx * this.noseDir.x + dy * this.noseDir.y + dz * this.noseDir.z) * inv : 1;
+    L.pan = (dx * -e[2] + dy * e[0] + dz * -e[1]) * inv;
+    return L;
   }
 
   /** a speed in the HUD's units, rounded */
