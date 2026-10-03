@@ -30,6 +30,7 @@ const KEY_HELP: [string, string][] = [
   [k('debugPanel'), 'debug panel'],
   [`${k('pause')} · ${k('hudUnits')}`, 'pause · HUD units'],
   [k('respawn'), 'respawn'],
+  [k('menu'), 'this menu during a flight (another aircraft or spawn); again to go back'],
   [`Wheel / ${k('zoomIn')} ${k('zoomOut')}`, 'camera distance'],
 ];
 
@@ -63,6 +64,7 @@ export class Menu {
             </div>
             <button class="go">Fly</button>
             <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
+            <p class="hint resume" style="display: none">${k('menu')}: back to the flight (paused)</p>
           </div>
           <div>
             <h2>Controls</h2>
@@ -86,10 +88,28 @@ export class Menu {
     };
   }
 
+  get visible(): boolean {
+    return this.el.style.display !== 'none';
+  }
   show(): void {
     this.el.style.display = '';
   }
   hide(): void {
     this.el.style.display = 'none';
+  }
+  /** show a spawn choice in the form (the flight under way, when the menu is opened from it) */
+  select(c: SpawnChoice): void {
+    const radio = this.el.querySelector<HTMLInputElement>(`input[name="ac"][value="${c.id}"]`);
+    if (radio) radio.checked = true;
+    this.el.querySelector<HTMLSelectElement>('select[name="start"]')!.value = c.start;
+    const set = (n: string, v: number) => (this.el.querySelector<HTMLInputElement>(`[name="${n}"]`)!.value = String(v));
+    set('alt', c.alt);
+    set('speed', c.speedKmh);
+    set('hdg', c.heading);
+  }
+
+  /** a flight is under way: say how to get back to it */
+  setResumable(on: boolean): void {
+    this.el.querySelector<HTMLElement>('.resume')!.style.display = on ? '' : 'none';
   }
 }

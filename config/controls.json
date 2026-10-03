@@ -20,6 +20,7 @@
     "debugPanel": ["Backquote"],
     "pause": ["KeyP"],
     "respawn": ["Enter", "NumpadEnter"],
+    "menu": ["KeyM"],
     "hudUnits": ["KeyU"],
     "zoomIn": ["Equal"],
     "zoomOut": ["Minus"]

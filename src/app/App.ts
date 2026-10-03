@@ -90,6 +90,8 @@ export class App {
   /** the HUD's coaching line (shown briefly), and whether the pilot just pressed the key it is about */
   private readonly coachLine = new CoachLine();
   private coachRenew = false;
+  /** pause state to restore when the in-flight menu (M) closes */
+  private pausedBeforeMenu = false;
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
   private gMax = 1;
@@ -157,7 +159,7 @@ export class App {
     this.menu = new Menu(container, aircraftList);
     this.menu.onStart = (c) => void this.start(c);
     renderer.domElement.addEventListener('click', () => {
-      if (this.ac) this.input.requestPointerLock();
+      if (this.ac && !this.menu.visible) this.input.requestPointerLock();
     });
     window.addEventListener('resize', () => this.onResize());
     (window as unknown as { app: App }).app = this;
@@ -175,11 +177,14 @@ export class App {
     const data = this.aircraftList.find((a) => a.id === c.id)!;
     this.lastSpawn = c;
     if (!this.ac || this.ac.data.id !== c.id) {
+      // the new aircraft is built completely before it replaces the old one: frames keep running while its model
+      // loads (the old aircraft, paused, or the menu backdrop), and they must never mix the two
+      const visual = new AircraftVisual(data);
+      await visual.load(import.meta.env.BASE_URL);
       if (this.visual) this.scene.remove(this.visual.root);
       this.ac = new Aircraft(data, this.world);
       this.sim = new Simulation(this.ac, 240);
-      this.visual = new AircraftVisual(data);
-      await this.visual.load(import.meta.env.BASE_URL);
+      this.visual = visual;
       this.scene.add(this.visual.root);
       const humidity = this.effects?.humidity;
       this.effects?.dispose();
@@ -191,7 +196,26 @@ export class App {
       this.debug.bind(this.ac, this.sim, this.instructor, this.effects);
     }
     this.spawn(c);
+    this.sim!.paused = false;
+    this.menu.setResumable(true);
     this.input.requestPointerLock();
+  }
+
+  /** M: the start menu over the paused flight (another aircraft or spawn); M again goes back to the flight. */
+  private toggleMenu(): void {
+    const sim = this.sim;
+    if (!sim) return;
+    if (this.menu.visible) {
+      this.menu.hide();
+      sim.paused = this.pausedBeforeMenu;
+      this.input.requestPointerLock();
+    } else {
+      this.pausedBeforeMenu = sim.paused;
+      sim.paused = true;
+      if (this.lastSpawn) this.menu.select(this.lastSpawn);
+      this.menu.show();
+      document.exitPointerLock?.();
+    }
   }
 
   private spawn(c: SpawnChoice): void {
@@ -278,7 +302,8 @@ export class App {
     const inp = this.input;
     const ac = this.ac;
     if (inp.consume('debugPanel')) this.debug.setVisible(!this.debug.visible);
-    if (!ac || !this.sim || !this.rig) {
+    if (inp.consume('menu')) this.toggleMenu();
+    if (!ac || !this.sim || !this.rig || this.menu.visible) {
       inp.endFrame();
       return;
     }

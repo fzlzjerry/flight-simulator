@@ -136,7 +136,7 @@ export class Hud {
     // ---- speed (left) ----
     const xs = cx - TAPE_X;
     const spd = met ? o.cas / KMH : o.cas / KT;
-    this.tape(xs, cy, spd, met ? 50 : 20, -1, tapeH);
+    this.tape(xs, cy, spd, met ? 50 : 20, -1, tapeH, 0);
     this.valueBox(xs, cy, `${Math.round(spd)}`, -1);
     g.fillStyle = GREEN;
     g.textAlign = 'right';
@@ -149,7 +149,7 @@ export class Hud {
     // ---- altitude (right) ----
     const xa = cx + TAPE_X;
     const alt = met ? o.alt : o.alt / FT;
-    this.tape(xa, cy, alt, met ? 100 : 500, 1, tapeH);
+    this.tape(xa, cy, alt, met ? 100 : 500, 1, tapeH, 0);
     this.valueBox(xa, cy, `${Math.round(alt)}`, 1);
     g.fillStyle = GREEN;
     g.textAlign = 'left';
@@ -219,7 +219,6 @@ export class Hud {
     if (f.ac.cmd.speedbrake > 0) flags.push(['SPD BRK', AMBER]);
     if (f.parkingBrake) flags.push(['PARK BRK', AMBER]);
     else if (f.ac.cmd.brakeL > 0 || f.ac.cmd.brakeR > 0) flags.push(['BRAKES', AMBER]);
-    if (f.ac.wow > 0) flags.push(['WOW', GREEN]);
     // α is meaningless while rolling slowly on the wheels, and no stall threatens a jet held up by its lift system (STOVL
     // hover law): no AoA/stall cautions there
     const alphaValid = airData && !(f.ac.wow > 0 && o.V < 40) && !f.ac.fcs.status.hoverMode;
@@ -396,7 +395,8 @@ export class Hud {
   }
 
   /** Vertical tape: line at x, ticks and labels on the outboard side (side −1 = left, +1 = right). */
-  private tape(x: number, y: number, value: number, step: number, side: -1 | 1, halfH = TAPE_H) {
+  /** scale marks around `value`; the scale ends at `min` (no negative speeds) */
+  private tape(x: number, y: number, value: number, step: number, side: -1 | 1, halfH = TAPE_H, min = -Infinity) {
     const g = this.g;
     const pxPer = TAPE_PX / step;
     g.strokeStyle = 'rgba(134,255,106,0.8)';
@@ -405,13 +405,13 @@ export class Hud {
     this.font(12, 500);
     g.beginPath();
     g.moveTo(x, y - halfH);
-    g.lineTo(x, y + halfH);
+    g.lineTo(x, Math.max(Math.min(y + halfH, y + (value - min) * pxPer), y - halfH));
     const half = step / 2;
     const base = Math.floor(value / half) * half;
     for (let k = -10; k <= 10; k++) {
       const v = base + k * half;
       const yy = y - (v - value) * pxPer;
-      if (Math.abs(yy - y) > halfH) continue;
+      if (Math.abs(yy - y) > halfH || v < min - 1e-9) continue;
       const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
       g.moveTo(x, yy);
       g.lineTo(x + side * (major ? 10 : 5), yy);

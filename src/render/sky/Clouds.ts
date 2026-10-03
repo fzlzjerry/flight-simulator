@@ -367,9 +367,13 @@ export class CloudField {
           #else
             gl_FragDepth = 0.5 * clip.z / clip.w + 0.5;
           #endif
-          gl_FragColor = c;
+          // tone mapping and the sRGB encoding are non-linear: they apply to the cloud's own colour (un-premultiplied),
+          // premultiplied again after — applied to the premultiplied colour they brightened every partly transparent
+          // pixel (at α 0.3 about twice over), which drew a white rim around each cloud
+          gl_FragColor = vec4(c.rgb / c.a, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor = vec4(gl_FragColor.rgb * c.a, c.a);
         }`,
       transparent: true,
       premultipliedAlpha: true,

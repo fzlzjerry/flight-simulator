@@ -50,6 +50,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
+| M | menu during a flight (pauses; pick another aircraft or spawn and Fly), M again goes back |
 | wheel, + / − | camera distance |
 
 Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `config/controls.json`.
