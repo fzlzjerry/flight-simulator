@@ -66,7 +66,7 @@ export interface Spec {
     gyration: { Rx: number; Ry: number; Rz: number; IxzFrac: number };
     source: string;
   };
-  propulsion: { engines: EngineSpec[]; throttle: { abDetent: number; max: number } };
+  propulsion: { engines: EngineSpec[]; throttle: { abDetent: number; max: number }; stovl?: AircraftInput['propulsion']['stovl'] };
   effectors: AircraftInput['effectors'];
   aeroEstimate: {
     settings?: Partial<EstimatorSettings>;
@@ -293,7 +293,7 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
       estimated: true,
       notes: `Reference loading (empty + fixed + ${ms.defaultFuelFraction * 100} % fuel = ${mRef.toFixed(0)} kg) has its CG at the aerodynamic reference point (static margin ${(spec.reference.staticMargin * 100).toFixed(1)} % c̄ at M ${spec.reference.mach}, neutral point x ${xNp.toFixed(3)} m). Inertia at the reference loading from radii of gyration Rx ${gy.Rx}, Ry ${gy.Ry}, Rz ${gy.Rz} (Ixx ${Iref.Ixx.toFixed(0)}, Iyy ${Iref.Iyy.toFixed(0)}, Izz ${Iref.Izz.toFixed(0)} kg·m²); fuel distributed like the airframe.`,
     },
-    propulsion: { engines, throttle: spec.propulsion.throttle, tables: engTables },
+    propulsion: { engines, throttle: spec.propulsion.throttle, tables: engTables, ...(spec.propulsion.stovl ? { stovl: spec.propulsion.stovl } : {}) },
     effectors: spec.effectors,
     aero,
     fcs: fcs as AircraftInput['fcs'],

@@ -8,7 +8,7 @@
  *  - Thrust vectoring: direction rotated by the TVC effector deflections (handled by Aircraft).
  */
 import { Table } from '../table';
-import type { AtmosphereState } from '../atmosphere';
+import { isa, type AtmosphereState } from '../atmosphere';
 import type { AircraftData, TableData } from '../data/schema';
 import { Vec3 } from '../math/vec3';
 import { DEG } from '../units';
@@ -204,11 +204,13 @@ export class Engine {
   /**
    * Thrust direction (body axes) for TVC deflections (rad). Positive pitch deflection rotates the thrust
    * vector about the (canted) +y axis → nose-down moment; positive yaw about the canted +z → nose-left.
+   * The yaw deflection acts in the nozzle's own frame (applied first, then the pitch swivel turns it with the
+   * nozzle): a nozzle swivelled 90° down still vectors sideways (F-35B 3BSM in the hover).
    */
   direction(tvcPitch: number, tvcYaw: number, out: Vec3): Vec3 {
     const c = Math.cos(this.tvcCant),
       s = Math.sin(this.tvcCant);
-    // rotate base axis about e_p = (0, c, s) by tvcPitch, then about e_y = (0, -s, c) by tvcYaw
+    // rotate the base axis about e_y = (0, -s, c) by tvcYaw, then about e_p = (0, c, s) by tvcPitch
     const a = this.axis;
     const rot = (v: Vec3, kx: number, ky: number, kz: number, ang: number) => {
       // Rodrigues
@@ -225,8 +227,40 @@ export class Engine {
       );
     };
     out.copy(a);
-    if (tvcPitch !== 0) rot(out, 0, c, s, tvcPitch);
     if (tvcYaw !== 0) rot(out, 0, -s, c, tvcYaw);
+    if (tvcPitch !== 0) rot(out, 0, c, s, tvcPitch);
     return out;
+  }
+
+  /**
+   * Thrust point (body frame) for a pitch deflection: the nozzle exit rotated about the swivel pivot (`tvc.pivot_m`)
+   * in the vectoring plane; without a pivot the exit stays put.
+   */
+  thrustPoint(tvcPitch: number, out: Vec3): Vec3 {
+    const pv = this.data.tvc?.pivot_m;
+    out.copy(this.pos);
+    if (!pv || tvcPitch === 0) return out;
+    const kx = 0,
+      ky = Math.cos(this.tvcCant),
+      kz = Math.sin(this.tvcCant);
+    const vx = out.x - pv[0],
+      vy = out.y - pv[1],
+      vz = out.z - pv[2];
+    const ca = Math.cos(tvcPitch),
+      sa = Math.sin(tvcPitch);
+    const dot = kx * vx + ky * vy + kz * vz;
+    const cx = ky * vz - kz * vy,
+      cy = kz * vx - kx * vz,
+      cz = kx * vy - ky * vx;
+    return out.set(
+      pv[0] + vx * ca + cx * sa + kx * dot * (1 - ca),
+      pv[1] + vy * ca + cy * sa + ky * dot * (1 - ca),
+      pv[2] + vz * ca + cz * sa + kz * dot * (1 - ca),
+    );
+  }
+
+  /** Sea-level-static MIL thrust (N, with the calibration knob): the reference of a STOVL lift system. */
+  milSLS(): number {
+    return this.levels(isa(0), 0, this.lv)[1];
   }
 }

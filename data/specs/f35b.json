@@ -1,0 +1,478 @@
+{
+  "id": "f35b",
+  "name": "F-35B Lightning II",
+  "origin": "US",
+  "description": "Lockheed Martin F-35B (1 × F135-PW-600 with the Rolls-Royce LiftSystem): STOVL. Converted (K), a shaft-driven lift fan behind the cockpit, the three-bearing swivel nozzle turned down and two roll posts in the wings carry the jet in the hover; conventional, it flies like the F-35A with a 7 g limit. Airframe aerodynamics as the F-35A (estimated, component strip model).",
+  "sources": [
+    {
+      "id": "f35-com",
+      "title": "F-35 Lightning II: F-35B specifications (f35.com): empty 32,300 lb, internal fuel 13,500 lb, max thrust 41,000 / mil 27,000 lb, STOVL lift 40,650 lb, 7.0 g",
+      "url": "https://www.f35.com/f35/about/the-f-35b-short-takeoff-vertical-landing-variant.html"
+    },
+    {
+      "id": "wiki-liftsystem",
+      "title": "Wikipedia: Rolls-Royce LiftSystem (LiftFan 20,000 lbf, 3BSM 18,000 lbf, roll posts 1,950 lbf each — 41,900 lbf total; nozzle 0–95° down, ±12.5° sideways)",
+      "url": "https://en.wikipedia.org/wiki/Rolls-Royce_LiftSystem"
+    },
+    {
+      "id": "wiki-f35",
+      "title": "Wikipedia: Lockheed Martin F-35 Lightning II (specifications)",
+      "url": "https://en.wikipedia.org/wiki/Lockheed_Martin_F-35_Lightning_II"
+    },
+    {
+      "id": "wiki-f135",
+      "title": "Wikipedia: Pratt & Whitney F135",
+      "url": "https://en.wikipedia.org/wiki/Pratt_%26_Whitney_F135"
+    },
+    {
+      "id": "dote-fy2012",
+      "title": "DOT&E FY2012 annual report: F-35A sustained turn performance reduced from 5.3 g to 4.6 g (M 0.8, 15 000 ft)",
+      "url": "https://www.dote.osd.mil/Portals/97/pub/reports/FY2012/dod/2012f35jsf.pdf"
+    },
+    {
+      "id": "est-geom",
+      "title": "Estimated from three-view drawings (wing LE 34° / TE −14°, positions, chords, stations)"
+    },
+    {
+      "id": "est-aero",
+      "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
+    },
+    { "id": "est-fcs", "title": "Estimated FCS gains/schedules" }
+  ],
+  "geometry": {
+    "length_m": 15.67,
+    "span_m": 10.7,
+    "height_m": 4.38,
+    "wingArea_m2": 42.7,
+    "pilotEye_m": [-3.042, 0, -0.905],
+    "contactPointsFile": "data/raw/f35a-contacts.json",
+    "source": "f35-com, wiki-f35 (dimensions, S 42.7 m²); est-geom",
+    "planform": {
+      "surfaces": [
+        {
+          "id": "wing",
+          "kind": "wing",
+          "rootLE_m": [-5.66, 0, -0.28],
+          "rootChord_m": 6.46,
+          "tipChord_m": 1.52,
+          "span_m": 5.35,
+          "sweepLE_deg": 34,
+          "dihedral_deg": 0,
+          "thickness": 0.05,
+          "mirrored": true,
+          "controls": [
+            { "effector": "flaperon_R", "side": "R", "span": [0.3, 0.9], "chord": 0.25, "edge": "te" },
+            { "effector": "flaperon_L", "side": "L", "span": [0.3, 0.9], "chord": 0.25, "edge": "te" },
+            { "effector": "lef_R", "side": "R", "span": [0.3, 1], "chord": 0.17, "edge": "le" },
+            { "effector": "lef_L", "side": "L", "span": [0.3, 1], "chord": 0.17, "edge": "le" }
+          ]
+        },
+        {
+          "id": "chine",
+          "kind": "lex",
+          "rootLE_m": [-3.5, 1.1, -0.2],
+          "rootChord_m": 3.1,
+          "tipChord_m": 0.3,
+          "span_m": 0.4,
+          "sweepLE_deg": 81.9,
+          "dihedral_deg": 0,
+          "thickness": 0.03,
+          "mirrored": true
+        },
+        {
+          "id": "stab",
+          "kind": "htail",
+          "rootLE_m": [-12.95, 1, -0.07],
+          "rootChord_m": 2.5,
+          "tipChord_m": 1,
+          "span_m": 2.63,
+          "sweepLE_deg": 34,
+          "dihedral_deg": 0,
+          "thickness": 0.045,
+          "mirrored": true,
+          "controls": [
+            { "effector": "stab_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
+            { "effector": "stab_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+          ]
+        },
+        {
+          "id": "fin",
+          "kind": "vtail",
+          "rootLE_m": [-12, 1.25, -0.37],
+          "rootChord_m": 2.6,
+          "tipChord_m": 0.9,
+          "span_m": 2.35,
+          "sweepLE_deg": 33,
+          "dihedral_deg": 25,
+          "thickness": 0.05,
+          "mirrored": true,
+          "controls": [
+            { "effector": "rudder_R", "side": "R", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" },
+            { "effector": "rudder_L", "side": "L", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" }
+          ]
+        }
+      ],
+      "fuselage": {
+        "stations": [
+          { "x_m": 0, "width_m": 0.05, "height_m": 0.05, "zc_m": 0, "n": 2 },
+          { "x_m": -1.5, "width_m": 1.05, "height_m": 0.85, "zc_m": 0.05, "n": 3 },
+          { "x_m": -3, "width_m": 1.5, "height_m": 1.35, "zc_m": -0.05, "n": 3 },
+          { "x_m": -4.5, "width_m": 1.9, "height_m": 1.75, "zc_m": -0.3, "n": 2.8 },
+          { "x_m": -6, "width_m": 2.9, "height_m": 1.8, "zc_m": -0.15, "n": 3 },
+          { "x_m": -8, "width_m": 3.3, "height_m": 1.8, "zc_m": -0.1, "n": 3 },
+          { "x_m": -10, "width_m": 3.1, "height_m": 1.7, "zc_m": -0.1, "n": 3 },
+          { "x_m": -12, "width_m": 2.5, "height_m": 1.45, "zc_m": -0.15, "n": 2.8 },
+          { "x_m": -14, "width_m": 1.9, "height_m": 1.3, "zc_m": -0.2, "n": 2.5 },
+          { "x_m": -15.4, "width_m": 1.3, "height_m": 1.2, "zc_m": -0.2, "n": 2 }
+        ]
+      },
+      "nozzles": [{"pos_m":[-13.896, 0, 0.026], "radius_m":0.5, "length_m":1.4}],
+      "intakes": [
+        { "pos_m": [-5.2, -1.25, 0.05], "width_m": 0.75, "height_m": 1, "length_m": 5 },
+        { "pos_m": [-5.2, 1.25, 0.05], "width_m": 0.75, "height_m": 1, "length_m": 5 }
+      ],
+      "canopy": { "pos_m": [-3.2, 0, -0.85], "length_m": 3, "width_m": 0.85, "height_m": 0.6 }
+    }
+  },
+  "reference": { "staticMargin": -0.04, "mach": 0.4, "cgZ_m": 0, "source": "estimated (relaxed static stability)" },
+  "mass": {
+    "empty_kg": 14651,
+    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[-3.042, 0, -0.455]}],
+    "fuelTanks": [
+      { "id": "fwd", "capacity_kg": 1849, "dx_m": 1.5, "y_m": 0, "z_m": 0 },
+      { "id": "centre-wing", "capacity_kg": 2959, "dx_m": 0, "y_m": 0, "z_m": 0.2 },
+      { "id": "aft", "capacity_kg": 1315, "dx_m": -1.6, "y_m": 0, "z_m": 0.1 }
+    ],
+    "defaultFuelFraction": 0.35,
+    "gyration": { "Rx": 0.26, "Ry": 0.37, "Rz": 0.49, "IxzFrac": 0.02 },
+    "source": "f35-com (empty 14 651 kg, internal fuel 6 123 kg); tank layout (the F-35A's, scaled) and gyration radii estimated; default fuel 35 % so the jet can hover (STOVL lift / weight ≈ 1.09 at sea level; 1.035 at 50 %)"
+  },
+  "propulsion": {
+    "engines": [
+      {
+        "id": "F135",
+        "pos_m": [-13.896, 0, 0.026],
+        "axis": [1, 0, 0],
+        "deck": { "mil_N": 120100, "max_N": 182400, "throttleRatio": 1.07, "source": "f35-com (F135-PW-600: 27 000 / 41 000 lbf); deck shape estimated" },
+        "spool": { "timeScale": 1.1 },
+        "afterburner": { "lightOffDelay_s": 0.4 },
+        "tsfc": { "dry_kgPerNs": 0.0000198, "ab_kgPerNs": 0.0000538, "source": "estimated (0.70 / 1.9 lb/(lbf·h))" },
+        "nozzle": { "radius_m": 0.5, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "tvc": {
+          "pitchEffector": "nozzleSwivel",
+          "yawEffector": "nozzleYaw",
+          "planeCant_deg": 0,
+          "pivot_m": [-12.242, 0, 0.245],
+          "source": "wiki-liftsystem (3BSM 0–95° down, ±12.5° sideways); swivel pivot: the FG F-35B Engine.xml nozzle-group rotation centre (x 4.5 m model) through the model transform",
+          "estimated": true
+        },
+        "rotorH_kgm2s": 355
+      }
+    ],
+    "throttle": { "abDetent": 1, "max": 1.1 },
+    "stovl": {
+      "engine": "F135",
+      "lift_N": 180800,
+      "shares": { "fan": 0.477, "main": 0.43, "rollPosts": 0.093 },
+      "liftFan_m": [-4.775, 0, 0.6],
+      "rollPost_m": [-9.79, 3.0, -0.225],
+      "splitEffector": "liftSplit",
+      "splitGain": 0.2,
+      "rollPostEffector": "rollPost",
+      "conversion_s": 8,
+      "convertMaxSpeed_ms": 128,
+      "source": "f35-com (STOVL lift 40 650 lbf = 180.8 kN, taken as the total); shares from wiki-liftsystem (20 000 / 18 000 / 2 × 1 950 of 41 900 lbf); positions from the FG F-35B model (fan spin centre x −2.967, roll-post doors x 1.74–2.35 / y ±3.0, model frame) through the model transform; split gain, conversion time and speed (≈ 250 kt) estimated",
+      "estimated": true
+    }
+  },
+  "effectors": [
+    {
+      "id": "stab_L",
+      "kind": "stabilator",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 60,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "stab_R",
+      "kind": "stabilator",
+      "min_deg": -25,
+      "max_deg": 25,
+      "rate_degs": 60,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "flaperon_L",
+      "kind": "flaperon",
+      "min_deg": -30,
+      "max_deg": 30,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "flaperon_R",
+      "kind": "flaperon",
+      "min_deg": -30,
+      "max_deg": 30,
+      "rate_degs": 80,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "rudder_L",
+      "kind": "rudder",
+      "min_deg": -30,
+      "max_deg": 30,
+      "rate_degs": 100,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "rudder_R",
+      "kind": "rudder",
+      "min_deg": -30,
+      "max_deg": 30,
+      "rate_degs": 100,
+      "tau_s": 0.05,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "lef_L",
+      "kind": "lef",
+      "min_deg": -3,
+      "max_deg": 30,
+      "rate_degs": 30,
+      "tau_s": 0.13,
+      "source": "estimated",
+      "estimated": true
+    },
+    {
+      "id": "lef_R",
+      "kind": "lef",
+      "min_deg": -3,
+      "max_deg": 30,
+      "rate_degs": 30,
+      "tau_s": 0.13,
+      "source": "estimated",
+      "estimated": true
+    },
+    { "id": "nozzleSwivel", "kind": "tvc", "min_deg": 0, "max_deg": 95, "rate_degs": 40, "tau_s": 0.1, "source": "wiki-liftsystem (0–95°); rate estimated", "estimated": true },
+    { "id": "nozzleYaw", "kind": "tvc", "min_deg": -12.5, "max_deg": 12.5, "rate_degs": 45, "tau_s": 0.08, "source": "wiki-liftsystem (±12.5°); rate estimated", "estimated": true },
+    { "id": "liftSplit", "kind": "other", "min_deg": -20, "max_deg": 20, "rate_degs": 100, "tau_s": 0.05, "source": "estimated: thrust moved between lift fan and main nozzle, in % of the total (stored like degrees)", "estimated": true },
+    { "id": "rollPost", "kind": "other", "min_deg": -100, "max_deg": 100, "rate_degs": 400, "tau_s": 0.05, "source": "estimated: differential roll-post thrust in % (stored like degrees)", "estimated": true }
+  ],
+  "aeroEstimate": {
+    "settings": { "leSharpness": 0.4, "stallOnset_deg": 24, "stallFull_deg": 55, "vtBlanket": [28, 50, 0.4] },
+    "drag": { "Ewd": 1.9, "Mdd": 0.88, "misc": 0.15 },
+    "pitchGroups": ["stab"],
+    "gearDrag": { "dragArea_m2": 0.9, "pos_m": [-7.5, 0, 1.5] },
+    "source": "est-aero"
+  },
+  "fcs": {
+    "type": "fbw-ndi",
+    "limits": {
+      "nzMax": 7,
+      "nzMin": -3,
+      "alphaMax_deg": 50,
+      "alphaLimiterSwitchable": false,
+      "alphaMaxLimiterOff_deg": 50,
+      "nzMaxGearDown": 4,
+      "betaMax_deg": 10,
+      "source": "f35-com (F-35B 7.0 g), wiki-f35 (50° AoA); Mouse-Aim α cap 30° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real",
+      "mouseAimAlphaMax_deg": 30
+    },
+    "pitch": { "kq": 4, "wnz": 2, "kalpha": 2, "qMax_degs": 30, "vMin_ms": 60 },
+    "roll": { "kp": 3.5, "pMax_degs": 230 },
+    "rollShaping": {
+      "qbar": [0, 2000, 5000, 10000, 20000, 40000],
+      "kq": [0.3, 0.45, 0.7, 0.9, 1, 0.85],
+      "alpha_deg": [0, 10, 15, 20, 25, 30, 40, 50],
+      "ka": [1, 1, 0.9, 0.7, 0.55, 0.45, 0.35, 0.25]
+    },
+    "yaw": { "kr": 3, "kbeta": 1.5, "betaCmdMax_deg": 8, "pedalFade_deg": [28, 40] },
+    "allocation": {
+      "roll": { "flaperon_R": 1, "flaperon_L": -1, "stab_R": 0.4, "stab_L": -0.4, "rollPost": 4 },
+      "pitch": { "stab_L": 1, "stab_R": 1, "liftSplit": -0.8 },
+      "yaw": { "rudder_L": 1, "rudder_R": 1, "nozzleYaw": 0.42 },
+      "speedbrake": { "rudder_L": 25, "rudder_R": -25, "flaperon_L": 10, "flaperon_R": 10 },
+      "flap": { "flaperon_L": 25, "flaperon_R": 25 }
+    },
+    "channelLimits": { "roll": [-25, 25], "pitch": [-25, 25], "yaw": [-30, 30] },
+    "schedules": [
+      {
+        "effectors": ["lef_L", "lef_R"],
+        "type": "linear",
+        "terms": { "alpha_deg": 1 },
+        "bias_deg": -2,
+        "min_deg": -3,
+        "max_deg": 30,
+        "groundValue_deg": 0,
+        "source": "est-fcs",
+        "estimated": true
+      }
+    ],
+    "tvcBlend": "none",
+    "source": "est-fcs"
+  },
+  "gear": {
+    "units": [
+      {
+        "id": "nose",
+        "attach_m": [-3.998, -0.004, 1.093],
+        "stroke_m": 0.3,
+        "length_m": 1.15,
+        "k_Npm": 180000,
+        "c_Nspm": 35000,
+        "tireRadius_m": 0.292,
+        "steerMax_deg": 45,
+        "brake": false,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.7
+      },
+      {
+        "id": "left",
+        "attach_m": [-9.496, -2.061, 1.092],
+        "stroke_m": 0.33,
+        "length_m": 1.15,
+        "k_Npm": 480000,
+        "c_Nspm": 90000,
+        "tireRadius_m": 0.395,
+        "steerMax_deg": 0,
+        "brake": true,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.8
+      },
+      {
+        "id": "right",
+        "attach_m": [-9.496, 2.08, 1.092],
+        "stroke_m": 0.33,
+        "length_m": 1.15,
+        "k_Npm": 480000,
+        "c_Nspm": 90000,
+        "tireRadius_m": 0.395,
+        "steerMax_deg": 0,
+        "brake": true,
+        "rollingFriction": 0.02,
+        "brakeFriction": 0.5,
+        "lateralFriction": 0.8
+      }
+    ],
+    "retractTime_s": 5,
+    "dragArea_m2": 0.9,
+    "maxSinkRate_ms": 3.7,
+    "nwsFade_ms": [8, 40],
+    "nwsHighSpeed": 0.15,
+    "source": "estimated (positions from three-view; struts sized for ≈22 t)",
+    "estimated": true
+  },
+  "performanceTargets": [
+    {
+      "id": "vmax_11km",
+      "metric": "vmaxLevel",
+      "level": "A",
+      "alt_m": 11000,
+      "value": 1.6,
+      "unit": "mach",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "f35-com (Mach 1.6)"
+    },
+    {
+      "id": "sustained_turn",
+      "metric": "sustainedTurnRate",
+      "level": "A",
+      "alt_m": 4572,
+      "mach": 0.8,
+      "value": 10.12,
+      "unit": "deg/s",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "dote-fy2012: the F-35B sustained-turn KPP was relaxed from 5.0 g to 4.5 g → capability between 4.5 and 5.0 g; the midpoint 4.75 g at M 0.8 / 15 000 ft = 10.12°/s is taken (combat weight taken as 50 % fuel)"
+    },
+    {
+      "id": "alpha_limit",
+      "metric": "alphaLimit",
+      "level": "A",
+      "alt_m": 3000,
+      "mach": 0.4,
+      "value": 50,
+      "unit": "deg",
+      "tol": 0.15,
+      "source": "wiki-f35 (50° AoA limit)"
+    },
+    {
+      "id": "vmax_sl",
+      "metric": "vmaxLevel",
+      "level": "R",
+      "alt_m": 0,
+      "value": 1.06,
+      "unit": "mach",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "M 1.06 at sea level = the 700 KCAS airspeed limit, not a thrust-limited speed → report only"
+    },
+    {
+      "id": "climb_sl",
+      "metric": "climbRate",
+      "level": "R",
+      "alt_m": 0,
+      "value": 230,
+      "unit": "m/s",
+      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "tol": 0.15,
+      "source": "estimated — report only"
+    },
+    {
+      "id": "stall_alpha",
+      "metric": "stallAlpha",
+      "level": "R",
+      "alt_m": 3000,
+      "mach": 0.3,
+      "value": 35,
+      "unit": "deg",
+      "tol": 0.15,
+      "source": "estimated (est-aero) — consistency report only"
+    }
+  ],
+  "calibration": {
+    "knobs": { "cd0Scale": 1.24, "waveDrag": 1.128, "thrustScale": 0.908, "TR": 1.055, "suction": 0.564 },
+    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, sustained_turn, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
+  },
+  "model": {
+    "path": "models/f35a.glb",
+    "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
+    "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
+    "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
+    "nodesFile": "data/raw/f35a-model-nodes.json",
+    "petals": {
+      "nodes": [
+        "NozzlePetal.009",
+        "NozzlePetal.013",
+        "NozzlePetal.014",
+        "NozzlePetal.015",
+        "NozzlePetal.016",
+        "NozzlePetal.017",
+        "NozzlePetal.018",
+        "NozzlePetal.019",
+        "NozzlePetal.020",
+        "NozzlePetal.021",
+        "NozzlePetal.022",
+        "NozzlePetal.023"
+      ],
+      "openDeg": 9,
+      "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
+    }
+  }
+}

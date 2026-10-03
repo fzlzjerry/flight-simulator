@@ -48,6 +48,15 @@ export interface FcsObservables {
   onGround: boolean;
   /** gear extension 0..1 */
   gear: number;
+  /** STOVL conversion 0 (conventional) … 1 (lift system engaged); 0 without a lift system */
+  stovl: number;
+  /** vertical speed (+ up, m/s) and ground velocity north/east (m/s) */
+  vs: number;
+  vn: number;
+  ve: number;
+  /** attitude (rad) */
+  pitch: number;
+  heading: number;
 }
 
 export interface FcsPlant {

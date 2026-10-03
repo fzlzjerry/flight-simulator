@@ -25,6 +25,8 @@ export interface PilotCommand {
    * flight is the pilot's own input)
    */
   pitchByInstructor?: boolean;
+  /** STOVL mode requested (aircraft with a lift system): converts below its conversion speed */
+  stovl?: boolean;
 }
 
 export const neutralCommand = (): PilotCommand => ({

@@ -14,6 +14,7 @@ import { AeroModel, newCoefficients, type AeroCoefficients } from './aero/AeroMo
 import { MassModel } from './body/MassModel';
 import { RigidBody6DOF, newBodyState, type BodyState, type ForceMoment, type MassProps } from './body/RigidBody6DOF';
 import { Engine } from './propulsion/Engine';
+import { LiftSystem } from './propulsion/LiftSystem';
 import { LandingGear, type GearCommand } from './gear/LandingGear';
 import { Actuator } from './systems/Actuator';
 import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
@@ -91,6 +92,8 @@ export interface SpawnConditions {
   pitch?: number;
   fuelFraction?: number;
   gearDown?: boolean;
+  /** STOVL conversion state at spawn (0 conventional … 1 converted; aircraft with a lift system) */
+  stovl?: number;
 }
 
 const newForces = (): ForcesBreakdown => ({
@@ -111,6 +114,8 @@ export class Aircraft implements FcsPlant {
   readonly aero: AeroModel;
   readonly massModel: MassModel;
   readonly engines: Engine[];
+  /** STOVL lift system (data `propulsion.stovl`), else null */
+  readonly lift: LiftSystem | null;
   readonly actuators: Actuator[];
   readonly effectorIds: string[];
   readonly effIndex: Map<string, number>;
@@ -162,6 +167,8 @@ export class Aircraft implements FcsPlant {
   private readonly t1 = new Vec3();
   private readonly t2 = new Vec3();
   private readonly t3 = new Vec3();
+  private readonly tp = new Vec3();
+  private readonly vt: [number, number, number] = [0, 0, 0];
   private prevAlpha = 0;
   private readonly forceFn: (s: Readonly<BodyState>, out: ForceMoment) => void;
 
@@ -220,6 +227,8 @@ export class Aircraft implements FcsPlant {
     };
     const knobs = data.calibration?.knobs ?? {};
     for (const e of this.engines) e.thrustScale = knobs.thrustScale ?? 1;
+    this.lift = data.propulsion.stovl ? new LiftSystem(data.propulsion.stovl, this.engines, this.effIndex, this.effMax) : null;
+    if (this.lift) this.lift.calibrate(this.engines[this.lift.engineIndex]);
     Object.assign(this.aero.knobs, knobs);
     this.mp = { mass: this.massModel.mass, inertia: this.massModel.inertia, inertiaInv: this.massModel.inertiaInv, h: this.h };
     this.fcs = new Fcs(data, this);
@@ -241,6 +250,7 @@ export class Aircraft implements FcsPlant {
       gzb: 1,
       onGround: false,
       gear: 0,
+      stovl: 0,
       gRatio: 1,
       alt: 0,
       agl: 0,
@@ -327,18 +337,23 @@ export class Aircraft implements FcsPlant {
       record.thrustF.set(0, 0, 0);
       record.thrustM.set(0, 0, 0);
     }
-    // thrust
+    // thrust (a STOVL engine: its main-nozzle share of the lift while converted, swivelled about its pivot; the
+    // nozzle's yaw vectoring is live only while converted)
     for (let i = 0; i < this.engines.length; i++) {
       const e = this.engines[i];
       if (e.thrust === 0) continue;
+      const ls = this.lift !== null && this.lift.engineIndex === i ? this.lift : null;
+      const T = ls ? ls.mainThrust(e.thrust, eff) : e.thrust;
       const tv = this.tvc[i];
-      const dir = e.direction(tv.pitch >= 0 ? eff[tv.pitch] : 0, tv.yaw >= 0 ? eff[tv.yaw] : 0, this.t1);
-      const fx = dir.x * e.thrust,
-        fy = dir.y * e.thrust,
-        fz = dir.z * e.thrust;
-      const rx = e.pos.x - cg.x,
-        ry = e.pos.y - cg.y,
-        rz = e.pos.z - cg.z;
+      const dp = tv.pitch >= 0 ? eff[tv.pitch] : 0;
+      const dir = e.direction(dp, (tv.yaw >= 0 ? eff[tv.yaw] : 0) * (ls ? ls.conv : 1), this.t1);
+      const pt = e.thrustPoint(dp, this.tp);
+      const fx = dir.x * T,
+        fy = dir.y * T,
+        fz = dir.z * T;
+      const rx = pt.x - cg.x,
+        ry = pt.y - cg.y,
+        rz = pt.z - cg.z;
       const mx = ry * fz - rz * fy,
         my = rz * fx - rx * fz,
         mz = rx * fy - ry * fx;
@@ -355,6 +370,26 @@ export class Aircraft implements FcsPlant {
         record.thrustM.x += mx;
         record.thrustM.y += my;
         record.thrustM.z += mz;
+      }
+    }
+    // STOVL lift fan and roll posts: thrust along body −z, F = (0, 0, −T) at r → M = (−r_y·T, r_x·T, 0)
+    if (this.lift !== null && this.lift.conv > 0) {
+      const ls = this.lift;
+      const [tFan, tL, tR] = ls.verticalThrusts(this.engines[ls.engineIndex].thrust, eff, this.vt);
+      const pts = [ls.fan, ls.postL, ls.postR];
+      const ts = [tFan, tL, tR];
+      for (let k = 0; k < 3; k++) {
+        const rx = pts[k].x - cg.x,
+          ry = pts[k].y - cg.y;
+        const t = ts[k];
+        Fz -= t;
+        MX -= ry * t;
+        MY += rx * t;
+        if (record) {
+          record.thrustF.z -= t;
+          record.thrustM.x -= ry * t;
+          record.thrustM.y += rx * t;
+        }
       }
     }
     // gravity
@@ -406,7 +441,8 @@ export class Aircraft implements FcsPlant {
   /** Current thrust direction of engine `i` (body axes, unit; the exhaust leaves along −dir), incl. TVC. */
   thrustDirection(i: number, out: Vec3): Vec3 {
     const tv = this.tvc[i];
-    return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, tv.yaw >= 0 ? this.effPos[tv.yaw] : 0, out);
+    const yawLive = this.lift !== null && this.lift.engineIndex === i ? this.lift.conv : 1;
+    return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, (tv.yaw >= 0 ? this.effPos[tv.yaw] : 0) * yawLive, out);
   }
 
   forceMomentFor(eff: Float64Array, outF: Vec3, outM: Vec3): void {
@@ -481,6 +517,7 @@ export class Aircraft implements FcsPlant {
     if (ic.fuelFraction !== undefined) this.massModel.setFuelFraction(ic.fuelFraction);
     this.massModel.update();
     for (const e of this.engines) e.reset(ic.power ?? 50);
+    if (this.lift) this.lift.conv = Math.max(0, Math.min(1, ic.stovl ?? 0));
     this.gearPos = ic.gearDown ? 1 : 0;
     this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(ic.power ?? 50, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
     this.crashed = false;
@@ -541,12 +578,16 @@ export class Aircraft implements FcsPlant {
     this.gearCmd.brakeL = c.brakeL;
     this.gearCmd.brakeR = c.brakeR;
     if (this.gearPos >= 1) this.gear.probe(this.state, this.massModel.cg, this.world.terrain, this.wheelProbe);
-    // 3. engines
+    // 3. engines (a converted lift system has no afterburner)
     const th = this.data.propulsion.throttle;
     const powerCmd = Engine.leverToPower(c.throttle, th.abDetent, th.max);
     const fuelOk = this.massModel.fuelMass > 0;
     const atm = isa(this.obs.alt, this.atm);
-    for (const e of this.engines) e.step(powerCmd, atm, this.obs.mach, dt, fuelOk);
+    if (this.lift) this.lift.stepConversion(!!c.stovl, this.obs.V, dt);
+    for (let i = 0; i < this.engines.length; i++) {
+      const dry = this.lift !== null && this.lift.engineIndex === i && this.lift.conv > 0;
+      this.engines[i].step(dry ? Math.min(powerCmd, 50) : powerCmd, atm, this.obs.mach, dt, fuelOk);
+    }
     this.updateMassProps();
     // 4. integrate
     this.body.step(dt, this.mp, this.forceFn);
@@ -667,6 +708,7 @@ export class Aircraft implements FcsPlant {
     o.track = gs > 1 ? Math.atan2(vn.y, vn.x) : e.psi;
     o.onGround = this.wow > 0;
     o.gear = this.gearPos;
+    o.stovl = this.lift?.conv ?? 0;
     o.mass = m;
     o.fuel = this.massModel.fuelMass;
     o.fuelFraction = this.massModel.fuelCapacity > 0 ? o.fuel / this.massModel.fuelCapacity : 0;

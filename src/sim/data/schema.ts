@@ -165,6 +165,11 @@ export const EngineS = z.object({
       yawEffector: z.string().nullable(),
       /** vectoring plane cant about the thrust axis (Su-57 style canted single-plane nozzles), deg; 0 = pure pitch */
       planeCant_deg: Num.default(0),
+      /**
+       * swivel pivot (body frame): the thrust point `pos_m` rotates about it with the pitch deflection — a swivelling
+       * nozzle whose exit moves (F-35B three-bearing swivel module); absent = the deflection only turns the thrust
+       */
+      pivot_m: Vec3S.optional(),
       source: Src.optional(),
       estimated: z.boolean().optional(),
     })
@@ -173,10 +178,32 @@ export const EngineS = z.object({
   source: Src.optional(),
 });
 
+/**
+ * STOVL lift system (F-35B style): when converted, the engine's power drives a lift fan behind the cockpit, its main
+ * nozzle swivels down (the engine's TVC pitch effector) and bleed air feeds two roll posts. Total vertical thrust at
+ * MIL power is `lift_N` × (engine dry thrust / its sea-level-static MIL thrust), split by `shares`; no afterburner
+ * while converted.
+ */
+export const StovlS = z.object({
+  engine: z.string().describe('id of the engine driving the lift system (its TVC pitch effector is the swivel nozzle)'),
+  lift_N: Num.describe('total vertical thrust of the converted system at MIL power, sea level static'),
+  shares: z.object({ fan: Num, main: Num, rollPosts: Num }).describe('fractions of the total from the lift fan, the swivelled main nozzle and both roll posts'),
+  liftFan_m: Vec3S.describe('lift-fan thrust point (body frame); thrust along body −z'),
+  rollPost_m: Vec3S.describe('right roll post (body frame; the left one mirrored in y); thrust along body −z'),
+  splitEffector: z.string().describe('pitch control: moves thrust between the lift fan and the main nozzle (+ = more fan, nose up)'),
+  splitGain: Num.describe('share of the total moved from the main nozzle to the fan at the split effector’s positive limit'),
+  rollPostEffector: z.string().describe('roll control: differential roll-post thrust (+ = more on the left post, right wing down; ±limit = all on one post)'),
+  conversion_s: Num.describe('time to convert either way (doors, clutch)'),
+  convertMaxSpeed_ms: Num.describe('conversion either way allowed below this true airspeed'),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+
 export const PropulsionS = z.object({
   engines: z.array(EngineS).min(1),
   throttle: z.object({ abDetent: Num, max: Num }),
   tables: z.record(z.string(), TableS).optional(),
+  stovl: StovlS.optional(),
 });
 
 export const MassS = z.object({
