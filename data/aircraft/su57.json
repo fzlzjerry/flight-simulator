@@ -2772,12 +2772,84 @@
         "range": [0.5, 0.6],
         "angle_deg": 75
       },
-      "canopy": { "node": ["canopy", "glass"], "drive": "canopy", "gain": 1, "translate_m": [0.9762, 0.217, 0] }
+      "canopy": { "node": ["canopy", "glass"], "drive": "canopy", "gain": 1, "translate_m": [0.9762, 0.217, 0] },
+      "bayDoorFrontL": {
+        "node": ["left-front-weapon-door"],
+        "hinge": [[8.3042, -0.824, 0.6317], [12.9113, -0.5733, 0.6029]],
+        "drive": "bay:mainFront",
+        "gain": 1,
+        "angle_deg": -95
+      },
+      "bayDoorFrontR": {
+        "node": ["right-front-weapon-door"],
+        "hinge": [[8.3042, -0.824, -0.6317], [12.9113, -0.5733, -0.6029]],
+        "drive": "bay:mainFront",
+        "gain": 1,
+        "angle_deg": 95
+      },
+      "bayDoorRearL": {
+        "node": ["left-back-weapon-door"],
+        "hinge": [[14.058, -0.5115, 0.6056], [16.8925, -0.3403, 0.6066]],
+        "drive": "bay:mainRear",
+        "gain": 1,
+        "angle_deg": -95
+      },
+      "bayDoorRearR": {
+        "node": ["right-back-weapon-door"],
+        "hinge": [[14.058, -0.5115, -0.6056], [16.8925, -0.3403, -0.6066]],
+        "drive": "bay:mainRear",
+        "gain": 1,
+        "angle_deg": 95
+      },
+      "bayDoorSideL": {
+        "node": ["left-small-bay-door"],
+        "hinge": [[10.4188, -0.403, 2.85], [12.0446, -0.3042, 2.9158]],
+        "drive": "bay:sideL",
+        "gain": 1,
+        "angle_deg": -90
+      },
+      "bayDoorSideR": {
+        "node": ["right-small-bay-door"],
+        "hinge": [[10.4188, -0.403, -2.85], [12.0446, -0.3042, -2.9158]],
+        "drive": "bay:sideR",
+        "gain": 1,
+        "angle_deg": 90
+      }
     },
     "hide": ["antenas_probe"]
   },
   "effects": { "wingtips_m": [[-15.3548, -7.0457, -0.654], [-15.3548, 7.0457, -0.654]] },
   "hud": { "units": "metric" },
+  "stores": {
+    "stations": [
+      { "id": "mainFrontL", "pos_m": [-10.193, -0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m"] },
+      { "id": "mainFrontR", "pos_m": [-10.193, 0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m"] },
+      { "id": "mainRearL", "pos_m": [-15.888, -0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m"] },
+      { "id": "mainRearR", "pos_m": [-15.888, 0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m"] },
+      { "id": "sideL", "pos_m": [-10.985, -2.784, -0.5], "bay": "sideL", "launch": "trapeze", "types": ["r74m2"] },
+      { "id": "sideR", "pos_m": [-10.985, 2.784, -0.5], "bay": "sideR", "launch": "trapeze", "types": ["r74m2"] }
+    ],
+    "bays": [
+      { "id": "mainFront", "open_s": 0.8, "dragArea_m2": 0.3, "rcsOpen_m2": 1.5 },
+      { "id": "mainRear", "open_s": 0.8, "dragArea_m2": 0.3, "rcsOpen_m2": 1.5 },
+      { "id": "sideL", "open_s": 0.5, "dragArea_m2": 0.12, "rcsOpen_m2": 0.6 },
+      { "id": "sideR", "open_s": 0.5, "dragArea_m2": 0.12, "rcsOpen_m2": 0.6 }
+    ],
+    "loadouts": {
+      "air-to-air": {
+        "mainFrontL": "r77m",
+        "mainFrontR": "r77m",
+        "mainRearL": "r77m",
+        "mainRearR": "r77m",
+        "sideL": "r74m2",
+        "sideR": "r74m2"
+      }
+    },
+    "defaultLoadout": "air-to-air",
+    "gun": { "type": "gsh301", "pos_m": [-7.8, 0.85, -1], "rounds": 150 },
+    "source": "wiki-su57 (two tandem main bays, two side bays for short-range missiles, 9A1-4071K 30 mm gun); missile positions from the FG T-50 stores placement through the model transform; door times, open-bay drag and radar cross-section estimated",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

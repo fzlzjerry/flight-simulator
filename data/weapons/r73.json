@@ -1,0 +1,125 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r73",
+  "name": "R-73 (RMD-1)",
+  "seekerType": "ir",
+  "mass_kg": 105,
+  "length_m": 2.9,
+  "diameter_m": 0.17,
+  "fins": {
+    "canard": {
+      "span_m": 0.1,
+      "rootChord_m": 0.16,
+      "tipChord_m": 0.08,
+      "x_m": 0.35,
+      "count": 4
+    },
+    "mid": {
+      "span_m": 0.05,
+      "rootChord_m": 0.18,
+      "tipChord_m": 0.1,
+      "x_m": 0.75,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.18,
+      "rootChord_m": 0.28,
+      "tipChord_m": 0.12,
+      "x_m": 2.45,
+      "count": 4
+    }
+  },
+  "colour": "#d9dad2",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 15000,
+        "duration_s": 4.5,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 30,
+    "smoke": "high"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.45
+      ],
+      [
+        0.8,
+        0.45
+      ],
+      [
+        1.0,
+        0.72
+      ],
+      [
+        1.15,
+        0.8
+      ],
+      [
+        1.5,
+        0.725
+      ],
+      [
+        2.0,
+        0.65
+      ],
+      [
+        3.0,
+        0.55
+      ],
+      [
+        4.0,
+        0.48
+      ],
+      [
+        5.0,
+        0.456
+      ]
+    ],
+    "cnAlpha_perRad": 12,
+    "xcp_m": 1.6,
+    "cnDelta_perRad": 6,
+    "xFin_m": 0.43,
+    "finMax_deg": 25,
+    "tvc_deg": 25,
+    "cmq": -40
+  },
+  "maxG": 40,
+  "life_s": 40,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 4,
+    "range_m": 10000,
+    "trackRate_degs": 45,
+    "ccm": 0.4
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 0,
+    "loftRange_m": 1000000000.0,
+    "datalink": false
+  },
+  "fuze": {
+    "proximity_m": 5,
+    "armTime_s": 0.4
+  },
+  "warhead": {
+    "mass_kg": 7.4,
+    "lethalRadius_m": 6
+  },
+  "carriage": {
+    "dragArea_m2": 0.025,
+    "rcs_m2": 0.4
+  },
+  "envelope": {
+    "rMin_m": 300,
+    "rMax_m": 30000
+  },
+  "source": "wiki-r73 (mass, length, diameter, canard control plus gas-vane TVC, ±60° seeker, warhead); motor, aero and acquisition range estimated",
+  "estimated": true
+}

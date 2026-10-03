@@ -82,6 +82,7 @@ export interface Spec {
   model?: Omit<NonNullable<AircraftInput['model']>, 'nodes'> & { nodesFile?: string; nodes?: NonNullable<AircraftInput['model']>['nodes'] };
   /** procedural visual model (copied as is) */
   procedural?: AircraftInput['procedural'];
+  stores?: AircraftInput['stores'];
   performanceTargets: AircraftInput['performanceTargets'];
   calibration?: { knobs: Record<string, number>; notes?: string };
 }
@@ -251,7 +252,8 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
   let model: AircraftInput['model'] = undefined;
   if (spec.model) {
     const { nodesFile, ...rest } = spec.model;
-    const nodes = nodesFile && existsSync(nodesFile) ? JSON.parse(readFileSync(nodesFile, 'utf8')) : (spec.model.nodes ?? {});
+    // the converter's node map, plus the spec's own entries (parts the source model does not animate, e.g. bay doors)
+    const nodes = { ...(nodesFile && existsSync(nodesFile) ? JSON.parse(readFileSync(nodesFile, 'utf8')) : {}), ...(spec.model.nodes ?? {}) };
     model = { ...rest, nodes };
   }
 
@@ -302,6 +304,7 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
     procedural: spec.procedural,
     effects: { wingtips_m: wingtips },
     hud: { units: 'metric' },
+    stores: spec.stores,
     performanceTargets: spec.performanceTargets,
     calibration: { knobs: all, notes: spec.calibration?.notes ?? 'estimated aircraft: knobs set by tools/calibrate.ts', tool: 'tools/calibrate.ts' },
   };

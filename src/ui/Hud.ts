@@ -231,6 +231,7 @@ export class Hud {
     if (f.ac.cmd.gearDown || f.ac.gearPos > 0) flags.push([f.ac.gearPos >= 1 ? 'GEAR DN' : 'GEAR TRANS', f.ac.gearPos >= 1 ? GREEN : AMBER]);
     if (f.ac.cmd.flaps > 0) flags.push([`FLAPS ${Math.round(f.ac.cmd.flaps * 100)}%`, GREEN]);
     if (f.ac.cmd.speedbrake > 0) flags.push(['SPD BRK', AMBER]);
+    if (f.ac.stores.bays.some((b) => b.open > 0)) flags.push(['BAYS OPEN', AMBER]);
     if (f.parkingBrake) flags.push(['PARK BRK', AMBER]);
     else if (f.ac.cmd.brakeL > 0 || f.ac.cmd.brakeR > 0) flags.push(['BRAKES', AMBER]);
     // α is meaningless while rolling slowly on the wheels, and no stall threatens a jet held up by its lift system (STOVL

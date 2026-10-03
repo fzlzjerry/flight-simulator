@@ -1,0 +1,118 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "aim9x",
+  "name": "AIM-9X Block II Sidewinder",
+  "seekerType": "ir",
+  "mass_kg": 85,
+  "length_m": 3.02,
+  "diameter_m": 0.127,
+  "fins": {
+    "mid": {
+      "span_m": 0.06,
+      "rootChord_m": 0.2,
+      "tipChord_m": 0.1,
+      "x_m": 0.75,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.13,
+      "rootChord_m": 0.25,
+      "tipChord_m": 0.12,
+      "x_m": 2.7,
+      "count": 4
+    }
+  },
+  "colour": "#dfe2e4",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 12000,
+        "duration_s": 5.0,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 27,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.38
+      ],
+      [
+        0.8,
+        0.38
+      ],
+      [
+        1.0,
+        0.63
+      ],
+      [
+        1.15,
+        0.7
+      ],
+      [
+        1.5,
+        0.64
+      ],
+      [
+        2.0,
+        0.58
+      ],
+      [
+        3.0,
+        0.48
+      ],
+      [
+        4.0,
+        0.42
+      ],
+      [
+        5.0,
+        0.399
+      ]
+    ],
+    "cnAlpha_perRad": 11,
+    "xcp_m": 1.75,
+    "cnDelta_perRad": 6,
+    "xFin_m": 2.85,
+    "finMax_deg": 25,
+    "tvc_deg": 25,
+    "cmq": -40
+  },
+  "maxG": 50,
+  "life_s": 40,
+  "seeker": {
+    "gimbal_deg": 90,
+    "fov_deg": 3,
+    "range_m": 14000,
+    "trackRate_degs": 60,
+    "ccm": 0.85
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 0,
+    "loftRange_m": 1000000000.0,
+    "datalink": false
+  },
+  "fuze": {
+    "proximity_m": 5,
+    "armTime_s": 0.4
+  },
+  "warhead": {
+    "mass_kg": 9.4,
+    "lethalRadius_m": 6
+  },
+  "carriage": {
+    "dragArea_m2": 0.018,
+    "rcs_m2": 0.3
+  },
+  "envelope": {
+    "rMin_m": 300,
+    "rMax_m": 26000
+  },
+  "source": "wiki-aim9x (mass, length, diameter, jet-vane TVC, ±90° off-boresight, warhead); motor (Mk 36), aero, seeker acquisition range (rear aspect, military-power fighter) estimated",
+  "estimated": true
+}

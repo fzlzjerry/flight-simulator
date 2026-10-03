@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { missileMesh } from '../weapons/MissileMesh';
 import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
 import type { BodyState } from '../../sim/body/RigidBody6DOF';
@@ -44,6 +45,11 @@ export class AircraftVisual {
   private effIndex = new Map<string, number>();
   /** body-frame anchor objects for effects (nozzles, wingtips) */
   readonly anchors: Record<string, THREE.Object3D> = {};
+  /** the stores drawn on their stations (body frame); internal ones only while their bay is open (no source model
+   * has the bay interiors, and a store would otherwise show through the skin where a model's doors do not move) */
+  private readonly storesGroup = new THREE.Group();
+  private storesVersion = -1;
+  private readonly internalStores: { obj: THREE.Object3D; bay: string }[] = [];
   source: 'glb' | 'procedural' = 'procedural';
   missingNodes: string[] = [];
   /** where the model draws planform surfaces that differ from the aero planform (effects follow them) */
@@ -55,6 +61,8 @@ export class AircraftVisual {
   private cockpitView = false;
 
   constructor(private readonly data: AircraftData) {
+    this.storesGroup.name = 'stores';
+    this.root.add(this.storesGroup);
     this.root.name = `aircraft:${data.id}`;
     this.root.add(this.modelFrame);
     data.effectors.forEach((e, i) => this.effIndex.set(e.id, i));
@@ -223,6 +231,8 @@ export class AircraftVisual {
    * frame at the data datum, i.e. at pos − R·cg.
    */
   update(ac: Aircraft, s: Readonly<BodyState>, origin: FloatingOrigin, dt = 1 / 60): void {
+    if (ac.stores.version !== this.storesVersion) this.syncStores(ac);
+    for (const it of this.internalStores) it.obj.visible = (ac.stores.bays.find((b) => b.id === it.bay)?.open ?? 0) > 0.05;
     origin.place(s.pos.x, s.pos.y, s.pos.z, this.root.position);
     bodyQuatToThree(s.quat, this.root.quaternion);
     const cg = ac.massModel.cg;
@@ -255,6 +265,21 @@ export class AircraftVisual {
   }
 
   /** Drive value: effector deflection in DEGREES, 0..1 for gear/canopy/nozzle area, metres for strut compression. */
+  /** the weapons on their stations (rebuilt when the stores change: a loadout, a launch) */
+  private syncStores(ac: Aircraft): void {
+    this.storesVersion = ac.stores.version;
+    this.storesGroup.clear();
+    this.internalStores.length = 0;
+    const st = ac.data.stores?.stations ?? [];
+    for (const s of ac.stores.stations) {
+      if (!s.weapon) continue;
+      const m = missileMesh(s.weapon, st.find((x) => x.id === s.id)?.pylon_m);
+      m.position.set(s.pos.x, s.pos.y, s.pos.z);
+      this.storesGroup.add(m);
+      if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });
+    }
+  }
+
   private driveValue(ac: Aircraft, drive: string): number {
     const i = this.effIndex.get(drive);
     if (i !== undefined) return ac.effPos[i] * RAD;
@@ -286,6 +311,8 @@ export class AircraftVisual {
           const i = this.data.gear.units.findIndex((u) => u.id === drive.slice(16));
           return i < 0 ? 0 : Math.min(ac.gear.wheels[i].compression, this.data.gear.units[i].stroke_m);
         }
+        // a weapon bay's doors, 0 closed … 1 open
+        if (drive.startsWith('bay:')) return ac.stores.bays.find((b) => b.id === drive.slice(4))?.open ?? 0;
         return 0;
       }
     }

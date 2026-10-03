@@ -402,6 +402,29 @@
     "source": "fomin (wheelbase 5.88 m, track 4.34 m, tyres 680×260 / 1030×350); strut stiffness/damping estimated",
     "estimated": true
   },
+  "stores": {
+    "stations": [
+      {"id": "tipL", "pos_m": [-15.394, -7.556, -0.259], "launch": "rail", "types": ["r73"]},
+      {"id": "outerL", "pos_m": [-15.564, -6.471, -0.127], "launch": "rail", "types": ["r73", "r77"]},
+      {"id": "midL", "pos_m": [-14.35, -4.85, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"]},
+      {"id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er"]},
+      {"id": "nacelleL", "pos_m": [-13.794, -1.221, 1.188], "launch": "eject", "types": ["r77", "r27er"]},
+      {"id": "nacelleR", "pos_m": [-13.794, 1.219, 1.188], "launch": "eject", "types": ["r77", "r27er"]},
+      {"id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er"]},
+      {"id": "midR", "pos_m": [-14.35, 4.848, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"]},
+      {"id": "outerR", "pos_m": [-15.564, 6.469, -0.127], "launch": "rail", "types": ["r73", "r77"]},
+      {"id": "tipR", "pos_m": [-15.394, 7.554, -0.259], "launch": "rail", "types": ["r73"]}
+    ],
+    "bays": [],
+    "loadouts": {
+      "standard": {"tipL": "r73", "outerL": "r73", "midL": "r27er", "innerL": "r27er", "nacelleL": "r27er", "nacelleR": "r27er", "innerR": "r27er", "midR": "r27er", "outerR": "r73", "tipR": "r73"},
+      "r77": {"tipL": "r73", "outerL": "r73", "midL": "r77", "innerL": "r77", "nacelleL": "r77", "nacelleR": "r77", "innerR": "r77", "midR": "r77", "outerR": "r73", "tipR": "r73"}
+    },
+    "defaultLoadout": "standard",
+    "gun": {"type": "gsh301", "pos_m": [-8.3, 1.15, -0.35], "rounds": 150},
+    "source": "su27sk-manual (ten air-to-air stations: wingtip and outer R-73, wing and nacelle R-27; GSh-30-1 with 150 rounds in the right wing root); station positions from the FG Su-27 stores placement (missile centres) through the model transform; the Su-27SM's R-77 loadout as an alternative",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

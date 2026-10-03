@@ -2165,6 +2165,34 @@
         "gain": 1,
         "range": [0, 1],
         "angle_deg": 35
+      },
+      "bayDoorLI": {
+        "node": ["door bayLI"],
+        "hinge": [[-1.48, -0.74, 0.32], [1.82, -0.73, 0.31]],
+        "drive": "bay:left",
+        "gain": 1,
+        "angle_deg": 110
+      },
+      "bayDoorLO": {
+        "node": ["door bayLO"],
+        "hinge": [[-1.94, -0.49, 1.45], [0.4, -0.69, 1.44]],
+        "drive": "bay:left",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "bayDoorRI": {
+        "node": ["door bayRI"],
+        "hinge": [[-1.48, -0.74, -0.32], [1.82, -0.73, -0.31]],
+        "drive": "bay:right",
+        "gain": 1,
+        "angle_deg": -110
+      },
+      "bayDoorRO": {
+        "node": ["door bayRO"],
+        "hinge": [[-1.94, -0.49, -1.45], [0.4, -0.69, -1.44]],
+        "drive": "bay:right",
+        "gain": 1,
+        "angle_deg": 100
       }
     },
     "petals": {
@@ -2188,6 +2216,25 @@
   },
   "effects": { "wingtips_m": [[-10.7886, -5.35, -0.28], [-10.7886, 5.35, -0.28]] },
   "hud": { "units": "metric" },
+  "stores": {
+    "stations": [
+      { "id": "bayLO", "pos_m": [-7.9, -1.05, 0.66], "bay": "left", "launch": "eject", "types": ["aim120c"] },
+      { "id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "bay": "left", "launch": "eject", "types": ["aim120c"] },
+      { "id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "bay": "right", "launch": "eject", "types": ["aim120c"] },
+      { "id": "bayRO", "pos_m": [-7.9, 1.05, 0.66], "bay": "right", "launch": "eject", "types": ["aim120c"] }
+    ],
+    "bays": [
+      { "id": "left", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 },
+      { "id": "right", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 }
+    ],
+    "loadouts": {
+      "air-to-air": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" }
+    },
+    "defaultLoadout": "air-to-air",
+    "gun": { "type": "gau22", "pos_m": [-6.4, -0.75, -0.6], "rounds": 181 },
+    "source": "f35-com (two internal bays, two stations each: four AIM-120 air-to-air); inner station from the FG F-35B payload placement through the model transform, outer station and door data estimated; GAU-22/A, 181 rounds, above the left intake",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

@@ -569,6 +569,23 @@
     "surfaceOffsets_m": { "wing": [-1.3, 0, 0], "lerx": [-1.3, 0, 0], "canard": [-0.75, 0, 0], "fin": [-1, 0, 0.42], "ventral": [-1.3, 0.18, -0.52] },
     "paint": { "base": "#4f555c", "panel": "#4a5057", "metalness": 0.15, "roughness": 0.62, "glass": "#b8963a", "glassOpacity": 0.6 }
   },
+  "stores": {
+    "stations": [
+      {"id": "mainL2", "pos_m": [-10.1, -0.95, 0.7], "launch": "eject", "types": ["pl15"], "bay": "main"},
+      {"id": "mainL1", "pos_m": [-10.3, -0.35, 0.62], "launch": "eject", "types": ["pl15"], "bay": "main"},
+      {"id": "mainR1", "pos_m": [-10.3, 0.35, 0.62], "launch": "eject", "types": ["pl15"], "bay": "main"},
+      {"id": "mainR2", "pos_m": [-10.1, 0.95, 0.7], "launch": "eject", "types": ["pl15"], "bay": "main"},
+      {"id": "sideL", "pos_m": [-11.3, -1.75, 0.35], "launch": "trapeze", "types": ["pl10"], "bay": "sideL"},
+      {"id": "sideR", "pos_m": [-11.3, 1.75, 0.35], "launch": "trapeze", "types": ["pl10"], "bay": "sideR"}
+    ],
+    "bays": [{"id": "main", "open_s": 0.8, "dragArea_m2": 0.35, "rcsOpen_m2": 2.0}, {"id": "sideL", "open_s": 0.5, "dragArea_m2": 0.12, "rcsOpen_m2": 0.6}, {"id": "sideR", "open_s": 0.5, "dragArea_m2": 0.12, "rcsOpen_m2": 0.6}],
+    "loadouts": {
+      "air-to-air": {"mainL2": "pl15", "mainL1": "pl15", "mainR1": "pl15", "mainR2": "pl15", "sideL": "pl10", "sideR": "pl10"}
+    },
+    "defaultLoadout": "air-to-air",
+    "source": "wiki-j20 (main ventral bay with four PL-15, a side bay on each side with a PL-10 on a launcher that swings out; no gun); positions estimated from the model's bay-door panels; the model's bay doors are one mesh with the fuselage, so they are not animated",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

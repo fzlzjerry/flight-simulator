@@ -1,0 +1,123 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "aim120c",
+  "name": "AIM-120C-7 AMRAAM",
+  "seekerType": "arh",
+  "mass_kg": 161.5,
+  "length_m": 3.66,
+  "diameter_m": 0.178,
+  "fins": {
+    "mid": {
+      "span_m": 0.135,
+      "rootChord_m": 0.42,
+      "tipChord_m": 0.12,
+      "x_m": 1.55,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.135,
+      "rootChord_m": 0.3,
+      "tipChord_m": 0.16,
+      "x_m": 3.3,
+      "count": 4
+    }
+  },
+  "colour": "#e6e8ea",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 24000,
+        "duration_s": 3.0,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 6000,
+        "duration_s": 6.0,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 49,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.35
+      ],
+      [
+        0.8,
+        0.35
+      ],
+      [
+        1.0,
+        0.585
+      ],
+      [
+        1.15,
+        0.65
+      ],
+      [
+        1.5,
+        0.6
+      ],
+      [
+        2.0,
+        0.55
+      ],
+      [
+        3.0,
+        0.45
+      ],
+      [
+        4.0,
+        0.38
+      ],
+      [
+        5.0,
+        0.361
+      ]
+    ],
+    "cnAlpha_perRad": 16,
+    "xcp_m": 2.05,
+    "cnDelta_perRad": 7,
+    "xFin_m": 3.45,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -60
+  },
+  "maxG": 40,
+  "life_s": 90,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 10,
+    "range_m": 16000,
+    "trackRate_degs": 30,
+    "ccm": 0.6
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 15,
+    "loftRange_m": 30000,
+    "datalink": true
+  },
+  "fuze": {
+    "proximity_m": 9,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 18,
+    "lethalRadius_m": 9
+  },
+  "carriage": {
+    "dragArea_m2": 0.03,
+    "rcs_m2": 0.5
+  },
+  "envelope": {
+    "rMin_m": 1000,
+    "rMax_m": 105000
+  },
+  "source": "wiki-aim120, fas-aim120 (mass, length, diameter, clipped C-version fins, warhead); motor split (boost/sustain), aero coefficients, seeker range estimated from typical figures (≈16 km against a fighter), envelope = the C-7's quoted ≈105 km",
+  "estimated": true
+}

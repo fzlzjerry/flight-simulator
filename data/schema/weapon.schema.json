@@ -1,0 +1,451 @@
+{
+  "title": "Weapon data file",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "missile"
+        },
+        "seekerType": {
+          "type": "string",
+          "enum": [
+            "ir",
+            "arh",
+            "sarh"
+          ]
+        },
+        "mass_kg": {
+          "type": "number"
+        },
+        "length_m": {
+          "type": "number"
+        },
+        "diameter_m": {
+          "type": "number"
+        },
+        "fins": {
+          "type": "object",
+          "properties": {
+            "tail": {
+              "type": "object",
+              "properties": {
+                "span_m": {
+                  "type": "number"
+                },
+                "rootChord_m": {
+                  "type": "number"
+                },
+                "tipChord_m": {
+                  "type": "number"
+                },
+                "x_m": {
+                  "type": "number"
+                },
+                "count": {
+                  "default": 4,
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "lattice": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "span_m",
+                "rootChord_m",
+                "tipChord_m",
+                "x_m"
+              ]
+            },
+            "mid": {
+              "type": "object",
+              "properties": {
+                "span_m": {
+                  "type": "number"
+                },
+                "rootChord_m": {
+                  "type": "number"
+                },
+                "tipChord_m": {
+                  "type": "number"
+                },
+                "x_m": {
+                  "type": "number"
+                },
+                "count": {
+                  "default": 4,
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "lattice": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "span_m",
+                "rootChord_m",
+                "tipChord_m",
+                "x_m"
+              ]
+            },
+            "canard": {
+              "type": "object",
+              "properties": {
+                "span_m": {
+                  "type": "number"
+                },
+                "rootChord_m": {
+                  "type": "number"
+                },
+                "tipChord_m": {
+                  "type": "number"
+                },
+                "x_m": {
+                  "type": "number"
+                },
+                "count": {
+                  "default": 4,
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "lattice": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "span_m",
+                "rootChord_m",
+                "tipChord_m",
+                "x_m"
+              ]
+            }
+          },
+          "required": [
+            "tail"
+          ]
+        },
+        "colour": {
+          "default": "#e4e6e8",
+          "type": "string"
+        },
+        "motor": {
+          "type": "object",
+          "properties": {
+            "phases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "thrust_N": {
+                    "type": "number"
+                  },
+                  "duration_s": {
+                    "type": "number"
+                  },
+                  "delay_s": {
+                    "default": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "thrust_N",
+                  "duration_s"
+                ]
+              }
+            },
+            "propellant_kg": {
+              "type": "number"
+            },
+            "smoke": {
+              "type": "string",
+              "enum": [
+                "low",
+                "high"
+              ]
+            }
+          },
+          "required": [
+            "phases",
+            "propellant_kg",
+            "smoke"
+          ]
+        },
+        "aero": {
+          "type": "object",
+          "properties": {
+            "cd0": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "cnAlpha_perRad": {
+              "type": "number"
+            },
+            "xcp_m": {
+              "type": "number"
+            },
+            "cnDelta_perRad": {
+              "type": "number"
+            },
+            "xFin_m": {
+              "type": "number"
+            },
+            "finMax_deg": {
+              "type": "number"
+            },
+            "tvc_deg": {
+              "default": 0,
+              "type": "number"
+            },
+            "cmq": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "cd0",
+            "cnAlpha_perRad",
+            "xcp_m",
+            "cnDelta_perRad",
+            "xFin_m",
+            "finMax_deg",
+            "cmq"
+          ]
+        },
+        "maxG": {
+          "type": "number"
+        },
+        "life_s": {
+          "type": "number"
+        },
+        "seeker": {
+          "type": "object",
+          "properties": {
+            "gimbal_deg": {
+              "type": "number"
+            },
+            "fov_deg": {
+              "type": "number"
+            },
+            "range_m": {
+              "type": "number"
+            },
+            "trackRate_degs": {
+              "type": "number"
+            },
+            "ccm": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "gimbal_deg",
+            "fov_deg",
+            "range_m",
+            "trackRate_degs",
+            "ccm"
+          ]
+        },
+        "guidance": {
+          "type": "object",
+          "properties": {
+            "pn": {
+              "type": "number"
+            },
+            "loft_deg": {
+              "default": 0,
+              "type": "number"
+            },
+            "loftRange_m": {
+              "default": null,
+              "type": "number"
+            },
+            "datalink": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pn"
+          ]
+        },
+        "fuze": {
+          "type": "object",
+          "properties": {
+            "proximity_m": {
+              "type": "number"
+            },
+            "armTime_s": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "proximity_m",
+            "armTime_s"
+          ]
+        },
+        "warhead": {
+          "type": "object",
+          "properties": {
+            "mass_kg": {
+              "type": "number"
+            },
+            "lethalRadius_m": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "mass_kg",
+            "lethalRadius_m"
+          ]
+        },
+        "carriage": {
+          "type": "object",
+          "properties": {
+            "dragArea_m2": {
+              "type": "number"
+            },
+            "rcs_m2": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "dragArea_m2",
+            "rcs_m2"
+          ]
+        },
+        "envelope": {
+          "type": "object",
+          "properties": {
+            "rMin_m": {
+              "type": "number"
+            },
+            "rMax_m": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "rMin_m",
+            "rMax_m"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "seekerType",
+        "mass_kg",
+        "length_m",
+        "diameter_m",
+        "fins",
+        "motor",
+        "aero",
+        "maxG",
+        "life_s",
+        "seeker",
+        "guidance",
+        "fuze",
+        "warhead",
+        "carriage",
+        "envelope",
+        "source"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "gun"
+        },
+        "calibre_mm": {
+          "type": "number"
+        },
+        "rate_rpm": {
+          "type": "number"
+        },
+        "muzzleVelocity_ms": {
+          "type": "number"
+        },
+        "projectileMass_kg": {
+          "type": "number"
+        },
+        "cd": {
+          "type": "number"
+        },
+        "dispersion_mrad": {
+          "type": "number"
+        },
+        "damage": {
+          "type": "number"
+        },
+        "tracerEvery": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "source": {
+          "type": "string"
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "calibre_mm",
+        "rate_rpm",
+        "muzzleVelocity_ms",
+        "projectileMass_kg",
+        "cd",
+        "dispersion_mrad",
+        "damage",
+        "tracerEvery",
+        "source"
+      ]
+    }
+  ]
+}

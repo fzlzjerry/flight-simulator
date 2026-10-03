@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "gun",
+  "id": "m61a2",
+  "name": "M61A2 Vulcan (20 mm)",
+  "calibre_mm": 20,
+  "rate_rpm": 6000,
+  "muzzleVelocity_ms": 1050,
+  "projectileMass_kg": 0.1,
+  "cd": 0.3,
+  "dispersion_mrad": 2.5,
+  "damage": 1,
+  "tracerEvery": 5,
+  "source": "wiki-m61 (lightweight A2 of the F-22: as the A1); drag coefficient and dispersion estimated",
+  "estimated": true
+}

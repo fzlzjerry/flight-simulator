@@ -2483,11 +2483,100 @@
         "gain": 1,
         "range": [0.8, 1],
         "angle_deg": 90
+      },
+      "bayMainDoor1": {
+        "node": ["down-missile-bay-door-1"],
+        "hinge": [[-2.53, -1.662, 1.052], [1.83, -1.662, 1.052]],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "bayMainDoor2": {
+        "node": ["down-missile-bay-door-2"],
+        "hinge": [[-2.539, -1.592, 0.367], [1.749, -1.592, 0.367]],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "bayMainDoor3": {
+        "node": ["down-missile-bay-door-3"],
+        "hinge": [[-2.536, -1.66, -1.063], [1.833, -1.66, -1.063]],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": 100
+      },
+      "bayMainDoor4": {
+        "node": ["down-missile-bay-door-4"],
+        "hinge": [[-2.555, -1.593, -0.358], [1.745, -1.593, -0.358]],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": 100
+      },
+      "baySideUpL": {
+        "node": ["L-missile-bay-door-up"],
+        "hinge": [[-2.388, -0.805, 1.955], [1.055, -0.805, 1.955]],
+        "drive": "bay:sideL",
+        "gain": 1,
+        "angle_deg": -120
+      },
+      "baySideDownL": {
+        "node": ["L-missile-bay-door-down"],
+        "hinge": [[-2.388, -1.4, 1.41], [1.055, -1.4, 1.41]],
+        "drive": "bay:sideL",
+        "gain": 1,
+        "angle_deg": 120
+      },
+      "baySideUpR": {
+        "node": ["R-missile-bay-door-up"],
+        "hinge": [[-2.388, -0.805, -1.955], [1.055, -0.805, -1.955]],
+        "drive": "bay:sideR",
+        "gain": 1,
+        "angle_deg": 120
+      },
+      "baySideDownR": {
+        "node": ["R-missile-bay-door-down"],
+        "hinge": [[-2.388, -1.4, -1.41], [1.055, -1.4, -1.41]],
+        "drive": "bay:sideR",
+        "gain": 1,
+        "angle_deg": -120
       }
     }
   },
   "effects": { "wingtips_m": [[-14.2397, -6.7759, -0.0634], [-14.2397, 6.7759, -0.0634]] },
   "hud": { "units": "metric" },
+  "stores": {
+    "stations": [
+      { "id": "mainL3", "pos_m": [-8.95, -0.86, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainL2", "pos_m": [-9.25, -0.52, 0.74], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainL1", "pos_m": [-8.95, -0.18, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainR1", "pos_m": [-8.95, 0.18, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainR2", "pos_m": [-9.25, 0.52, 0.74], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainR3", "pos_m": [-8.95, 0.86, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "sideL", "pos_m": [-8.8, -1.62, 0.4], "bay": "sideL", "launch": "trapeze", "types": ["aim9x"] },
+      { "id": "sideR", "pos_m": [-8.8, 1.62, 0.4], "bay": "sideR", "launch": "trapeze", "types": ["aim9x"] }
+    ],
+    "bays": [
+      { "id": "main", "open_s": 0.6, "dragArea_m2": 0.35, "rcsOpen_m2": 2 },
+      { "id": "sideL", "open_s": 0.4, "dragArea_m2": 0.12, "rcsOpen_m2": 0.5 },
+      { "id": "sideR", "open_s": 0.4, "dragArea_m2": 0.12, "rcsOpen_m2": 0.5 }
+    ],
+    "loadouts": {
+      "air-to-air": {
+        "mainL3": "aim120c",
+        "mainL2": "aim120c",
+        "mainL1": "aim120c",
+        "mainR1": "aim120c",
+        "mainR2": "aim120c",
+        "mainR3": "aim120c",
+        "sideL": "aim9x",
+        "sideR": "aim9x"
+      }
+    },
+    "defaultLoadout": "air-to-air",
+    "gun": { "type": "m61a2", "pos_m": [-6.6, 1.25, -0.25], "rounds": 480 },
+    "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the FG model's bay-door panels through the model transform; launcher layout, door times, open-bay drag and radar cross-section estimated",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

@@ -1,0 +1,123 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r27er",
+  "name": "R-27ER",
+  "seekerType": "sarh",
+  "mass_kg": 350,
+  "length_m": 4.78,
+  "diameter_m": 0.23,
+  "fins": {
+    "canard": {
+      "span_m": 0.3,
+      "rootChord_m": 0.4,
+      "tipChord_m": 0.2,
+      "x_m": 0.85,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.36,
+      "rootChord_m": 0.7,
+      "tipChord_m": 0.35,
+      "x_m": 3.9,
+      "count": 4
+    }
+  },
+  "colour": "#e0e1da",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 40000,
+        "duration_s": 4.0,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 12000,
+        "duration_s": 6.0,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 110,
+    "smoke": "high"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.45
+      ],
+      [
+        0.8,
+        0.45
+      ],
+      [
+        1.0,
+        0.72
+      ],
+      [
+        1.15,
+        0.8
+      ],
+      [
+        1.5,
+        0.725
+      ],
+      [
+        2.0,
+        0.65
+      ],
+      [
+        3.0,
+        0.55
+      ],
+      [
+        4.0,
+        0.48
+      ],
+      [
+        5.0,
+        0.456
+      ]
+    ],
+    "cnAlpha_perRad": 22,
+    "xcp_m": 2.9,
+    "cnDelta_perRad": 10,
+    "xFin_m": 1.05,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -80
+  },
+  "maxG": 30,
+  "life_s": 100,
+  "seeker": {
+    "gimbal_deg": 50,
+    "fov_deg": 8,
+    "range_m": 60000,
+    "trackRate_degs": 20,
+    "ccm": 0.3
+  },
+  "guidance": {
+    "pn": 3.5,
+    "loft_deg": 10,
+    "loftRange_m": 30000,
+    "datalink": false
+  },
+  "fuze": {
+    "proximity_m": 11,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 39,
+    "lethalRadius_m": 11
+  },
+  "carriage": {
+    "dragArea_m2": 0.09,
+    "rcs_m2": 1.0
+  },
+  "envelope": {
+    "rMin_m": 1500,
+    "rMax_m": 95000
+  },
+  "source": "wiki-r27 (R-27ER: 350 kg, 4.78 m, 230 mm, semi-active radar, canard control, 39 kg warhead); motor, aero estimated; semi-active: the launcher must keep its radar lock",
+  "estimated": true
+}

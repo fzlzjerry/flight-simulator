@@ -1,0 +1,123 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r77m",
+  "name": "R-77M (K-77M)",
+  "seekerType": "arh",
+  "mass_kg": 190,
+  "length_m": 3.7,
+  "diameter_m": 0.2,
+  "fins": {
+    "mid": {
+      "span_m": 0.08,
+      "rootChord_m": 0.5,
+      "tipChord_m": 0.25,
+      "x_m": 1.4,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.12,
+      "rootChord_m": 0.3,
+      "tipChord_m": 0.16,
+      "x_m": 3.35,
+      "count": 4
+    }
+  },
+  "colour": "#e2e3dc",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 26000,
+        "duration_s": 3.5,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 20000,
+        "duration_s": 3.0,
+        "delay_s": 15
+      }
+    ],
+    "propellant_kg": 70,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.4
+      ],
+      [
+        0.8,
+        0.4
+      ],
+      [
+        1.0,
+        0.648
+      ],
+      [
+        1.15,
+        0.72
+      ],
+      [
+        1.5,
+        0.66
+      ],
+      [
+        2.0,
+        0.6
+      ],
+      [
+        3.0,
+        0.48
+      ],
+      [
+        4.0,
+        0.4
+      ],
+      [
+        5.0,
+        0.38
+      ]
+    ],
+    "cnAlpha_perRad": 14,
+    "xcp_m": 2.1,
+    "cnDelta_perRad": 7,
+    "xFin_m": 3.5,
+    "finMax_deg": 22,
+    "tvc_deg": 0,
+    "cmq": -60
+  },
+  "maxG": 40,
+  "life_s": 120,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 10,
+    "range_m": 22000,
+    "trackRate_degs": 30,
+    "ccm": 0.7
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 20,
+    "loftRange_m": 40000,
+    "datalink": true
+  },
+  "fuze": {
+    "proximity_m": 10,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 22,
+    "lethalRadius_m": 10
+  },
+  "carriage": {
+    "dragArea_m2": 0.04,
+    "rcs_m2": 0.6
+  },
+  "envelope": {
+    "rMin_m": 1500,
+    "rMax_m": 160000
+  },
+  "source": "Su-57 internal-carriage R-77 development (dual-pulse motor, AESA seeker, conventional fins instead of lattice fins), published figures sparse: dimensions as the R-77-1, motor, range and seeker estimated",
+  "estimated": true
+}

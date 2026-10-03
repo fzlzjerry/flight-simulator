@@ -215,6 +215,10 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   altitude and cruise speed) or chase (nearest hostile: lead pursuit, closing fast from afar, matching speed and
   easing to lag pursuit when close and overtaking), never aiming below a climb that clears the terrain under the next
   6 s of flight path and 2 km ahead by 300 m. Throttle by a PI loop on airspeed, afterburner only far below it.
+* `sim/stores/Stores`: what an aircraft carries (weapons on stations, bay doors moving at their own rate, gun
+  rounds); store masses in the mass model, external-store and open-bay drag applied where they are (the asymmetric
+  launch of a wingtip missile rolls the jet until the FCS trims it). Missiles are drawn procedurally from their data
+  (`render/weapons/MissileMesh`); internal ones only while their bay is open.
 * `app/BattleView`: the bots' models (each model file loaded and prepared once, cloned per aircraft with its own
   materials), effects and sound voices; HUD contacts (box and range on screen, an arrow on a circle off screen).
   Opponents are chosen in the menu (number, aircraft, chase or patrol) and start over with the player.

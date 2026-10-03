@@ -1,0 +1,116 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "pl15",
+  "name": "PL-15",
+  "seekerType": "arh",
+  "mass_kg": 210,
+  "length_m": 4.0,
+  "diameter_m": 0.203,
+  "fins": {
+    "tail": {
+      "span_m": 0.11,
+      "rootChord_m": 0.32,
+      "tipChord_m": 0.16,
+      "x_m": 3.62,
+      "count": 4
+    }
+  },
+  "colour": "#e8e8e4",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 30000,
+        "duration_s": 4.0,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 18000,
+        "duration_s": 4.0,
+        "delay_s": 12
+      }
+    ],
+    "propellant_kg": 90,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.38
+      ],
+      [
+        0.8,
+        0.38
+      ],
+      [
+        1.0,
+        0.612
+      ],
+      [
+        1.15,
+        0.68
+      ],
+      [
+        1.5,
+        0.62
+      ],
+      [
+        2.0,
+        0.56
+      ],
+      [
+        3.0,
+        0.45
+      ],
+      [
+        4.0,
+        0.38
+      ],
+      [
+        5.0,
+        0.361
+      ]
+    ],
+    "cnAlpha_perRad": 9,
+    "xcp_m": 2.4,
+    "cnDelta_perRad": 7,
+    "xFin_m": 3.8,
+    "finMax_deg": 22,
+    "tvc_deg": 0,
+    "cmq": -60
+  },
+  "maxG": 40,
+  "life_s": 150,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 10,
+    "range_m": 25000,
+    "trackRate_degs": 30,
+    "ccm": 0.7
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 25,
+    "loftRange_m": 40000,
+    "datalink": true
+  },
+  "fuze": {
+    "proximity_m": 10,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 25,
+    "lethalRadius_m": 10
+  },
+  "carriage": {
+    "dragArea_m2": 0.04,
+    "rcs_m2": 0.6
+  },
+  "envelope": {
+    "rMin_m": 1500,
+    "rMax_m": 180000
+  },
+  "source": "wiki-pl15 (≈4 m, 203 mm, dual-pulse motor, AESA seeker, clipped fins for internal carriage); mass, motor, aero and range (claims 200+ km, taken 180 km) estimated",
+  "estimated": true
+}

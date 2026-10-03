@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "gun",
+  "id": "gau22",
+  "name": "GAU-22/A Equalizer (25 mm)",
+  "calibre_mm": 25,
+  "rate_rpm": 3300,
+  "muzzleVelocity_ms": 1040,
+  "projectileMass_kg": 0.185,
+  "cd": 0.3,
+  "dispersion_mrad": 3,
+  "damage": 1.6,
+  "tracerEvery": 5,
+  "source": "wiki-gau22 (3300 rpm, 25×137 mm, ≈1040 m/s); projectile mass, drag and dispersion estimated",
+  "estimated": true
+}

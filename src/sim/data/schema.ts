@@ -578,6 +578,46 @@ export const PerfTargetS = z.object({
   notes: z.string().optional(),
 });
 
+/**
+ * Weapon stations (where each store sits and how it leaves), bays (their doors open for a launch: drag and radar
+ * cross-section while open), named loadouts (station → weapon id, weapons in data/weapons/) and the gun.
+ */
+const StoresS = z.object({
+  stations: z.array(
+    z.object({
+      id: z.string(),
+      /** the store's reference point (its centre), body frame (m) */
+      pos_m: Vec3S,
+      /** internal carriage: the bay it is in */
+      bay: z.string().optional(),
+      /** off a rail (forward), ejected downward, or swung out of a side bay on a trapeze arm first */
+      launch: z.enum(['rail', 'eject', 'trapeze']),
+      /** weapon ids it can carry */
+      types: z.array(z.string()),
+      /** drawn pylon above the store up to the wing (m), for stations the 3-D model has no pylon for */
+      pylon_m: Num.optional(),
+    }),
+  ),
+  bays: z
+    .array(
+      z.object({
+        id: z.string(),
+        /** time to open or close (s) */
+        open_s: Num,
+        /** drag area (m²) and radar cross-section added (m²) while fully open */
+        dragArea_m2: Num,
+        rcsOpen_m2: Num,
+      }),
+    )
+    .default([]),
+  /** named loadouts: station id → weapon id */
+  loadouts: z.record(z.string(), z.record(z.string(), z.string())),
+  defaultLoadout: z.string(),
+  gun: z.object({ type: z.string(), pos_m: Vec3S, rounds: z.number().int() }).optional(),
+  source: Src,
+  estimated: z.boolean().optional(),
+});
+
 export const AircraftS = z.object({
   $schema: z.string().optional(),
   id: z.string(),
@@ -602,6 +642,7 @@ export const AircraftS = z.object({
     })
     .optional(),
   hud: z.object({ units: z.enum(['metric', 'imperial']).optional() }).optional(),
+  stores: StoresS.optional(),
   performanceTargets: z.array(PerfTargetS),
   calibration: z
     .object({ knobs: z.record(z.string(), Num), notes: z.string().optional(), tool: z.string().optional() })

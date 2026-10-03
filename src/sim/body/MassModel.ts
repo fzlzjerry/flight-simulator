@@ -22,6 +22,8 @@ export class MassModel {
   readonly inertiaEmpty: Mat3;
   readonly fixed: { id: string; mass: number; pos: Vec3 }[];
   readonly tanks: Tank[];
+  /** carried stores (weapons), point masses */
+  stores: readonly { id: string; mass: number; pos: Vec3 }[] = [];
   /** outputs */
   mass = 0;
   readonly cg = new Vec3();
@@ -74,10 +76,15 @@ export class MassModel {
     return take;
   }
 
+  setStores(stores: readonly { id: string; mass: number; pos: Vec3 }[]): void {
+    this.stores = stores.slice();
+    this.update();
+  }
+
   update(): void {
     let m = this.emptyMass;
     const c = Vec3.scale(this.cgEmpty, this.emptyMass);
-    for (const f of this.fixed) {
+    for (const f of [...this.fixed, ...this.stores]) {
       m += f.mass;
       c.addScaled(f.pos, f.mass);
     }
@@ -91,6 +98,7 @@ export class MassModel {
     const I = this.inertia.copy(this.inertiaEmpty);
     I.addPointMass(this.emptyMass, Vec3.sub(this.cgEmpty, this.cg));
     for (const f of this.fixed) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg));
+    for (const f of this.stores) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg));
     for (const t of this.tanks) {
       I.addPointMass(t.mass, Vec3.sub(t.pos, this.cg));
       I.e[0] += t.mass * t.inertiaPerKg.x;

@@ -10,6 +10,7 @@ import { trimGround, trimLevel } from '../sim/trim';
 import { neutralCommand, type PilotCommand } from '../sim/control';
 import { defaultWorld, type World } from '../sim/World';
 import type { AircraftData } from '../sim/data/schema';
+import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { newBodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, KMH, clamp } from '../sim/units';
@@ -131,6 +132,7 @@ export class App {
   constructor(
     container: HTMLElement,
     private readonly aircraftList: AircraftData[],
+    private readonly weapons: WeaponCatalog = {},
   ) {
     let renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: true });
     if (!renderer.capabilities.reversedDepthBuffer) {
@@ -233,6 +235,16 @@ export class App {
     this.input.requestPointerLock();
   }
 
+  /** the default loadout (a data problem is reported, the jet then flies clean) */
+  private arm(ac: Aircraft): void {
+    try {
+      if (ac.data.stores) ac.loadStores(undefined, this.weapons);
+    } catch (e) {
+      console.error(e);
+      ac.stores.clear();
+    }
+  }
+
   /** M: the start menu over the paused flight (another aircraft or spawn); M again goes back to the flight. */
   private toggleMenu(): void {
     const sim = this.sim;
@@ -253,6 +265,8 @@ export class App {
   private spawn(c: SpawnChoice): void {
     const ac = this.ac!,
       sim = this.sim!;
+    // armed with the aircraft's default loadout before it is trimmed (the trim carries its mass and drag)
+    this.arm(ac);
     let hdg = c.heading * DEG;
     // Mouse Aim starts where the nose points: level on the runway, at the trimmed attitude in the air (aimed at the
     // horizon, a slow start — α 7° at 400 km/h — pushed over into a 13 m/s descent)
@@ -298,7 +312,7 @@ export class App {
     // the opponents start over with the player
     for (const e of [...this.battle.aircraft]) if (e !== this.playerEntity) this.battle.remove(e);
     this.playerEntity?.resync();
-    if (c.opponents.count > 0) this.battleView.spawnOpponents(this.battle, c.opponents, this.aircraftList, ac.data.id, this.world, start);
+    if (c.opponents.count > 0) this.battleView.spawnOpponents(this.battle, c.opponents, this.aircraftList, ac.data.id, this.world, start, (b) => this.arm(b));
     this.battleView.sync(this.battle, this.playerEntity);
   }
 
@@ -381,6 +395,10 @@ export class App {
     if (inp.consume('pause')) this.sim.paused = !this.sim.paused;
     if (inp.consume('respawn') && this.lastSpawn) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
+    if (inp.consume('bays') && ac.stores.bays.length) {
+      const open = !ac.stores.bays.some((b) => b.want > 0);
+      for (const b of ac.stores.bays) ac.stores.setBay(b.id, open);
+    }
     if (inp.consume('mute')) {
       this.audio.muted = !this.audio.muted;
       try {

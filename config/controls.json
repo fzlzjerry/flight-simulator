@@ -22,6 +22,7 @@
     "respawn": ["Enter", "NumpadEnter"],
     "menu": ["KeyM"],
     "mute": ["KeyN"],
+    "bays": ["KeyJ"],
     "hudUnits": ["KeyU"],
     "zoomIn": ["Equal"],
     "zoomOut": ["Minus"]

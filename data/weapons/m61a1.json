@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "gun",
+  "id": "m61a1",
+  "name": "M61A1 Vulcan (20 mm)",
+  "calibre_mm": 20,
+  "rate_rpm": 6000,
+  "muzzleVelocity_ms": 1050,
+  "projectileMass_kg": 0.1,
+  "cd": 0.3,
+  "dispersion_mrad": 2.5,
+  "damage": 1,
+  "tracerEvery": 5,
+  "source": "wiki-m61 (6000 rpm, 20×102 mm, ≈1050 m/s, ≈100 g PGU-28); drag coefficient and dispersion estimated",
+  "estimated": true
+}

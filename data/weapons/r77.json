@@ -1,0 +1,124 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r77",
+  "name": "R-77-1 (RVV-SD)",
+  "seekerType": "arh",
+  "mass_kg": 190,
+  "length_m": 3.71,
+  "diameter_m": 0.2,
+  "fins": {
+    "mid": {
+      "span_m": 0.1,
+      "rootChord_m": 0.55,
+      "tipChord_m": 0.25,
+      "x_m": 1.4,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.24,
+      "rootChord_m": 0.12,
+      "tipChord_m": 0.12,
+      "x_m": 3.55,
+      "count": 4,
+      "lattice": true
+    }
+  },
+  "colour": "#e2e3dc",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 26000,
+        "duration_s": 3.5,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 7000,
+        "duration_s": 5.0,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 60,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.42
+      ],
+      [
+        0.8,
+        0.42
+      ],
+      [
+        1.0,
+        0.675
+      ],
+      [
+        1.15,
+        0.75
+      ],
+      [
+        1.5,
+        0.685
+      ],
+      [
+        2.0,
+        0.62
+      ],
+      [
+        3.0,
+        0.5
+      ],
+      [
+        4.0,
+        0.42
+      ],
+      [
+        5.0,
+        0.399
+      ]
+    ],
+    "cnAlpha_perRad": 15,
+    "xcp_m": 2.15,
+    "cnDelta_perRad": 8,
+    "xFin_m": 3.6,
+    "finMax_deg": 25,
+    "tvc_deg": 0,
+    "cmq": -60
+  },
+  "maxG": 40,
+  "life_s": 90,
+  "seeker": {
+    "gimbal_deg": 50,
+    "fov_deg": 10,
+    "range_m": 18000,
+    "trackRate_degs": 25,
+    "ccm": 0.5
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 15,
+    "loftRange_m": 30000,
+    "datalink": true
+  },
+  "fuze": {
+    "proximity_m": 10,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 22,
+    "lethalRadius_m": 10
+  },
+  "carriage": {
+    "dragArea_m2": 0.045,
+    "rcs_m2": 0.7
+  },
+  "envelope": {
+    "rMin_m": 1500,
+    "rMax_m": 110000
+  },
+  "source": "wiki-r77 (R-77-1: 190 kg, 3.71 m, 200 mm, lattice tail fins, 22 kg warhead, ≈110 km); motor, aero and seeker figures estimated",
+  "estimated": true
+}

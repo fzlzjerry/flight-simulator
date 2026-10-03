@@ -54,11 +54,20 @@ export class BattleView {
    * Opponents (team 1) around the player's start: `chase` — 10 km ahead, spread 1.5 km abeam, flying at the player;
    * `patrol` — on a 6 km orbit centred 15 km ahead.
    */
-  spawnOpponents(battle: Battlespace, choice: OpponentChoice, aircraft: AircraftData[], playerType: string, world: World, start: { n: number; e: number; alt: number; hdg: number; V: number }): void {
+  spawnOpponents(
+    battle: Battlespace,
+    choice: OpponentChoice,
+    aircraft: AircraftData[],
+    playerType: string,
+    world: World,
+    start: { n: number; e: number; alt: number; hdg: number; V: number },
+    arm: (ac: Aircraft) => void,
+  ): void {
     for (let i = 0; i < choice.count; i++) {
       const id = choice.type === 'same' ? playerType : choice.type === 'random' ? aircraft[Math.floor(Math.random() * aircraft.length)].id : choice.type;
       const data = aircraft.find((a) => a.id === id) ?? aircraft[0];
       const ac = new Aircraft(data, world);
+      arm(ac);
       const side = (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2);
       const ch = Math.cos(start.hdg),
         sh = Math.sin(start.hdg);

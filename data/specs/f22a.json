@@ -415,6 +415,26 @@
     "source": "estimated (positions from three-view; struts sized for ≈30 t)",
     "estimated": true
   },
+  "stores": {
+    "stations": [
+      {"id": "mainL3", "pos_m": [-8.95, -0.86, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
+      {"id": "mainL2", "pos_m": [-9.25, -0.52, 0.74], "launch": "eject", "types": ["aim120c"], "bay": "main"},
+      {"id": "mainL1", "pos_m": [-8.95, -0.18, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
+      {"id": "mainR1", "pos_m": [-8.95, 0.18, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
+      {"id": "mainR2", "pos_m": [-9.25, 0.52, 0.74], "launch": "eject", "types": ["aim120c"], "bay": "main"},
+      {"id": "mainR3", "pos_m": [-8.95, 0.86, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
+      {"id": "sideL", "pos_m": [-8.8, -1.62, 0.4], "launch": "trapeze", "types": ["aim9x"], "bay": "sideL"},
+      {"id": "sideR", "pos_m": [-8.8, 1.62, 0.4], "launch": "trapeze", "types": ["aim9x"], "bay": "sideR"}
+    ],
+    "bays": [{"id": "main", "open_s": 0.6, "dragArea_m2": 0.35, "rcsOpen_m2": 2.0}, {"id": "sideL", "open_s": 0.4, "dragArea_m2": 0.12, "rcsOpen_m2": 0.5}, {"id": "sideR", "open_s": 0.4, "dragArea_m2": 0.12, "rcsOpen_m2": 0.5}],
+    "loadouts": {
+      "air-to-air": {"mainL3": "aim120c", "mainL2": "aim120c", "mainL1": "aim120c", "mainR1": "aim120c", "mainR2": "aim120c", "mainR3": "aim120c", "sideL": "aim9x", "sideR": "aim9x"}
+    },
+    "defaultLoadout": "air-to-air",
+    "gun": {"type": "m61a2", "pos_m": [-6.6, 1.25, -0.25], "rounds": 480},
+    "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the FG model's bay-door panels through the model transform; launcher layout, door times, open-bay drag and radar cross-section estimated",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",
@@ -483,6 +503,16 @@
     "license": "GPL-2.0 (FlightGear FA-22A Raptor, © 2010 Fabrizio Fracaroli; plus an ISC-style permission notice)",
     "source": "FlightGear Aircraft-2020 Lockheed-Martin-FA-22A-Raptor.zip (sha256 e1726e41…c708)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-9.46, 0.001, -0.725] },
-    "nodesFile": "data/raw/f22a-model-nodes.json"
+    "nodesFile": "data/raw/f22a-model-nodes.json",
+    "nodes": {
+      "bayMainDoor1": {"node": ["down-missile-bay-door-1"], "hinge": [[-2.53, -1.662, 1.052], [1.83, -1.662, 1.052]], "drive": "bay:main", "gain": 1, "angle_deg": -100},
+      "bayMainDoor2": {"node": ["down-missile-bay-door-2"], "hinge": [[-2.539, -1.592, 0.367], [1.749, -1.592, 0.367]], "drive": "bay:main", "gain": 1, "angle_deg": -100},
+      "bayMainDoor3": {"node": ["down-missile-bay-door-3"], "hinge": [[-2.536, -1.66, -1.063], [1.833, -1.66, -1.063]], "drive": "bay:main", "gain": 1, "angle_deg": 100},
+      "bayMainDoor4": {"node": ["down-missile-bay-door-4"], "hinge": [[-2.555, -1.593, -0.358], [1.745, -1.593, -0.358]], "drive": "bay:main", "gain": 1, "angle_deg": 100},
+      "baySideUpL": {"node": ["L-missile-bay-door-up"], "hinge": [[-2.388, -0.805, 1.955], [1.055, -0.805, 1.955]], "drive": "bay:sideL", "gain": 1, "angle_deg": -120},
+      "baySideDownL": {"node": ["L-missile-bay-door-down"], "hinge": [[-2.388, -1.4, 1.41], [1.055, -1.4, 1.41]], "drive": "bay:sideL", "gain": 1, "angle_deg": 120},
+      "baySideUpR": {"node": ["R-missile-bay-door-up"], "hinge": [[-2.388, -0.805, -1.955], [1.055, -0.805, -1.955]], "drive": "bay:sideR", "gain": 1, "angle_deg": 120},
+      "baySideDownR": {"node": ["R-missile-bay-door-down"], "hinge": [[-2.388, -1.4, -1.41], [1.055, -1.4, -1.41]], "drive": "bay:sideR", "gain": 1, "angle_deg": -120}
+    }
   }
 }

@@ -161,6 +161,21 @@ geometry: each horizontal surface at its own ¾ chord (the trailing edges lead; 
 area-weighted, plus the fuselage Munk couple as an equivalent shift for the plate's normal-force slope CNmax
 (`StripModel.reversedFlowCentre`; on the F-16 geometry 0.61–0.68 c̄).
 
+## Stores and weapons
+`stores` (optional): `stations` (id, `pos_m` of the store's centre in the body frame, `bay` for internal carriage,
+`launch` rail / eject / trapeze, allowed weapon `types`, optional drawn `pylon_m`), `bays` (id, `open_s`, and while
+fully open `dragArea_m2` and `rcsOpen_m2`), named `loadouts` (station → weapon id) with a `defaultLoadout`, and the
+`gun` (type, muzzle position, rounds). An aircraft starts clean; the game loads the default loadout before trimming.
+Store masses join the mass model at their stations; external stores (`carriage.dragArea_m2`) and open bays add drag
+at their positions. Bay doors in the 3-D model are node-map entries with drive `bay:<id>` (0 closed … 1 open).
+
+`data/weapons/<id>.json` (schema `data/schema/weapon.schema.json`): missiles — seeker type (ir / arh / sarh), mass,
+length, diameter, fin sets (tail, mid, canard; lattice), motor phases (thrust, duration, delay), aero (cd0 vs Mach,
+normal-force slope and centre of pressure, fin control, TVC, damping), load limit, life, seeker (gimbal, field of
+view, acquisition range, track rate, counter-countermeasures), guidance (PN constant, loft, datalink), fuze,
+warhead, carriage drag and RCS, launch envelope; guns — calibre, rate, muzzle velocity, projectile mass and drag,
+dispersion, damage, tracer interval.
+
 ## Spec files (`data/specs/<id>.json`, estimated aircraft)
 | block | content |
 |---|---|

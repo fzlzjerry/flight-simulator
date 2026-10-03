@@ -563,6 +563,24 @@ const aircraft: AircraftInput = {
   },
   effects: { wingtips_m: [fg(1.59433, -4.75, 0.0), fg(1.59433, 4.75, 0.0)] },
   hud: { units: 'metric' },
+  // air-to-air stores: wingtip launchers (stations 1/9, on the model's wingtip rails), LAU-129 rails on the outer and
+  // middle wing pylons (2/8, 3/7; the model has no pylons: drawn), M61A1 with 511 rounds in the left strake
+  stores: {
+    stations: [
+      { id: 'tipL', pos_m: [-1.2, -4.95, 0.05], launch: 'rail', types: ['aim120c', 'aim9x'] },
+      { id: 'outerL', pos_m: [-1.0, -3.8, 0.55], launch: 'rail', types: ['aim9x', 'aim120c'], pylon_m: 0.16 },
+      { id: 'midL', pos_m: [-0.6, -2.9, 0.7], launch: 'rail', types: ['aim120c', 'aim9x'], pylon_m: 0.28 },
+      { id: 'midR', pos_m: [-0.6, 2.9, 0.7], launch: 'rail', types: ['aim120c', 'aim9x'], pylon_m: 0.28 },
+      { id: 'outerR', pos_m: [-1.0, 3.8, 0.55], launch: 'rail', types: ['aim9x', 'aim120c'], pylon_m: 0.16 },
+      { id: 'tipR', pos_m: [-1.2, 4.95, 0.05], launch: 'rail', types: ['aim120c', 'aim9x'] },
+    ],
+    bays: [],
+    loadouts: { 'air-to-air': { tipL: 'aim120c', outerL: 'aim9x', midL: 'aim120c', midR: 'aim120c', outerR: 'aim9x', tipR: 'aim120c' } },
+    defaultLoadout: 'air-to-air',
+    gun: { type: 'm61a1', pos_m: [3.2, -0.85, -0.25], rounds: 511 },
+    source: 'f16-flight-manual style air-to-air load (2 AIM-120 on the wingtips, 2 AIM-9X outboard, 2 AIM-120 on the middle stations); wingtip positions from the model\'s wingtip launchers, pylon stations estimated from the planform; M61A1 511 rounds',
+    estimated: true,
+  },
   performanceTargets: [
     { id: 'vmax_sl', metric: 'vmaxLevel', level: 'A', alt_m: 0, value: 1.2, unit: 'mach', condition: { fuelFraction: 0.5, throttle: 'max' }, tol: 0.15, source: 'wiki-f16 (Mach 1.2 / 800 kt at sea level)' },
     { id: 'vmax_11km', metric: 'vmaxLevel', level: 'A', alt_m: 11000, value: 2.0, unit: 'mach', condition: { fuelFraction: 0.5, throttle: 'max' }, tol: 0.15, source: 'wiki-f16 (Mach 2.05 at 40 000 ft clean) — 11 km taken as Mach 2.0' },

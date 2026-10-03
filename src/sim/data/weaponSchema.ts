@@ -1,0 +1,124 @@
+/**
+ * Weapon data files (`data/weapons/<id>.json`): air-to-air missiles and guns. Everything the stores, the missile
+ * physics, the seekers and the HUD need; nothing about a weapon type is written in code.
+ */
+import { z } from 'zod';
+
+const Num = z.number();
+const Src = z.string();
+
+/** a fin set (cruciform unless `count` says otherwise): root at `x_m` aft of the nose */
+const FinS = z.object({
+  /** span of one fin from the body surface (m) */
+  span_m: Num,
+  rootChord_m: Num,
+  tipChord_m: Num,
+  /** root-chord leading edge, aft of the nose (m) */
+  x_m: Num,
+  count: z.number().int().default(4),
+  /** lattice (grid) fins: drawn and treated as lattice */
+  lattice: z.boolean().optional(),
+});
+
+export const MissileS = z.object({
+  $schema: z.string().optional(),
+  id: z.string(),
+  name: z.string(),
+  kind: z.literal('missile'),
+  /** terminal guidance: infrared, active radar, semi-active radar (needs the launcher's radar lock) */
+  seekerType: z.enum(['ir', 'arh', 'sarh']),
+  mass_kg: Num,
+  length_m: Num,
+  diameter_m: Num,
+  fins: z.object({ tail: FinS, mid: FinS.optional(), canard: FinS.optional() }),
+  /** body colour for the procedural model (hex) */
+  colour: z.string().default('#e4e6e8'),
+  motor: z.object({
+    /** thrust phases in order (boost, sustain, a second pulse with its delay …) */
+    phases: z.array(z.object({ thrust_N: Num, duration_s: Num, delay_s: Num.default(0) })),
+    propellant_kg: Num,
+    /** smoke trail density: high for older composite propellants, low for "smokeless" */
+    smoke: z.enum(['low', 'high']),
+  }),
+  aero: z.object({
+    /** zero-lift drag coefficient vs Mach, on the body cross-section, [mach, cd0] pairs; × 1.3 coasting (base drag) */
+    cd0: z.array(z.tuple([Num, Num])),
+    /** normal-force slope (per rad) on the cross-section and its centre of pressure aft of the nose (m) */
+    cnAlpha_perRad: Num,
+    xcp_m: Num,
+    /** fin control: normal force per rad of fin deflection on the cross-section, its position aft of the nose (m) */
+    cnDelta_perRad: Num,
+    xFin_m: Num,
+    finMax_deg: Num,
+    /** thrust vectoring (jet vanes) during the burn: deflection limit (deg), 0 = none */
+    tvc_deg: Num.default(0),
+    /** pitch/yaw damping derivative (per rad of q·d/2V) */
+    cmq: Num,
+  }),
+  /** structural / autopilot load limit (g) */
+  maxG: Num,
+  /** total time the guidance and power last (s) */
+  life_s: Num,
+  seeker: z.object({
+    /** half-angle of the field of regard (gimbal limit, deg) and of the instantaneous field of view (deg) */
+    gimbal_deg: Num,
+    fov_deg: Num,
+    /** acquisition range: IR — against a military-power fighter from behind; radar — against 5 m² (m) */
+    range_m: Num,
+    /** gimbal tracking rate limit (deg/s) */
+    trackRate_degs: Num,
+    /** counter-countermeasures 0..1 (flare / chaff rejection) */
+    ccm: Num,
+  }),
+  guidance: z.object({
+    /** proportional navigation constant */
+    pn: Num,
+    /** long shots: climb this much (deg) above the line of sight beyond `loftRange_m` */
+    loft_deg: Num.default(0),
+    loftRange_m: Num.default(Infinity),
+    /** mid-course updates from the launcher's radar (ARH) */
+    datalink: z.boolean().default(false),
+  }),
+  fuze: z.object({ proximity_m: Num, armTime_s: Num }),
+  warhead: z.object({ mass_kg: Num, lethalRadius_m: Num }),
+  /** carried externally: drag area (m²) and radar cross-section added (m²) */
+  carriage: z.object({ dragArea_m2: Num, rcs_m2: Num }),
+  /** launch envelope for the HUD (m): minimum, maximum against a non-manoeuvring head-on target at 10 km altitude */
+  envelope: z.object({ rMin_m: Num, rMax_m: Num }),
+  source: Src,
+  estimated: z.boolean().optional(),
+});
+
+export const GunS = z.object({
+  $schema: z.string().optional(),
+  id: z.string(),
+  name: z.string(),
+  kind: z.literal('gun'),
+  calibre_mm: Num,
+  rate_rpm: Num,
+  muzzleVelocity_ms: Num,
+  projectileMass_kg: Num,
+  /** projectile drag coefficient (on its cross-section) */
+  cd: Num,
+  /** dispersion (mrad, one sigma) */
+  dispersion_mrad: Num,
+  /** damage per hit (relative: 1 = one 20 mm high-explosive round) */
+  damage: Num,
+  /** every n-th round a tracer */
+  tracerEvery: z.number().int(),
+  source: Src,
+  estimated: z.boolean().optional(),
+});
+
+export const WeaponS = z.discriminatedUnion('kind', [MissileS, GunS]);
+
+export type MissileData = z.output<typeof MissileS>;
+export type GunData = z.output<typeof GunS>;
+export type WeaponData = z.output<typeof WeaponS>;
+export type WeaponCatalog = Record<string, WeaponData>;
+
+export function parseWeapon(raw: unknown, where = '?'): WeaponData {
+  const r = WeaponS.safeParse(raw);
+  if (!r.success) throw new Error(`weapon data ${where}: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  return r.data;
+}

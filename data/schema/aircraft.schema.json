@@ -2683,6 +2683,158 @@
         }
       }
     },
+    "stores": {
+      "type": "object",
+      "properties": {
+        "stations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "pos_m": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "bay": {
+                "type": "string"
+              },
+              "launch": {
+                "type": "string",
+                "enum": [
+                  "rail",
+                  "eject",
+                  "trapeze"
+                ]
+              },
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "pylon_m": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "pos_m",
+              "launch",
+              "types"
+            ]
+          }
+        },
+        "bays": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "open_s": {
+                "type": "number"
+              },
+              "dragArea_m2": {
+                "type": "number"
+              },
+              "rcsOpen_m2": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "open_s",
+              "dragArea_m2",
+              "rcsOpen_m2"
+            ]
+          }
+        },
+        "loadouts": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "defaultLoadout": {
+          "type": "string"
+        },
+        "gun": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "pos_m": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rounds": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "pos_m",
+            "rounds"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stations",
+        "loadouts",
+        "defaultLoadout",
+        "source"
+      ]
+    },
     "performanceTargets": {
       "type": "array",
       "items": {

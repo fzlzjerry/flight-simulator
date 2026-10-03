@@ -51,7 +51,7 @@ for (const id of allAircraftIds()) {
         }
       }
     });
-    it('every drive is an effector, a gear unit or a known model drive', () => {
+    it('every drive is an effector, a gear unit, a weapon bay or a known model drive', () => {
       const units = new Set(data.gear.units.map((u) => u.id));
       for (const [name, n] of Object.entries(m.nodes)) {
         const d = n.drive;
@@ -60,7 +60,8 @@ for (const id of allAircraftIds()) {
           effectors.has(d) ||
           ['gear', 'canopy', 'nozzleArea'].includes(d) ||
           (!!data.propulsion.stovl && ['stovl', 'liftFan'].includes(d)) ||
-          (d.startsWith('gearCompression:') && units.has(d.slice(16)));
+          (d.startsWith('gearCompression:') && units.has(d.slice(16))) ||
+          (d.startsWith('bay:') && !!data.stores?.bays.some((b) => b.id === d.slice(4)));
         expect(ok, `${name}: drive ${d}`).toBe(true);
       }
     });

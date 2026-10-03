@@ -1,0 +1,118 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r74m2",
+  "name": "R-74M2 (K-74M2)",
+  "seekerType": "ir",
+  "mass_kg": 105,
+  "length_m": 2.9,
+  "diameter_m": 0.17,
+  "fins": {
+    "canard": {
+      "span_m": 0.07,
+      "rootChord_m": 0.15,
+      "tipChord_m": 0.08,
+      "x_m": 0.35,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.12,
+      "rootChord_m": 0.26,
+      "tipChord_m": 0.12,
+      "x_m": 2.45,
+      "count": 4
+    }
+  },
+  "colour": "#d9dad2",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 15000,
+        "duration_s": 5.0,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 32,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.42
+      ],
+      [
+        0.8,
+        0.42
+      ],
+      [
+        1.0,
+        0.702
+      ],
+      [
+        1.15,
+        0.78
+      ],
+      [
+        1.5,
+        0.705
+      ],
+      [
+        2.0,
+        0.63
+      ],
+      [
+        3.0,
+        0.53
+      ],
+      [
+        4.0,
+        0.46
+      ],
+      [
+        5.0,
+        0.437
+      ]
+    ],
+    "cnAlpha_perRad": 11,
+    "xcp_m": 1.6,
+    "cnDelta_perRad": 6,
+    "xFin_m": 0.42,
+    "finMax_deg": 25,
+    "tvc_deg": 25,
+    "cmq": -40
+  },
+  "maxG": 45,
+  "life_s": 45,
+  "seeker": {
+    "gimbal_deg": 75,
+    "fov_deg": 3,
+    "range_m": 13000,
+    "trackRate_degs": 60,
+    "ccm": 0.75
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 0,
+    "loftRange_m": 1000000000.0,
+    "datalink": false
+  },
+  "fuze": {
+    "proximity_m": 5,
+    "armTime_s": 0.4
+  },
+  "warhead": {
+    "mass_kg": 7.4,
+    "lethalRadius_m": 6
+  },
+  "carriage": {
+    "dragArea_m2": 0.022,
+    "rcs_m2": 0.35
+  },
+  "envelope": {
+    "rMin_m": 300,
+    "rMax_m": 40000
+  },
+  "source": "R-73 development for the Su-57 side bays (clipped fins, ±75° seeker); figures estimated from the R-73",
+  "estimated": true
+}

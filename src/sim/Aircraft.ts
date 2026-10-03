@@ -16,6 +16,8 @@ import { RigidBody6DOF, newBodyState, type BodyState, type ForceMoment, type Mas
 import { Engine } from './propulsion/Engine';
 import { LiftSystem } from './propulsion/LiftSystem';
 import { LandingGear, type GearCommand } from './gear/LandingGear';
+import { Stores } from './stores/Stores';
+import type { MissileData, WeaponCatalog } from './data/weaponSchema';
 import { Actuator } from './systems/Actuator';
 import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
 import { Vec3 } from './math/vec3';
@@ -140,6 +142,8 @@ export class Aircraft implements FcsPlant {
   /** freeze fuel quantity (tests) */
   freezeFuel = false;
   readonly gear: LandingGear;
+  /** weapons carried, bay doors, gun (empty until a loadout is loaded) */
+  readonly stores: Stores;
   /** steering/brake inputs to the gear (set each step from the pilot command) */
   readonly gearCmd: GearCommand = { steer: 0, brakeL: 0, brakeR: 0 };
   /** wheels in contact at the last observation */
@@ -176,6 +180,7 @@ export class Aircraft implements FcsPlant {
     this.data = data;
     this.world = world;
     this.aero = new AeroModel(data.aero);
+    this.stores = new Stores(data.stores);
     this.massModel = new MassModel(data.mass);
     this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));
     this.actuators = data.effectors.map((e) => new Actuator(e.id, e.min_deg * DEG, e.max_deg * DEG, e.rate_degs * DEG, e.tau_s));
@@ -337,6 +342,36 @@ export class Aircraft implements FcsPlant {
       record.aeroM.set(Mx, My, Mz);
       record.thrustF.set(0, 0, 0);
       record.thrustM.set(0, 0, 0);
+    }
+    // stores: external weapons and open bay doors add drag where they are (so they also pitch and yaw the jet)
+    const sd = this.stores.drag;
+    if (sd.length > 0 && V > 1e-3) {
+      const k = -qbar / V;
+      for (const it of sd) {
+        const fx = k * it.area * u,
+          fy = k * it.area * vv,
+          fz = k * it.area * w;
+        const rx = it.pos.x - cg.x,
+          ry = it.pos.y - cg.y,
+          rz = it.pos.z - cg.z;
+        const mx = ry * fz - rz * fy,
+          my = rz * fx - rx * fz,
+          mz = rx * fy - ry * fx;
+        Fx += fx;
+        Fy += fy;
+        Fz += fz;
+        MX += mx;
+        MY += my;
+        MZ += mz;
+        if (record) {
+          record.aeroF.x += fx;
+          record.aeroF.y += fy;
+          record.aeroF.z += fz;
+          record.aeroM.x += mx;
+          record.aeroM.y += my;
+          record.aeroM.z += mz;
+        }
+      }
     }
     // thrust (a STOVL engine: its main-nozzle share of the lift while converted, swivelled about its pivot; the
     // nozzle's yaw vectoring is live only while converted)
@@ -591,6 +626,19 @@ export class Aircraft implements FcsPlant {
   }
 
   /** Advance the simulation by dt with pilot command c. */
+  /** Arm: a named loadout (default if omitted) or station → weapon ids; the mass model follows at once. */
+  loadStores(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog): void {
+    this.stores.load(loadout, catalog);
+    this.massModel.setStores(this.stores.masses);
+  }
+
+  /** Take a store off its station (it is launched); the mass model follows. */
+  releaseStore(stationId: string): MissileData | null {
+    const w = this.stores.release(stationId);
+    this.massModel.setStores(this.stores.masses);
+    return w;
+  }
+
   step(dt: number, c: PilotCommand): void {
     if (this.crashed) return;
     this.cmd = c;
@@ -603,6 +651,8 @@ export class Aircraft implements FcsPlant {
     const gr = dt / Math.max(gd.retractTime_s, 0.1);
     const down = c.gearDown || this.wow > 0;
     this.gearPos = down ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
+    // weapon bay doors
+    this.stores.step(dt);
     // nose-wheel steering (authority fades with ground speed) and wheel brakes
     const gs = Math.hypot(this.obs.vn, this.obs.ve);
     const auth = 1 - (1 - gd.nwsHighSpeed) * smoothstep(gd.nwsFade_ms[0], gd.nwsFade_ms[1], gs);
