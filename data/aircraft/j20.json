@@ -2597,6 +2597,28 @@
     "source": "wiki-j20 (main ventral bay with four PL-15, a side bay on each side with a PL-10 on a launcher that swings out; no gun); positions estimated from the model's bay-door panels; the model's bay doors are one mesh with the fuselage, so they are not animated",
     "estimated": true
   },
+  "signature": {
+    "rcs_m2": { "front": 0.01, "side": 0.5, "rear": 0.3, "top": 1, "bottom": 1 },
+    "ir": { "mil": 1, "idle": 0.25, "ab": 6, "front": 0.15, "side": 0.5 },
+    "source": "open-literature estimates (frontal 0.01–0.1 m², taken 0.01)",
+    "estimated": true
+  },
+  "sensors": {
+    "radar": {
+      "name": "Type 1475 AESA",
+      "range_km": 170,
+      "refRcs_m2": 1,
+      "az_deg": 60,
+      "el_deg": 60,
+      "notch_ms": 25,
+      "tracks": 30,
+      "lpi": true
+    },
+    "irst": { "name": "EOTS-86", "range_km": 55, "az_deg": 60, "el_deg": 45 },
+    "rwr": { "sensitivity": 1.6 },
+    "source": "AESA ≈170 km against 1 m² and EOTS-86 IRST (estimates; little published)",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

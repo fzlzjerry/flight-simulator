@@ -425,6 +425,8 @@
     "source": "su27sk-manual (ten air-to-air stations: wingtip and outer R-73, wing and nacelle R-27; GSh-30-1 with 150 rounds in the right wing root); station positions from the FG Su-27 stores placement (missile centres) through the model transform; the Su-27SM's R-77 loadout as an alternative",
     "estimated": true
   },
+  "signature": {"rcs_m2": {"front": 10, "side": 25, "rear": 15, "top": 40, "bottom": 40}, "ir": {"mil": 1.1, "idle": 0.25, "ab": 6, "front": 0.2, "side": 0.5}, "source": "open-literature estimates (frontal ≈10 m², a large unshaped airframe)", "estimated": true},
+  "sensors": {"radar": {"name": "N001", "range_km": 65, "refRcs_m2": 1, "az_deg": 60, "el_deg": 55, "notch_ms": 35, "tracks": 10, "lpi": false}, "irst": {"name": "OLS-27", "range_km": 50, "az_deg": 60, "el_deg": 30}, "rwr": {"sensitivity": 1.4}, "source": "N001 ≈80–100 km against 3 m² → ≈65 km against 1 m²; OLS-27 ≈50 km from behind (open-literature estimates)", "estimated": true},
   "performanceTargets": [
     {
       "id": "vmax_11km",

@@ -22,6 +22,7 @@ import { CoachLine } from '../ui/CoachLine';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Battlespace, type AircraftEntity } from '../sim/combat/Battlespace';
 import { BattleView } from './BattleView';
+import type { RadarPicture } from '../ui/Hud';
 import type { ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
@@ -395,6 +396,12 @@ export class App {
     if (inp.consume('pause')) this.sim.paused = !this.sim.paused;
     if (inp.consume('respawn') && this.lastSpawn) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
+    if (inp.consume('lock') && this.playerEntity) this.playerEntity.sensors.cycleLock();
+    if (inp.consume('radar') && this.playerEntity) {
+      const s = this.playerEntity.sensors;
+      s.radarOn = !s.radarOn;
+      if (!s.radarOn) s.lock = null;
+    }
     if (inp.consume('bays') && ac.stores.bays.length) {
       const open = !ac.stores.bays.some((b) => b.want > 0);
       for (const b of ac.stores.bays) ac.stores.setBay(b.id, open);
@@ -559,6 +566,7 @@ export class App {
         this.heard.push({ ac: e.ac, L: { ...this.hearing(bs.pos, this.botVel, this.botNose, rig, 0) } });
       }
       this.audio.update(this.heard, ac, !sim.paused && !this.menu.visible, this.time);
+      this.audio.rwr(this.playerEntity?.sensors.rwr ?? [], this.time);
     } else {
       this.audio.update([], null, false, this.time);
       // menu backdrop: slow orbit over the airfield
@@ -616,6 +624,8 @@ export class App {
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
         contacts: this.battleView.contacts,
+        radar: this.radarPicture(),
+        rwr: (this.playerEntity?.sensors.rwr ?? []).map((r) => ({ az: r.az, locked: r.locked, name: r.from.ac.data.id.toUpperCase() })),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
@@ -649,6 +659,25 @@ export class App {
     L.cosAft = d > 1e-6 ? (dx * nose.x + dy * nose.y + dz * nose.z) * inv : 1;
     L.pan = (dx * -e[2] + dy * e[0] + dz * -e[1]) * inv;
     return L;
+  }
+
+  /** the player's radar for the B-scope: tracks (radar and IRST), the lock, a range scale that fits them */
+  private radarPicture(): RadarPicture | null {
+    const p = this.playerEntity;
+    const r = p?.ac.data.sensors?.radar;
+    if (!p || !r) return null;
+    const s = p.sensors;
+    const far = Math.max(0, ...s.tracks.filter((t) => t.radar || t.irst).map((t) => t.range));
+    const scale = [20e3, 40e3, 80e3, 160e3, 320e3].find((x) => x >= far * 1.15) ?? 320e3;
+    return {
+      name: r.name,
+      on: s.radarOn,
+      az: r.az_deg * DEG,
+      scale,
+      tracks: s.tracks
+        .filter((t) => t.radar || t.irst)
+        .map((t) => ({ az: t.az, range: t.range, radar: t.radar, irst: t.irst, locked: s.lock === t.target, hostile: t.target.team !== p.team })),
+    };
   }
 
   /** a speed in the HUD's units, rounded */

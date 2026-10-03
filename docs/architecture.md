@@ -219,6 +219,14 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   rounds); store masses in the mass model, external-store and open-bay drag applied where they are (the asymmetric
   launch of a wingtip missile rolls the jet until the FCS trims it). Missiles are drawn procedurally from their data
   (`render/weapons/MissileMesh`); internal ones only while their bay is open.
+* Signatures and sensors (`sim/combat/signature`, `Sensors`): radar cross-section interpolated in log space between
+  six aspects (+ stores and open bays), IR intensity from engine power (idle … military … afterburner) brightest from
+  behind. Each aircraft's radar sees a target out to R_ref·(σ/σ_ref)^¼ inside its search volume, loses it looking down
+  when the target's ground-relative radial speed is under the clutter notch, holds a limited number of tracks and one
+  lock; IRST range ∝ √I; eyes 6 km; terrain masks the line of sight. RWRs hear a radar painting them out to their
+  sensitivity × that radar's detection range of them (LPI radars: 0.3×), a lock always. 10 Hz. The HUD boxes only
+  what the player's sensors hold (lock: a diamond with range and closure); B-scope bottom left, RWR bottom right,
+  RWR tones (new emitter: three beeps, lock: warble). T locks / cycles, O switches the radar off (silent).
 * `app/BattleView`: the bots' models (each model file loaded and prepared once, cloned per aircraft with its own
   materials), effects and sound voices; HUD contacts (box and range on screen, an arrow on a circle off screen).
   Opponents are chosen in the menu (number, aircraft, chase or patrol) and start over with the player.

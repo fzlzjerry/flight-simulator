@@ -2577,6 +2577,18 @@
     "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the FG model's bay-door panels through the model transform; launcher layout, door times, open-bay drag and radar cross-section estimated",
     "estimated": true
   },
+  "signature": {
+    "rcs_m2": { "front": 0.0001, "side": 0.02, "rear": 0.005, "top": 0.05, "bottom": 0.05 },
+    "ir": { "mil": 0.6, "idle": 0.15, "ab": 4, "front": 0.1, "side": 0.35 },
+    "source": "open-literature estimates (frontal ≈0.0001 m²; 2-D nozzles and exhaust cooling lower the IR signature)",
+    "estimated": true
+  },
+  "sensors": {
+    "radar": { "name": "AN/APG-77", "range_km": 190, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 30, "lpi": true },
+    "rwr": { "sensitivity": 2 },
+    "source": "AN/APG-77 AESA, low probability of intercept, ≈190 km against 1 m² (estimates 125–240 km); ALR-94 passive receiver; no IRST",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",

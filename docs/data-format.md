@@ -169,6 +169,12 @@ fully open `dragArea_m2` and `rcsOpen_m2`), named `loadouts` (station → weapon
 Store masses join the mass model at their stations; external stores (`carriage.dragArea_m2`) and open bays add drag
 at their positions. Bay doors in the 3-D model are node-map entries with drive `bay:<id>` (0 closed … 1 open).
 
+`signature` (optional): `rcs_m2` at the front, side, rear, top and bottom aspects (log-interpolated between them),
+and `ir` — per engine at military power from behind relative to the reference source (a single-engine fighter at
+military power from behind), at idle and full afterburner, and the front / side factors. `sensors` (optional):
+`radar` (name, detection `range_km` of `refRcs_m2`, search half-angles, clutter `notch_ms`, `tracks`, `lpi`), `irst`
+(name, range of the reference IR source, half-angles), `rwr.sensitivity`.
+
 `data/weapons/<id>.json` (schema `data/schema/weapon.schema.json`): missiles — seeker type (ir / arh / sarh), mass,
 length, diameter, fin sets (tail, mid, canard; lattice), motor phases (thrust, duration, delay), aero (cd0 vs Mach,
 normal-force slope and centre of pressure, fin control, TVC, damping), load limit, life, seeker (gimbal, field of

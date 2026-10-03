@@ -581,6 +581,8 @@ const aircraft: AircraftInput = {
     source: 'f16-flight-manual style air-to-air load (2 AIM-120 on the wingtips, 2 AIM-9X outboard, 2 AIM-120 on the middle stations); wingtip positions from the model\'s wingtip launchers, pylon stations estimated from the planform; M61A1 511 rounds',
     estimated: true,
   },
+  signature: {"rcs_m2": {"front": 1.2, "side": 6, "rear": 3, "top": 10, "bottom": 10}, "ir": {"mil": 1.0, "idle": 0.25, "ab": 6, "front": 0.15, "side": 0.5}, "source": "open-literature estimates (frontal ≈1.2 m² clean; side and planform aspects larger)", "estimated": true},
+  sensors: {"radar": {"name": "AN/APG-68(V)9", "range_km": 72, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 30, "tracks": 10, "lpi": false}, "rwr": {"sensitivity": 1.5}, "source": "mechanically scanned pulse-Doppler radar, ≈72 km against 1 m² (open-literature estimate); no IRST", "estimated": true},
   performanceTargets: [
     { id: 'vmax_sl', metric: 'vmaxLevel', level: 'A', alt_m: 0, value: 1.2, unit: 'mach', condition: { fuelFraction: 0.5, throttle: 'max' }, tol: 0.15, source: 'wiki-f16 (Mach 1.2 / 800 kt at sea level)' },
     { id: 'vmax_11km', metric: 'vmaxLevel', level: 'A', alt_m: 11000, value: 2.0, unit: 'mach', condition: { fuelFraction: 0.5, throttle: 'max' }, tol: 0.15, source: 'wiki-f16 (Mach 2.05 at 40 000 ft clean) — 11 km taken as Mach 2.0' },

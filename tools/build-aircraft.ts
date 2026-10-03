@@ -83,6 +83,8 @@ export interface Spec {
   /** procedural visual model (copied as is) */
   procedural?: AircraftInput['procedural'];
   stores?: AircraftInput['stores'];
+  signature?: AircraftInput['signature'];
+  sensors?: AircraftInput['sensors'];
   performanceTargets: AircraftInput['performanceTargets'];
   calibration?: { knobs: Record<string, number>; notes?: string };
 }
@@ -305,6 +307,8 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
     effects: { wingtips_m: wingtips },
     hud: { units: 'metric' },
     stores: spec.stores,
+    signature: spec.signature,
+    sensors: spec.sensors,
     performanceTargets: spec.performanceTargets,
     calibration: { knobs: all, notes: spec.calibration?.notes ?? 'estimated aircraft: knobs set by tools/calibrate.ts', tool: 'tools/calibrate.ts' },
   };

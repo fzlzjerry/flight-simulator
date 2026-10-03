@@ -50,6 +50,8 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
+| T | radar lock: the track nearest the nose; again: the next; past the last: off |
+| O | radar on / off (off: no radar tracks, and nobody's RWR hears you) |
 | J | weapon bays open / close (F-22, F-35, Su-57, J-20; the doors open by themselves for a launch later) |
 | N | sound on / off (procedural engine, airflow, buffet, wheels, warnings; volume in `config/controls.json`) |
 | (menu) | Opponents: 1–4 AI aircraft of any type that chase you or fly a patrol orbit; the HUD boxes them (range in km) and points to them when off screen |

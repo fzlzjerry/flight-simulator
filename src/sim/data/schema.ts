@@ -618,6 +618,60 @@ const StoresS = z.object({
   estimated: z.boolean().optional(),
 });
 
+/**
+ * Signatures: radar cross-section by aspect (m², interpolated in log between the six principal directions; stores and
+ * open bays add theirs) and infrared intensity relative to a single-engine fighter at military power seen from
+ * behind (the reference the IR seekers' and IRSTs' ranges are given for).
+ */
+const SignatureS = z.object({
+  rcs_m2: z.object({ front: Num, side: Num, rear: Num, top: Num, bottom: Num }),
+  ir: z.object({
+    /** per engine at military power from behind, relative; idle and full afterburner relative to that */
+    mil: Num,
+    idle: Num,
+    ab: Num,
+    /** seen from ahead / abeam relative to from behind (nozzles hidden by the airframe, cooler) */
+    front: Num,
+    side: Num,
+  }),
+  source: Src,
+  estimated: z.boolean().optional(),
+});
+
+/** Sensors: the radar (detection range for a reference RCS, scan limits, low-probability-of-intercept), IRST, RWR. */
+const SensorsS = z.object({
+  radar: z
+    .object({
+      name: z.string(),
+      /** detection range (km) of a target of `refRcs_m2`; other targets scale with (σ/σref)^¼ */
+      range_km: Num,
+      refRcs_m2: Num,
+      /** search volume half-angles (deg) */
+      az_deg: Num,
+      el_deg: Num,
+      /** pulse-Doppler clutter notch: looking down, targets with a ground-relative radial speed below this are lost (m/s) */
+      notch_ms: Num,
+      /** how many targets track-while-scan holds */
+      tracks: z.number().int(),
+      /** low probability of intercept (AESA): RWRs hear it only at a fraction of the usual range */
+      lpi: z.boolean(),
+    })
+    .optional(),
+  irst: z
+    .object({
+      name: z.string(),
+      /** detection range (km) of the reference IR source (single-engine fighter, military power, from behind) */
+      range_km: Num,
+      az_deg: Num,
+      el_deg: Num,
+    })
+    .optional(),
+  /** radar warning receiver: hears a radar out to `sensitivity` × that radar's own detection range of it (LPI: less) */
+  rwr: z.object({ sensitivity: Num }).optional(),
+  source: Src,
+  estimated: z.boolean().optional(),
+});
+
 export const AircraftS = z.object({
   $schema: z.string().optional(),
   id: z.string(),
@@ -643,6 +697,8 @@ export const AircraftS = z.object({
     .optional(),
   hud: z.object({ units: z.enum(['metric', 'imperial']).optional() }).optional(),
   stores: StoresS.optional(),
+  signature: SignatureS.optional(),
+  sensors: SensorsS.optional(),
   performanceTargets: z.array(PerfTargetS),
   calibration: z
     .object({ knobs: z.record(z.string(), Num), notes: z.string().optional(), tool: z.string().optional() })

@@ -38,6 +38,12 @@ export interface Contact {
   range: number;
   label: string;
   hostile: boolean;
+  /** the player's radar lock */
+  locked: boolean;
+  /** closure rate (m/s, + closing) */
+  closure: number;
+  /** which of the player's sensors hold it: R radar, I IRST, V eyes */
+  via: string;
 }
 
 export class BattleView {
@@ -127,14 +133,19 @@ export class BattleView {
         v.effects?.update(e.ac, camera, origin, time);
       }
       if (!e.alive || !player) continue;
+      // only what the player's own sensors (radar, IRST, eyes) hold is marked
+      const t = player.sensors.tracks.find((x) => x.target === e);
+      if (!t) continue;
       const p = v.state.pos;
       const d = new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
-      const pp = player.curr.pos;
       this.contacts.push({
         dir: d.normalize(),
-        range: Math.hypot(p.x - pp.x, p.y - pp.y, p.z - pp.z),
+        range: t.range,
         label: e.ac.data.id.toUpperCase(),
         hostile: e.team !== player.team,
+        locked: player.sensors.lock === e,
+        closure: t.closure,
+        via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}`,
       });
     }
   }

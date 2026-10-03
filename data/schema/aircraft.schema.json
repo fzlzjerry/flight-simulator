@@ -2835,6 +2835,167 @@
         "source"
       ]
     },
+    "signature": {
+      "type": "object",
+      "properties": {
+        "rcs_m2": {
+          "type": "object",
+          "properties": {
+            "front": {
+              "type": "number"
+            },
+            "side": {
+              "type": "number"
+            },
+            "rear": {
+              "type": "number"
+            },
+            "top": {
+              "type": "number"
+            },
+            "bottom": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "front",
+            "side",
+            "rear",
+            "top",
+            "bottom"
+          ]
+        },
+        "ir": {
+          "type": "object",
+          "properties": {
+            "mil": {
+              "type": "number"
+            },
+            "idle": {
+              "type": "number"
+            },
+            "ab": {
+              "type": "number"
+            },
+            "front": {
+              "type": "number"
+            },
+            "side": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "mil",
+            "idle",
+            "ab",
+            "front",
+            "side"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rcs_m2",
+        "ir",
+        "source"
+      ]
+    },
+    "sensors": {
+      "type": "object",
+      "properties": {
+        "radar": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "range_km": {
+              "type": "number"
+            },
+            "refRcs_m2": {
+              "type": "number"
+            },
+            "az_deg": {
+              "type": "number"
+            },
+            "el_deg": {
+              "type": "number"
+            },
+            "notch_ms": {
+              "type": "number"
+            },
+            "tracks": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "lpi": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "range_km",
+            "refRcs_m2",
+            "az_deg",
+            "el_deg",
+            "notch_ms",
+            "tracks",
+            "lpi"
+          ]
+        },
+        "irst": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "range_km": {
+              "type": "number"
+            },
+            "az_deg": {
+              "type": "number"
+            },
+            "el_deg": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "name",
+            "range_km",
+            "az_deg",
+            "el_deg"
+          ]
+        },
+        "rwr": {
+          "type": "object",
+          "properties": {
+            "sensitivity": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "sensitivity"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        },
+        "estimated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
     "performanceTargets": {
       "type": "array",
       "items": {

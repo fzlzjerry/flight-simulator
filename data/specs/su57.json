@@ -472,6 +472,8 @@
     "source": "wiki-su57 (two tandem main bays, two side bays for short-range missiles, 9A1-4071K 30 mm gun); missile positions from the FG T-50 stores placement through the model transform; door times, open-bay drag and radar cross-section estimated",
     "estimated": true
   },
+  "signature": {"rcs_m2": {"front": 0.3, "side": 2, "rear": 1, "top": 3, "bottom": 3}, "ir": {"mil": 0.9, "idle": 0.22, "ab": 6, "front": 0.15, "side": 0.45}, "source": "open-literature estimates (frontal 0.1–0.5 m², taken 0.3)", "estimated": true},
+  "sensors": {"radar": {"name": "N036 Byelka", "range_km": 160, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 25, "tracks": 30, "lpi": false}, "irst": {"name": "101KS-V", "range_km": 60, "az_deg": 90, "el_deg": 60}, "rwr": {"sensitivity": 1.6}, "source": "N036 AESA ≈160 km against 1 m² (estimate), 101KS-V IRST (open-literature estimates)", "estimated": true},
   "performanceTargets": [
     {
       "id": "vmax_11km",

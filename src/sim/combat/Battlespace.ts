@@ -10,6 +10,7 @@ import { newBodyState, copyBodyState, type BodyState } from '../body/RigidBody6D
 import type { PilotCommand } from '../control';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
+import { SensorSuite } from './Sensors';
 
 export interface AircraftController {
   /** stick, throttle and switches for the next physics step */
@@ -23,6 +24,8 @@ export class AircraftEntity {
   readonly curr: BodyState = newBodyState();
   /** seconds since it crashed (NaN while it flies) */
   crashedFor = NaN;
+  /** radar, IRST, eyes, RWR (updated by the battlespace at 10 Hz) */
+  readonly sensors: SensorSuite;
 
   constructor(
     readonly id: number,
@@ -31,6 +34,7 @@ export class AircraftEntity {
     readonly ac: Aircraft,
     public controller: AircraftController | null,
   ) {
+    this.sensors = new SensorSuite(this);
     this.resync();
   }
 
@@ -76,6 +80,9 @@ export class Battlespace {
   readonly aircraft: AircraftEntity[] = [];
   time = 0;
   private nextId = 1;
+  /** sensors run at 10 Hz */
+  private sensorClock = 0;
+  static readonly SENSOR_DT = 0.1;
 
   add(ac: Aircraft, team: number, name: string, controller: AircraftController | null): AircraftEntity {
     const e = new AircraftEntity(this.nextId++, team, name, ac, controller);
@@ -116,6 +123,17 @@ export class Battlespace {
       e.ac.readState(e.curr);
     }
     this.time += dt;
+    this.sensorClock += dt;
+    if (this.sensorClock >= Battlespace.SENSOR_DT) {
+      this.sensorClock -= Battlespace.SENSOR_DT;
+      this.updateSensors();
+    }
+  }
+
+  /** every aircraft's detections, then every RWR (which needs everyone's radar state and locks) */
+  updateSensors(): void {
+    for (const e of this.aircraft) e.sensors.update(this);
+    for (const e of this.aircraft) e.sensors.updateRwr(this);
   }
 
   snapshot(): BattleSnapshot {

@@ -40,8 +40,20 @@ export interface HudFrame {
   /** coaching line (STOVL, post-stall manoeuvres), above the hint, and its opacity (it is shown briefly) */
   coach: string;
   coachAlpha: number;
-  /** other aircraft: boxed where they are, an arrow on a circle when off screen */
+  /** other aircraft the player's sensors hold: boxed where they are, an arrow on a circle when off screen */
   contacts: readonly Contact[];
+  /** the player's radar picture (B-scope, bottom left) and radar warning receiver (bottom right) */
+  radar: RadarPicture | null;
+  rwr: readonly { az: number; locked: boolean; name: string }[];
+}
+
+export interface RadarPicture {
+  name: string;
+  on: boolean;
+  /** search volume half-angle (rad) and the display's range scale (m) */
+  az: number;
+  scale: number;
+  tracks: readonly { az: number; range: number; radar: boolean; irst: boolean; locked: boolean; hostile: boolean }[];
 }
 
 const GREEN = '#86ff6a';
@@ -122,6 +134,10 @@ export class Hud {
 
     this.ladder(f, cx, cy, H);
     this.contacts(f, cx, cy, W, H);
+    if (!cockpit) {
+      this.radarScope(f.radar, H);
+      this.rwrScope(f.rwr, W, H);
+    }
 
     // ---- markers ----
     const nose = this.project(f.nose, f.camera);
@@ -291,11 +307,19 @@ export class Hud {
       nedToThree(c.dir.x, c.dir.y, c.dir.z, this.v).applyQuaternion(qi);
       const p = this.v.z < 0 ? this.project(c.dir, f.camera) : null;
       if (p && p[0] > 8 && p[0] < W - 8 && p[1] > 8 && p[1] < H - 8) {
-        const s = 9;
+        const s = c.locked ? 13 : 9;
         g.beginPath();
-        g.rect(p[0] - s, p[1] - s, 2 * s, 2 * s);
+        if (c.locked) {
+          // the lock: a diamond, range and closure
+          g.moveTo(p[0], p[1] - s);
+          g.lineTo(p[0] + s, p[1]);
+          g.lineTo(p[0], p[1] + s);
+          g.lineTo(p[0] - s, p[1]);
+          g.closePath();
+        } else g.rect(p[0] - s, p[1] - s, 2 * s, 2 * s);
         g.stroke();
-        g.fillText(`${c.label} ${km}`, p[0], p[1] + s + 10);
+        g.fillText(`${c.label} ${km}${c.via ? ' ' + c.via : ''}`, p[0], p[1] + s + 10);
+        if (c.locked) g.fillText(`LOCK  Vc ${Math.round(c.closure * 3.6)}`, p[0], p[1] + s + 23);
       } else {
         const a = Math.atan2(-this.v.y, this.v.x);
         const x = cx + R * Math.cos(a),
@@ -309,6 +333,117 @@ export class Hud {
         g.fillText(km, x - 14 * Math.cos(a), y - 14 * Math.sin(a) + 4);
       }
     }
+  }
+
+  /**
+   * The radar's B-scope, bottom left: azimuth across (± the search volume), range up (the scale in km at the top).
+   * Radar tracks are filled squares, IRST-only ones open triangles, the lock a diamond.
+   */
+  private radarScope(r: RadarPicture | null, H: number): void {
+    if (!r) return;
+    const g = this.g;
+    const x0 = 16,
+      y0 = H - 216,
+      w = 180,
+      h = 170;
+    g.fillStyle = 'rgba(0,12,4,0.35)';
+    g.fillRect(x0, y0, w, h);
+    g.strokeStyle = 'rgba(134,255,106,0.55)';
+    g.lineWidth = 1;
+    g.strokeRect(x0, y0, w, h);
+    g.beginPath();
+    for (const k of [0.25, 0.5, 0.75]) {
+      g.moveTo(x0, y0 + h * k);
+      g.lineTo(x0 + 6, y0 + h * k);
+      g.moveTo(x0 + w * k, y0 + h);
+      g.lineTo(x0 + w * k, y0 + h - 6);
+    }
+    g.stroke();
+    this.font(10, 600);
+    g.fillStyle = GREEN;
+    g.textAlign = 'left';
+    g.fillText(`${r.name}  ${Math.round(r.scale / 1000)} km`, x0 + 4, y0 - 8);
+    if (!r.on) {
+      g.textAlign = 'center';
+      g.fillStyle = AMBER;
+      this.font(13, 700);
+      g.fillText('RADAR OFF', x0 + w / 2, y0 + h / 2);
+    }
+    for (const t of r.tracks) {
+      if (t.range > r.scale) continue;
+      const x = x0 + w / 2 + (t.az / r.az) * (w / 2),
+        y = y0 + h - (t.range / r.scale) * h;
+      if (x < x0 || x > x0 + w) continue;
+      g.fillStyle = g.strokeStyle = t.hostile ? HOSTILE : FRIEND;
+      g.beginPath();
+      if (t.locked) {
+        g.moveTo(x, y - 7);
+        g.lineTo(x + 7, y);
+        g.lineTo(x, y + 7);
+        g.lineTo(x - 7, y);
+        g.closePath();
+        g.stroke();
+        g.fillRect(x - 2, y - 2, 4, 4);
+      } else if (t.radar) g.fillRect(x - 3, y - 3, 6, 6);
+      else {
+        g.moveTo(x, y - 4);
+        g.lineTo(x + 4, y + 3);
+        g.lineTo(x - 4, y + 3);
+        g.closePath();
+        g.stroke();
+      }
+    }
+    g.lineWidth = 1.5;
+    this.font(14);
+  }
+
+  /** The radar warning receiver, bottom right: emitters at their bearing off the nose (ahead = up); a lock in red. */
+  private rwrScope(threats: HudFrame['rwr'], W: number, H: number): void {
+    const g = this.g;
+    const cx = W - 104,
+      cy = H - 128,
+      R = 78;
+    g.fillStyle = 'rgba(0,12,4,0.35)';
+    g.beginPath();
+    g.arc(cx, cy, R, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(134,255,106,0.45)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(cx, cy, R, 0, Math.PI * 2);
+    g.moveTo(cx - 5, cy);
+    g.lineTo(cx + 5, cy);
+    g.moveTo(cx, cy - 5);
+    g.lineTo(cx, cy + 5);
+    g.stroke();
+    this.font(10, 600);
+    g.textAlign = 'center';
+    g.fillStyle = GREEN;
+    g.fillText('RWR', cx, cy + R + 14);
+    const placed: { az: number; r: number }[] = [];
+    for (const t of threats) {
+      // emitters close in bearing are stacked inward so their labels stay readable
+      let rr = 0.72;
+      while (placed.some((p) => Math.abs(Math.atan2(Math.sin(p.az - t.az), Math.cos(p.az - t.az))) < 0.35 && Math.abs(p.r - rr) < 0.1) && rr > 0.2) rr -= 0.22;
+      placed.push({ az: t.az, r: rr });
+      const x = cx + rr * R * Math.sin(t.az),
+        y = cy - rr * R * Math.cos(t.az);
+      g.fillStyle = t.locked ? RED : AMBER;
+      g.fillText(t.name, x, y + 4);
+      if (t.locked) {
+        g.strokeStyle = RED;
+        g.beginPath();
+        g.arc(x, y, 12, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
+    if (threats.some((t) => t.locked)) {
+      g.fillStyle = RED;
+      this.font(13, 700);
+      g.fillText('LOCK', cx, cy - R - 10);
+    }
+    g.lineWidth = 1.5;
+    this.font(14);
   }
 
   /**

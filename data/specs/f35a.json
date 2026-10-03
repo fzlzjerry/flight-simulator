@@ -365,6 +365,8 @@
     "source": "f35-com (two internal bays, two stations each: four AIM-120 air-to-air); inner station from the FG F-35B payload placement through the model transform, outer station and door data estimated; GAU-22/A, 181 rounds, above the left intake",
     "estimated": true
   },
+  "signature": {"rcs_m2": {"front": 0.001, "side": 0.05, "rear": 0.02, "top": 0.1, "bottom": 0.1}, "ir": {"mil": 0.85, "idle": 0.2, "ab": 6, "front": 0.12, "side": 0.45}, "source": "open-literature estimates (frontal ≈0.001 m²)", "estimated": true},
+  "sensors": {"radar": {"name": "AN/APG-81", "range_km": 150, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 25, "lpi": true}, "irst": {"name": "AN/AAQ-40 EOTS", "range_km": 60, "az_deg": 75, "el_deg": 60}, "rwr": {"sensitivity": 2.0}, "source": "AN/APG-81 AESA ≈150 km against 1 m², EOTS IRST mode, ASQ-239 (open-literature estimates)", "estimated": true},
   "performanceTargets": [
     {
       "id": "vmax_11km",

@@ -23,6 +23,8 @@
     "menu": ["KeyM"],
     "mute": ["KeyN"],
     "bays": ["KeyJ"],
+    "lock": ["KeyT"],
+    "radar": ["KeyO"],
     "hudUnits": ["KeyU"],
     "zoomIn": ["Equal"],
     "zoomOut": ["Minus"]

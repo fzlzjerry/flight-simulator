@@ -334,6 +334,42 @@ export class AudioEngine {
     else if (e.kind === 'abLight') burst(0.7, 'lowpass', 90, 420, 0.9 * e.strength);
   }
 
+  private rwrOsc: OscillatorNode | null = null;
+  private rwrGain: GainNode | null = null;
+  private rwrHeard = new Set<unknown>();
+
+  /**
+   * Radar warning receiver tones: a new emitter painting us — three short beeps; a lock — a fast warble while it lasts.
+   */
+  rwr(threats: readonly { from: unknown; locked: boolean }[], time: number): void {
+    const c = this.ctx;
+    if (!c) return;
+    if (!this.rwrOsc) {
+      this.rwrOsc = c.createOscillator();
+      this.rwrOsc.type = 'sine';
+      this.rwrGain = c.createGain();
+      this.rwrGain.gain.value = 0;
+      this.rwrOsc.connect(this.rwrGain).connect(this.warnBus);
+      this.rwrOsc.start();
+    }
+    const t = c.currentTime;
+    const g = this.rwrGain!.gain;
+    const locked = threats.some((x) => x.locked);
+    const fresh = threats.some((x) => !this.rwrHeard.has(x.from));
+    this.rwrHeard = new Set(threats.map((x) => x.from));
+    if (locked) {
+      this.rwrOsc.frequency.setTargetAtTime(time % 0.25 < 0.125 ? 1400 : 1100, t, 0.003);
+      g.setTargetAtTime(0.3, t, 0.01);
+    } else if (fresh) {
+      g.cancelScheduledValues(t);
+      this.rwrOsc.frequency.setValueAtTime(1000, t);
+      for (let k = 0; k < 3; k++) {
+        g.setValueAtTime(0.28, t + k * 0.12);
+        g.setValueAtTime(0, t + k * 0.12 + 0.07);
+      }
+    } else if (!threats.length || !locked) g.setTargetAtTime(0, t + 0.36, 0.01);
+  }
+
   /** Cockpit warning tones: stall (slow beeps), over-G (warble), pull up (fast beeps). */
   private warn(w: Warnings, time: number): void {
     const osc = this.warnOsc,
