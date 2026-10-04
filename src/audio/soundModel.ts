@@ -3,9 +3,11 @@
  * Pure (no Web Audio, no DOM) so it runs and is tested headless. Everything comes from the physics state and
  * the aircraft data; nothing here is specific to an aircraft type.
  *
- * Voices: turbine whine (fan and core tones, pitch from spool speed, heard mostly ahead of the intake), jet roar
- * (broadband, from thrust, strongest in the rear arc), afterburner rumble and crackle, airflow noise (dynamic
- * pressure), high-α buffet, wheels rolling on the ground, gear motion. One-shot events: touchdown thump and tyre
+ * Voices: jet mixing noise — the roar, a broadband hump peaking at Strouhal 0.2 (f = 0.2·V_j / D_j, ~150–250 Hz for a
+ * fighter at military power), its level ∝ V_j³ (hot jets), narrow and low in the rear arc and broader toward the side
+ * and front; turbomachinery whine (narrowband noise at the fan blade-passing frequency, 3–5 kHz, heard mostly ahead of
+ * the intake); afterburner rumble and crackle; airflow noise (dynamic pressure); high-α buffet; wheels rolling on the
+ * ground; gear motion. Jet velocity from momentum thrust: V_j ≈ √(T / (ρ_j·A_exit)). One-shot events: touchdown thump and tyre
  * chirp, gear lock, afterburner light-off. Warnings: stall, over-G, ground proximity.
  */
 import type { Aircraft } from '../sim/Aircraft';
@@ -30,13 +32,13 @@ export interface ListenerGeometry {
 }
 
 export interface EngineVoice {
-  /** fan / core tone frequencies (Hz) and their gain */
-  fanHz: number;
-  coreHz: number;
+  /** turbomachinery whine: gain and centre (fan blade-passing frequency, Hz) */
   whine: number;
-  /** broadband jet roar gain and its low-pass cut-off (Hz) */
-  roar: number;
-  roarHz: number;
+  whineHz: number;
+  /** jet mixing noise: gain, spectral peak (Hz) and the corner above which it rolls off (Hz) */
+  jet: number;
+  jetPeakHz: number;
+  jetLpHz: number;
   /** afterburner rumble and crackle gains */
   rumble: number;
   crackle: number;
@@ -108,29 +110,50 @@ export function spoolPercent(power: number): number {
 }
 
 /**
- * Tone frequencies scale with the engine's size: a bigger engine turns slower. Reference: 100 kN military thrust
- * → fan 1.1 kHz, core 3.4 kHz at 100 %.
+ * Fan blade-passing frequency: ~4.5 kHz at 100 % for a 100 kN-class engine, scaling with the engine's size (a bigger
+ * engine turns slower) and its spool speed.
  */
-export function toneFrequencies(N: number, milThrust_N: number): { fanHz: number; coreHz: number } {
-  const k = Math.pow(100e3 / Math.max(milThrust_N, 10e3), 0.25);
-  return { fanHz: 1100 * k * (N / 100), coreHz: 3400 * k * (N / 100) };
+export function whineFrequency(N: number, milThrust_N: number): number {
+  return 4500 * Math.pow(100e3 / Math.max(milThrust_N, 10e3), 0.25) * (N / 100);
 }
 
-/** Engine voice from its state. `cosAft` = 1 directly behind the jet, −1 straight ahead of it. */
-export function engineVoice(power: number, thrust: number, milThrust: number, maxThrust: number, abFraction: number, cosAft: number): EngineVoice {
+/** reference for the jet-noise level: an afterburning fighter engine's jet, ~900 m/s from a 0.64 m² exit */
+const VJ_REF = 900;
+const AJ_REF = 0.64;
+
+/**
+ * Jet: excess velocity from the momentum thrust over the exit (ρ_j ≈ 0.55 kg/m³ dry, 0.25 with the afterburner lit),
+ * the Strouhal-0.2 peak frequency and a level ∝ V_j³ · √A (hot-jet mixing noise; Lighthill's V⁸ power law overstates
+ * the afterburner's rise).
+ */
+export function jetNoise(thrust: number, exitArea_m2: number, abFraction: number): { vj: number; peakHz: number; level: number } {
+  const A = Math.max(exitArea_m2, 0.02);
+  const rho = 0.55 - 0.3 * abFraction;
+  const vj = Math.sqrt(Math.max(thrust, 0) / (rho * A));
+  const D = 2 * Math.sqrt(A / Math.PI);
+  return { vj, peakHz: (0.2 * Math.max(vj, 60)) / D, level: Math.pow(vj / VJ_REF, 3) * Math.sqrt(A / AJ_REF) };
+}
+
+/**
+ * Engine voice from its state. `cosAft` = 1 directly behind the jet, −1 straight ahead of it; `exitArea` the nozzle's
+ * current exit area (m²).
+ */
+export function engineVoice(power: number, thrust: number, milThrust: number, exitArea: number, abFraction: number, cosAft: number): EngineVoice {
   const N = spoolPercent(power);
-  const { fanHz, coreHz } = toneFrequencies(N, milThrust);
-  // directivity: jet noise peaks in the rear arc, the whine comes out of the intake
-  const rear = 0.3 + 0.7 * smoothstep(-0.3, 0.8, cosAft);
-  const front = 0.35 + 0.65 * smoothstep(-0.1, 0.9, -cosAft);
-  const t = Math.max(thrust, 0) / Math.max(maxThrust, 1);
-  const tm = Math.max(thrust, 0) / Math.max(milThrust, 1);
+  // directivity: jet mixing noise peaks in the rear arc (≈ 30° off the jet axis) and is narrow-band and low there,
+  // broader toward the side and front; the whine comes out of the intake
+  const aft = smoothstep(-0.5, 0.85, cosAft);
+  const rear = 0.25 + 0.75 * aft;
+  const front = 0.06 + 0.94 * smoothstep(-0.1, 0.9, -cosAft);
+  const j = jetNoise(thrust, exitArea, abFraction);
   return {
-    fanHz,
-    coreHz,
-    whine: front * (0.25 + 0.75 * smoothstep(70, 100, N)) * 0.5,
-    roar: rear * Math.pow(Math.min(t, 1), 0.6),
-    roarHz: 350 + 2600 * Math.min(tm, 1) + 1500 * abFraction,
+    whine: front * (0.3 + 0.7 * smoothstep(70, 100, N)),
+    whineHz: whineFrequency(N, milThrust),
+    jet: rear * j.level,
+    jetPeakHz: j.peakHz,
+    // above the peak the large-scale (aft) spectrum falls ~7 dB/octave (≈ −24 dB a decade, Tam's similarity
+    // spectrum): pink between the peak and a corner at 4× it, steeper beyond; the fine-scale (side/front) one broader
+    jetLpHz: j.peakHz * (4 + 6 * (1 - aft)),
     rumble: rear * abFraction,
     crackle: rear * abFraction * 0.6,
   };
@@ -143,12 +166,18 @@ export function soundParams(ac: Aircraft, L: ListenerGeometry): SoundParams {
   // inside the airframe the engines are heard through it, not along a direction
   const cosAft = cockpit ? 0 : L.cosAft;
   const engines = ac.engines.map((e) => {
-    const [, mil, max] = seaLevelThrust(e);
-    return engineVoice(ac.crashed ? 0 : e.power, ac.crashed ? 0 : e.thrust, mil, Math.max(max, mil), ac.crashed ? 0 : e.abFraction, cosAft);
+    const [, mil] = seaLevelThrust(e);
+    // the nozzle's exit area as it is scheduled (idle open, military closed, afterburner open)
+    const r = e.data.nozzle.areaRatio;
+    const pw = e.power;
+    const ratio = pw <= 50 ? r.idle + (r.mil - r.idle) * (pw / 50) : r.mil + (r.maxAB - r.mil) * ((pw - 50) / 50) * e.abFraction;
+    const area = Math.PI * e.data.nozzle.radius_m ** 2 * ratio;
+    return engineVoice(ac.crashed ? 0 : pw, ac.crashed ? 0 : e.thrust, mil, area, ac.crashed ? 0 : e.abFraction, cosAft);
   });
   const qbar = o.qbar;
-  // airflow: rises with dynamic pressure (canopy noise in the cockpit, rushing air outside)
-  const wind = (cockpit ? 0.4 : 0.35) * smoothstep(0, 1, Math.sqrt(Math.max(qbar, 0) / 60e3)) + 0.25 * ac.cmd.speedbrake * smoothstep(2e3, 30e3, qbar);
+  // airflow: rises with dynamic pressure — the boundary layer on the canopy, heard through it as a low-mid rush in the
+  // cockpit (the canopy passes the lows), rushing air outside; the speed brake adds its own
+  const wind = 0.35 * smoothstep(0, 1, Math.sqrt(Math.max(qbar, 0) / 60e3)) + 0.25 * ac.cmd.speedbrake * smoothstep(2e3, 30e3, qbar);
   // buffet: past ~60 % of the α limit, scaled by dynamic pressure (none at a crawl)
   const aLim = ac.data.fcs.limits.alphaMax_deg;
   const a = Math.abs(o.alpha * RAD);
@@ -169,7 +198,7 @@ export function soundParams(ac: Aircraft, L: ListenerGeometry): SoundParams {
   return {
     engines,
     wind,
-    windHz: 250 + 9 * o.V,
+    windHz: cockpit ? 220 + 1.6 * o.V : 250 + 6 * o.V,
     buffet,
     buffetRate: 6 + 8 * smoothstep(0, 1, a / Math.max(aLim, 1)),
     roll: ac.wow > 0 ? roll : 0,

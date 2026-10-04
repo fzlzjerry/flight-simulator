@@ -2,9 +2,10 @@
  * Procedural aircraft sound with Web Audio: no recordings, every voice synthesised from oscillators and noise and
  * driven each frame by `soundModel` (pure numbers from the physics state).
  *
- * Per aircraft: for each engine a fan and a core tone (band-passed), broadband roar (low-passed noise),
- * afterburner rumble and crackle; airflow noise, buffet, wheels, gear hydraulics. They sum into the aircraft's bus →
- * cockpit muffling (engines only) → air absorption → propagation delay (distance / speed of sound: a delay that
+ * Per aircraft: for each engine the jet mixing noise (pink noise shaped into a hump around its Strouhal peak), the
+ * turbomachinery whine (narrowband noise at the fan blade-passing frequency with a faint tone in it), afterburner
+ * rumble and crackle; airflow noise, buffet, wheels, gear hydraulics; in the cockpit the air-conditioning hiss. They sum into the aircraft's bus →
+ * cockpit muffling (engines only: what the airframe passes, below ~350 Hz) → air absorption → propagation delay (distance / speed of sound: a delay that
  * changes as the distance changes is the Doppler shift a fly-by hears) → stereo pan → distance gain → master.
  * Warnings and one-shot events (touchdown, gear lock, afterburner light-off) on top.
  *
@@ -15,15 +16,18 @@ import { soundParams, SoundEventDetector, warnings, MAX_DELAY, type ListenerGeom
 
 /** smoothing time constant of the parameter changes (s) */
 const TAU = 0.06;
+/** voice levels: the jet at the reference velocity (an afterburning jet at ~900 m/s) and the whine at full spool */
+const JET_GAIN = 1.8;
+const WHINE_GAIN = 0.6;
 
 interface EngineNodes {
-  fan: OscillatorNode;
-  fanGain: GainNode;
-  fanFilter: BiquadFilterNode;
-  core: OscillatorNode;
-  coreGain: GainNode;
-  roarFilter: BiquadFilterNode;
-  roarGain: GainNode;
+  jetHp: BiquadFilterNode;
+  jetLp: BiquadFilterNode;
+  jetGain: GainNode;
+  whineFilter: BiquadFilterNode;
+  whineGain: GainNode;
+  whineTone: OscillatorNode;
+  whineToneGain: GainNode;
   rumbleGain: GainNode;
   crackleGain: GainNode;
 }
@@ -45,6 +49,9 @@ class AircraftVoice {
   readonly rollFilter: BiquadFilterNode;
   readonly rollGain: GainNode;
   readonly motorGain: GainNode;
+  readonly ecsGain: GainNode;
+  /** engines sum as uncorrelated noise: 1/√n keeps a twin as loud as its total thrust, not twice */
+  private readonly engineLevel: number;
   private readonly sources: AudioScheduledSourceNode[] = [];
   private lastDelay = -1;
 
@@ -52,6 +59,7 @@ class AircraftVoice {
     private readonly ctx: AudioContext,
     nEngines: number,
     noise: () => AudioBufferSourceNode,
+    pink: () => AudioBufferSourceNode,
     crackle: () => AudioBufferSourceNode,
     dest: AudioNode,
   ) {
@@ -73,7 +81,8 @@ class AircraftVoice {
     this.muffle.frequency.value = 18000;
     this.muffle.connect(this.bus);
     this.engineBus = c.createGain();
-    this.engineBus.gain.value = 1 / Math.sqrt(Math.max(nEngines, 1));
+    this.engineLevel = 1 / Math.sqrt(Math.max(nEngines, 1));
+    this.engineBus.gain.value = this.engineLevel;
     this.engineBus.connect(this.muffle);
     const src = <T extends AudioScheduledSourceNode>(n: T, offset = 0): T => {
       this.sources.push(n);
@@ -82,48 +91,57 @@ class AircraftVoice {
       return n;
     };
     for (let i = 0; i < nEngines; i++) {
-      const fan = src(c.createOscillator());
-      fan.type = 'sawtooth';
-      const fanFilter = c.createBiquadFilter();
-      fanFilter.type = 'bandpass';
-      fanFilter.Q.value = 5;
-      const fanGain = c.createGain();
-      fanGain.gain.value = 0;
-      fan.connect(fanFilter).connect(fanGain).connect(this.engineBus);
-      const core = src(c.createOscillator());
-      core.type = 'triangle';
-      const coreGain = c.createGain();
-      coreGain.gain.value = 0;
-      core.connect(coreGain).connect(this.engineBus);
-      // twin engines are never exactly in step: a slight detune gives the beat
-      fan.detune.value = core.detune.value = i * 7;
-      const roarFilter = c.createBiquadFilter();
-      roarFilter.type = 'lowpass';
-      roarFilter.Q.value = 0.5;
-      const roarGain = c.createGain();
-      roarGain.gain.value = 0;
-      src(noise(), 0.37 * i).connect(roarFilter).connect(roarGain).connect(this.engineBus);
+      // jet mixing noise: pink noise between a high-pass below the Strouhal peak and a low-pass above it
+      const jetHp = c.createBiquadFilter();
+      jetHp.type = 'highpass';
+      jetHp.Q.value = 0.7;
+      const jetLp = c.createBiquadFilter();
+      jetLp.type = 'lowpass';
+      jetLp.Q.value = 0.5;
+      const jetGain = c.createGain();
+      jetGain.gain.value = 0;
+      src(pink(), 0.37 + 2.9 * i).connect(jetHp).connect(jetLp).connect(jetGain).connect(this.engineBus);
+      // turbomachinery whine: narrowband noise at the blade-passing frequency, a faint tone inside it
+      const whineFilter = c.createBiquadFilter();
+      whineFilter.type = 'bandpass';
+      whineFilter.Q.value = 18;
+      const whineGain = c.createGain();
+      whineGain.gain.value = 0;
+      src(noise(), 1.3 + 1.7 * i).connect(whineFilter).connect(whineGain).connect(this.engineBus);
+      const whineTone = src(c.createOscillator());
+      whineTone.type = 'sine';
+      const whineToneGain = c.createGain();
+      whineToneGain.gain.value = 0;
+      whineTone.connect(whineToneGain).connect(this.engineBus);
+      // afterburner: low combustion rumble and the crackle of the shock-laden jet
       const rumbleFilter = c.createBiquadFilter();
       rumbleFilter.type = 'lowpass';
-      rumbleFilter.frequency.value = 140;
+      rumbleFilter.frequency.value = 120;
       const rumbleGain = c.createGain();
       rumbleGain.gain.value = 0;
-      src(noise(), 0.71 + 0.29 * i).connect(rumbleFilter).connect(rumbleGain).connect(this.engineBus);
+      src(pink(), 4.71 + 0.29 * i).connect(rumbleFilter).connect(rumbleGain).connect(this.engineBus);
       const crackleFilter = c.createBiquadFilter();
       crackleFilter.type = 'highpass';
       crackleFilter.frequency.value = 500;
       const crackleGain = c.createGain();
       crackleGain.gain.value = 0;
-      src(crackle()).connect(crackleFilter).connect(crackleGain).connect(this.engineBus);
-      this.engines.push({ fan, fanGain, fanFilter, core, coreGain, roarFilter, roarGain, rumbleGain, crackleGain });
+      src(crackle(), 2.3 * i).connect(crackleFilter).connect(crackleGain).connect(this.engineBus);
+      this.engines.push({ jetHp, jetLp, jetGain, whineFilter, whineGain, whineTone, whineToneGain, rumbleGain, crackleGain });
     }
     // airflow
     this.windFilter = c.createBiquadFilter();
     this.windFilter.type = 'bandpass';
-    this.windFilter.Q.value = 0.6;
+    this.windFilter.Q.value = 0.5;
     this.windGain = c.createGain();
     this.windGain.gain.value = 0;
-    src(noise(), 1.13).connect(this.windFilter).connect(this.windGain).connect(this.bus);
+    src(pink(), 6.13).connect(this.windFilter).connect(this.windGain).connect(this.bus);
+    // cockpit air conditioning: a steady soft hiss
+    const ecsFilter = c.createBiquadFilter();
+    ecsFilter.type = 'highpass';
+    ecsFilter.frequency.value = 2500;
+    this.ecsGain = c.createGain();
+    this.ecsGain.gain.value = 0;
+    src(noise(), 3.37).connect(ecsFilter).connect(this.ecsGain).connect(this.bus);
     // buffet: low rumble, amplitude-modulated (gain = depth·(1 + lfo)/2 via an offset)
     const buffetFilter = c.createBiquadFilter();
     buffetFilter.type = 'lowpass';
@@ -135,23 +153,21 @@ class AircraftVoice {
     this.buffetLfo = src(c.createOscillator());
     this.buffetLfo.type = 'sine';
     this.buffetLfo.connect(this.buffetDepth).connect(this.buffetGain.gain);
-    src(noise(), 1.57).connect(buffetFilter).connect(this.buffetGain).connect(this.bus);
+    src(pink(), 1.57).connect(buffetFilter).connect(this.buffetGain).connect(this.bus);
     // wheels on the ground
     this.rollFilter = c.createBiquadFilter();
     this.rollFilter.type = 'lowpass';
     this.rollGain = c.createGain();
     this.rollGain.gain.value = 0;
     src(noise(), 1.91).connect(this.rollFilter).connect(this.rollGain).connect(this.bus);
-    // gear hydraulics
-    const motor = src(c.createOscillator());
-    motor.type = 'sawtooth';
-    motor.frequency.value = 190;
+    // gear hydraulics: a pump's whine, narrowband noise
     const motorFilter = c.createBiquadFilter();
-    motorFilter.type = 'lowpass';
-    motorFilter.frequency.value = 500;
+    motorFilter.type = 'bandpass';
+    motorFilter.frequency.value = 420;
+    motorFilter.Q.value = 4;
     this.motorGain = c.createGain();
     this.motorGain.gain.value = 0;
-    motor.connect(motorFilter).connect(this.motorGain).connect(this.bus);
+    src(noise(), 5.21).connect(motorFilter).connect(this.motorGain).connect(this.bus);
   }
 
   set(p: ReturnType<typeof soundParams>): void {
@@ -160,15 +176,15 @@ class AircraftVoice {
     p.engines.forEach((e, i) => {
       const n = this.engines[i];
       if (!n) return;
-      to(n.fan.frequency, e.fanHz, 0.15);
-      to(n.fanFilter.frequency, e.fanHz, 0.15);
-      to(n.core.frequency, e.coreHz, 0.15);
-      to(n.fanGain.gain, 0.5 * e.whine);
-      to(n.coreGain.gain, 0.05 * e.whine);
-      to(n.roarFilter.frequency, e.roarHz);
-      to(n.roarGain.gain, 0.55 * e.roar);
-      to(n.rumbleGain.gain, 1.1 * e.rumble);
-      to(n.crackleGain.gain, 0.5 * e.crackle);
+      to(n.jetHp.frequency, 0.45 * e.jetPeakHz, 0.15);
+      to(n.jetLp.frequency, e.jetLpHz, 0.15);
+      to(n.jetGain.gain, JET_GAIN * e.jet);
+      to(n.whineFilter.frequency, e.whineHz, 0.2);
+      to(n.whineTone.frequency, e.whineHz, 0.2);
+      to(n.whineGain.gain, WHINE_GAIN * e.whine);
+      to(n.whineToneGain.gain, 0.06 * WHINE_GAIN * e.whine);
+      to(n.rumbleGain.gain, 0.22 * e.rumble);
+      to(n.crackleGain.gain, 1.0 * e.crackle);
     });
     to(this.windFilter.frequency, p.windHz);
     to(this.windGain.gain, 0.6 * p.wind);
@@ -178,7 +194,10 @@ class AircraftVoice {
     to(this.rollFilter.frequency, p.rollHz);
     to(this.rollGain.gain, 0.5 * p.roll);
     to(this.motorGain.gain, 0.12 * p.gearMotor, 0.1);
-    to(this.muffle.frequency, p.muffle ? 900 : 18000, 0.02);
+    to(this.muffle.frequency, p.muffle ? 350 : 18000, 0.02);
+    // in the cockpit the engines come through the airframe and the helmet: ~7 dB down besides the low-pass
+    to(this.engineBus.gain, this.engineLevel * (p.muffle ? 0.45 : 1), 0.02);
+    to(this.ecsGain.gain, p.muffle ? 0.02 : 0, 0.05);
     to(this.air.frequency, p.airHz, 0.1);
     // a delay that jumps (the fly-by camera moving to its next spot, a view change) is cut to, not swept through
     if (Math.abs(p.delay - this.lastDelay) > 0.2) {
@@ -187,8 +206,9 @@ class AircraftVoice {
     } else to(this.delay.delayTime, p.delay, 0.03);
     this.lastDelay = p.delay;
     to(this.panner.pan, p.pan, 0.05);
-    // ≈ +9.5 dB: afterburner from the chase view at about −20 dBFS RMS (the compressor holds the peaks)
-    to(this.out.gain, 3 * p.distGain, 0.05);
+    // military power from the chase view at about −24 dBFS RMS, the afterburner ~10 dB above it (the compressor and the
+    // limiter hold the peaks)
+    to(this.out.gain, 2 * p.distGain, 0.05);
   }
 
   dispose(): void {
@@ -211,6 +231,7 @@ export class AudioEngine {
   private master!: GainNode;
   private warnBus!: GainNode;
   private noiseBuf!: AudioBuffer;
+  private pinkBuf!: AudioBuffer;
   private crackleBuf!: AudioBuffer;
   /** one voice per aircraft heard (the player's and the bots'), with its own event detector */
   private readonly voices = new Map<Aircraft, { voice: AircraftVoice; detector: SoundEventDetector }>();
@@ -229,24 +250,51 @@ export class AudioEngine {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     const c = (this.ctx = new AC());
+    // a gentle compressor, then a limiter so nothing reaches full scale (clipped samples are harsh distortion)
     const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.ratio.value = 4;
-    comp.connect(c.destination);
+    comp.threshold.value = -16;
+    comp.ratio.value = 3;
+    comp.knee.value = 10;
+    const limiter = c.createDynamicsCompressor();
+    limiter.threshold.value = -4;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.12;
+    comp.connect(limiter).connect(c.destination);
     this.analyser = c.createAnalyser();
     this.analyser.fftSize = 2048;
-    comp.connect(this.analyser);
+    limiter.connect(this.analyser);
     this.master = c.createGain();
     this.master.gain.value = 0;
     this.master.connect(comp);
     this.warnBus = c.createGain();
     this.warnBus.gain.value = 0.25;
     this.warnBus.connect(this.master);
-    // 2 s of white noise, and of sparse decaying clicks (afterburner crackle)
-    const n = 2 * c.sampleRate;
+    // 8 s of white noise, of pink noise (−3 dB/octave), and of sparse decaying clicks (afterburner crackle); long
+    // enough that a loop's repetition is not heard, started at different points per voice
+    const n = 8 * c.sampleRate;
     this.noiseBuf = c.createBuffer(1, n, c.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    this.pinkBuf = c.createBuffer(1, n, c.sampleRate);
+    const pk = this.pinkBuf.getChannelData(0);
+    // Paul Kellet's filter: white through three one-pole low-passes ≈ 1/f
+    let b0 = 0,
+      b1 = 0,
+      b2 = 0,
+      sq = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + w * 0.099046;
+      b1 = 0.963 * b1 + w * 0.2965164;
+      b2 = 0.57 * b2 + w * 1.0526913;
+      pk[i] = b0 + b1 + b2 + w * 0.1848;
+      sq += pk[i] * pk[i];
+    }
+    // the same RMS as the white noise (1/√3)
+    const norm = Math.sqrt(1 / 3) / Math.sqrt(sq / n);
+    for (let i = 0; i < n; i++) pk[i] *= norm;
     this.crackleBuf = c.createBuffer(1, n, c.sampleRate);
     const k = this.crackleBuf.getChannelData(0);
     let env = 0,
@@ -275,6 +323,13 @@ export class AudioEngine {
     return s;
   };
 
+  private pink = () => {
+    const s = this.ctx!.createBufferSource();
+    s.buffer = this.pinkBuf;
+    s.loop = true;
+    return s;
+  };
+
   private crackle = () => {
     const s = this.ctx!.createBufferSource();
     s.buffer = this.crackleBuf;
@@ -297,7 +352,7 @@ export class AudioEngine {
         this.voices.delete(ac);
       }
     for (const { ac } of heard)
-      if (!this.voices.has(ac)) this.voices.set(ac, { voice: new AircraftVoice(c, ac.engines.length, this.noise, this.crackle, this.master), detector: new SoundEventDetector() });
+      if (!this.voices.has(ac)) this.voices.set(ac, { voice: new AircraftVoice(c, ac.engines.length, this.noise, this.pink, this.crackle, this.master), detector: new SoundEventDetector() });
     if (!active) return;
     for (const { ac, L } of heard) {
       const v = this.voices.get(ac)!;

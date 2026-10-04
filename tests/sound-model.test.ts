@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineVoice, soundParams, spoolPercent, toneFrequencies, SoundEventDetector, warnings, type ListenerGeometry } from '../src/audio/soundModel';
+import { engineVoice, jetNoise, soundParams, spoolPercent, whineFrequency, SoundEventDetector, warnings, type ListenerGeometry } from '../src/audio/soundModel';
 import { trimmedAircraft, fly } from './helpers/sim';
 import { Aircraft } from '../src/sim/Aircraft';
 import { loadAircraftData } from './helpers/load';
@@ -13,25 +13,41 @@ describe('sound model', () => {
     expect(spoolPercent(100)).toBe(100);
   });
 
-  it('a bigger engine turns slower: lower tones', () => {
-    const small = toneFrequencies(100, 50e3),
-      big = toneFrequencies(100, 120e3);
-    expect(big.fanHz).toBeLessThan(small.fanHz);
-    expect(big.coreHz).toBeGreaterThan(big.fanHz);
+  it('a bigger engine turns slower: a lower whine; the blade-passing frequency is kilohertz', () => {
+    expect(whineFrequency(100, 120e3)).toBeLessThan(whineFrequency(100, 50e3));
+    expect(whineFrequency(100, 100e3)).toBeCloseTo(4500, 0);
+    expect(whineFrequency(70, 100e3)).toBeCloseTo(0.7 * 4500, 0);
   });
 
-  it('jet noise grows with thrust and fills the rear arc; the whine comes out of the intake; afterburner rumbles', () => {
-    const idle = engineVoice(0, 5e3, 80e3, 130e3, 0, 1),
-      mil = engineVoice(50, 80e3, 80e3, 130e3, 0, 1),
-      ab = engineVoice(100, 130e3, 80e3, 130e3, 1, 1);
-    expect(mil.roar).toBeGreaterThan(2 * idle.roar);
-    expect(ab.roar).toBeGreaterThan(mil.roar);
-    expect(mil.roarHz).toBeGreaterThan(idle.roarHz);
+  it('jet velocity from the momentum thrust; mixing noise peaks at Strouhal 0.2, a fighter in the low hundreds of hertz', () => {
+    // F100-class: ~76 kN dry from a 0.38 m² exit, ~125 kN with the afterburner from 0.64 m²
+    const mil = jetNoise(76e3, 0.38, 0),
+      ab = jetNoise(125e3, 0.64, 1);
+    expect(mil.vj).toBeGreaterThan(550);
+    expect(mil.vj).toBeLessThan(700);
+    expect(ab.vj).toBeGreaterThan(800);
+    expect(ab.vj).toBeLessThan(1000);
+    expect(mil.peakHz).toBeGreaterThan(120);
+    expect(mil.peakHz).toBeLessThan(300);
+    // the afterburner is ~8–12 dB louder (V_j³ · √A)
+    const dB = 20 * Math.log10(ab.level / mil.level);
+    expect(dB).toBeGreaterThan(7);
+    expect(dB).toBeLessThan(13);
+  });
+
+  it('jet noise grows with thrust and fills the rear arc, narrow and low there; the whine comes out of the intake; afterburner rumbles', () => {
+    const idle = engineVoice(0, 6e3, 76e3, 0.54, 0, 1),
+      mil = engineVoice(50, 76e3, 76e3, 0.38, 0, 1),
+      ab = engineVoice(100, 125e3, 76e3, 0.64, 1, 1);
+    expect(mil.jet).toBeGreaterThan(10 * idle.jet);
+    expect(ab.jet).toBeGreaterThan(2 * mil.jet);
+    expect(mil.jetPeakHz).toBeGreaterThan(idle.jetPeakHz);
     expect(idle.rumble).toBe(0);
     expect(ab.rumble).toBeGreaterThan(0.5);
-    const ahead = engineVoice(50, 80e3, 80e3, 130e3, 0, -1);
-    expect(mil.roar).toBeGreaterThan(2 * ahead.roar);
-    expect(ahead.whine).toBeGreaterThan(1.5 * mil.whine);
+    const ahead = engineVoice(50, 76e3, 76e3, 0.38, 0, -1);
+    expect(mil.jet).toBeGreaterThan(2 * ahead.jet);
+    expect(ahead.jetLpHz).toBeGreaterThan(2 * mil.jetLpHz);
+    expect(ahead.whine).toBeGreaterThan(3 * mil.whine);
   });
 
   it('from the aircraft state: airflow with speed, buffet at high α, distance, delay and cockpit muffling', () => {
@@ -53,6 +69,8 @@ describe('sound model', () => {
     expect(far.airHz).toBeLessThan(pf.airHz);
     const cockpit = soundParams(fast, { view: 'cockpit', dist: 0.5, cosAft: 0, pan: 0, rel: [0.5, 0, 0], relVel: [0, 0, 0] });
     expect(cockpit.muffle).toBe(true);
+    // through the canopy the airflow is a low-mid rush, not the hiss outside
+    expect(cockpit.windHz).toBeLessThan(0.5 * pf.windHz);
     expect(cockpit.delay).toBe(0);
     expect(cockpit.distGain).toBe(1);
   });

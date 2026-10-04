@@ -869,9 +869,16 @@ export class App {
       dy = acPos.y - rig.pos.y,
       dz = acPos.z - rig.pos.z;
     if (dt > 0) {
-      // the camera's own velocity (a jump — a new fly-by spot, a view change — is not a velocity)
-      const v = this.camVel.set((rig.pos.x - this.prevCam.x) / dt, (rig.pos.y - this.prevCam.y) / dt, (rig.pos.z - this.prevCam.z) / dt);
-      if (v.length() > 2000) v.set(0, 0, 0);
+      // the camera's own velocity (a jump — a new fly-by spot, a view change — is not a velocity), smoothed over
+      // ~0.25 s: a per-frame difference carries the frame-time jitter, and the delay line turned it into a pitch
+      // wobble of the jet's own sound in the chase view (±40 cents); a fly-by's Doppler changes over seconds
+      const vx = (rig.pos.x - this.prevCam.x) / dt,
+        vy = (rig.pos.y - this.prevCam.y) / dt,
+        vz = (rig.pos.z - this.prevCam.z) / dt;
+      if (Math.hypot(vx, vy, vz) < 2000) {
+        const k = 1 - Math.exp(-dt / 0.25);
+        this.camVel.set(this.camVel.x + (vx - this.camVel.x) * k, this.camVel.y + (vy - this.camVel.y) * k, this.camVel.z + (vz - this.camVel.z) * k);
+      }
       this.prevCam.copy(rig.pos);
     }
     const c = this.camVel;

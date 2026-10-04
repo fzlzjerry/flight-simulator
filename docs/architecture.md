@@ -385,14 +385,23 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
 
 ## Sound
 `src/audio`: procedural Web Audio, no recordings. `soundModel.ts` (pure, tested headless) turns the physics state
-and where the camera is into numbers: per engine a fan and a core tone whose pitch follows the spool speed (idle
-70 % → military 100 %) and the engine's size (sea-level military thrust), heard mostly ahead of the intake; jet
-roar from thrust, strongest in the rear arc; afterburner rumble and crackle; airflow noise from dynamic pressure;
-buffet past ~60 % of the α limit; wheels rolling; gear hydraulics; events (touchdown thump and tyre chirp, gear
-lock, afterburner light-off) and warning tones (stall, over-G, pull up). `AudioEngine.ts` builds the graph: each
-aircraft's voices → cockpit muffling (engines) → air absorption → a delay line driven by the retarded-time
-propagation delay |r − vτ| = cτ (a fly-by hears the moving-source Doppler shift, f/(1 − v_r/c)) → stereo pan →
-distance gain → compressor. The context starts on a user gesture (Fly, a click); N mutes.
+and where the camera is into numbers. Per engine: **jet mixing noise**, the roar — jet velocity from the momentum
+thrust over the scheduled exit area, V_j ≈ √(T / (ρ_j·A)) (ρ_j 0.55 dry, 0.25 lit), a spectrum peaking at Strouhal 0.2
+(f = 0.2·V_j / D_j: ~180 Hz at military power, ~200 Hz in afterburner for an F100-class engine), level ∝ V_j³·√A
+(afterburner ~10 dB over military), narrow and low in the rear arc (pink between the peak and 4× it, ≈ 7 dB/octave
+like Tam's large-scale similarity spectrum), broader to the side and front; **turbomachinery whine**, narrowband
+noise at the fan blade-passing frequency (~4.5 kHz at 100 % for a 100 kN engine, scaling with spool and size) with a
+faint tone in it, heard mostly ahead of the intake; afterburner rumble and crackle. Airflow noise from dynamic
+pressure (a low-mid rush through the canopy, rushing air outside), the cockpit's air-conditioning hiss, buffet past
+~60 % of the α limit, wheels rolling, gear hydraulics, events (touchdown thump and tyre chirp, gear lock, afterburner
+light-off) and warning tones (stall, over-G, pull up). `AudioEngine.ts` builds the graph: each aircraft's voices →
+cockpit muffling (engines below ~350 Hz, 7 dB down) → air absorption → a delay line driven by the retarded-time
+propagation delay |r − vτ| = cτ (a fly-by hears the moving-source Doppler shift, f/(1 − v_r/c); the camera's velocity
+is smoothed over 0.25 s, a per-frame difference made the chase view's own jet wobble ±40 cents) → stereo pan →
+distance gain → compressor → limiter (−4 dBFS: nothing clips). Noise buffers are 8 s, started at different points per
+voice. The context starts on a user gesture (Fly, a click); N mutes. Earlier versions synthesised the whine with
+sawtooth/triangle oscillators and the roar from low-passed white noise: tones 15–30 dB above the noise and a hiss
+centred at 1–4 kHz — the sound of a vacuum cleaner more than a jet.
 
 ## Clouds, land cover, cockpit (Phase 4)
 * **Clouds** (`render/sky/Clouds.ts`): a fair-weather cumulus layer (base 1.7 km, up to 1.1 km thick, coverage
