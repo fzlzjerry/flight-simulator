@@ -2275,7 +2275,7 @@
     "units": [
       {
         "id": "nose",
-        "attach_m": [-5.975, 0.002, 0.764],
+        "attach_m": [-5.653, 0, 0.764],
         "stroke_m": 0.3,
         "length_m": 1.1,
         "k_Npm": 200000,
@@ -2289,7 +2289,7 @@
       },
       {
         "id": "left",
-        "attach_m": [-11.747, -1.68, 0.757],
+        "attach_m": [-11.89, -1.526, 0.757],
         "stroke_m": 0.35,
         "length_m": 1.1,
         "k_Npm": 620000,
@@ -2303,7 +2303,7 @@
       },
       {
         "id": "right",
-        "attach_m": [-11.746, 1.68, 0.757],
+        "attach_m": [-11.89, 1.526, 0.757],
         "stroke_m": 0.35,
         "length_m": 1.1,
         "k_Npm": 620000,
@@ -2321,242 +2321,214 @@
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
     "dragArea_m2": 1,
-    "source": "estimated (positions from three-view; struts sized for ≈30 t)",
+    "source": "estimated (positions from three-view; struts sized for ≈30 t); wheel x/y at the 3-D model's wheels",
     "estimated": true
   },
   "model": {
     "path": "models/f22a.glb",
-    "license": "GPL-2.0 (FlightGear FA-22A Raptor, © 2010 Fabrizio Fracaroli; plus an ISC-style permission notice)",
-    "source": "FlightGear Aircraft-2020 Lockheed-Martin-FA-22A-Raptor.zip (sha256 e1726e41…c708)",
-    "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-9.46, 0.001, -0.725] },
-    "paint": { "albedoScale": 0.41, "roughness": 0.62, "maxAlbedo": 0.24, "source": "the skin texture (2048², 22 600 of the 30 000 triangles) averages 0.345; FS 36170 / 36176 greys ≈ 0.14; radar-absorbent coating, matte. The texture draws the edge treatments pure white — on the aircraft they are a lighter grey: capped at 0.24" },
+    "license": "CC-BY-4.0 (\"F22 Raptor FREE\" by NLM, https://sketchfab.com/NLM-Group)",
+    "source": "https://sketchfab.com/3d-models/f22-raptor-free-2a64abf0866a405c865466c7642ca689 (glb with 2k textures, sha256 7e2e7b06…50ed5), converted by tools/sketchfab/f22-nlm.py",
+    "transform": { "axes": ["-z", "x", "-y"], "scale": 1, "offset_m": [0, 0, 0] },
+    "authoredPbr": true,
     "canopy": { "tint": [0.8, 0.6, 0.24], "source": "F-22A gold-tinted (metallised) canopy" },
     "nodes": {
-      "stab_L": {
-        "node": ["left-elevator"],
-        "hinge": [[7.47206, -0.441493, 2.24499], [7.47206, -0.441493, 1.24499]],
-        "drive": "stab_L",
-        "gain": 1
-      },
-      "stab_R": {
-        "node": ["right-elevator"],
-        "hinge": [[7.47206, -0.441493, -2.24499], [7.47206, -0.441493, -3.24499]],
-        "drive": "stab_R",
-        "gain": 1
-      },
-      "aileron_L": {
-        "node": ["left-aileron"],
-        "hinge": [[4.94778, -0.669171, 4.381679], [4.501301, -0.660623, 5.843417]],
-        "drive": "ail_L",
-        "gain": -1
-      },
-      "aileron_R": {
-        "node": ["right-aileron"],
-        "hinge": [[4.867629, -0.667832, -4.616271], [4.440514, -0.65902, -6.082955]],
-        "drive": "ail_R",
-        "gain": 1
-      },
-      "flaperon_L": {
-        "node": ["left-flap"],
-        "hinge": [[5.030412, -0.659014, 2.153295], [4.545672, -0.633961, 4.415688]],
-        "drive": "flaperon_L",
-        "gain": -1
-      },
-      "flaperon_R": {
-        "node": ["right-flap"],
-        "hinge": [[5.120364, -0.663415, -2.410301], [4.487169, -0.631267, -4.640671]],
-        "drive": "flaperon_R",
-        "gain": 1
-      },
-      "rudder_L": {
-        "node": ["left-rudder"],
-        "hinge": [[5.593339, 2.714441, 3.168402], [6.927281, 0.141325, 1.576406]],
-        "drive": "rudder_L",
-        "gain": 1
-      },
-      "rudder_R": {
-        "node": ["right-rudder"],
-        "hinge": [[5.576781, 2.732799, -3.178137], [6.896651, 0.176022, -1.596134]],
-        "drive": "rudder_R",
-        "gain": 1
-      },
-      "lef_L": {
-        "node": ["left-slat"],
-        "hinge": [[3.851579, -0.660113, 7.232098], [0.202837, -0.593531, 2.618377]],
-        "drive": "lef_L",
-        "gain": -1
-      },
-      "lef_R": {
-        "node": ["right-slat"],
-        "hinge": [[0.261625, -0.587528, -2.69267], [3.900505, -0.648406, -7.319542]],
-        "drive": "lef_R",
-        "gain": -1
-      },
-      "tvcFlapU_L": { "node": ["left-up-vector"], "hinge": [[6.430686, -0.468476, 0], [6.430686, -0.468476, -1]], "drive": "tvc_L", "gain": 1 },
-      "tvcFlapD_L": {
-        "node": ["left-down-vector"],
-        "hinge": [[6.432445, -1.018934, 0], [6.432445, -1.018934, -1]],
-        "drive": "tvc_L",
-        "gain": 1
-      },
-      "tvcFlapU_R": { "node": ["right-up-vector"], "hinge": [[6.430686, -0.468476, 0], [6.430686, -0.468476, -1]], "drive": "tvc_R", "gain": 1 },
-      "tvcFlapD_R": {
-        "node": ["right-down-vector"],
-        "hinge": [[6.432445, -1.018934, 0], [6.432445, -1.018934, -1]],
-        "drive": "tvc_R",
-        "gain": 1
-      },
-      "gearNoseDoor_L": {
-        "node": ["left-nosegear-door"],
-        "hinge": [[-3.63876, -1.47496, 0.204317], [-4.63876, -1.47496, 0.204317]],
+      "stab_L": { "node": "stab_L", "hinge": [[-3.2123, 0.3175, 16.4383], [-2.2123, 0.3175, 16.4383]], "drive": "stab_L", "gain": 1 },
+      "flaperon_L": { "node": "flaperon_L", "hinge": [[-3.1157, 0.2254, 14.3274], [-2.162, 0.2254, 14.628]], "drive": "flaperon_L", "gain": 1 },
+      "aileron_L": { "node": "aileron_L", "hinge": [[-5.2101, 0.1341, 14.1247], [-4.2628, 0.1341, 14.4451]], "drive": "ail_L", "gain": 1 },
+      "rudder_L": { "node": "rudder_L", "hinge": [[-2.4266, 1.7969, 15.5589], [-2.0567, 0.9708, 15.9839]], "drive": "rudder_L", "gain": 1 },
+      "stab_R": { "node": "stab_R", "hinge": [[3.2123, 0.3175, 16.4383], [4.2123, 0.3175, 16.4383]], "drive": "stab_R", "gain": 1 },
+      "flaperon_R": { "node": "flaperon_R", "hinge": [[3.1206, 0.2254, 14.341], [4.0747, 0.2254, 14.0416]], "drive": "flaperon_R", "gain": 1 },
+      "aileron_R": { "node": "aileron_R", "hinge": [[5.2103, 0.1341, 14.1245], [6.1579, 0.1341, 13.8048]], "drive": "ail_R", "gain": 1 },
+      "rudder_R": { "node": "rudder_R", "hinge": [[2.3931, 1.806, 15.562], [1.9327, 1.0309, 15.9948]], "drive": "rudder_R", "gain": 1 },
+      "lef_L": { "node": "lef_L", "hinge": [[-2.6564, 0.3536, 9.2385], [-3.3839, 0.3172, 9.9237]], "drive": "lef_L", "gain": 1 },
+      "lef_R": { "node": "lef_R", "hinge": [[6.644, 0.1541, 12.994], [5.9165, 0.1905, 12.3089]], "drive": "lef_R", "gain": 1 },
+      "tvcFlapU_L": { "node": "tvc_flap_U_L", "hinge": [[-1.2421, 0.529, 16.1123], [-0.2421, 0.529, 16.1123]], "drive": "tvc_L", "gain": 1 },
+      "tvcFlapD_L": { "node": "tvc_flap_D_L", "hinge": [[-1.238, -0.0525, 16.0516], [-0.238, -0.0525, 16.0516]], "drive": "tvc_L", "gain": 1 },
+      "tvcFlapU_R": { "node": "tvc_flap_U_R", "hinge": [[0.2068, 0.529, 16.1123], [1.2068, 0.529, 16.1123]], "drive": "tvc_R", "gain": 1 },
+      "tvcFlapD_R": { "node": "tvc_flap_D_R", "hinge": [[0.2027, -0.0525, 16.0516], [1.2027, -0.0525, 16.0516]], "drive": "tvc_R", "gain": 1 },
+      "gearDoorNose_L": {
+        "node": "gear_door_nose_L",
+        "hinge": [[-0.1878, -0.5121, 5.2048], [-0.1879, -0.5121, 6.2048]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0, 0.1],
-        "angle_deg": -90
+        "range": [0, 0.2],
+        "angle_deg": 55.76
       },
-      "gearNoseDoor_R": {
-        "node": ["right-nosegear-door"],
-        "hinge": [[-3.63876, -1.47496, -0.204317], [-2.63876, -1.47496, -0.204317]],
+      "gearDoorMain_L": {
+        "node": "gear_door_main_L",
+        "hinge": [[-2.0552, 0.2025, 11.9031], [-2.0552, 0.2025, 12.9031]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0, 0.1],
-        "angle_deg": -90
+        "range": [0, 0.2],
+        "angle_deg": 65
       },
-      "gearNose": {
-        "node": [
-          "nosegear-strut",
-          "nose-shock-absorb",
-          "nosegear-scissor-1",
-          "nosegear-scissor-2",
-          "nose-gear-steer",
-          "nosewheel",
-          "landing-lights"
-        ],
-        "hinge": [[-2.98934, -1.44423, 0], [-2.98934, -1.44423, -1]],
+      "gearDoorLeg_L": {
+        "node": "gear_door_leg_L",
+        "hinge": [[-1.1786, -0.6348, 11.9632], [-1.1786, -0.6348, 10.9632]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0, 1],
-        "angle_deg": 90
-      },
-      "gearDoorIn_L": {
-        "node": ["left-main-door-down"],
-        "hinge": [[1.75537, -1.54685, 1.24862], [0.75537, -1.54685, 1.24862]],
-        "drive": "gear",
-        "gain": 1,
-        "range": [0, 0.8],
-        "angle_deg": 80
-      },
-      "gearDoorOut_L": {
-        "node": ["left-main-door-up"],
-        "hinge": [[1.61014, -0.729189, 2.543195], [0.61014, -0.729189, 2.543195]],
-        "drive": "gear",
-        "gain": 1,
-        "range": [0, 0.8],
-        "angle_deg": -90
+        "range": [0.2, 1],
+        "angle_deg": 130
       },
       "gearMain_L": {
-        "node": ["left-gear-strut", "left-main-gear-axl", "left-main-wheel", "left-main-shock-absorb"],
-        "hinge": [[2.50624, -1.29306, 1.28718], [1.50624, -1.29306, 1.28718]],
+        "node": "gear_main_L",
+        "hinge": [[-1.0999, -0.4766, 11.9003], [-1.0999, -0.4766, 10.9003]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0.8, 1],
-        "angle_deg": 90
+        "range": [0.2, 1],
+        "angle_deg": 120.74
       },
-      "gearDoorIn_R": {
-        "node": ["right-main-door-down"],
-        "hinge": [[1.75537, -1.54685, -1.24862], [2.75537, -1.54685, -1.24862]],
+      "gearBrace_L": {
+        "node": "gear_brace_L",
+        "hinge": [[-1.2549, -0.1316, 11.9077], [-1.2549, -0.1316, 12.9077]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0, 0.8],
-        "angle_deg": 80
+        "range": [0.2, 1],
+        "angle_deg": 80.38
       },
-      "gearDoorOut_R": {
-        "node": ["right-main-door-up"],
-        "hinge": [[1.61014, -0.728824, -2.543175], [2.61014, -0.728824, -2.543175]],
+      "gearLink_L": {
+        "node": "gear_link_L",
+        "hinge": [[-1.23, -0.1185, 11.9071], [-1.23, -0.1185, 12.9071]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0, 0.8],
-        "angle_deg": -90
+        "range": [0.2, 1],
+        "angle_deg": 83.68
+      },
+      "gearDoorNose_R": {
+        "node": "gear_door_nose_R",
+        "hinge": [[0.1879, -0.5121, 5.2048], [0.1879, -0.5121, 4.2048]],
+        "drive": "gear",
+        "range": [0, 0.2],
+        "angle_deg": 55.76
+      },
+      "gearDoorMain_R": {
+        "node": "gear_door_main_R",
+        "hinge": [[2.0552, 0.2025, 11.9031], [2.0552, 0.2025, 10.9031]],
+        "drive": "gear",
+        "range": [0, 0.2],
+        "angle_deg": 65
+      },
+      "gearDoorLeg_R": {
+        "node": "gear_door_leg_R",
+        "hinge": [[1.1786, -0.6348, 11.9632], [1.1786, -0.6348, 12.9632]],
+        "drive": "gear",
+        "range": [0.2, 1],
+        "angle_deg": 130
       },
       "gearMain_R": {
-        "node": ["right-gear-strut", "right-main-gear-axl", "right-main-wheel", "right-main-shock-absorb"],
-        "hinge": [[2.50624, -1.29306, -1.28718], [3.50624, -1.29306, -1.28718]],
+        "node": "gear_main_R",
+        "hinge": [[1.0999, -0.4766, 11.9003], [1.0999, -0.4766, 12.9003]],
         "drive": "gear",
-        "gain": 1,
-        "range": [0.8, 1],
+        "range": [0.2, 1],
+        "angle_deg": 120.75
+      },
+      "gearBrace_R": {
+        "node": "gear_brace_R",
+        "hinge": [[1.2581, -0.1345, 11.9077], [1.2581, -0.1345, 10.9077]],
+        "drive": "gear",
+        "range": [0.2, 1],
+        "angle_deg": 80.76
+      },
+      "gearLink_R": {
+        "node": "gear_link_R",
+        "hinge": [[1.2276, -0.1154, 11.9071], [1.2276, -0.1154, 10.9071]],
+        "drive": "gear",
+        "range": [0.2, 1],
+        "angle_deg": 79.61
+      },
+      "gearNose": {
+        "node": "gear_nose",
+        "hinge": [[0, -0.4237, 5.6445], [-1, -0.4237, 5.6445]],
+        "drive": "gear",
+        "range": [0.2, 1],
+        "angle_deg": -100
+      },
+      "gearNoseLink": {
+        "node": "gear_nose_link",
+        "hinge": [[0, 0.9836, 7.0218], [-1, 0.9836, 7.0218]],
+        "drive": "gear",
+        "range": [0.2, 1],
+        "angle_deg": -23.13
+      },
+      "gearNoseBrace": {
+        "node": "gear_nose_brace",
+        "hinge": [[0, -0.4028, 5.7765], [-1, -0.4028, 5.7765]],
+        "drive": "gear",
+        "range": [0.2, 1],
+        "angle_deg": -100.13
+      },
+      "gearStroke_L": { "node": "gear_main_L", "drive": "gearCompression:left", "translate_m": [0, 1, 0] },
+      "gearStroke_R": { "node": "gear_main_R", "drive": "gearCompression:right", "translate_m": [0, 1, 0] },
+      "gearStrokeNose": { "node": "gear_nose", "drive": "gearCompression:nose", "translate_m": [0, 1, 0] },
+      "baySideDoorL1": {
+        "node": "bay_side_door_L1",
+        "hinge": [[-1.2036, -0.6349, 8.8292], [-1.2036, -0.6349, 9.8292]],
+        "drive": "bay:sideL",
+        "range": [0, 0.6],
         "angle_deg": 90
       },
-      "bayMainDoor1": {
-        "node": ["down-missile-bay-door-1"],
-        "hinge": [[-2.53, -1.662, 1.052], [1.83, -1.662, 1.052]],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": -100
-      },
-      "bayMainDoor2": {
-        "node": ["down-missile-bay-door-2"],
-        "hinge": [[-2.539, -1.592, 0.367], [1.749, -1.592, 0.367]],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": -100
-      },
-      "bayMainDoor3": {
-        "node": ["down-missile-bay-door-3"],
-        "hinge": [[-2.536, -1.66, -1.063], [1.833, -1.66, -1.063]],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": 100
-      },
-      "bayMainDoor4": {
-        "node": ["down-missile-bay-door-4"],
-        "hinge": [[-2.555, -1.593, -0.358], [1.745, -1.593, -0.358]],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": 100
-      },
-      "baySideUpL": {
-        "node": ["L-missile-bay-door-up"],
-        "hinge": [[-2.388, -0.805, 1.955], [1.055, -0.805, 1.955]],
+      "baySideDoorL2": {
+        "node": "bay_side_door_L2",
+        "hinge": [[-1.8917, 0.0002, 8.8292], [-1.8917, 0.0002, 7.8292]],
         "drive": "bay:sideL",
-        "gain": 1,
-        "angle_deg": -120
+        "range": [0, 0.6],
+        "angle_deg": 90
       },
-      "baySideDownL": {
-        "node": ["L-missile-bay-door-down"],
-        "hinge": [[-2.388, -1.4, 1.41], [1.055, -1.4, 1.41]],
+      "baySideTrapezeL": {
+        "node": "bay_side_trapeze_L",
+        "hinge": [[0.3556, -2.0626, 8.6787], [0.3556, -2.0626, 9.6787]],
         "drive": "bay:sideL",
-        "gain": 1,
-        "angle_deg": 120
+        "range": [0.4, 1],
+        "angle_deg": 9.23
       },
-      "baySideUpR": {
-        "node": ["R-missile-bay-door-up"],
-        "hinge": [[-2.388, -0.805, -1.955], [1.055, -0.805, -1.955]],
+      "baySideDoorR1": {
+        "node": "bay_side_door_R1",
+        "hinge": [[1.2036, -0.6349, 8.8292], [1.2036, -0.6349, 7.8292]],
         "drive": "bay:sideR",
-        "gain": 1,
-        "angle_deg": 120
+        "range": [0, 0.6],
+        "angle_deg": 90
       },
-      "baySideDownR": {
-        "node": ["R-missile-bay-door-down"],
-        "hinge": [[-2.388, -1.4, -1.41], [1.055, -1.4, -1.41]],
+      "baySideDoorR2": {
+        "node": "bay_side_door_R2",
+        "hinge": [[1.8917, 0.0002, 8.8292], [1.8917, 0.0002, 9.8292]],
         "drive": "bay:sideR",
-        "gain": 1,
-        "angle_deg": -120
+        "range": [0, 0.6],
+        "angle_deg": 90
+      },
+      "baySideTrapezeR": {
+        "node": "bay_side_trapeze_R",
+        "hinge": [[-0.3556, -2.0626, 8.6787], [-0.3556, -2.0626, 9.6787]],
+        "drive": "bay:sideR",
+        "range": [0.4, 1],
+        "angle_deg": -9.23
+      },
+      "bayMainDoorL": {
+        "node": "bay_main_door_L",
+        "hinge": [[-0.8855, -0.6701, 6.3107], [-0.8855, -0.6701, 7.3107]],
+        "drive": "bay:main",
+        "angle_deg": -95
+      },
+      "bayMainDoorR": {
+        "node": "bay_main_door_R",
+        "hinge": [[0.8855, -0.6701, 6.3107], [0.8855, -0.6701, 7.3107]],
+        "drive": "bay:main",
+        "angle_deg": 95
       }
     }
   },
-  "cockpit": { "stick": "side", "windscreenFrame": false, "panel": [0.035, 0.037, 0.04], "helmet": [0.16, 0.17, 0.15], "source": "F-22: frameless one-piece canopy, right-hand side stick, black/dark grey panels; HGU-55/P helmet (grey)" },
+  "cockpit": {
+    "stick": "side",
+    "windscreenFrame": false,
+    "panel": [0.035, 0.037, 0.04],
+    "helmet": [0.16, 0.17, 0.15],
+    "source": "F-22: frameless one-piece canopy, right-hand side stick, black/dark grey panels; HGU-55/P helmet (grey)"
+  },
   "effects": { "wingtips_m": [[-14.2397, -6.7759, -0.0634], [-14.2397, 6.7759, -0.0634]] },
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "mainL3", "pos_m": [-8.95, -0.86, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainL2", "pos_m": [-9.25, -0.52, 0.74], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainL1", "pos_m": [-8.95, -0.18, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainR1", "pos_m": [-8.95, 0.18, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainR2", "pos_m": [-9.25, 0.52, 0.74], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainR3", "pos_m": [-8.95, 0.86, 0.62], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "sideL", "pos_m": [-8.8, -1.62, 0.4], "bay": "sideL", "launch": "trapeze", "types": ["aim9x"] },
-      { "id": "sideR", "pos_m": [-8.8, 1.62, 0.4], "bay": "sideR", "launch": "trapeze", "types": ["aim9x"] }
+      { "id": "mainL3", "pos_m": [-7.65, -0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainL2", "pos_m": [-7.65, -0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainL1", "pos_m": [-7.65, -0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainR1", "pos_m": [-7.65, 0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainR2", "pos_m": [-7.65, 0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainR3", "pos_m": [-7.65, 0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "sideL", "pos_m": [-8.78, -1.504, 0.341], "bay": "sideL", "launch": "trapeze", "types": ["aim9x"] },
+      { "id": "sideR", "pos_m": [-8.78, 1.504, 0.341], "bay": "sideR", "launch": "trapeze", "types": ["aim9x"] }
     ],
     "bays": [
       { "id": "main", "open_s": 0.6, "dragArea_m2": 0.35, "rcsOpen_m2": 2 },
@@ -2577,7 +2549,7 @@
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "m61a2", "pos_m": [-6.6, 1.25, -0.25], "rounds": 480 },
-    "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the FG model's bay-door panels through the model transform; launcher layout, door times, open-bay drag and radar cross-section estimated",
+    "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the model: the main bay as outlined in its skin (doors cut by the conversion), the AIM-9s on the side-bay launchers extended; launcher layout, door times, open-bay drag and radar cross-section estimated",
     "estimated": true
   },
   "signature": {

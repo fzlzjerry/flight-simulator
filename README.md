@@ -149,7 +149,7 @@ keys follow a War Thunder layout (radar 1–6, Z, V, B, left ⌘ for missiles, r
 
 See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSETS.md`.
 
-3-D models: F-16C, Su-27, F-22A, F-35A, F-35B (lift-fan, inlet, nozzle-bay and roll-post doors, swivelling
-3BSM nozzle and lift fan animated), Su-57 from FlightGear (GPL); J-20: "Chengdu J-20 fighter" by miopass
-(https://sketchfab.com/miopass), CC BY 4.0, converted and modified for this project — details and licence
-obligations in `ASSETS.md`.
+3-D models: F-16C, Su-27, F-35A, F-35B (lift-fan, inlet, nozzle-bay and roll-post doors, swivelling
+3BSM nozzle and lift fan animated), Su-57 from FlightGear (GPL); F-22A: "F22 Raptor FREE" by NLM
+(https://sketchfab.com/NLM-Group), CC BY 4.0; J-20: "Chengdu J-20 fighter" by miopass (https://sketchfab.com/miopass),
+CC BY 4.0 — both converted and modified for this project; details and licence obligations in `ASSETS.md`.

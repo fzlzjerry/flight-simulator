@@ -211,9 +211,10 @@ shared height function, skirts, visual earth-curvature drop d²/2R in the vertex
 Ocean: camera-centred polar grid; a wind sea of 12 wave trains (spread about the wind, irregular wavelengths,
 random phases) whose trains fade out as the pixel footprint approaches their wavelength, the faded slope variance
 moving into a Beckmann roughness for the sun glint; Fresnel sky reflection over a dark deep-water colour.
-Aircraft: GLB (converted FlightGear models, and the J-20 converted from a CC BY Sketchfab model by
-`tools/sketchfab/j20-miopass.py` in Blender; node map + hinge pivots inserted at load, struts riding up with the
-physics compression) or, when a GLB is missing, a procedural model (`ProceduralAircraft.ts`). Where a model draws
+Aircraft: GLB (converted FlightGear models, and the F-22A and J-20 converted from CC BY Sketchfab models by
+`tools/sketchfab/f22-nlm.py` / `j20-miopass.py` in Blender; node map + hinge pivots inserted at load, struts riding up
+with the physics compression; the F-22's hinges are the fixed axes of its source animation's part motions, its main
+bay doors are cut from the belly skin along the drawn outline) or, when a GLB is missing, a procedural model (`ProceduralAircraft.ts`). Where a model draws
 a lifting surface elsewhere than the estimated aero planform (`model.drawnSurfaces`, `procedural.surfaceOffsets_m`),
 vapour sheets and wingtip vortices follow the drawn surface. With a `procedural` description in the data
 file the procedural builder lofts the fuselage, pods and canopy through cross-sections with sharp chines (`loft.ts`: PCHIP along x,
@@ -470,9 +471,9 @@ distance gain → compressor. The context starts on a user gesture (Fly, a click
   disk) into a 64 px cube map and PMREM-filters it into `scene.environment`, refreshed on altitude/sun changes or
   every 3 s; it replaces the hemisphere fill light for the aircraft. Converted models get a PBR pass (painted
   skin near-dielectric semi-matte, exhaust hardware metal, glazing smooth glass).
-* **Aircraft materials**: the converted textures are near white on average, so `model.paint.albedoScale` brings
-  each skin to the reflectance of its real paint (FS 595 greys for the US types; `maxAlbedo` caps the F-22's
-  light-grey patches), with the paint's roughness. A shader hook on the paint adds panel-to-panel tone and
+* **Aircraft materials**: the converted FlightGear textures are near white on average, so `model.paint.albedoScale`
+  brings each skin to the reflectance of its real paint (FS 595 greys for the US types), with the paint's roughness;
+  the Sketchfab conversions bake that into their textures (`authoredPbr`; the F-22's paint made a matte dielectric). A shader hook on the paint adds panel-to-panel tone and
   roughness variation and faint streaks along the airflow (body x in model space), so large flat areas are not
   uniform. Glazing gets the type's tint (`model.canopy.tint`: gold ITO coatings on the F-16, F-22, F-35, Su-57)
   and a Fresnel opacity — transparent head on, a mirror at grazing angles. `DamageVisual` clones materials and
