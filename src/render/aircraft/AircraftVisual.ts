@@ -16,7 +16,10 @@ import type { BodyState } from '../../sim/body/RigidBody6DOF';
 import { axesToQuaternion, bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { buildProceduralAircraft } from './ProceduralAircraft';
-import { buildCockpitShell } from './CockpitShell';
+import { CockpitShell, TUB } from './CockpitShell';
+import { buildPilotFigure } from './PilotFigure';
+import type { RwrPicture, TacticalPicture } from '../../ui/TacticalDisplays';
+import type { HudUnits } from '../../ui/Hud';
 import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './placement';
 import { RAD } from '../../sim/units';
 import { DamageVisual } from './DamageVisual';
@@ -57,9 +60,20 @@ export class AircraftVisual {
   drawn: DrawnSurfaces = undefined;
   /** generic cockpit (cockpit view only) and the exterior parts hidden from the seat */
   private cockpit: THREE.Group | null = null;
+  private cockpitShell: CockpitShell | null = null;
   private cockpitHidden: THREE.Object3D[] = [];
   private exteriorMaterials: THREE.Material[] = [];
   private cockpitView = false;
+  /** the pilot seen from outside: the model's own figure or the generic one (gone after an ejection) */
+  private crew: THREE.Object3D[] = [];
+  private pilotAboard = true;
+  /**
+   * cockpit view: the exterior model is cut away inside the cockpit tub (CockpitShell's walls, floor, panel and the
+   * space above the sills), where fused interior pieces of the converted models — a canopy rail in the F-16's
+   * airframe mesh — showed through the generic cockpit. A box in the body frame, as world-space clipping planes.
+   */
+  private readonly tubLocal: THREE.Plane[];
+  private readonly tubClip: THREE.Plane[];
   private damageVisual: DamageVisual | null = null;
 
   constructor(private readonly data: AircraftData) {
@@ -68,6 +82,18 @@ export class AircraftVisual {
     this.root.name = `aircraft:${data.id}`;
     this.root.add(this.modelFrame);
     data.effectors.forEach((e, i) => this.effIndex.set(e.id, i));
+    const [ex, , ez] = data.geometry.pilotEye_m;
+    const x0 = ex - TUB.aft, x1 = ex + TUB.fwd, y = TUB.halfWidth, z0 = ez - TUB.top, z1 = ez + TUB.floor;
+    // normals outward: with clipIntersection a fragment goes only when it is inside all six
+    this.tubLocal = [
+      new THREE.Plane(new THREE.Vector3(1, 0, 0), -x1),
+      new THREE.Plane(new THREE.Vector3(-1, 0, 0), x0),
+      new THREE.Plane(new THREE.Vector3(0, 1, 0), -y),
+      new THREE.Plane(new THREE.Vector3(0, -1, 0), -y),
+      new THREE.Plane(new THREE.Vector3(0, 0, 1), -z1),
+      new THREE.Plane(new THREE.Vector3(0, 0, -1), z0),
+    ];
+    this.tubClip = this.tubLocal.map((p) => p.clone());
   }
 
   async load(baseUrl: string): Promise<void> {
@@ -75,7 +101,7 @@ export class AircraftVisual {
     let scene: THREE.Object3D | null = null;
     if (m) {
       try {
-        scene = cloneTemplate(await modelTemplate(baseUrl + m.path, !!m.authoredPbr));
+        scene = cloneTemplate(await modelTemplate(baseUrl + m.path, !!m.authoredPbr, m.paint));
         this.source = 'glb';
       } catch (e) {
         console.warn(`[AircraftVisual] ${m.path} not loadable (${(e as Error).message}); using procedural model`);
@@ -83,6 +109,9 @@ export class AircraftVisual {
     }
     if (scene && m) {
       this.modelFrame.quaternion.copy(axesToQuaternion(m.transform.axes as [string, string, string]));
+      // paint weathering streaks run along the airflow: the body x axis in model space
+      const streak = new THREE.Vector3(1, 0, 0).applyQuaternion(this.modelFrame.quaternion.clone().invert());
+      enhanceMaterials(scene, streak, m.canopy?.tint, m.paint?.maxAlbedo ?? 1);
       this.modelFrame.scale.setScalar(m.transform.scale);
       this.modelFrame.position.fromArray(m.transform.offset_m);
       for (const name of m.hide ?? []) {
@@ -103,19 +132,34 @@ export class AircraftVisual {
     this.damageVisual = new DamageVisual(this.root, this.modelFrame, this.data, this.drawn);
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
-    this.cockpit = buildCockpitShell(this.data);
+    this.cockpitShell = new CockpitShell(this.data);
+    this.cockpit = this.cockpitShell.group;
     this.cockpit.visible = false;
     this.root.add(this.cockpit);
     const interior = /canopy|glass|windshield|windscreen|pilot|helmet|seat|hud|panel|cockpit|stick|throttle|mirror/i;
     const mats = new Set<THREE.Material>();
+    let seat = false;
     this.modelFrame.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const label = `${mesh.name} ${(mesh.userData as { name?: string }).name ?? ''} ${mesh.parent?.name ?? ''}`;
       if (interior.test(label)) this.cockpitHidden.push(mesh);
+      // a word of its own ("pilot", "proc:cockpit:pilot", "pilot_helmet"), not a decal like "LogoPilotRight"
+      if (/(^|[^a-z])(pilot|helmet)/i.test(label)) this.crew.push(mesh);
+      if (/seat/i.test(label)) seat = true;
       for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mats.add(m);
     });
     this.exteriorMaterials = [...mats];
+    // models with an empty cockpit get the generic pilot (and a seat where they have none)
+    if (this.crew.length === 0) {
+      const pilot = buildPilotFigure(this.data.geometry.pilotEye_m, {
+        helmet: this.data.cockpit?.helmet ?? [0.16, 0.17, 0.15],
+        centreStick: this.data.cockpit?.stick === 'center',
+        seat: !seat,
+      });
+      this.root.add(pilot);
+      this.crew.push(pilot);
+    }
     // effect anchors in body frame
     for (const [i, e] of this.data.propulsion.engines.entries()) {
       const a = new THREE.Object3D();
@@ -137,6 +181,11 @@ export class AircraftVisual {
     });
   }
 
+  /** Cockpit view: throttle, stick and the cockpit displays (live radar, situation and RWR pages). */
+  updateCockpit(ac: Aircraft, pic: TacticalPicture | null, rwr: RwrPicture | null, units: HudUnits): void {
+    if (this.cockpitView) this.cockpitShell?.update(ac, pic, rwr, units);
+  }
+
   /**
    * Cockpit view: the exterior model stays visible but renders front faces only, so the fuselage around the
    * eye (seen from inside) drops out while wings, tails and effects remain; the generic cockpit is shown.
@@ -146,14 +195,35 @@ export class AircraftVisual {
     this.cockpitView = on;
     if (this.cockpit) this.cockpit.visible = on;
     for (const o of this.cockpitHidden) o.visible = !on;
+    this.showCrew();
+    if (on) this.placeTubClip();
     for (const m of this.exteriorMaterials) {
       const ud = m.userData as { sideOutside?: THREE.Side };
       if (on) {
         ud.sideOutside = m.side;
         m.side = THREE.FrontSide;
       } else if (ud.sideOutside !== undefined) m.side = ud.sideOutside;
+      m.clippingPlanes = on ? this.tubClip : null;
+      m.clipIntersection = on;
       m.needsUpdate = true;
     }
+  }
+
+  /** the tub box from the body frame to the world (the camera-relative frame of the floating origin) */
+  private placeTubClip(): void {
+    this.root.updateMatrix();
+    for (let i = 0; i < this.tubLocal.length; i++) this.tubClip[i].copy(this.tubLocal[i]).applyMatrix4(this.root.matrix);
+  }
+
+  /** a bot's pilot has ejected: the seat and the figure are gone from the cockpit */
+  setPilotAboard(aboard: boolean): void {
+    if (aboard === this.pilotAboard) return;
+    this.pilotAboard = aboard;
+    this.showCrew();
+  }
+
+  private showCrew(): void {
+    for (const o of this.crew) o.visible = this.pilotAboard && !this.cockpitView;
   }
 
   private buildParts(scene: THREE.Object3D, nodes: NonNullable<AircraftData['model']>['nodes']): void {
@@ -270,6 +340,7 @@ export class AircraftVisual {
       }
     }
     this.damageVisual?.update(ac.damage);
+    if (this.cockpitView) this.placeTubClip();
   }
 
   dispose(): void { this.root.removeFromParent(); this.damageVisual?.dispose(); }
@@ -340,7 +411,7 @@ export class AircraftVisual {
  * cockpit view changes the player's), sharing the geometry and textures.
  */
 const templates = new Map<string, Promise<THREE.Object3D>>();
-function modelTemplate(url: string, authoredPbr: boolean): Promise<THREE.Object3D> {
+function modelTemplate(url: string, authoredPbr: boolean, paint?: { albedoScale: number; roughness?: number }): Promise<THREE.Object3D> {
   let t = templates.get(url);
   if (!t) {
     t = new GLTFLoader().loadAsync(url).then((gltf) => {
@@ -356,7 +427,16 @@ function modelTemplate(url: string, authoredPbr: boolean): Promise<THREE.Object3
           for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m?.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
         }
       });
-      if (!authoredPbr) tunePbr(gltf.scene);
+      if (!authoredPbr) tunePbr(gltf.scene, paint);
+      else gltf.scene.traverse((o) => {
+        // authored materials say what they are by name
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if (/glass|canopy_glass|visor/i.test(mat.name)) mat.userData.kind = 'glass';
+          else if (/^paint|canopy_frame/i.test(mat.name)) mat.userData.kind = 'paint';
+        }
+      });
       return gltf.scene;
     });
     templates.set(url, t);
@@ -382,7 +462,7 @@ function cloneTemplate(template: THREE.Object3D): THREE.Object3D {
   return scene;
 }
 
-function tunePbr(scene: THREE.Object3D): void {
+function tunePbr(scene: THREE.Object3D, paint?: { albedoScale: number; roughness?: number }): void {
   const metalRe = /nozzle|petal|exhaust|engine|burner|turbine/i;
   const glassRe = /canopy|glass|window|windshield|hud/i;
   const byKind = new Map<string, THREE.Material>();
@@ -405,11 +485,14 @@ function tunePbr(scene: THREE.Object3D): void {
         m.roughness = 0.35;
       } else if (kind === 'glass') {
         m.metalness = 0;
-        m.roughness = 0.06;
+        m.roughness = 0.04;
       } else {
-        m.metalness = Math.min(m.metalness, 0.1);
-        m.roughness = Math.max(m.roughness, 0.5);
+        // paint is a dielectric; scaled to the real paint's reflectance (data model.paint)
+        m.metalness = Math.min(m.metalness, 0.05);
+        m.roughness = paint?.roughness ?? Math.max(m.roughness, 0.5);
+        if (paint) m.color.multiplyScalar(paint.albedoScale);
       }
+      m.userData.kind = kind;
       byKind.set(key, m);
     }
     mesh.material = m;
@@ -473,4 +556,70 @@ function petalHinges(
     };
   });
   return nodes;
+}
+
+/** 3-D value noise (hash of the lattice corners, smooth interpolation) for the paint weathering */
+const NOISE3_GLSL = /* glsl */ `
+float wHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float wNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wHash(i), wHash(i + vec3(1, 0, 0)), f.x), mix(wHash(i + vec3(0, 1, 0)), wHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(wHash(i + vec3(0, 0, 1)), wHash(i + vec3(1, 0, 1)), f.x), mix(wHash(i + vec3(0, 1, 1)), wHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
+
+/**
+ * Per-instance material touches the converted textures lack (applied to the clone's own materials; a hook does not
+ * survive Material.clone):
+ *  - paint: capped at the paint's brightest real reflectance (data model.paint.maxAlbedo), mottling at panel scale (±5 % albedo, ±0.06 roughness) and faint grime streaks along the airflow, in
+ *    model space so they stay on the skin;
+ *  - glass: tinted (gold on the ITO-coated canopies), and opaque toward grazing angles (Fresnel), so the sky reflects
+ *    off the canopy at a glancing view while the pilot shows through head on.
+ */
+function enhanceMaterials(scene: THREE.Object3D, streak: THREE.Vector3, tint?: [number, number, number], maxAlbedo = 1): void {
+  const done = new Set<THREE.Material>();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const m = mat as THREE.MeshStandardMaterial;
+      if (done.has(m) || !m.isMeshStandardMaterial) continue;
+      done.add(m);
+      if (m.userData.kind === 'paint') {
+        m.customProgramCacheKey = () => 'paint-weathering';
+        m.onBeforeCompile = function (this: THREE.Material, shader) {
+          shader.uniforms.uStreakDir = { value: streak };
+          shader.uniforms.uMaxAlbedo = { value: maxAlbedo };
+          this.userData.uniforms = shader.uniforms;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uStreakDir;\nuniform float uMaxAlbedo;\n${NOISE3_GLSL}`)
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              diffuseColor.rgb = min(diffuseColor.rgb, vec3(uMaxAlbedo));
+              float wPanel = wNoise(vObjPos * 0.9) * 0.6 + wNoise(vObjPos * 3.7 + 7.0) * 0.4;
+              float wAlong = dot(vObjPos, uStreakDir);
+              float wStreak = smoothstep(0.62, 0.92, wNoise((vObjPos - wAlong * uStreakDir) * 7.0 + wAlong * 0.25));
+              diffuseColor.rgb *= 0.95 + 0.1 * wPanel - 0.06 * wStreak;`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+              roughnessFactor = clamp(roughnessFactor + 0.12 * (wPanel - 0.5) + 0.06 * wStreak, 0.08, 1.0);`);
+        };
+      } else if (m.userData.kind === 'glass') {
+        if (tint) m.color.setRGB(tint[0], tint[1], tint[2]);
+        m.transparent = true;
+        m.opacity = Math.min(m.opacity, 0.32);
+        m.depthWrite = false;
+        m.envMapIntensity = 1.4;
+        m.customProgramCacheKey = () => 'canopy-fresnel';
+        m.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+            float fres = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 4.0);
+            diffuseColor.a = mix(diffuseColor.a, 1.0, 0.85 * fres);
+            #include <opaque_fragment>`);
+        };
+        m.needsUpdate = true;
+      }
+    }
+  });
 }

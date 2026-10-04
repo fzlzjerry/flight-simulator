@@ -2329,6 +2329,8 @@
     "license": "GPL-2.0 (FlightGear FA-22A Raptor, © 2010 Fabrizio Fracaroli; plus an ISC-style permission notice)",
     "source": "FlightGear Aircraft-2020 Lockheed-Martin-FA-22A-Raptor.zip (sha256 e1726e41…c708)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-9.46, 0.001, -0.725] },
+    "paint": { "albedoScale": 0.41, "roughness": 0.62, "maxAlbedo": 0.24, "source": "the skin texture (2048², 22 600 of the 30 000 triangles) averages 0.345; FS 36170 / 36176 greys ≈ 0.14; radar-absorbent coating, matte. The texture draws the edge treatments pure white — on the aircraft they are a lighter grey: capped at 0.24" },
+    "canopy": { "tint": [0.8, 0.6, 0.24], "source": "F-22A gold-tinted (metallised) canopy" },
     "nodes": {
       "stab_L": {
         "node": ["left-elevator"],
@@ -2542,6 +2544,7 @@
       }
     }
   },
+  "cockpit": { "stick": "side", "windscreenFrame": false, "panel": [0.035, 0.037, 0.04], "helmet": [0.16, 0.17, 0.15], "source": "F-22: frameless one-piece canopy, right-hand side stick, black/dark grey panels; HGU-55/P helmet (grey)" },
   "effects": { "wingtips_m": [[-14.2397, -6.7759, -0.0634], [-14.2397, 6.7759, -0.0634]] },
   "hud": { "units": "metric" },
   "stores": {
@@ -2585,7 +2588,7 @@
   },
   "sensors": {
     "radar": { "name": "AN/APG-77", "range_km": 190, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 30, "lpi": true },
-    "rwr": { "sensitivity": 2 },
+    "rwr": { "name": "AN/ALR-94", "sensitivity": 2 },
     "source": "AN/APG-77 AESA, low probability of intercept, ≈190 km against 1 m² (estimates 125–240 km); ALR-94 passive receiver; no IRST",
     "estimated": true
   },
@@ -2673,6 +2676,7 @@
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
     "towed": false,
+    "datalink": { "name": "IFDL", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true

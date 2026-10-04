@@ -2606,6 +2606,8 @@
     "license": "GPL-3.0 (FlightGear T-50 by Petar Jedvaj, Ummon Karpe, StuartC; PAK FA prototype geometry)",
     "source": "FlightGear Aircraft-2020 T-50.zip (sha256 3db84f8e…197d)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [0.426, 0, -0.81] },
+    "paint": { "albedoScale": 1, "roughness": 0.6, "source": "prototype camouflage texture averages 0.21 — plausible for its blue-grey scheme" },
+    "canopy": { "tint": [0.84, 0.64, 0.28], "source": "Su-57: gold-tinted canopy" },
     "nodes": {
       "stab_L": {
         "node": ["left-horizontal-stabilizer"],
@@ -2818,6 +2820,7 @@
     },
     "hide": ["antenas_probe"]
   },
+  "cockpit": { "stick": "center", "windscreenFrame": true, "panel": [0.03, 0.033, 0.036], "helmet": [0.5, 0.52, 0.52], "source": "Su-57: framed windscreen, centre stick (short), dark panels around two large displays; ZSh-10 helmet (light grey)" },
   "effects": { "wingtips_m": [[-15.3548, -7.0457, -0.654], [-15.3548, 7.0457, -0.654]] },
   "hud": { "units": "metric" },
   "stores": {
@@ -2868,7 +2871,7 @@
       "lpi": false
     },
     "irst": { "name": "101KS-V", "range_km": 60, "az_deg": 90, "el_deg": 60 },
-    "rwr": { "sensitivity": 1.6 },
+    "rwr": { "name": "L402", "sensitivity": 1.6 },
     "source": "N036 AESA ≈160 km against 1 m² (estimate), 101KS-V IRST (open-literature estimates)",
     "estimated": true
   },
@@ -2956,6 +2959,7 @@
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
     "towed": false,
+    "datalink": { "name": "Datalink", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true

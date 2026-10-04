@@ -1533,6 +1533,8 @@
     "license": "GPL-2.0-or-later (FlightGear F-16, Erik Hofman et al.)",
     "source": "https://github.com/NikolaiVChr/f16",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [0, 0, 0] },
+    "paint": { "albedoScale": 0.39, "roughness": 0.55, "source": "the texture averages linear reflectance 0.645 (near white); the F-16 greys FS 36118 / 36270 / 36375 are about 0.09 / 0.24 / 0.38 — 0.25 overall" },
+    "canopy": { "tint": [0.82, 0.64, 0.32], "source": "F-16C Block 40/50: gold-tinted (indium-tin-oxide coated) canopy" },
     "nodes": {
       "stab_L": {
         "node": ["LeftUpperHorizonTail", "LeftLowerHorizonTail"],
@@ -1804,6 +1806,7 @@
       }
     }
   },
+  "cockpit": { "stick": "side", "windscreenFrame": false, "panel": [0.06, 0.065, 0.07], "helmet": [0.16, 0.17, 0.15], "source": "F-16: one-piece bubble canopy without a forward bow, right-hand side stick, FS 36231 dark grey cockpit; HGU-55/P helmet (grey) with JHMCS" },
   "effects": { "wingtips_m": [[-1.5943, -4.75, 0], [-1.5943, 4.75, 0]] },
   "hud": { "units": "metric" },
   "stores": {
@@ -1841,7 +1844,7 @@
       "tracks": 10,
       "lpi": false
     },
-    "rwr": { "sensitivity": 1.5 },
+    "rwr": { "name": "AN/ALR-56M", "sensitivity": 1.5 },
     "source": "mechanically scanned pulse-Doppler radar, ≈72 km against 1 m² (open-literature estimate); no IRST",
     "estimated": true
   },
@@ -1954,6 +1957,7 @@
     "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
     "jammer": "pod",
     "towed": true,
+    "datalink": { "name": "Link 16", "range_km": 500 },
     "countermeasures": { "flares": 36, "chaff": 36 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true

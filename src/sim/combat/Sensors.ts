@@ -24,7 +24,20 @@ export interface GuidanceSupport {
 export interface RwrThreat {
   from: AircraftEntity; az: number; locked: boolean; name: string;
   level: 'search' | 'track' | 'illumination' | 'jammer';
+  /** seconds since this receiver first heard the emitter (a new threat is flagged) */
+  age: number;
 }
+/** A hostile a teammate's radar or IRST holds, received over the network datalink (as the donor last saw it). */
+export interface DatalinkTrack {
+  target: AircraftEntity; targetId: number; donor: AircraftEntity;
+  position: Vec3; velocity: Vec3;
+  /** sensor clock of the donor's observation, on this suite's clock */
+  time: number;
+}
+/** A teammate on the network: its own reported position (precise participant location) */
+export interface Teammate { entity: AircraftEntity; position: Vec3; velocity: Vec3; time: number }
+/** network datalink update interval (s): the shared picture refreshes in steps, as a time-slotted network does */
+export const DATALINK_S = 1;
 
 export function lineOfSight(ac: Aircraft, a: Vec3, b: Vec3): boolean {
   const samples = Math.min(128, Math.max(8, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 500)));
@@ -55,8 +68,21 @@ export class SensorSuite {
   readonly lookDirection = new Vec3(1, 0, 0);
   readonly tracks: Track[] = [];
   readonly rwr: RwrThreat[] = [];
+  /** network datalink picture: hostiles held by teammates (not by this aircraft's own radar/IRST), and the teammates */
+  readonly datalink: DatalinkTrack[] = [];
+  readonly teammates: Teammate[] = [];
+  private datalinkTimer = 0;
+  private readonly heard = new Map<number, number>();
+  private readonly rwrLast = new Map<number, number>();
   scanAz = 0;
   scanEl = 0;
+  /**
+   * Scan centre (the cue) in azimuth, off the aircraft's heading (rad); `elevation` is its elevation above the horizon.
+   * The search scan is stabilised: referenced to the horizon and the heading, so banking or pitching does not tilt it.
+   */
+  cueAz = 0;
+  /** the scan centre follows the bugged (or locked) target; manual slewing stops it, a new pick or recentring resumes */
+  follow = true;
   acquiringId: number | null = null;
   acquisition = 0;
   private locked: AircraftEntity | null = null;
@@ -65,11 +91,14 @@ export class SensorSuite {
   private lockMiss = 0;
   private requestedId: number | null = null;
   private beforeHmd: RadarMode = 'pd';
+  private beforeAcm: RadarMode = 'pd';
   private readonly los = new Vec3();
   private readonly body = new Vec3();
   private readonly velocity = new Vec3();
   private readonly ownVelocity = new Vec3();
   private readonly observed = new Vec3();
+  private readonly fwd = new Vec3();
+  private readonly stab = { az: 0, el: 0 };
 
   constructor(readonly self: AircraftEntity) {}
   get config() { return this.self.ac.data.avionics ?? BASIC_COMBAT_SYSTEMS; }
@@ -86,12 +115,22 @@ export class SensorSuite {
   reset(): void {
     this.lock = null; this.radarOn = true; this.mode = 'pd'; this.source = 'radar'; this.selectedId = this.irstLockId = null;
     this.hmdOn = false; this.tracks.length = this.rwr.length = 0; this.clock = this.sweep = this.elevation = 0; this.rangeScale = 80000; this.narrow = false;
+    this.cueAz = 0; this.follow = true;
+    this.datalink.length = this.teammates.length = 0; this.datalinkTimer = 0; this.heard.clear();
   }
   setRadar(on: boolean): void {
     this.radarOn = on;
     if (!on) { this.lock = null; for (const t of this.tracks) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; } }
   }
   cycleMode(): void { const modes = this.modes; this.mode = modes[(modes.indexOf(this.mode) + 1) % modes.length]; this.lock = null; this.sweep = 0; if (this.mode === 'hmd') this.hmdOn = true; }
+  /** the ACM switch (as in War Thunder): straight into close-combat search, and back to the search mode it left */
+  toggleAcm(): void {
+    const modes = this.modes;
+    if (this.mode === 'acm' || this.mode === 'vertical') this.mode = modes.includes(this.beforeAcm) ? this.beforeAcm : modes[0];
+    else if (modes.includes('acm')) { if (this.mode !== 'hmd') this.beforeAcm = this.mode; this.mode = 'acm'; }
+    else return;
+    this.lock = null; this.sweep = 0;
+  }
   cycleSource(): void { if (this.self.ac.data.sensors?.irst) { this.source = this.source === 'radar' ? 'irst' : 'radar'; this.requestedId = null; this.acquisition = 0; } }
   cycleRange(): void { const ranges = [10000, 20000, 40000, 80000, 160000, 320000]; this.rangeScale = ranges[(ranges.indexOf(this.rangeScale) + 1) % ranges.length]; }
   toggleHmd(): void {
@@ -100,11 +139,42 @@ export class SensorSuite {
     if (!this.hmdOn && this.mode === 'hmd') { this.mode = this.beforeHmd; this.requestedId = null; }
   }
   changeElevation(amount: number): void { this.elevation = clamp(this.elevation + amount, -45 * DEG, 45 * DEG); }
+  /** largest scan-centre azimuth: the radar's azimuth limit (the scan is clipped to it, as a real antenna's is) */
+  get cueAzLimit(): number { return (this.self.ac.data.sensors?.radar?.az_deg ?? 60) * DEG; }
+  /** the azimuth band the search scan covers now: cue ± scan width, clipped to the azimuth limit (rad) */
+  scanLo = -Math.PI / 3;
+  scanHi = Math.PI / 3;
+  /** Move the scan centre by hand (⌘A/⌘D, ⌘W/⌘S): the follow stops until a target is picked again or the scan recentred. */
+  slewCue(dAz: number, dEl: number): void {
+    this.follow = false;
+    this.cueAz = clamp(this.cueAz + dAz, -this.cueAzLimit, this.cueAzLimit);
+    this.changeElevation(dEl);
+  }
+  /** Scan centre back ahead on the horizon; the follow resumes. */
+  centerCue(): void { this.cueAz = 0; this.elevation = 0; this.follow = true; }
   selectNext(direction = 1): Track | null {
     const candidates = this.tracks.filter((t) => t[this.source]).sort((a, b) => Math.abs(a.az) - Math.abs(b.az) || a.targetId - b.targetId);
     if (!candidates.length) { this.selectedId = null; return null; }
     const i = candidates.findIndex((t) => t.targetId === this.selectedId);
-    const next = candidates[(i + direction + candidates.length) % candidates.length]; this.selectedId = next.targetId; return next;
+    const next = candidates[(i + direction + candidates.length) % candidates.length]; this.selectedId = next.targetId;
+    this.follow = true;
+    return next;
+  }
+  /**
+   * Bearing off the aircraft's heading and elevation above the horizon of a world direction (unit, NED): the
+   * stabilised frame the search scan works in. Nose near the vertical (no heading): body axes.
+   */
+  stabilised(dir: Vec3, out: { az: number; el: number }): { az: number; el: number } {
+    const f = this.self.curr.quat.rotate(this.fwd.set(1, 0, 0), this.fwd);
+    if (Math.abs(f.z) > 0.95) {
+      this.self.curr.quat.rotateInverse(dir, this.fwd);
+      out.az = Math.atan2(this.fwd.y, this.fwd.x); out.el = Math.atan2(-this.fwd.z, Math.hypot(this.fwd.x, this.fwd.y));
+      return out;
+    }
+    const a = Math.atan2(dir.y, dir.x) - Math.atan2(f.y, f.x);
+    out.az = Math.atan2(Math.sin(a), Math.cos(a));
+    out.el = Math.asin(clamp(-dir.z, -1, 1));
+    return out;
   }
   requestLock(): void {
     if (this.source === 'irst') {
@@ -144,10 +214,24 @@ export class SensorSuite {
     const me = this.self, cfg = this.config.radar, radar = this.radarOn ? me.ac.data.sensors?.radar : undefined, irst = me.ac.data.sensors?.irst;
     me.curr.quat.rotate(me.curr.vel, this.ownVelocity);
     const width = this.scanWidth, previous = this.sweep;
+    const acmMode = ['acm', 'vertical', 'hmd'].includes(this.mode);
+    // follow: the scan centre slews (≤ 90°/s) onto the lock, else the bugged track, where it is now
+    const followed = this.locked ? this.track(this.locked.id) : this.selected;
+    if (this.follow && radar && !acmMode && followed) {
+      const d = this.observationPosition(followed, this.observed).sub(me.curr.pos);
+      const st = this.stabilised(d.scale(1 / Math.max(d.length(), 1)), this.stab), step = 90 * DEG * dt;
+      this.cueAz = clamp(this.cueAz + clamp(st.az - this.cueAz, -step, step), -this.cueAzLimit, this.cueAzLimit);
+      this.elevation = clamp(this.elevation + clamp(st.el - this.elevation, -step, step), -45 * DEG, 45 * DEG);
+    }
+    this.cueAz = clamp(this.cueAz, -this.cueAzLimit, this.cueAzLimit);
+    const centre = acmMode ? 0 : this.cueAz;
+    const lo = Math.max(-this.cueAzLimit, centre - width), hi = Math.min(this.cueAzLimit, centre + width);
+    this.scanLo = lo; this.scanHi = hi;
+    const along = (u: number) => lo + u * (hi - lo);
     // sweep_s is the complete three-bar revisit period, not the duration of each bar.
     this.sweep += dt * 3 / (cfg.sweep_s * (this.narrow ? 0.45 : 1));
     const phase = this.sweep % 1, bar = Math.floor(this.sweep) % 3;
-    this.scanAz = ((Math.floor(this.sweep) % 2 ? 1 - phase : phase) * 2 - 1) * width;
+    this.scanAz = along(Math.floor(this.sweep) % 2 ? 1 - phase : phase);
     this.scanEl = this.elevation + (bar - 1) * cfg.searchElevation_deg / 3 * DEG;
     let bestAcquire: AircraftEntity | null = null, bestAngle = Infinity, lockObserved = false;
     for (const target of world.aircraft) {
@@ -159,11 +243,13 @@ export class SensorSuite {
       const had = this.track(target.id), bodyAngle = Math.acos(clamp(this.body.x, -1, 1)), cueAngle = this.los.dot(this.lookDirection);
       const inHmd = this.hmdAvailable && this.hmdOn && this.viewAvailable && bodyAngle < this.config.hmdLimit_deg * DEG && cueAngle > Math.cos(6 * DEG);
       const inAcq = this.mode === 'hmd' ? inHmd : this.mode === 'vertical' ? Math.abs(az) < 5 * DEG && el > -8 * DEG && el < 50 * DEG : Math.hypot(az, el) < 8 * DEG;
-      const acm = ['acm', 'vertical', 'hmd'].includes(this.mode), beam = cfg.beam_deg * DEG;
-      const oldAz = ((Math.floor(previous) % 2 ? 1 - previous % 1 : previous % 1) * 2 - 1) * width;
-      const edge = Math.floor(previous) % 2 === 0 ? width : -width;
-      const sweptAz = Math.floor(previous) === Math.floor(this.sweep) ? az >= Math.min(oldAz, this.scanAz) - beam && az <= Math.max(oldAz, this.scanAz) + beam : az >= Math.min(oldAz, this.scanAz, edge) - beam && az <= Math.max(oldAz, this.scanAz, edge) + beam;
-      const scanHit = sweptAz && Math.abs(el - this.scanEl) <= cfg.searchElevation_deg / 6 * DEG + beam;
+      const acm = acmMode, beam = cfg.beam_deg * DEG;
+      // the search scan works in the stabilised frame (bearing off the heading, elevation above the horizon)
+      const st = this.stabilised(this.los, this.stab), saz = st.az, sel = st.el;
+      const oldAz = along(Math.floor(previous) % 2 ? 1 - previous % 1 : previous % 1);
+      const edge = Math.floor(previous) % 2 === 0 ? hi : lo;
+      const sweptAz = Math.floor(previous) === Math.floor(this.sweep) ? saz >= Math.min(oldAz, this.scanAz) - beam && saz <= Math.max(oldAz, this.scanAz) + beam : saz >= Math.min(oldAz, this.scanAz, edge) - beam && saz <= Math.max(oldAz, this.scanAz, edge) + beam;
+      const scanHit = sweptAz && Math.abs(sel - this.scanEl) <= cfg.searchElevation_deg / 6 * DEG + beam;
       const isLock = target === this.locked;
       let onRadar = false;
       if (radar && range >= cfg.minRange_m && Math.abs(az) <= radar.az_deg * DEG && Math.abs(el) <= radar.el_deg * DEG) {
@@ -226,10 +312,48 @@ export class SensorSuite {
       radarAt: -Infinity, irstAt: -Infinity, visualAt: -Infinity, radar: false, irst: false, visual: false, quality: 1, state: 'tracking', range: 0, az: 0, el: 0, closure: 0 };
     this.tracks.push(t); return t;
   }
+  /** sensor clock (s) */
+  get time(): number { return this.clock; }
+
+  /** A datalink track's position now: the donor's observation run on with its velocity. */
+  datalinkPosition(t: DatalinkTrack, out = new Vec3()): Vec3 {
+    return out.copy(t.position).addScaled(t.velocity, Math.max(0, this.clock - t.time));
+  }
+
+  /**
+   * Network datalink (every DATALINK_S): teammates fitted with a datalink, within both sets' range, report their
+   * own position and the hostiles their radar or IRST holds; those this aircraft's own radar/IRST already hold are
+   * left out (correlated). The picture is for awareness only — it gives no missile support.
+   */
+  updateDatalink(world: Battlespace, dt = 0.1): void {
+    this.datalinkTimer -= dt;
+    if (this.datalinkTimer > 0) return;
+    this.datalinkTimer += DATALINK_S;
+    this.datalink.length = this.teammates.length = 0;
+    const me = this.self, link = this.config.datalink;
+    if (!me.alive || !link) return;
+    const own = new Set(this.tracks.filter((t) => t.radar || t.irst).map((t) => t.targetId));
+    for (const mate of world.aircraft) {
+      const ml = mate.sensors.config.datalink;
+      if (mate === me || mate.team !== me.team || !mate.alive || !ml) continue;
+      if (Vec3.sub(mate.curr.pos, me.curr.pos).length() > Math.min(link.range_km, ml.range_km) * 1000) continue;
+      this.teammates.push({ entity: mate, position: mate.curr.pos.clone(), velocity: mate.curr.quat.rotate(mate.curr.vel), time: this.clock });
+      for (const t of mate.sensors.tracks) {
+        if (!(t.radar || t.irst) || t.target.team === me.team || !t.target.alive || own.has(t.targetId)) continue;
+        const time = this.clock - (mate.sensors.clock - t.lastSeen);
+        const have = this.datalink.find((d) => d.targetId === t.targetId);
+        if (have && have.time >= time) continue;
+        const entry = have ?? { target: t.target, targetId: t.targetId, donor: mate, position: new Vec3(), velocity: new Vec3(), time };
+        entry.donor = mate; entry.time = time; entry.position.copy(t.position); entry.velocity.copy(t.velocity);
+        if (!have) this.datalink.push(entry);
+      }
+    }
+  }
+
   updateRwr(world: Battlespace): void {
     this.rwr.length = 0;
     const me = this.self, sensitivity = me.ac.data.sensors?.rwr?.sensitivity;
-    if (!me.alive || !sensitivity) return;
+    if (!me.alive || !sensitivity) { this.heard.clear(); return; }
     for (const e of world.aircraft) {
       if (e === me || !e.alive) continue;
       const radar = e.ac.data.sensors?.radar;
@@ -244,8 +368,12 @@ export class SensorSuite {
       if (!lineOfSight(me.ac, me.curr.pos, e.curr.pos)) continue;
       me.curr.quat.rotateInverse(this.los.scale(-1), this.body);
       const illuminating = locked && world.missiles.some((m) => m.owner === e && m.target === me && m.data.seekerType === 'sarh');
-      this.rwr.push({ from: e, az: Math.atan2(this.body.y, this.body.x), locked, name: radar?.name ?? 'JAMMER', level: illuminating ? 'illumination' : locked ? 'track' : jammer ? 'jammer' : 'search' });
+      if (!this.heard.has(e.id)) this.heard.set(e.id, this.clock);
+      this.rwr.push({ from: e, az: Math.atan2(this.body.y, this.body.x), locked, name: radar?.name ?? 'JAMMER', level: illuminating ? 'illumination' : locked ? 'track' : jammer ? 'jammer' : 'search', age: this.clock - this.heard.get(e.id)! });
     }
+    // an emitter silent for 10 s is new again when it comes back
+    for (const r of this.rwr) this.rwrLast.set(r.from.id, this.clock);
+    for (const id of [...this.heard.keys()]) if (this.clock - (this.rwrLast.get(id) ?? this.clock) > 10) { this.heard.delete(id); this.rwrLast.delete(id); }
   }
   snapshot() {
     return { radarOn: this.radarOn, mode: this.mode, source: this.source, lock: this.lock?.id ?? null, selectedId: this.selectedId, hmdOn: this.hmdOn, scanAz: this.scanAz, scanEl: this.scanEl, rangeScale: this.rangeScale,

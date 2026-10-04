@@ -9,7 +9,7 @@ import type { AircraftEntity, Battlespace } from './Battlespace';
 import type { Decoy } from './Countermeasures';
 import { lineOfSight } from './Sensors';
 import { COMBAT, missileProfile, type MissileProfile } from './tuning';
-import { heatSignal, seekerRange, slewDirection } from './seeker';
+import { heatSignal, radarSignal, seekerRange, slewDirection } from './seeker';
 
 export type GuidanceState = 'ejected' | 'midcourse' | 'active' | 'infrared' | 'illuminated' | 'memory' | 'lost' | 'decoy';
 
@@ -21,6 +21,8 @@ export class Missile {
   readonly prevQuat = new Quat();
   readonly targetPos = new Vec3();
   readonly targetVel = new Vec3();
+  /** the target's acceleration, estimated from successive seeker observations (low-passed, bounded) */
+  readonly targetAcc = new Vec3();
   readonly seekerDirection = new Vec3();
   readonly steering = new Vec3();
   age = 0;
@@ -32,6 +34,10 @@ export class Missile {
   decoy: Decoy | null = null;
   private memoryAge = 0;
   private seekerClock = 0;
+  /** what the last observation saw (target id, −decoy id, 0 = a datalink update) and when (missile age) */
+  private observedSource = 0;
+  private observedAt = -1;
+  private readonly accSample = new Vec3();
   private decoyCandidate = -1;
   private decoyDwell = 0;
   readonly ignitionDelay: number;
@@ -69,9 +75,24 @@ export class Missile {
   get motorOn(): boolean { return this.motorAcceleration > 0; }
   get armed(): boolean { return this.age >= this.ignitionDelay + this.data.fuze.armTime_s; }
 
-  private observe(pos: Vec3, velocity: Vec3): void {
+  /**
+   * A seeker (or datalink) observation. Successive seeker looks at the same object also give its acceleration: aiming
+   * at the straight-line lead point, a missile trailed a target in a sustained hard turn by 10–15 m — outside the fuze —
+   * so holding a max-g break was the one defence against everything. A turn reversal or a last-moment break still
+   * beats the prediction (it reacts within the seeker and autopilot lag).
+   */
+  private observe(pos: Vec3, velocity: Vec3, source = 0): void {
+    const gap = this.age - this.observedAt;
+    if (source !== 0 && source === this.observedSource && gap > 0.02 && gap < 0.3) {
+      this.accSample.copy(velocity).sub(this.targetVel).scale(1 / gap);
+      this.targetAcc.addScaled(this.accSample.sub(this.targetAcc), 1 - Math.exp(-gap / 0.25));
+      const a = this.targetAcc.length();
+      if (a > Missile.MAX_TARGET_ACC) this.targetAcc.scale(Missile.MAX_TARGET_ACC / a);
+    } else this.targetAcc.set(0, 0, 0);
+    this.observedSource = source; this.observedAt = this.age;
     this.targetPos.copy(pos); this.targetVel.copy(velocity); this.memoryAge = 0;
   }
+  static readonly MAX_TARGET_ACC = 12 * 9.81;
 
   private sense(world: Battlespace): void {
     const t = this.target, p = this.profile;
@@ -94,20 +115,32 @@ export class Missile {
     const sensorLive = this.data.seekerType === 'ir' || this.data.seekerType === 'arh' || illuminated;
 
     if (this.decoy && this.decoy.alive) {
-      const d = Vec3.sub(this.decoy.pos, this.pos).normalize();
-      if (sensorLive && boresight.dot(d) >= Math.cos(p.gimbal_deg * DEG) && this.seekerDirection.dot(d) >= Math.cos(p.fov_deg * DEG)) {
+      const d = Vec3.sub(this.decoy.pos, this.pos), distance = Math.max(d.length(), 1);
+      d.scale(1 / distance);
+      const inView = sensorLive && boresight.dot(d) >= Math.cos(p.gimbal_deg * DEG) && this.seekerDirection.dot(d) >= Math.cos(p.fov_deg * DEG);
+      // a (non-imaging) infrared seeker tracks the brightness centroid: back to a target still in its view once the
+      // flare has burned down below it
+      const recovered = this.data.seekerType === 'ir' && visible && this.decoyExcess(this.decoy, heatSignal(t, this.pos), range, distance, d, tv, false) < 1;
+      if (inView && !recovered) {
         slewDirection(this.seekerDirection, d, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-        this.observe(this.decoy.pos, this.decoy.vel); this.guidance = 'decoy'; return;
+        this.observe(this.decoy.pos, this.decoy.vel, -this.decoy.id); this.guidance = 'decoy'; return;
       }
-      this.decoy = null;
+      this.decoy = null; this.decoyDwell = 0; this.decoyCandidate = -1;
     } else this.decoy = null;
 
-    if (visible && sensorLive) {
+    const imaging = this.data.seekerType === 'ir' && p.imaging;
+    if (visible && sensorLive && imaging && this.flareOnImage(world, range, los)) {
+      // An imaging seeker does not follow a flare: while a fresh one swamps the target's image it coasts on the
+      // target's predicted track and takes it up again once they separate. Against a target flying on, that costs
+      // nothing; a hard turn during the coast can leave the seeker looking at empty sky.
+      slewDirection(this.seekerDirection, Vec3.sub(this.targetPos, this.pos).normalize(), p.trackRate_degs * DEG * COMBAT.guidance.update_s);
+      this.guidance = this.memoryAge <= p.memory_s ? 'memory' : 'lost';
+    } else if (visible && sensorLive) {
       if (this.data.seekerType === 'arh') this.active = true;
       slewDirection(this.seekerDirection, los, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-      this.observe(t.curr.pos, tv);
+      this.observe(t.curr.pos, tv, t.id);
       this.guidance = this.data.seekerType === 'ir' ? 'infrared' : this.data.seekerType === 'arh' ? 'active' : 'illuminated';
-      this.considerDecoys(world, range);
+      if (!imaging) this.considerDecoys(world, range);
     } else if (midcourse && updatePosition && support) {
       this.observe(updatePosition, support.velocity); this.guidance = 'midcourse';
     } else {
@@ -116,23 +149,63 @@ export class Missile {
     }
   }
 
+  /**
+   * How far a decoy outshines the target, over the margin the seeker needs to be fooled (above 1 it can take the
+   * seeker). With `discriminate` the margin grows with what the seeker can tell them apart by: a radar seeker by Doppler
+   * (radial speed) — its velocity gate rejects a return outside it by tens of dB (radarRejection_dB at full separation
+   * for the best seeker), so chaff works on a target flying across the line of sight and hardly on one flying along it,
+   * unless the target's own return is tiny; an infrared seeker by motion, so a flare that has slowed away from the
+   * target is easier to reject than a fresh one.
+   */
+  private decoyExcess(d: Decoy, signal: number, targetRange: number, distance: number, direction: Vec3, targetVel: Vec3, discriminate: boolean): number {
+    const cm = COMBAT.countermeasures, ir = d.kind === 'flare';
+    let margin = 1;
+    if (discriminate) {
+      const mismatch = Vec3.sub(targetVel, d.vel, this.accSample);
+      const separation = Math.min(1, (ir ? mismatch.length() : Math.abs(mismatch.dot(direction))) / cm.discrimination_ms);
+      margin = ir ? 1 + cm.irRejection * this.profile.rejection * separation : 10 ** (cm.radarRejection_dB * this.profile.rejection * separation / 10);
+    }
+    return d.signal / Math.max(signal, 1e-6) * (targetRange / distance) ** 2 / margin;
+  }
+
+  /**
+   * Whether a flare overlaps the target's image for an imaging seeker: inside its track gate around the target (just
+   * released, not yet resolved from it) and beating the target by the discrimination margin.
+   */
+  private flareOnImage(world: Battlespace, targetRange: number, los: Vec3): boolean {
+    const gate = Math.cos(COMBAT.countermeasures.imagingGate_deg * DEG), signal = heatSignal(this.target, this.pos);
+    for (const d of world.decoys) {
+      if (d.kind !== 'flare' || !d.alive) continue;
+      const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1);
+      v.scale(1 / distance);
+      if (v.dot(los) >= gate && this.decoyExcess(d, signal, targetRange, distance, v, this.targetVel, true) > 1 && lineOfSight(this.owner.ac, this.pos, d.pos)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A decoy in view that beats the target (`decoyExcess` > 1) for the seeker's dwell takes a non-imaging seeker (it
+   * sees everything in its field of view). The dwell runs on while any decoy qualifies (a stream of flares, the two
+   * of a pair), not per decoy.
+   */
   private considerDecoys(world: Battlespace, targetRange: number): void {
     const p = this.profile;
     const kind = this.data.seekerType === 'ir' ? 'flare' : 'chaff';
-    const signal = kind === 'flare' ? heatSignal(this.target, this.pos) : 1;
-    let best: Decoy | null = null, bestRatio = 1 + 8 * p.rejection;
+    const signal = kind === 'flare' ? heatSignal(this.target, this.pos) : radarSignal(this.target, this.pos);
+    let best: Decoy | null = null, bestExcess = 1;
     for (const d of world.decoys) {
       if ((d.kind !== kind && !(kind === 'chaff' && d.kind === 'towed')) || !d.alive) continue;
       const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1);
-      if (this.seekerDirection.dot(v.scale(1 / distance)) < Math.cos(p.fov_deg * DEG)) continue;
-      const ratio = d.signal / Math.max(signal, 0.1) * (targetRange / distance) ** 2;
-      if (ratio > bestRatio && lineOfSight(this.owner.ac, this.pos, d.pos)) { bestRatio = ratio; best = d; }
+      v.scale(1 / distance);
+      if (this.seekerDirection.dot(v) < Math.cos(p.fov_deg * DEG)) continue;
+      const excess = this.decoyExcess(d, signal, targetRange, distance, v, this.targetVel, true);
+      if (excess > bestExcess && lineOfSight(this.owner.ac, this.pos, d.pos)) { bestExcess = excess; best = d; }
     }
     if (!best) { this.decoyDwell = 0; this.decoyCandidate = -1; return; }
-    this.decoyDwell = this.decoyCandidate === best.id ? this.decoyDwell + COMBAT.guidance.update_s : 0;
+    this.decoyDwell = this.decoyCandidate !== -1 ? this.decoyDwell + COMBAT.guidance.update_s : 0;
     this.decoyCandidate = best.id;
     if (this.decoyDwell >= 0.1 + p.rejection * 0.2) {
-      this.decoy = best; this.observe(best.pos, best.vel); this.guidance = 'decoy';
+      this.decoy = best; this.observe(best.pos, best.vel, -best.id); this.guidance = 'decoy';
     }
   }
 
@@ -159,7 +232,10 @@ export class Missile {
       this.desired.set(0, 0, 0);
       if (this.guidance !== 'lost' && this.memoryAge <= p.memory_s) {
         const range = Vec3.sub(this.targetPos, this.pos, this.desired).length();
-        this.desired.addScaled(this.targetVel, Math.min(COMBAT.guidance.lead_s, range / Math.max(speed, 250)));
+        // time to go at the closing speed (not the missile's own speed: 25 % too much lead head-on, too little from behind)
+        const closing = (this.vel.dot(this.desired) - this.targetVel.dot(this.desired)) / Math.max(range, 1);
+        const lead = Math.min(COMBAT.guidance.lead_s, range / Math.max(closing, 150));
+        this.desired.addScaled(this.targetVel, lead).addScaled(this.targetAcc, 0.5 * lead * lead);
         if (this.guidance === 'midcourse') this.desired.z -= p.loft_m * clamp((range - p.seekRange_m) / p.launchRange_m, 0, 1);
         this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s);
         this.desired.addScaled(this.forward, -this.desired.dot(this.forward));

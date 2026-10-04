@@ -13,7 +13,8 @@ import { KMH, KT, FT, RAD, DEG, smoothstep } from '../sim/units';
 import { nedToThree } from '../render/frames';
 import { Vec3 } from '../sim/math/vec3';
 import type { Contact } from '../app/BattleView';
-import { actionKey } from '../input/bindings';
+import { actionKey, actionKeys } from '../input/bindings';
+import { TacticalDisplays, type RwrPicture, type TacticalPicture } from './TacticalDisplays';
 
 export type HudUnits = 'metric' | 'imperial';
 
@@ -43,9 +44,9 @@ export interface HudFrame {
   coachAlpha: number;
   /** other aircraft the player's sensors hold: boxed where they are, an arrow on a circle when off screen */
   contacts: readonly Contact[];
-  /** the player's radar picture (B-scope, bottom left) and radar warning receiver (bottom right) */
-  radar: RadarPicture | null;
-  rwr: readonly { az: number; locked: boolean; name: string }[];
+  /** the radar and situation pages (bottom left) and the radar warning receiver (bottom right) */
+  radar: TacticalPicture | null;
+  rwr: RwrPicture | null;
   combat?: CombatPicture | null;
 }
 
@@ -54,7 +55,7 @@ export interface CombatPicture {
   flight: string; incoming: number; kills: number; notice: string;
   seekerState: 'off' | 'preparing' | 'search' | 'track' | 'locked';
   seekerProgress: number; seekerDir: Vec3 | null; seekerFov: number;
-  range: number; suggestedRange: number; marginal: boolean;
+  range: number; rMax: number; rNe: number; marginal: boolean;
   flares: number; chaff: number;
   cue: string; offAxis: number;
   /** the helmet sight: fitted and switched on, fitted and off, or not fitted */
@@ -68,16 +69,6 @@ export interface CombatPicture {
   scenario: { title: string; goal: string; state: string; progress: string } | null;
 }
 
-export interface RadarPicture {
-  name: string;
-  on: boolean;
-  /** search volume half-angle (rad) and the display's range scale (m) */
-  az: number;
-  scale: number;
-  mode: string; source: string; scanAz: number; scanEl: number; scanWidth: number; elevation: number; narrow: boolean;
-  channels: number; maxChannels: number;
-  tracks: readonly { az: number; range: number; radar: boolean; irst: boolean; locked: boolean; hostile: boolean; selected: boolean; quality: number; coasting: boolean }[];
-}
 
 const GREEN = '#86ff6a';
 const HOSTILE = '#ff6a5a';
@@ -99,12 +90,14 @@ export class Hud {
   private readonly v = new THREE.Vector3();
   private readonly d = new Vec3();
   private readonly qInv = new THREE.Quaternion();
+  private readonly displays: TacticalDisplays;
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'hud';
     parent.appendChild(this.canvas);
     this.g = this.canvas.getContext('2d')!;
+    this.displays = new TacticalDisplays(this.g);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -308,8 +301,7 @@ export class Hud {
     if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
     if (f.paused) flags.push(['PAUSED', AMBER]);
     if (cockpit) g.restore();
-    this.radarScope(f.radar, H);
-    this.rwrScope(f.rwr, W, H);
+    this.displays.draw(f.radar, f.rwr, W, H, this.units);
     g.textAlign = 'center';
     this.font(14);
     flags.forEach(([t, c], i) => {
@@ -356,18 +348,20 @@ export class Hud {
     g.fillStyle = 'rgba(255,255,255,0.8)';
     g.fillText(this.seekerHint(c), 18, 69, maxWidth);
     g.fillStyle = AMBER;
-    if (c.range > 0 && c.suggestedRange > 0) {
-      g.fillStyle = c.marginal ? AMBER : GREEN;
-      g.fillText(`${(c.range / 1000).toFixed(1)} km / EST ${(c.suggestedRange / 1000).toFixed(1)} km${c.marginal ? ' — LONG SHOT' : ''}`, 18, 89, maxWidth);
+    if (c.range > 0 && c.rMax > 0) {
+      // launch zone: inside Rne the target cannot outrun the missile; between Rne and Rmax only if it holds course
+      const km = (m: number) => (m / 1000).toFixed(m < 10000 ? 1 : 0);
+      g.fillStyle = c.marginal ? AMBER : c.range <= c.rNe ? HOSTILE : GREEN;
+      g.fillText(`${km(c.range)} km · RNE ${km(c.rNe)} · RMAX ${km(c.rMax)}${c.marginal ? ' — OUT OF RANGE' : c.range <= c.rNe ? ' — NO ESCAPE' : ''}`, 18, 89, maxWidth);
     }
     g.fillStyle = 'rgba(255,255,255,0.8)';
     g.fillText(`${actionKey('countermeasures')}  FLR ${c.flares} · CHAFF ${c.chaff}`, 18, 109, maxWidth);
     g.fillText(`${c.countermeasureMode} · ${c.countermeasureProgram}`, 18, 126, maxWidth);
     g.fillStyle = c.gunFiring ? AMBER : GREEN;
-    g.fillText(c.gunRounds === null ? 'NO CANNON' : `GUN ${c.gunRounds} · Mouse left / Ctrl`, 18, 146, maxWidth);
+    g.fillText(c.gunRounds === null ? 'NO CANNON' : `GUN ${c.gunRounds} · ${actionKeys('fireGun')}`, 18, 146, maxWidth);
     this.font(10); g.fillStyle = '#d0d8df'; g.fillText(c.defense, 18, 164, maxWidth);
     if (c.flight) { g.fillStyle = AMBER; g.fillText(c.flight, 18, 184, maxWidth); }
-    if (c.notice) { this.font(17, 700); g.fillStyle = c.notice === 'TARGET DESTROYED' ? HOSTILE : AMBER; g.fillText(c.notice, 18, 211, maxWidth); }
+    if (c.notice) { this.font(17, 700); g.fillStyle = c.notice === 'TARGET DESTROYED' || c.notice.startsWith('KILL') ? HOSTILE : AMBER; g.fillText(c.notice, 18, 211, maxWidth); }
     this.font(12);
     g.textAlign = 'right';
     const d = f.ac.damage;
@@ -385,9 +379,18 @@ export class Hud {
       g.fillText(`${c.warningSource} — MISSILE ×${c.incoming}`, W / 2, 105, W * 0.5);
       if (c.defenseAdvice) { this.font(11); g.fillStyle = AMBER; g.fillText(`${actionKey('countermeasures')} · ${c.defenseAdvice}`, W / 2, 124, W * 0.5); }
     }
+    // incoming missiles around the screen centre, at their bearing off the nose (ahead = up): a chevron pointing out
+    // toward each, red for a radar seeker on us or a MAWS plume, amber for one only seen
+    const rr = Math.min(W, H) * 0.24;
     for (const warning of c.warnings) {
-      const cx = W - 104, cy = H - 128, x = cx + Math.sin(warning.az) * 65, y = cy - Math.cos(warning.az) * 65;
-      g.fillStyle = warning.source === 'rwr' ? RED : AMBER; g.textAlign = 'center'; this.font(12, 700); g.fillText('▲', x, y);
+      const a = warning.az, x = W / 2 + Math.sin(a) * rr, y = H / 2 - Math.cos(a) * rr;
+      const color = warning.source === 'visual' ? AMBER : RED;
+      g.strokeStyle = g.fillStyle = color; g.lineWidth = 2.5;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const pt = (fx: number, fy: number): [number, number] => [x + fx * ca - fy * sa, y + fx * sa + fy * ca];
+      g.beginPath(); g.moveTo(...pt(-9, 4)); g.lineTo(...pt(0, -7)); g.lineTo(...pt(9, 4)); g.stroke();
+      g.lineWidth = 1.5; g.textAlign = 'center'; this.font(10, 700);
+      g.fillText(warning.source === 'rwr' ? 'M' : warning.source === 'maws' ? 'IR' : 'V', x - Math.sin(a) * 14, y + Math.cos(a) * 14 + 4);
     }
     if (c.scenario) {
       const mission = c.scenario;
@@ -497,127 +500,7 @@ export class Hud {
     g.setLineDash([]);
   }
 
-  /**
-   * The radar's B-scope, bottom left: azimuth across (± the search volume), range up (the scale in km at the top).
-   * Radar tracks are filled squares, IRST-only ones open triangles, the lock a diamond.
-   */
-  private radarScope(r: RadarPicture | null, H: number): void {
-    if (!r) return;
-    const g = this.g;
-    const x0 = 16,
-      y0 = H - 236,
-      w = 216,
-      h = 182;
-    g.fillStyle = 'rgba(0,12,4,0.35)';
-    g.fillRect(x0, y0, w, h);
-    g.strokeStyle = 'rgba(134,255,106,0.55)';
-    g.lineWidth = 1;
-    g.strokeRect(x0, y0, w, h);
-    g.beginPath();
-    for (const k of [0.25, 0.5, 0.75]) {
-      g.moveTo(x0, y0 + h * k);
-      g.lineTo(x0 + 6, y0 + h * k);
-      g.moveTo(x0 + w * k, y0 + h);
-      g.lineTo(x0 + w * k, y0 + h - 6);
-    }
-    g.stroke();
-    this.font(10, 600);
-    g.fillStyle = GREEN;
-    g.textAlign = 'left';
-    g.fillText(`${r.name}  ${Math.round(r.scale / 1000)} km`, x0 + 4, y0 - 26);
-    g.fillText(`${r.source.toUpperCase()} · ${r.mode} · ${r.narrow ? 'NARROW' : 'WIDE'}`, x0 + 4, y0 - 10);
-    g.fillText(`EL ${(r.elevation / DEG).toFixed(0)}° · DL ${r.channels}/${r.maxChannels} · 1/2/3`, x0 + 4, y0 + h + 13);
-    if (r.on && !r.mode.startsWith('STT')) {
-      const x = x0 + w / 2 + r.scanAz / r.az * w / 2;
-      g.strokeStyle = 'rgba(134,255,106,.35)'; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + h); g.stroke();
-      const edge = r.scanWidth / r.az * w / 2;
-      g.strokeRect(x0 + w / 2 - edge, y0, edge * 2, h);
-    }
-    if (!r.on) {
-      g.textAlign = 'center';
-      g.fillStyle = AMBER;
-      this.font(13, 700);
-      g.fillText('RADAR OFF', x0 + w / 2, y0 + h / 2);
-    }
-    for (const t of r.tracks) {
-      if (t.range > r.scale) continue;
-      const x = x0 + w / 2 + (t.az / r.az) * (w / 2),
-        y = y0 + h - (t.range / r.scale) * h;
-      if (x < x0 || x > x0 + w) continue;
-      g.fillStyle = g.strokeStyle = t.hostile ? HOSTILE : FRIEND;
-      g.globalAlpha = Math.max(0.25, t.quality); g.setLineDash(t.coasting ? [3, 3] : []);
-      g.beginPath();
-      if (t.locked) {
-        g.moveTo(x, y - 7);
-        g.lineTo(x + 7, y);
-        g.lineTo(x, y + 7);
-        g.lineTo(x - 7, y);
-        g.closePath();
-        g.stroke();
-        g.fillRect(x - 2, y - 2, 4, 4);
-      } else if (t.radar) g.fillRect(x - 3, y - 3, 6, 6);
-      else {
-        g.moveTo(x, y - 4);
-        g.lineTo(x + 4, y + 3);
-        g.lineTo(x - 4, y + 3);
-        g.closePath();
-        g.stroke();
-      }
-      if (t.selected) { g.strokeRect(x - 8, y - 8, 16, 16); }
-      g.globalAlpha = 1; g.setLineDash([]);
-    }
-    g.lineWidth = 1.5;
-    this.font(14);
-  }
 
-  /** The radar warning receiver, bottom right: emitters at their bearing off the nose (ahead = up); a lock in red. */
-  private rwrScope(threats: HudFrame['rwr'], W: number, H: number): void {
-    const g = this.g;
-    const cx = W - 104,
-      cy = H - 128,
-      R = 78;
-    g.fillStyle = 'rgba(0,12,4,0.35)';
-    g.beginPath();
-    g.arc(cx, cy, R, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = 'rgba(134,255,106,0.45)';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.arc(cx, cy, R, 0, Math.PI * 2);
-    g.moveTo(cx - 5, cy);
-    g.lineTo(cx + 5, cy);
-    g.moveTo(cx, cy - 5);
-    g.lineTo(cx, cy + 5);
-    g.stroke();
-    this.font(10, 600);
-    g.textAlign = 'center';
-    g.fillStyle = GREEN;
-    g.fillText('RWR', cx, cy + R + 14);
-    const placed: { az: number; r: number }[] = [];
-    for (const t of threats) {
-      // emitters close in bearing are stacked inward so their labels stay readable
-      let rr = 0.72;
-      while (placed.some((p) => Math.abs(Math.atan2(Math.sin(p.az - t.az), Math.cos(p.az - t.az))) < 0.35 && Math.abs(p.r - rr) < 0.1) && rr > 0.2) rr -= 0.22;
-      placed.push({ az: t.az, r: rr });
-      const x = cx + rr * R * Math.sin(t.az),
-        y = cy - rr * R * Math.cos(t.az);
-      g.fillStyle = t.locked ? RED : AMBER;
-      g.fillText(t.name, x, y + 4);
-      if (t.locked) {
-        g.strokeStyle = RED;
-        g.beginPath();
-        g.arc(x, y, 12, 0, Math.PI * 2);
-        g.stroke();
-      }
-    }
-    if (threats.some((t) => t.locked)) {
-      g.fillStyle = RED;
-      this.font(13, 700);
-      g.fillText('LOCK', cx, cy - R - 10);
-    }
-    g.lineWidth = 1.5;
-    this.font(14);
-  }
 
   /**
    * Pitch ladder: a bar every 5° of pitch along the nose heading, drawn where that world direction projects,

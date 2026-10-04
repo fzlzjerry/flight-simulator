@@ -2021,6 +2021,8 @@
     "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
     "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
+    "paint": { "albedoScale": 0.7, "roughness": 0.66, "source": "texture averages 0.187; FS 36170 ≈ 0.13; radar-absorbent coating, matte" },
+    "canopy": { "tint": [0.8, 0.62, 0.26], "source": "F-35 gold-tinted (metallised) canopy" },
     "nodes": {
       "stab_L": { "node": ["elevators_L"], "hinge": [[6.18, 0.32, 0.87], [6.18, 0.32, -0.87]], "drive": "stab_L", "gain": 1 },
       "stab_R": { "node": ["elevators_R"], "hinge": [[6.18, 0.32, 0.87], [6.18, 0.32, -0.87]], "drive": "stab_R", "gain": 1 },
@@ -2214,6 +2216,7 @@
       "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
     }
   },
+  "cockpit": { "stick": "side", "windscreenFrame": false, "panel": [0.035, 0.037, 0.04], "helmet": [0.025, 0.027, 0.03], "source": "F-35: one-piece canopy, right-hand side stick, panoramic display; Gen III helmet-mounted display (dark grey)" },
   "effects": { "wingtips_m": [[-10.7886, -5.35, -0.28], [-10.7886, 5.35, -0.28]] },
   "hud": { "units": "metric" },
   "stores": {
@@ -2244,7 +2247,7 @@
   "sensors": {
     "radar": { "name": "AN/APG-81", "range_km": 150, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 25, "lpi": true },
     "irst": { "name": "AN/AAQ-40 EOTS", "range_km": 60, "az_deg": 75, "el_deg": 60 },
-    "rwr": { "sensitivity": 2 },
+    "rwr": { "name": "AN/ASQ-239", "sensitivity": 2 },
     "source": "AN/APG-81 AESA ≈150 km against 1 m², EOTS IRST mode, ASQ-239 (open-literature estimates)",
     "estimated": true
   },
@@ -2344,6 +2347,7 @@
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
     "towed": true,
+    "datalink": { "name": "MADL", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true

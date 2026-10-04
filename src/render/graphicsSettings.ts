@@ -1,0 +1,68 @@
+/**
+ * Graphics settings chosen in the menu, kept in localStorage (absent or unreadable storage = defaults).
+ *  - resolution: 'auto' (dynamic, keeps up with the display's refresh rate) or a fixed drawing-buffer pixel ratio;
+ *  - msaa: 4× multisampling of the canvas — a WebGL context attribute, so a change applies on the next page load;
+ *  - bloom: the scene is drawn to a high-dynamic-range target and what is far brighter than daylit surfaces
+ *    (afterburner flames, the sun, explosions, glints) glows before tone mapping; applies on the next page load.
+ *    Off by default: at 3440×1300 (M3 Max) it adds ~2.9 ms to an ~8.3 ms frame with MSAA (half the half-float
+ *    multisampled target, half the blur) — over a 100 Hz display's 10 ms — and ≤ ~0.5 ms without MSAA (within run-to-run noise);
+ *  - fullscreen: go fullscreen on Fly (with the keyboard locked, so ⌘W — the radar cue — reaches the game instead of
+ *    closing the tab).
+ * The ratio that 'auto' settled on is remembered per display, so the next session starts there.
+ */
+export interface GraphicsSettings {
+  resolution: 'auto' | number;
+  msaa: boolean;
+  bloom: boolean;
+  fullscreen: boolean;
+}
+
+const KEY = 'flightsim.graphics';
+
+/** running in the desktop app (Electron): every key reaches the game there, no keyboard lock is needed */
+export const DESKTOP = typeof navigator !== 'undefined' && /Electron\//.test(navigator.userAgent);
+const AUTO_KEY = 'flightsim.autoRatio.';
+
+export function loadGraphics(): GraphicsSettings {
+  const g: GraphicsSettings = { resolution: 'auto', msaa: true, bloom: false, fullscreen: !DESKTOP };
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<GraphicsSettings>;
+    if (typeof s.resolution === 'number' && s.resolution > 0) g.resolution = s.resolution;
+    if (typeof s.msaa === 'boolean') g.msaa = s.msaa;
+    if (typeof s.bloom === 'boolean') g.bloom = s.bloom;
+    if (typeof s.fullscreen === 'boolean') g.fullscreen = s.fullscreen;
+  } catch {
+    /* storage unavailable or corrupt: defaults */
+  }
+  return g;
+}
+
+export function saveGraphics(g: GraphicsSettings): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(g));
+  } catch {
+    /* storage unavailable: the choice lasts for this session */
+  }
+}
+
+/** identifies the display the window is on (size in CSS pixels and device pixel ratio) */
+export function displayKey(): string {
+  return `${screen.width}x${screen.height}@${window.devicePixelRatio}`;
+}
+
+export function loadAutoRatio(display: string): number | null {
+  try {
+    const r = Number(localStorage.getItem(AUTO_KEY + display));
+    return r > 0 ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAutoRatio(display: string, ratio: number): void {
+  try {
+    localStorage.setItem(AUTO_KEY + display, ratio.toFixed(3));
+  } catch {
+    /* storage unavailable */
+  }
+}

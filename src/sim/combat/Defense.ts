@@ -5,15 +5,23 @@ import { lineOfSight } from './Sensors';
 import { COMBAT } from './tuning';
 import type { Decoy } from './Countermeasures';
 
-/** A receiver observation, not a missile's secret destination or exact target solution. */
+/**
+ * A receiver observation, not a missile's secret destination or exact target solution. MAWS and the eye also give
+ * a rough range and closing speed (a MAWS estimates time to go from the plume); an RWR gives a bearing only.
+ */
 export interface ThreatContact {
   id: number; source: 'rwr' | 'maws' | 'visual'; az: number; el: number; direction: Vec3;
+  /** m and m/s, NaN when only the RWR has it */
+  range: number; closing: number;
+  /** seconds since this receiver first reported it */
+  age: number;
 }
 export class DefensiveSystems {
   jammerRequested = false;
   heat = 0;
   cooling = false;
-  automatic: 'off' | 'assist' | 'auto' = 'off';
+  /** automatic dispensing on detected (RWR/MAWS) threats; off, the HUD advises instead */
+  automatic: 'off' | 'auto' = 'off';
   towedRemaining = COMBAT.defense.towedCount;
   towed: Decoy | null = null;
   readonly threats: ThreatContact[] = [];
@@ -25,9 +33,9 @@ export class DefensiveSystems {
   get jammerActive(): boolean { return this.self.alive && this.jammerAvailable && this.jammerRequested && !this.cooling; }
   get towedAvailable(): boolean { return this.config.towed && this.self.ac.stores.upgrades.towed; }
   get towedState(): string { return !this.towedAvailable ? 'NOT FITTED' : this.towed?.alive ? this.towed.age < COMBAT.defense.towedDeploy_s ? 'DEPLOYING' : 'ACTIVE' : this.towedRemaining ? 'STOWED' : 'EMPTY'; }
-  get advice(): string { return this.automatic === 'assist' && this.threats.length ? this.threats.every((t) => t.source === 'rwr') ? 'DISPENSE CHAFF · MANEUVER' : 'DISPENSE COUNTERMEASURES · MANEUVER' : ''; }
+  get advice(): string { return this.automatic === 'off' && this.threats.length ? this.threats.every((t) => t.source === 'rwr') ? 'DISPENSE CHAFF · MANEUVER' : 'DISPENSE COUNTERMEASURES · MANEUVER' : ''; }
   toggleJammer(): void { if (this.jammerAvailable) this.jammerRequested = !this.jammerRequested; }
-  cycleAutomatic(): void { this.automatic = this.automatic === 'off' ? 'assist' : this.automatic === 'assist' ? 'auto' : 'off'; }
+  toggleAutomatic(): void { this.automatic = this.automatic === 'off' ? 'auto' : 'off'; }
   radarFactor(range: number): number {
     if (!this.jammerActive || range > COMBAT.defense.jammerRange_m) return 1;
     return 1 - 0.68 * clamp((range - COMBAT.defense.burnThrough_m) / 14000, 0, 1);
@@ -46,20 +54,26 @@ export class DefensiveSystems {
       if (m.owner === me || m.dead) continue;
       const direction = Vec3.sub(m.pos, me.curr.pos), range = direction.length(); direction.scale(1 / Math.max(range, 1));
       if (range > Math.max(12000, this.config.maws.range_m) || !lineOfSight(me.ac, me.curr.pos, m.pos)) continue;
-      const closing = Vec3.sub(m.vel, ownVelocity).dot(direction) < -30;
-      if (!closing) continue;
+      const closing = -Vec3.sub(m.vel, ownVelocity).dot(direction);
+      if (closing < 30) continue;
       const toward = direction.clone().scale(-1), missileNose = m.quat.rotate(new Vec3(1, 0, 0));
-      const rwr = !!me.ac.data.sensors?.rwr && m.data.seekerType === 'arh' && m.active && range < 12000
-        && missileNose.dot(toward) >= Math.cos(m.profile.gimbal_deg * DEG) && m.seekerDirection.dot(toward) >= Math.cos(m.profile.fov_deg * 1.5 * DEG);
+      // an active radar seeker looking at us, or a semi-active round in flight while its launcher holds STT on us
+      // (the receiver hears the illuminator's guidance signal)
+      const rwr = !!me.ac.data.sensors?.rwr && range < 12000 && (m.data.seekerType === 'arh' ? m.active
+        && missileNose.dot(toward) >= Math.cos(m.profile.gimbal_deg * DEG) && m.seekerDirection.dot(toward) >= Math.cos(m.profile.fov_deg * 1.5 * DEG)
+        : m.data.seekerType === 'sarh' && m.owner.alive && m.owner.sensors.lock === me && m.owner.sensors.radarOn);
       const maws = range < this.config.maws.range_m * (m.motorOn ? 1 : 0.3) && nose.dot(direction) >= Math.cos(this.config.maws.coverage_deg * DEG);
+      // the player sees what the view shows; a bot pilot checks around (to 120° off the nose), and is slower behind
       const view = me.controller ? nose : me.sensors.lookDirection;
-      const visual = m.motorOn && range < 3000 && view.dot(direction) > Math.cos(55 * DEG);
+      const visual = m.motorOn && range < 3000 && view.dot(direction) > Math.cos((me.controller ? 120 : 55) * DEG);
       if (!rwr && !maws && !visual) continue;
       seen.add(m.id);
       const age = (this.dwell.get(m.id) ?? 0) + dt; this.dwell.set(m.id, age);
-      if (!rwr && age < (maws ? this.config.maws.dwell_s : 0.35)) continue;
-      const body = me.curr.quat.rotateInverse(direction);
-      this.threats.push({ id: m.id, source: rwr ? 'rwr' : maws ? 'maws' : 'visual', az: Math.atan2(body.y, body.x), el: Math.atan2(-body.z, Math.hypot(body.x, body.y)), direction });
+      const behind = !maws && !rwr && me.controller !== null && nose.dot(direction) < Math.cos(55 * DEG);
+      if (!rwr && age < (maws ? this.config.maws.dwell_s : behind ? 0.8 : 0.35)) continue;
+      const body = me.curr.quat.rotateInverse(direction), ranged = maws || visual;
+      this.threats.push({ id: m.id, source: rwr ? 'rwr' : maws ? 'maws' : 'visual', az: Math.atan2(body.y, body.x), el: Math.atan2(-body.z, Math.hypot(body.x, body.y)), direction,
+        range: ranged ? range : NaN, closing: ranged ? closing : NaN, age });
     }
     for (const id of this.dwell.keys()) if (!seen.has(id)) this.dwell.delete(id);
   }

@@ -175,7 +175,7 @@ export class CombatEffects {
     for (const event of world.events) {
       if (event.id <= this.lastEvent) continue;
       this.lastEvent = event.id;
-      if (event.kind !== 'detonation' || time - event.time > COMBAT.effects.explosion_s) continue;
+      if ((event.kind !== 'detonation' && event.kind !== 'collision') || time - event.time > COMBAT.effects.explosion_s) continue;
       const sprites = Array.from({ length: 4 }, () => { const s = this.glow(); this.scene.add(s); return s; });
       this.explosions.push({ event, sprites });
     }

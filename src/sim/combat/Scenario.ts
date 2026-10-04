@@ -1,16 +1,17 @@
 import type { AircraftEntity, Battlespace } from './Battlespace';
 
 export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training';
+/** `goal` names keys as `{action}` placeholders; the UI writes them with the keys actually bound. */
 export interface ScenarioDefinition { id: ScenarioId; name: string; goal: string; distance: number; altitude: number; bearing: number; aspect: 'headon' | 'tail' | 'crossing'; count: number; training: boolean; }
 export const SCENARIOS: readonly ScenarioDefinition[] = [
   { id: 'free', name: 'Free flight', goal: 'Fly freely. Add opponents to practise.', distance: 10000, altitude: 3000, bearing: 0, aspect: 'headon', count: 0, training: false },
   { id: 'dogfight', name: 'Dogfight', goal: 'Defeat the opposing aircraft.', distance: 6000, altitude: 3000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'intercept', name: 'Beyond visual range', goal: 'Find, intercept and defeat the opposing aircraft.', distance: 36000, altitude: 6000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'custom', name: 'Custom encounter', goal: 'Defeat the opposing aircraft with your chosen fit.', distance: 16000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: false },
-  { id: 'radar-training', name: 'Training · radar', goal: '[ / ] select a contact, T locks it. Maintain STT for 3 seconds.', distance: 14000, altitude: 5000, bearing: 10, aspect: 'headon', count: 1, training: true },
-  { id: 'hmd-training', name: 'Training · helmet sight', goal: 'Shift: seeker on. Hold C, look at the target until the circle locks. Space fires. Hit 25°+ off the nose.', distance: 2500, altitude: 3000, bearing: 50, aspect: 'tail', count: 1, training: true },
-  { id: 'missile-training', name: 'Training · radar missile', goal: 'Acquire with TWS or STT, prepare with Shift, then launch with Space. Support the missile until it hits or goes active.', distance: 14000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: true },
-  { id: 'gun-training', name: 'Training · cannon', goal: 'T locks for a lead cue. Hold the left mouse button or Ctrl to hit the target.', distance: 700, altitude: 3000, bearing: 0, aspect: 'tail', count: 1, training: true },
+  { id: 'radar-training', name: 'Training · radar', goal: '{targetNext} selects a contact, {lock} locks it. Maintain STT for 3 seconds.', distance: 14000, altitude: 5000, bearing: 10, aspect: 'headon', count: 1, training: true },
+  { id: 'hmd-training', name: 'Training · helmet sight', goal: '{seeker}: seeker on. Hold {freeLook}, look at the target until the circle locks, then tap {fireMissile}. Hit 25°+ off the nose.', distance: 2500, altitude: 3000, bearing: 50, aspect: 'tail', count: 1, training: true },
+  { id: 'missile-training', name: 'Training · radar missile', goal: 'Acquire with TWS or STT, prepare with {seeker}, then tap {fireMissile} to launch. Support the missile until it hits or goes active.', distance: 14000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: true },
+  { id: 'gun-training', name: 'Training · cannon', goal: '{lock} locks for a lead cue. Hold {fireGun} to hit the target.', distance: 700, altitude: 3000, bearing: 0, aspect: 'tail', count: 1, training: true },
   { id: 'defense-training', name: 'Training · missile defense', goal: 'React to a detected threat with countermeasures or defensive equipment, then survive 20 seconds.', distance: 12000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: true },
 ];
 export function scenarioDefinition(id: ScenarioId): ScenarioDefinition { return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0]; }

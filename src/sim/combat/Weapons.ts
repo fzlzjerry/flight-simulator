@@ -5,15 +5,21 @@ import { clamp, DEG } from '../units';
 import { lineOfSight, type Track } from './Sensors';
 import { COMBAT, missileProfile } from './tuning';
 import { seekerRange, slewDirection } from './seeker';
+import { launchZone } from './LaunchZone';
 
 export interface LaunchSolution {
   station: Station | null;
   target: AircraftEntity | null;
   ready: boolean;
   reason: string;
-  /** Advisory only: a lock outside this range may still be launched, at the pilot's risk. */
   range: number;
-  suggestedRange: number;
+  /**
+   * Advisory only (a lock outside it may still be launched, at the pilot's risk): the launch zone for the present
+   * geometry — the reach against a target holding course, and the no-escape range against one that turns and runs.
+   */
+  rMax: number;
+  rNe: number;
+  /** beyond rMax */
   marginal: boolean;
   offAxis?: number;
   cue?: 'nose' | 'hmd' | 'radar' | 'irst';
@@ -35,7 +41,7 @@ export class WeaponControl {
   private activeFor = 0;
   private closeBay: { id: string; left: number } | null = null;
   private preparationBay: string | null = null;
-  currentSolution: LaunchSolution = { station: null, target: null, ready: false, reason: 'SEEKER OFF', range: 0, suggestedRange: 0, marginal: false };
+  currentSolution: LaunchSolution = { station: null, target: null, ready: false, reason: 'SEEKER OFF', range: 0, rMax: 0, rNe: 0, marginal: false };
   message = '';
   messageFor = 0;
   private typesVersion = -1;
@@ -97,7 +103,7 @@ export class WeaponControl {
 
   /** Sensor geometry and launch interlocks, without the preparation/acquisition timers. */
   candidate(world: Battlespace, station = this.station, target?: AircraftEntity): LaunchSolution {
-    const no = (reason: string): LaunchSolution => ({ station, target: target ?? null, ready: false, reason, range: 0, suggestedRange: 0, marginal: false });
+    const no = (reason: string): LaunchSolution => ({ station, target: target ?? null, ready: false, reason, range: 0, rMax: 0, rNe: 0, marginal: false });
     const self = this.self;
     if (!self.alive) return no('AIRCRAFT DISABLED');
     if (!station?.weapon) return no('NO MISSILES');
@@ -143,13 +149,11 @@ export class WeaponControl {
     if (nose.dot(los.scale(1 / Math.max(range, 1))) < Math.cos(p.gimbal_deg * DEG)) return no('OUTSIDE SEEKER LIMIT');
     if (!lineOfSight(self.ac, self.curr.pos, targetPosition)) return no('TERRAIN MASKED');
     const targetVelocity = support && w.seekerType !== 'ir' ? support.velocity : target.curr.quat.rotate(target.curr.vel);
-    const closure = self.curr.quat.rotate(self.curr.vel).sub(targetVelocity).dot(los);
-    const altitude = clamp(0.65 + self.ac.obs.alt / 15000, 0.6, 1.5);
-    const speed = clamp(self.ac.obs.V / 240, 0.45, 1.5);
-    const aspect = clamp(0.75 + closure / 900, 0.4, 1.3);
     const offAxis = Math.acos(clamp(nose.dot(los), -1, 1)) / DEG;
-    const suggestedRange = p.launchRange_m * altitude * speed * aspect * clamp(1 - offAxis / 140, 0.35, 1);
-    return { station, target, ready: true, reason: range > suggestedRange ? 'RANGE MARGINAL' : 'LOCK', range, suggestedRange, marginal: range > suggestedRange, offAxis, cue, support: support?.kind ?? 'none' };
+    // the missile flies between the two altitudes; an off-boresight launch spends energy turning onto the target
+    const zone = launchZone(w, -(self.curr.pos.z + targetPosition.z) / 2, self.ac.obs.V, targetVelocity.dot(los), targetVelocity.length(), station.launch !== 'rail');
+    const offBore = clamp(1 - offAxis / 150, 0.4, 1), rMax = zone.rMax * offBore, rNe = zone.rNe * offBore;
+    return { station, target, ready: true, reason: range > rMax ? 'RANGE MARGINAL' : 'LOCK', range, rMax, rNe, marginal: range > rMax, offAxis, cue, support: support?.kind ?? 'none' };
   }
 
   /**
@@ -180,7 +184,7 @@ export class WeaponControl {
 
   solution(world: Battlespace, station = this.station, target?: AircraftEntity): LaunchSolution {
     // Idle/cooling hardware has no fire-control solution. Avoid scanning the world at 240 Hz for an off seeker.
-    const idle = (reason: string): LaunchSolution => ({ station, target: null, ready: false, reason, range: 0, suggestedRange: 0, marginal: false });
+    const idle = (reason: string): LaunchSolution => ({ station, target: null, ready: false, reason, range: 0, rMax: 0, rNe: 0, marginal: false });
     if (!this.self.alive) return idle('AIRCRAFT DISABLED');
     if (!station?.weapon) return idle('NO MISSILES');
     if (this.cooldown > 0) return idle('LAUNCHER CYCLING');

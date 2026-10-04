@@ -7,9 +7,11 @@
  *  - `chase`: the nearest hostile — lead pursuit, closing fast from afar, matching speed and easing to lag pursuit
  *    when close and overtaking (so it does not fly past).
  * Always: terrain avoidance (it never aims below a climb that clears the ground within a few seconds).
+ * Skill (rookie / regular / ace) sets reaction time, missile-break timing, shot pacing and range, and gun discipline.
  */
 import type { Aircraft } from '../sim/Aircraft';
 import type { AircraftController, AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
+import type { ThreatContact } from '../sim/combat/Defense';
 import { neutralCommand, type PilotCommand } from '../sim/control';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, clamp } from '../sim/units';
@@ -17,6 +19,8 @@ import { Instructor } from './Instructor';
 import { COMBAT } from '../sim/combat/tuning';
 
 export type AiBehaviour = 'patrol' | 'chase' | 'combat' | 'target';
+export type AiSkill = keyof typeof COMBAT.ai.skill;
+export const AI_SKILLS = Object.keys(COMBAT.ai.skill) as AiSkill[];
 
 export interface AiPilotOptions {
   behaviour: AiBehaviour;
@@ -27,6 +31,7 @@ export interface AiPilotOptions {
   /** cruise speed (m/s) */
   speed_ms: number;
   heading?: number;
+  skill?: AiSkill;
 }
 
 export class AiPilot implements AircraftController {
@@ -41,24 +46,36 @@ export class AiPilot implements AircraftController {
   private readonly tmp = new Vec3();
   private readonly vel = new Vec3();
   private readonly tVel = new Vec3();
-  private nextShot = COMBAT.ai.firstShot_s;
+  private readonly rel = new Vec3();
+  private readonly relVel = new Vec3();
+  private readonly away = new Vec3();
+  readonly skill: (typeof COMBAT.ai.skill)[AiSkill];
+  private nextShot: number;
   private defendFor = 0;
   private awarenessClock = 0;
   private decoyClock = 0;
-  /** side (+1 right) of the defensive break: toward the threat's bearing */
-  private breakSide = 1;
+  /**
+   * The missile being defended against: `beam` while there is time (turn it onto the beam and descend — a radar
+   * seeker loses the target in the clutter and chaff blooms beside it), `break` when it is about to arrive (a max-g
+   * turn across its path with a burst of countermeasures).
+   */
+  readonly evade = { phase: 'beam' as 'beam' | 'break', missile: -1, direction: new Vec3(), radar: false };
   /** where the last hostile was last seen: after a merge the bot turns back toward it instead of resuming its patrol */
   private lastSeen: { target: AircraftEntity; pos: Vec3; vel: Vec3; time: number } | null = null;
   static readonly MEMORY_S = 25;
 
-  constructor(readonly opts: AiPilotOptions) {}
+  constructor(readonly opts: AiPilotOptions) {
+    this.skill = COMBAT.ai.skill[opts.skill ?? 'regular'];
+    this.nextShot = this.skill.firstShot_s;
+  }
 
   reset(lever: number): void {
     this.instructor.reset();
     this.thrInt = lever;
     this.cmd.throttle = lever;
-    this.nextShot = COMBAT.ai.firstShot_s;
+    this.nextShot = this.skill.firstShot_s;
     this.defendFor = this.awarenessClock = this.decoyClock = 0;
+    this.evade.missile = -1;
     this.lastSeen = null;
   }
 
@@ -128,11 +145,22 @@ export class AiPilot implements AircraftController {
       const el = clamp((this.opts.altitude_m - o.alt) / 2500, -0.25, 0.25);
       this.aim.set(Math.cos(hdg) * Math.cos(el), Math.sin(hdg) * Math.cos(el), -Math.sin(el));
     }
+    // throttle ceiling: no afterburner while breaking a missile that may be heat-seeking, full burner against radar
+    let afterburner: boolean | null = null;
     if (this.defendFor > 0) {
-      // A visible/receiver-detected threat causes a temporary break; no knowledge of hidden IR locks.
-      self.curr.quat.rotate(this.tmp.set(0.45, 0.85 * this.breakSide, -0.12).normalize(), this.aim);
-      speed = Math.max(speed, 220);
+      // Defence against a reported threat only (no knowledge of hidden IR locks): the beam on the side the jet is
+      // already turning toward, descending when there is height for it; the break also turns into the missile.
+      const d = this.evade.direction, h = Math.hypot(d.x, d.y);
+      if (h > 0.2) this.tmp.set(-d.y / h, d.x / h, 0); else this.tmp.set(-this.vel.y, this.vel.x, 0).normalize();
+      if (this.tmp.x * this.vel.x + this.tmp.y * this.vel.y < 0) this.tmp.scale(-1);
+      if (this.evade.phase === 'break') {
+        if (h > 0.2) { this.tmp.x += 0.5 * d.x / h; this.tmp.y += 0.5 * d.y / h; }
+        afterburner = this.evade.radar;
+      } else this.tmp.z = o.agl > 2500 ? Math.sin(8 * DEG) : 0;
+      this.aim.copy(this.tmp).normalize();
+      speed = Math.max(speed, 250);
     }
+    this.avoidTraffic(self, world, p);
     this.avoidTerrain(ac, p, this.aim);
     this.speedWanted = speed;
     const out = this.instructor.update(this.aim, ac, dt, true);
@@ -140,7 +168,7 @@ export class AiPilot implements AircraftController {
     const th = ac.data.propulsion.throttle;
     const e = speed - o.V;
     this.thrInt = clamp(this.thrInt + 0.02 * e * dt, 0.15, th.abDetent);
-    const lever = clamp(this.thrInt + 0.03 * e, 0, e > 60 ? th.max : th.abDetent);
+    const lever = afterburner === true ? th.max : clamp(this.thrInt + 0.03 * e, 0, e > 60 && afterburner === null ? th.max : th.abDetent);
     const c = this.cmd;
     c.pitch = out.pitch;
     c.roll = out.roll;
@@ -161,17 +189,13 @@ export class AiPilot implements AircraftController {
     this.awarenessClock -= dt; this.decoyClock -= dt;
     if (this.awarenessClock <= 0) {
       this.awarenessClock = 0.2;
-      if (self.defense.threats.length || self.sensors.rwr.some((r) => r.level === 'illumination')) {
-        if (this.defendFor <= 0) this.breakSide = self.id % 2 ? 1 : -1;
-        this.defendFor = 1.2;
-        // break toward the threat's side (it then crosses the nose / sits on the beam); straight ahead keeps the side
-        const threat = self.defense.threats[0] ?? self.sensors.rwr.find((r) => r.level === 'illumination');
-        if (threat && Math.abs(threat.az) > 5 * DEG) this.breakSide = Math.sign(threat.az);
-      }
+      this.assessThreats(self);
     }
     if (this.defendFor > 0 && this.decoyClock <= 0) {
-      self.countermeasures.release(world, self.defense.threats.some((t) => t.source === 'rwr') ? 'chaff' : 'mixed'); this.decoyClock = 0.8;
-      if (self.defense.towedAvailable && !self.defense.towed?.alive) self.defense.toggleTowed(world);
+      // the break: a countermeasure pair every dispenser cycle; on the beam, chaff now and then against a radar seeker
+      if (this.evade.phase === 'break') { if (self.countermeasures.release(world, this.evade.radar ? 'chaff' : 'mixed')) this.decoyClock = COMBAT.countermeasures.cooldown_s; }
+      else if (this.evade.radar && self.countermeasures.release(world, 'chaff')) this.decoyClock = this.skill.chaff_s;
+      if (this.evade.radar && self.defense.towedAvailable && !self.defense.towed?.alive) self.defense.toggleTowed(world);
     }
     const target = this.target;
     self.gun.trigger = false;
@@ -202,13 +226,69 @@ export class AiPilot implements AircraftController {
     if (this.defendFor <= 0 && track.range < 1000 && track.closure < 300 && track.state === 'tracking') {
       const nose = self.curr.quat.rotate(new Vec3(1, 0, 0));
       const direction = self.gun.leadValid ? self.gun.leadDirection : self.sensors.observationPosition(track).sub(self.curr.pos).normalize();
-      self.gun.trigger = nose.dot(direction) > 0.997;
+      self.gun.trigger = nose.dot(direction) > Math.cos(this.skill.gunCone_deg * DEG);
     }
     if (self.weapons.pending || this.defendFor > 0 || world.missiles.some((m) => m.owner === self && m.target === target && m.guidance !== 'lost')) return;
     if (!self.weapons.seekerOn && weapon) self.weapons.toggleSeeker();
     const solution = self.weapons.solution(world);
-    if (this.nextShot <= 0 && solution.ready && solution.target?.team !== self.team && self.weapons.request(world)) this.nextShot = COMBAT.ai.shotInterval_s;
+    // where in the launch zone it shoots: 0 = waits for the no-escape range, 1 = fires at maximum range
+    const inZone = solution.range <= solution.rNe + (solution.rMax - solution.rNe) * this.skill.shotZone;
+    if (this.nextShot <= 0 && solution.ready && inZone && solution.target?.team !== self.team && self.weapons.request(world)) this.nextShot = this.skill.shotInterval_s;
   }
+
+  /**
+   * The most urgent reported missile and the defence phase for it. Time to go comes from range for a MAWS or visual
+   * contact, from how long the warning has been on for an RWR one (an active seeker is typically ~7 s out). The
+   * reaction delay and a per-missile error in the break timing come from the pilot's skill; once breaking it keeps
+   * breaking until that missile is gone.
+   */
+  private assessThreats(self: AircraftEntity): void {
+    let urgent: ThreatContact | null = null, tgo = Infinity;
+    for (const t of self.defense.threats) {
+      if (t.age < this.skill.reaction_s) continue;
+      const time = Number.isFinite(t.range) ? t.range / Math.max(t.closing, 100) : Math.max(0.5, COMBAT.ai.rwrTimeToGo_s - t.age);
+      if (time < tgo) { tgo = time; urgent = t; }
+    }
+    if (!urgent) return;
+    const e = this.evade;
+    const breakAt = COMBAT.ai.breakTimeToGo_s + this.timingError(self.id, urgent.id) * this.skill.breakTiming_s;
+    const breaking = e.phase === 'break' && e.missile === urgent.id && this.defendFor > 0;
+    e.phase = breaking || tgo <= breakAt ? 'break' : 'beam';
+    e.missile = urgent.id; e.direction.copy(urgent.direction);
+    e.radar = self.defense.threats.every((t) => t.source === 'rwr');
+    this.defendFor = 1;
+  }
+
+  /** a repeatable error in −1…1 per (pilot, missile): the same encounter replays the same way */
+  private timingError(self: number, missile: number): number {
+    const x = Math.sin(self * 127.1 + missile * 311.7) * 43758.5453;
+    return 2 * (x - Math.floor(x)) - 1;
+  }
+
+  /**
+   * Collision avoidance over the attack and the defence: another jet whose closest approach comes within 150 m in the
+   * next 4 s turns the bot away from where that jet will be (up or down when they meet head-on), the harder the closer
+   * and sooner.
+   */
+  private avoidTraffic(self: AircraftEntity, world: Battlespace, p: Vec3): void {
+    let urgency = 0;
+    for (const e of world.aircraft) {
+      if (e === self || e.ac.crashed) continue;
+      const r = Vec3.sub(e.curr.pos, p, this.rel);
+      if (r.lengthSq() > 2500 * 2500) continue;
+      const w = e.curr.quat.rotate(e.curr.vel, this.relVel).sub(this.vel);
+      const t = clamp(-r.dot(w) / Math.max(w.lengthSq(), 1), 0, 4);
+      const vertical = r.z;
+      const d = r.addScaled(w, t), miss = d.length();
+      const u = clamp(2 * (1 - miss / AiPilot.TRAFFIC_M) * (1 - t / 4), 0, 1);
+      if (u <= urgency) continue;
+      urgency = u;
+      if (miss > 10) this.away.copy(d).scale(-1 / miss);
+      else this.away.set(0, 0, vertical > 5 || (Math.abs(vertical) <= 5 && self.id < e.id) ? -1 : 1);
+    }
+    if (urgency > 0) this.aim.scale(1 - urgency).addScaled(this.away, 3 * urgency).normalize();
+  }
+  static readonly TRAFFIC_M = 150;
 
   /**
    * Never aim lower than the climb that keeps it clear of the ground: the terrain under the next ~6 s of flight path

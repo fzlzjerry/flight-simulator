@@ -431,6 +431,13 @@ export const ModelS = z.object({
   petals: z.object({ nodes: z.array(z.string()), openDeg: Num, source: z.string().optional() }).optional(),
   /** the materials carry their own PBR values (skip the heuristic pass made for converted AC3D materials) */
   authoredPbr: z.boolean().optional(),
+  /**
+   * paint (converted models whose textures were drawn for looks, not reflectance): the texture is scaled to the real
+   * paint's mean reflectance (`albedoScale` = target ÷ the texture's mean linear luminance) and given its roughness
+   */
+  paint: z.object({ albedoScale: Num, roughness: Num.optional(), maxAlbedo: Num.optional(), source: Src }).optional(),
+  /** canopy glazing: tint (linear rgb — gold for the ITO-coated, radar-reflective canopies) */
+  canopy: z.object({ tint: z.tuple([Num, Num, Num]), source: Src }).optional(),
   /** where this model draws planform surfaces (effects tied to a surface follow it; see DrawnSurfaceS) */
   drawnSurfaces: z.record(z.string(), DrawnSurfaceS).optional(),
 });
@@ -668,7 +675,7 @@ const SensorsS = z.object({
     })
     .optional(),
   /** radar warning receiver: hears a radar out to `sensitivity` × that radar's own detection range of it (LPI: less) */
-  rwr: z.object({ sensitivity: Num }).optional(),
+  rwr: z.object({ name: z.string().optional(), sensitivity: Num }).optional(),
   source: Src,
   estimated: z.boolean().optional(),
 });
@@ -688,6 +695,17 @@ export const AircraftS = z.object({
   fcs: FcsS,
   gear: GearS,
   model: ModelS.optional(),
+  /**
+   * the generic cockpit's type details (cockpit view): stick, windscreen frame, panel colour (linear rgb); the
+   * helmet colour of the pilot figure seen through the canopy from outside (linear rgb)
+   */
+  cockpit: z.object({
+    stick: z.enum(['side', 'center']),
+    windscreenFrame: z.boolean(),
+    panel: z.tuple([Num, Num, Num]),
+    helmet: z.tuple([Num, Num, Num]).optional(),
+    source: Src,
+  }).optional(),
   /** procedural visual model description (aircraft without a licensable 3-D model) */
   procedural: ProceduralS.optional(),
   effects: z

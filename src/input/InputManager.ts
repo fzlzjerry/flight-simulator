@@ -1,13 +1,26 @@
 /**
- * Keyboard + mouse input with pointer lock. Keys are matched by KeyboardEvent.code via config/controls.json.
+ * Keyboard + mouse input with pointer lock. Keys are matched by KeyboardEvent.code via config/controls.json, with
+ * optional modifiers ("Meta+KeyX"). A plain binding does not act under ⌘/⌥/⌃ (those chords are other actions); a
+ * modifier key bound on its own (left ⌘ launches a missile) acts when tapped, so that its chords stay free.
  * Exposes: held actions, one-shot presses (edge-triggered), accumulated mouse deltas, wheel.
  */
-import { CONTROLS, type Action } from './bindings';
+import { CONTROLS, isModifierCode, parseBinding, type Action, type Binding, type Modifier } from './bindings';
+
+type Mods = Record<Modifier, boolean>;
+const MOD_CODES: Record<Modifier, string[]> = { Meta: ['MetaLeft', 'MetaRight'], Alt: ['AltLeft', 'AltRight'], Control: ['ControlLeft', 'ControlRight'], Shift: ['ShiftLeft', 'ShiftRight'] };
 
 export class InputManager {
   private readonly held = new Set<string>();
+  /** keys pressed while ⌘/⌥/⌃ was down: chords, not their plain actions */
+  private readonly chordKeys = new Set<string>();
   private readonly pressedQueue = new Set<Action>();
-  private readonly codeToActions = new Map<string, Action[]>();
+  /** key-downs per action including the auto-repeat (stepped controls such as the radar cue) */
+  private readonly repeats = new Map<Action, number>();
+  private readonly codeToActions = new Map<string, { action: Action; binding: Binding }[]>();
+  private readonly actionBindings = new Map<Action, Binding[]>();
+  private readonly buttonActions = new Map<number, Action[]>();
+  /** a bound modifier key pressed with nothing else so far */
+  private tap: string | null = null;
   mouseDX = 0;
   mouseDY = 0;
   wheel = 0;
@@ -19,18 +32,28 @@ export class InputManager {
   mouseY = 0;
 
   constructor(private readonly target: HTMLElement) {
-    for (const [action, codes] of Object.entries(CONTROLS.keys) as [Action, string[]][])
-      for (const c of codes) this.codeToActions.set(c, [...(this.codeToActions.get(c) ?? []), action]);
+    for (const [action, codes] of Object.entries(CONTROLS.keys) as [Action, string[]][]) {
+      const bindings = codes.map(parseBinding);
+      this.actionBindings.set(action, bindings);
+      for (const binding of bindings) this.codeToActions.set(binding.code, [...(this.codeToActions.get(binding.code) ?? []), { action, binding }]);
+    }
+    for (const [action, buttons] of Object.entries(CONTROLS.mouse.buttons) as [Action, number[]][])
+      for (const b of buttons) this.buttonActions.set(b, [...(this.buttonActions.get(b) ?? []), action]);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
-    target.addEventListener('mousedown', (e) => { if (this.pointerLocked) this.mouseButtons.add(e.button); });
+    target.addEventListener('mousedown', (e) => {
+      if (!this.pointerLocked) return;
+      this.tap = null;
+      this.mouseButtons.add(e.button);
+      for (const a of this.buttonActions.get(e.button) ?? []) this.pressedQueue.add(a);
+    });
     window.addEventListener('mouseup', (e) => this.mouseButtons.delete(e.button));
     target.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mousemove', this.onMouseMove);
     target.addEventListener('wheel', this.onWheel, { passive: false });
-    // a right click (or Ctrl-click on macOS, Ctrl being a gun trigger) would open the context menu and drop the pointer lock mid-fight
+    // a right click (zoom) or a Ctrl-click on macOS would open the context menu and drop the pointer lock mid-fight
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.target;
@@ -42,25 +65,52 @@ export class InputManager {
     if (this.pointerLocked || !this.target.isConnected) return;
     try { void this.target.requestPointerLock?.()?.catch(() => { /* A later click can retry with a fresh user gesture. */ }); } catch { /* Unsupported or inactive document. */ }
   }
-  release(): void { this.held.clear(); this.mouseButtons.clear(); this.pressedQueue.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
+  release(): void { this.held.clear(); this.chordKeys.clear(); this.tap = null; this.mouseButtons.clear(); this.pressedQueue.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
 
   /** keys typed into form fields (start menu) are not flight controls */
   private static isFormField(t: EventTarget | null): boolean {
     return t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
   }
 
+  /** required modifiers held, no other ⌘/⌥/⌃ (a plain binding never fires inside a chord; Shift is a key of its own) */
+  private static matches(binding: Binding, mods: Mods, code: string): boolean {
+    if (isModifierCode(code) && !binding.mods.length) return true;
+    return binding.mods.every((m) => mods[m]) && (['Meta', 'Alt', 'Control'] as const).every((m) => !mods[m] || binding.mods.includes(m));
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
     if (InputManager.isFormField(e.target)) return;
-    const acts = this.codeToActions.get(e.code);
-    if (acts) {
-      e.preventDefault();
-      if (!e.repeat) for (const a of acts) this.pressedQueue.add(a);
+    // another key pressed meanwhile makes it a chord, not a tap (the auto-repeat of a key held from before does not)
+    if (this.tap && e.code !== this.tap && !e.repeat) this.tap = null;
+    const mods: Mods = { Meta: e.metaKey, Alt: e.altKey, Control: e.ctrlKey, Shift: e.shiftKey };
+    let matched = false;
+    for (const { action, binding } of this.codeToActions.get(e.code) ?? []) {
+      if (!InputManager.matches(binding, mods, e.code)) continue;
+      matched = true;
+      // steps count every key-down, the auto-repeat too — but a chord's repeat only if the key went down in the chord
+      // (W held for the stick, then ⌘ pressed, must not start slewing the radar)
+      if (!isModifierCode(e.code) && (!e.repeat || !binding.mods.length || this.chordKeys.has(e.code))) this.repeats.set(action, (this.repeats.get(action) ?? 0) + 1);
+      if (e.repeat) continue;
+      if (isModifierCode(e.code)) this.tap = e.code; // acts on release, if nothing else was pressed
+      else this.pressedQueue.add(action);
     }
+    // the page must not act on the game's keys; with ⌘ held, keep ⌘R, ⌘S, ⌘A… from the browser too while flying
+    // (⌘W and ⌘Q cannot be held back: leaving a flight asks first)
+    if (matched || (e.metaKey && this.pointerLocked)) e.preventDefault();
+    if (!e.repeat && !isModifierCode(e.code) && (e.metaKey || e.altKey || e.ctrlKey)) this.chordKeys.add(e.code);
     this.held.add(e.code);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.held.delete(e.code);
+    this.chordKeys.delete(e.code);
+    if (this.tap === e.code) {
+      this.tap = null;
+      for (const { action, binding } of this.codeToActions.get(e.code) ?? []) if (!binding.mods.length) this.pressedQueue.add(action);
+    }
+    // macOS sends no keyup for keys released while ⌘ is down: drop them all (keys still held come back with their
+    // auto-repeat)
+    if (e.code === 'MetaLeft' || e.code === 'MetaRight') { this.held.clear(); this.chordKeys.clear(); }
   };
 
   private onMouseMove = (e: MouseEvent) => {
@@ -80,8 +130,11 @@ export class InputManager {
   };
 
   isHeld(a: Action): boolean {
-    if (a === 'fireGun' && CONTROLS.mouse.buttons.fireGun.some((b) => this.mouseButtons.has(b))) return true;
-    for (const c of CONTROLS.keys[a]) if (this.held.has(c)) return true;
+    if ((CONTROLS.mouse.buttons as Partial<Record<Action, number[]>>)[a]?.some((b) => this.mouseButtons.has(b))) return true;
+    for (const b of this.actionBindings.get(a) ?? []) {
+      if (!this.held.has(b.code)) continue;
+      if (b.mods.length ? b.mods.every((m) => MOD_CODES[m].some((c) => this.held.has(c))) : !this.chordKeys.has(b.code)) return true;
+    }
     return false;
   }
 
@@ -92,6 +145,16 @@ export class InputManager {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Key-downs of an action since the last call, auto-repeat included: for stepped controls. macOS sends no keyup for
+   * a key released while ⌘ is held, so a ⌘ chord cannot be "held" — but its auto-repeat keeps arriving while it is.
+   */
+  takeRepeats(a: Action): number {
+    const n = this.repeats.get(a) ?? 0;
+    this.repeats.delete(a);
+    return n;
   }
 
   /** Read and reset the accumulated mouse delta. */
@@ -110,5 +173,6 @@ export class InputManager {
   /** Drop unconsumed one-shot presses (call at end of frame). */
   endFrame(): void {
     this.pressedQueue.clear();
+    this.repeats.clear();
   }
 }

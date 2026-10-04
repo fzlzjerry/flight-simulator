@@ -90,6 +90,7 @@ export class MouseAimMixer {
     }
     this.carrying = carry;
     this.pitchHeld = keys.pitch !== null;
+    this.instructor.aimFollowsJet = carry || this.settle > 0;
     this.prevNose.copy(this.nose);
     this.prevSettle.copy(this.settleDir);
     // a nose that went past the vertical and came back (Cobra) left the aim's frame upside down: right it

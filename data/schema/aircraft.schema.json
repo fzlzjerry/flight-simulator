@@ -2307,6 +2307,58 @@
         "authoredPbr": {
           "type": "boolean"
         },
+        "paint": {
+          "type": "object",
+          "properties": {
+            "albedoScale": {
+              "type": "number"
+            },
+            "roughness": {
+              "type": "number"
+            },
+            "maxAlbedo": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            }
+          },
+          "required": [
+            "albedoScale",
+            "source"
+          ]
+        },
+        "canopy": {
+          "type": "object",
+          "properties": {
+            "tint": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            }
+          },
+          "required": [
+            "tint",
+            "source"
+          ]
+        },
         "drawnSurfaces": {
           "type": "object",
           "propertyNames": {
@@ -2376,6 +2428,65 @@
         "license",
         "transform",
         "nodes"
+      ]
+    },
+    "cockpit": {
+      "type": "object",
+      "properties": {
+        "stick": {
+          "type": "string",
+          "enum": [
+            "side",
+            "center"
+          ]
+        },
+        "windscreenFrame": {
+          "type": "boolean"
+        },
+        "panel": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "helmet": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "source": {
+          "type": "string",
+          "description": "source id (see sources[]) or free text"
+        }
+      },
+      "required": [
+        "stick",
+        "windscreenFrame",
+        "panel",
+        "source"
       ]
     },
     "procedural": {
@@ -2976,6 +3087,9 @@
         "rwr": {
           "type": "object",
           "properties": {
+            "name": {
+              "type": "string"
+            },
             "sensitivity": {
               "type": "number"
             }
@@ -3104,6 +3218,22 @@
         },
         "towed": {
           "type": "boolean"
+        },
+        "datalink": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "range_km": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "name",
+            "range_km"
+          ]
         },
         "countermeasures": {
           "type": "object",

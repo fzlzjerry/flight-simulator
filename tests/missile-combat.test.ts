@@ -70,10 +70,11 @@ describe('air battle missile acquisition and launch', () => {
     expect(shooter.ac.stores.bays.every((x) => x.want === 0)).toBe(true);
   });
   it('long-range shots are advisory, not a hard range gate or a guaranteed hit', () => {
-    const { b, shooter } = engagement('arh', 35000);
+    // a target running away, beyond the tail-chase reach
+    const { b, shooter } = engagement('arh', 50000, 0);
     expect(prepare(b, shooter)).toBe(true);
     const solution = shooter.weapons.solution(b);
-    expect(solution.ready).toBe(true); expect(solution.marginal).toBe(true);
+    expect(solution.ready).toBe(true); expect(solution.marginal).toBe(true); expect(solution.range).toBeGreaterThan(solution.rMax);
     expect(shooter.weapons.request(b)).toBe(true);
   });
   it('ground, dead pilot and radar-off launch interlocks still work', () => {
@@ -179,7 +180,7 @@ describe('air battle seeker support and collision', () => {
     const pilot = new AiPilot({ behaviour: 'combat', home: [0, 0], altitude_m: 3000, speed_ms: 220 });
     pilot.reset(shooter.ac.cmd.throttle); shooter.controller = pilot;
     let locked = false;
-    for (let i = 0; i < (COMBAT.ai.firstShot_s + 3) / DT; i++) { b.step(DT); locked ||= shooter.sensors.lock === target; }
+    for (let i = 0; i < (COMBAT.ai.skill.regular.firstShot_s + 3) / DT; i++) { b.step(DT); locked ||= shooter.sensors.lock === target; }
     expect(locked).toBe(true);
     expect(b.events.some((e) => e.kind === 'launch' && e.weapon === 'r27er')).toBe(true);
   });
@@ -188,7 +189,7 @@ describe('air battle seeker support and collision', () => {
       const { b, shooter, target } = engagement('arh', 10000); target.controller = null;
       const pilot = new AiPilot({ behaviour, home: [0, 0], altitude_m: 3000, speed_ms: 220 });
       pilot.reset(shooter.ac.cmd.throttle); shooter.controller = pilot;
-      run(b, COMBAT.ai.firstShot_s + 2);
+      run(b, COMBAT.ai.skill.regular.firstShot_s + 2);
       expect(b.events.some((e) => e.kind === 'launch')).toBe(behaviour === 'combat');
     }
   });

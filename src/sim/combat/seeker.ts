@@ -4,6 +4,7 @@ import type { MissileData } from '../data/weaponSchema';
 import type { MissileProfile } from './tuning';
 import { clamp } from '../units';
 import { irToward, rcsToward } from './signature';
+import { COMBAT } from './tuning';
 
 /** A game sensor signal, shared by acquisition and decoy competition. */
 export function heatSignal(target: AircraftEntity, from: Vec3): number {
@@ -11,6 +12,16 @@ export function heatSignal(target: AircraftEntity, from: Vec3): number {
   const engine = Math.max(...target.ac.engines.map((_, i) => target.ac.damage.engineScale(i)));
   const fire = Math.max(...target.ac.damage.modules.map((m) => m.fire));
   return Math.max(0.08, irToward(target.ac, direction) * engine + fire * 2);
+}
+
+/**
+ * A target's radar return in decoy units: its RCS toward `from` over the reference (combat.json
+ * countermeasures.radarReference_m2, 25 m²: a chaff cloud's signal 4 is 100 m², a towed decoy's 16 is 400 m²). The
+ * same cloud that barely covers a Flanker swamps a stealth fighter's return.
+ */
+export function radarSignal(target: AircraftEntity, from: Vec3): number {
+  const direction = target.curr.quat.rotateInverse(Vec3.sub(from, target.curr.pos).normalize());
+  return rcsToward(target.ac, direction) / COMBAT.countermeasures.radarReference_m2;
 }
 
 export function seekerRange(w: MissileData, p: MissileProfile, target: AircraftEntity, from: Vec3): number {

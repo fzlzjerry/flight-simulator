@@ -29,7 +29,8 @@ export function irToward(ac: Aircraft, d: Vec3): number {
   const s = ac.data.signature?.ir ?? DEFAULT_IR;
   let I = 0;
   for (const e of ac.engines) {
-    if (e.thrust <= 0 && e.power <= 0) continue;
+    // a running engine is hot even at idle, where its net thrust can be negative at speed (ram drag)
+    if (!e.running) continue;
     const p = e.power;
     I += p <= 50 ? s.idle + (s.mil - s.idle) * (p / 50) : s.mil + (s.ab - s.mil) * e.abFraction;
   }

@@ -9,7 +9,7 @@ import type { World } from '../sim/World';
 import { trimLevel } from '../sim/trim';
 import { newBodyState, type BodyState } from '../sim/body/RigidBody6DOF';
 import type { AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
-import { AiPilot, type AiBehaviour } from '../control/AiPilot';
+import { AiPilot, type AiBehaviour, type AiSkill } from '../control/AiPilot';
 import { AircraftVisual } from '../render/aircraft/AircraftVisual';
 import { AircraftEffects } from '../render/effects/AircraftEffects';
 import type { FloatingOrigin } from '../render/FloatingOrigin';
@@ -26,6 +26,9 @@ export interface OpponentChoice {
   bearing_deg?: number;
   aspect?: 'headon' | 'tail' | 'crossing';
   seed?: number;
+  skill?: AiSkill;
+  /** AI wingmen on the player's team (same aircraft type, default loadout), flying the armed-combat behaviour */
+  wingmen?: number;
 }
 
 interface BotView {
@@ -103,9 +106,37 @@ export class BattleView {
       }
       const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
       ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
-      const pilot = new AiPilot({ behaviour: choice.behaviour, home, orbitRadius_m: 6000, altitude_m: alt, speed_ms: V, heading: hdg });
+      const pilot = new AiPilot({ behaviour: choice.behaviour, home, orbitRadius_m: 6000, altitude_m: alt, speed_ms: V, heading: hdg, skill: choice.skill });
       pilot.reset(tr.lever);
       battle.add(ac, 1, `${data.name} ${i + 1}`, pilot);
+    }
+  }
+
+  /**
+   * Wingmen (team 0) in a line abreast with the player: 2 km out, alternately right and left, 300 m behind and 150 m
+   * apart in height per pair; they fight the opponents (armed-combat behaviour, regular skill).
+   */
+  spawnWingmen(
+    battle: Battlespace,
+    count: number,
+    data: AircraftData,
+    world: World,
+    start: { n: number; e: number; alt: number; hdg: number; V: number },
+    arm: (ac: Aircraft) => void,
+  ): void {
+    const ch = Math.cos(start.hdg), sh = Math.sin(start.hdg);
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? 1 : -1, k = Math.floor(i / 2) + 1;
+      const n = start.n - 300 * k * ch - 2000 * k * side * sh,
+        e = start.e - 300 * k * sh + 2000 * k * side * ch,
+        alt = start.alt + 150 * k * side, V = Math.max(start.V, 200);
+      const ac = new Aircraft(data, world);
+      arm(ac);
+      const tr = trimLevel(ac, { alt, V, heading: start.hdg, north: n, east: e });
+      ac.spawn({ pos: [n, e, -alt], V, heading: start.hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
+      const pilot = new AiPilot({ behaviour: 'combat', home: [n, e], orbitRadius_m: 6000, altitude_m: alt, speed_ms: V, heading: start.hdg, skill: 'regular' });
+      pilot.reset(tr.lever);
+      battle.add(ac, 0, `Wingman ${i + 1}`, pilot);
     }
   }
 
@@ -139,12 +170,26 @@ export class BattleView {
       e.interpolated(alpha, v.state);
       if (v.visual) {
         v.visual.update(e.ac, v.state, origin, dt);
+        v.visual.setPilotAboard(!e.ejected);
         v.effects?.update(e.ac, camera, origin, time);
       }
       if (!e.alive || !player) continue;
-      // only what the player's own sensors (radar, IRST, eyes) hold is marked
+      // only what the player's own sensors (radar, IRST, eyes) hold is marked — and what the network datalink reports
       const t = player.sensors.tracks.find((x) => x.target === e);
-      if (!t) continue;
+      if (!t) {
+        const dl = player.sensors.datalink.find((x) => x.target === e);
+        const mate = player.sensors.teammates.find((x) => x.entity === e);
+        if (!dl && !mate) continue;
+        const p = dl ? player.sensors.datalinkPosition(dl) : mate!.position.clone().addScaled(mate!.velocity, player.sensors.time - mate!.time);
+        const rel = Vec3.sub(p, player.curr.pos), range = rel.length();
+        const ownVel = player.curr.quat.rotate(player.curr.vel);
+        this.contacts.push({
+          dir: new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z).normalize(),
+          range, label: dl ? 'DL' : e.name.replace(/^Wingman /, 'W'), hostile: e.team !== player.team, locked: false, selected: false, coasting: false,
+          closure: -Vec3.sub(dl ? dl.velocity : mate!.velocity, ownVel).dot(rel) / Math.max(range, 1), via: 'D',
+        });
+        continue;
+      }
       const p = player.sensors.observationPosition(t);
       const d = new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
       this.contacts.push({

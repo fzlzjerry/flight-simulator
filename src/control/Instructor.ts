@@ -56,7 +56,8 @@ export class Instructor {
   readonly gains = {
     kRoll: 2.2, // rad/s per rad of roll error
     kPitch: 1.3, // rad/s per rad of pitch/elevation error
-    kHdg: 0.6, // rad/s of heading rate per rad of heading error (small regime)
+    kHdg: 0.6, // rad/s of heading rate per rad of heading error (small regime), at 130 m/s and below
+    kHdgFast: 1.0, // the same from 230 m/s up
     kYaw: 0.9, // rad of β per rad of lateral error
     leadRoll: 0.22, // s, roll-rate lead (compensates the FCS roll mode lag)
     leadPitch: 0.55, // s, path-rate lead (compensates the Nz response lag)
@@ -86,6 +87,16 @@ export class Instructor {
   private alpha1g = 0;
   private betaF = 0;
   private initialized = false;
+  /**
+   * the aim is being moved with the jet (the mixer carries it with the nose while keys are held, or lets it ride with
+   * the settling point): its motion is the jet's own, and feeding it forward would chase the nose with itself
+   */
+  aimFollowsJet = false;
+  /** the aim's own heading / elevation rates (filtered), fed forward in the fine regime */
+  private prevAimHdg = NaN;
+  private prevAimPitch = 0;
+  private aimHdgRate = 0;
+  private aimPitchRate = 0;
   private readonly q = new Quat();
   private readonly db = new Vec3();
   private readonly vW = new Vec3();
@@ -105,6 +116,8 @@ export class Instructor {
     this.initialized = false;
     this.wFromTarget = true;
     this.push = false;
+    this.prevAimHdg = NaN;
+    this.aimHdgRate = this.aimPitchRate = 0;
   }
 
   update(aimNED: Vec3, ac: Aircraft, dt: number, limiterOn = true): InstructorOutput {
@@ -202,7 +215,7 @@ export class Instructor {
     const aLimNow = aActive - g.alphaMargin;
     const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
     const qAcc = Math.max((G0 * (nzAvail - 1)) / V / 0.6, 0.05);
-    const n0 = fcs.neutralNz(o);
+    const n0 = fcs.pathHoldNz(o);
     const phiTurn = this.turnPlane(aimNED, nzAvail, ux, uz, phiLift, wrapPi(aimHdg - o.track) * Math.cos(aimPitch), eElev, Math.max(Math.abs(o.gamma), Math.abs(aimPitch)));
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
@@ -227,12 +240,30 @@ export class Instructor {
     const pathHdgRate = ((G0 / V) * o.nz * sphi) / cg;
     const eElevP = eElev;
     const eHdgP = eHdg;
-    const hdgDes = sqrtLaw(eHdgP - g.leadPitch * pathHdgRate * Math.cos(aimPitch), g.kHdg, qAcc);
-    // never ask for more bank than the available load factor can hold level (n = 1/cos φ)
+    // the aim's own motion (the mouse sweeping it across a target) is fed forward, filtered over 0.15 s: without it the
+    // nose trailed an aim moving at 5°/s by ~8°
+    if (Number.isNaN(this.prevAimHdg) || this.aimFollowsJet) { this.prevAimHdg = aimHdg; this.prevAimPitch = aimPitch; }
+    if (this.aimFollowsJet) this.aimHdgRate = this.aimPitchRate = 0;
+    const kf = 1 - Math.exp(-dt / 0.15);
+    this.aimHdgRate += (clamp(wrapPi(aimHdg - this.prevAimHdg) / dt, -1, 1) - this.aimHdgRate) * kf;
+    this.aimPitchRate += (clamp((aimPitch - this.prevAimPitch) / dt, -1, 1) - this.aimPitchRate) * kf;
+    this.prevAimHdg = aimHdg; this.prevAimPitch = aimPitch;
+    const ffW = 1 - w;
+    // heading gain rises with speed (at low speed the higher gain overshot 30° turns by 9–11° instead of 5–7°)
+    const fast = smoothstep(130, 230, V);
+    const KH = g.kHdg + (g.kHdgFast - g.kHdg) * fast;
+    const hdgDes = sqrtLaw(eHdgP - g.leadPitch * pathHdgRate * Math.cos(aimPitch), KH, qAcc) + ffW * this.aimHdgRate * Math.cos(aimPitch);
+    // never ask for more bank than the available load factor can hold level (n = 1/cos φ). Small heading errors get a
+    // small bank (rolling moves the nose by α·Δφ: a big bank for a small error limit-cycled at low q̄) — but at least
+    // the bank whose level turn gives the k·e heading rate when the error is mostly in heading, else at speed the cap
+    // (6° + 5·e: 31° for 5°, a 1°/s turn at M0.9) took 5 s to close a 5° step
     const bankAvail = Math.acos(clamp(1 / (0.85 * nzAvail), 0, 1));
-    const bankCap = Math.min(60 * DEG, bankAvail, 6 * DEG + 5 * Math.abs(eHdgP));
+    // (the aim's own turn rate always gets its bank on top)
+    const eH = Math.abs(eHdgP);
+    const turnRate = (eH > Math.abs(eElevP) ? KH * eH * 1.3 * smoothstep(0.5 * DEG, 2 * DEG, eH) * fast : 0) + Math.abs(ffW * this.aimHdgRate);
+    const bankCap = Math.min(75 * DEG, bankAvail, Math.max(6 * DEG + 5 * eH, Math.atan((V * turnRate) / G0)));
     const bankDes = clamp(Math.atan((V * hdgDes) / G0), -bankCap, bankCap);
-    const elevDes = sqrtLaw(eElevP - g.leadPitch * pathElevRate, g.kPitch, qAcc);
+    const elevDes = sqrtLaw(eElevP - g.leadPitch * pathElevRate, g.kPitch, qAcc) + ffW * this.aimPitchRate;
     const cb = Math.max(Math.cos(bankDes), 0.5);
     const nzSmall = (o.gRatio * Math.cos(o.gamma) + (elevDes * V) / G0) / cb;
     const eRollSmall = wrapPi(bankDes - o.roll) - leadRoll * pStab;

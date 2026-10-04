@@ -2,11 +2,20 @@
  * Start menu: aircraft selection (auto-discovered data files), spawn parameters, key reference.
  */
 import type { AircraftData } from '../sim/data/schema';
-import { CONTROLS, actionKey } from '../input/bindings';
+import { CONTROLS, actionKey, actionKeys, withKeys } from '../input/bindings';
 import type { OpponentChoice } from '../app/BattleView';
+import type { AiSkill } from '../control/AiPilot';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { Stores, type EquipmentFit } from '../sim/stores/Stores';
 import { SCENARIOS, scenarioDefinition, type ScenarioId } from '../sim/combat/Scenario';
+import { DESKTOP, type GraphicsSettings } from '../render/graphicsSettings';
+
+/** what the graphics section shows: the settings, the ratio in use and the buffer size a ratio gives */
+export interface GraphicsSource {
+  settings: GraphicsSettings;
+  info(): { ratio: number; max: number; size: (r: number) => string; msaaActive: boolean; bloomActive: boolean };
+  apply(g: GraphicsSettings): void;
+}
 
 export interface SpawnChoice {
   id: string;
@@ -28,32 +37,34 @@ const KEY_HELP: [string, string][] = [
   [`${k('rollLeft')} / ${k('rollRight')}`, 'roll'],
   [`${k('yawLeft')} / ${k('yawRight')}`, 'yaw'],
   [`${k('pitchDown')} / ${k('pitchUp')}`, 'stick forward / back (nose down / up)'],
-  ['', 'Mouse Aim: a held key takes over its axis, the mouse keeps aiming (W/S, Q/E carry the aim with the nose)'],
-  [`${k('freeLook')} (hold)`, 'free look'],
+  ['', `Mouse Aim: a held key takes over its axis, the mouse keeps aiming (${k('pitchDown')}/${k('pitchUp')}, ${k('yawLeft')}/${k('yawRight')} carry the aim with the nose)`],
+  [`${k('freeLook')} (hold) · ${actionKey('zoomToggle')}`, 'free look · zoom in / out'],
   [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
   [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')} · ${k('bays')}`, 'gear · flaps · speedbrake · weapon bays'],
-  [`${k('lock')} · [ / ] · ${k('radar')}`, 'lock / unlock · previous / next contact · radar on / off'],
-  [`${k('weapon')} · ${k('seeker')} · ${k('fireMissile')}`, 'select missile · prepare/cage seeker · launch after LOCK (first Space also prepares). ARH uses TWS/STT; SARH needs STT until impact.'],
-  [`${k('countermeasures')} · ${k('extinguish')}`, 'flare/chaff burst (hold to repeat, limited supply) · fire extinguisher. Engine-out aircraft can still glide.'],
-  ['Mouse left / Ctrl', 'hold to fire cannon; only after the mouse is captured'],
-  ['1 · 2 · 3', 'radar mode · range scale · wide / narrow scan'],
-  ['4 · C (hold) · 5', 'helmet sight on/off (IR seeker follows where you look; hold C to look without turning, lock holds when released) · radar / IRST designation'],
-  ['PgUp / PgDn · Home', 'radar elevation up / down · recenter'],
-  ['6 · 7 · Z', 'flare / chaff / mixed · single / burst / periodic program · dispense or toggle periodic'],
-  ['8 · 9 · 0', 'ECM on/off · deploy / cut towed decoy · automatic defense off / assist / auto'],
+  [actionKeys('fireGun'), 'hold to fire cannon; only after the mouse is captured'],
+  [`${k('weapon')} · ${k('seeker')} · ${k('fireMissile')}`, `select missile · prepare/cage seeker · launch after LOCK (a tap; the first ${k('fireMissile')} also prepares). ARH uses TWS/STT; SARH needs STT until impact.`],
+  [`${k('lock')} · ${actionKeys('targetNext')} · ${k('targetPrevious')} · ${k('radar')}`, 'lock / unlock · next contact · previous contact · radar on / off'],
+  [`${k('radarRange')} · ${k('radarMode')} · ${k('radarAcm')} · ${k('radarScan')}`, 'radar range scale · mode · ACM in / out · wide / narrow scan'],
+  [`${k('sensorSource')} · ${k('hmd')}`, `radar / IRST designation · helmet sight on/off (IR seeker follows where you look; hold ${k('freeLook')} to look without turning)`],
+  [`${k('radarElevationUp')} ${k('radarAzimuthLeft')} ${k('radarElevationDown')} ${k('radarAzimuthRight')} · ${k('radarElevationReset')}`, 'radar scan centre up / left / down / right (stops it following the picked target) · recentre (follows again)'],
+  [`${k('countermeasures')} · ${k('periodicCountermeasures')} · ${k('autoDefense')}`, 'flares and chaff (hold to repeat, limited supply) · periodic release on/off · automatic release on detected threats on/off'],
+  [`${k('countermeasureType')} · ${k('countermeasureProgram')}`, 'mixed / flare / chaff · single / burst / periodic program'],
+  [`${k('jammer')} · ${k('towedDecoy')} · ${k('extinguish')}`, 'ECM on/off · deploy / cut towed decoy · fire extinguisher (engine-out aircraft can still glide)'],
   [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover (push if the nose stays up)'],
-  [k('stovl'), 'STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: W/S A/D move, R/F up / down, mouse or Q/E turn, let go = hold; hold W to fly out, K again above 300 km/h'],
+  [k('stovl'), `STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: ${k('pitchDown')}/${k('pitchUp')} ${k('rollLeft')}/${k('rollRight')} move, ${k('throttleUp')}/${k('throttleDown')} up / down, mouse or ${k('yawLeft')}/${k('yawRight')} turn, let go = hold; hold ${k('pitchDown')} to fly out, ${k('stovl')} again above 300 km/h`],
   [k('brakes'), 'wheel brakes'],
   [k('debugPanel'), 'debug panel'],
   [`${k('pause')} · ${k('hudUnits')} · ${k('mute')}`, 'pause · HUD units · sound on/off'],
   [k('respawn'), 'respawn'],
-  [k('menu'), 'this menu during a flight (another aircraft or spawn); again to go back'],
+  [actionKeys('menu'), 'this menu during a flight (another aircraft or spawn); again to go back'],
   [`Wheel / ${k('zoomIn')} ${k('zoomOut')}`, 'camera distance'],
 ];
 
 export class Menu {
   readonly el: HTMLDivElement;
   onStart: (c: SpawnChoice) => void = () => {};
+  /** set by the app: the graphics section reads and changes the settings through it */
+  graphics: GraphicsSource | null = null;
   private fitAircraft = '';
   private readonly fits = new Map<string, { loadout: Record<string, string>; equipment: EquipmentFit }>();
 
@@ -77,6 +88,7 @@ export class Menu {
             <h2>Encounter</h2>
             <label class="scenario-label">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
             <p class="hint scenario-goal"></p>
+            <label class="scenario-label">Opponent skill <select name="oppSkill"><option value="rookie">Rookie — slow to react, shoots early</option><option value="regular" selected>Regular</option><option value="ace">Ace — times its defence, waits for the kill shot</option></select></label>
             <details class="encounter-options"><summary>Spawn &amp; opponents</summary>
             <h2>Spawn</h2>
             <div class="spawn">
@@ -88,6 +100,7 @@ export class Menu {
             <h2>Opponents</h2>
             <div class="spawn">
               <label>Number <select name="opp"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
+              <label>Wingmen <select name="wingmen"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
               <label>Aircraft <select name="oppType"><option value="same">Same as mine</option><option value="random">Random</option>${aircraft.map((a) => `<option value="${a.id}">${a.name}</option>`).join('')}</select></label>
               <label>They fly <select name="oppBehaviour"><option value="chase">at you (chase)</option><option value="patrol">a patrol orbit</option><option value="combat">armed combat</option><option value="target">non-firing training target</option></select></label>
               <label>Distance (km) <input name="distance" type="number" value="10" min="0.5" max="120" step="0.5"/></label>
@@ -108,6 +121,15 @@ export class Menu {
             <table class="keys">${KEY_HELP.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
             <p class="hint">Rebind keys in <code>config/controls.json</code> (mouse sensitivity ${CONTROLS.mouse.aimSensitivity}).</p>
             </details>
+            <details class="graphics-options"><summary>Graphics</summary>
+            <div class="spawn">
+              <label>Resolution <select name="resolution"></select></label>
+              <label>Anti-aliasing <select name="msaa"><option value="1">MSAA 4×</option><option value="0">Off</option></select></label>
+              <label>Bloom <select name="bloom"><option value="0">Off</option><option value="1">On (costs frame rate, most with MSAA)</option></select></label>
+              <label>Fullscreen <select name="fullscreen"><option value="1">On Fly (keys locked)</option><option value="0">Off</option></select></label>
+            </div>
+            <p class="hint graphics-note"></p>
+            </details>
           </div>
         </div>
       </div>`;
@@ -124,7 +146,7 @@ export class Menu {
         alt: Number(q('alt').value),
         speedKmh: Number(q('speed').value),
         heading: Number(q('hdg').value),
-        opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: scenarioDefinition(scenario).training && scenario !== 'defense-training' ? 'target' : sel('oppBehaviour') as OpponentChoice['behaviour'], distance_m: Number(q('distance').value) * 1000, bearing_deg: Number(q('bearing').value), aspect: sel('aspect') as 'headon' | 'tail' | 'crossing', seed: Number(q('seed').value) },
+        opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: scenarioDefinition(scenario).training && scenario !== 'defense-training' ? 'target' : sel('oppBehaviour') as OpponentChoice['behaviour'], distance_m: Number(q('distance').value) * 1000, bearing_deg: Number(q('bearing').value), aspect: sel('aspect') as 'headon' | 'tail' | 'crossing', seed: Number(q('seed').value), skill: sel('oppSkill') as AiSkill, wingmen: Number(sel('wingmen')) },
         scenario, loadout: fit.loadout, equipment: fit.equipment,
       };
       try { this.validateChoice(choice); this.setBusy(true); this.onStart(choice); }
@@ -135,6 +157,33 @@ export class Menu {
     }));
     this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.addEventListener('change', () => this.applyScenario());
     this.renderFit(aircraft[0].id); this.applyScenario();
+    const graphicsChanged = () => {
+      if (!this.graphics) return;
+      const r = this.el.querySelector<HTMLSelectElement>('select[name="resolution"]')!.value;
+      this.graphics.apply({ resolution: r === 'auto' ? 'auto' : Number(r), msaa: this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value === '1', bloom: this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value === '1', fullscreen: this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value === '1' });
+      this.refreshGraphics();
+    };
+    this.el.querySelectorAll('select[name="resolution"], select[name="msaa"], select[name="bloom"], select[name="fullscreen"]').forEach((e) => e.addEventListener('change', graphicsChanged));
+  }
+
+  /** Rebuild the graphics section (resolution choices are drawing-buffer sizes for the current window). */
+  refreshGraphics(): void {
+    const g = this.graphics;
+    if (!g || !this.visible) return;
+    const { ratio, max, size, msaaActive, bloomActive } = g.info();
+    const ratios = [...new Set([2, 1.5, 1.25, 1, 0.75, max].filter((r) => r <= max + 1e-6))].sort((a, b) => b - a);
+    const current = g.settings.resolution;
+    if (current !== 'auto' && !ratios.includes(current)) ratios.push(current);
+    const select = this.el.querySelector<HTMLSelectElement>('select[name="resolution"]')!;
+    select.innerHTML = `<option value="auto">Auto — keeps up with the display (now ${size(ratio)})</option>${ratios.map((r) => `<option value="${r}">${size(r)} (${r}×)</option>`).join('')}`;
+    select.value = String(current);
+    this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value = g.settings.msaa ? '1' : '0';
+    this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value = g.settings.fullscreen ? '1' : '0';
+    this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value = g.settings.bloom ? '1' : '0';
+    this.el.querySelector<HTMLElement>('.graphics-note')!.textContent =
+      (g.settings.msaa !== msaaActive || g.settings.bloom !== bloomActive ? 'Reload the page to apply the anti-aliasing / bloom change. ' : '') +
+      (DESKTOP ? 'Desktop app: every key reaches the game, fullscreen is optional (Ctrl+⌘F). ' : 'Fullscreen locks the keyboard so ⌘W (radar cue up) reaches the game — outside it the browser closes the tab; hold Esc to leave fullscreen. ') +
+      `${max}× draws every device pixel. A monitor in a scaled ("looks like") mode may show fewer pixels than that: on a 3440×1440 panel, 1× is already full detail, and higher only costs frame rate.`;
   }
 
   setBusy(busy: boolean): void {
@@ -153,6 +202,7 @@ export class Menu {
     const seed = choice.opponents.seed ?? 1;
     if (!Number.isInteger(seed) || seed < 1 || seed > 999999) throw new Error('Seed must be an integer from 1 to 999999.');
     if (![0, 1, 2, 4].includes(choice.opponents.count)) throw new Error('Choose 0, 1, 2 or 4 opponents.');
+    if (![0, 1, 2, 3].includes(choice.opponents.wingmen ?? 0)) throw new Error('Choose 0 to 3 wingmen.');
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
@@ -208,7 +258,7 @@ export class Menu {
   }
   private applyScenario(): void {
     const id = this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.value as ScenarioId, scenario = scenarioDefinition(id);
-    this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = scenario.goal;
+    this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = withKeys(scenario.goal);
     const set = (name: string, value: string) => { this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!.value = value; };
     this.el.querySelector<HTMLDetailsElement>('.encounter-options')!.open = id === 'custom';
     if (id === 'free' || id === 'custom') return;
@@ -232,6 +282,7 @@ export class Menu {
   }
   show(): void {
     this.el.style.display = '';
+    this.refreshGraphics();
   }
   hide(): void {
     this.el.style.display = 'none';
@@ -250,10 +301,12 @@ export class Menu {
     choose('oppType', c.opponents.type);
     choose('oppBehaviour', c.opponents.behaviour);
     choose('scenario', c.scenario ?? 'free');
+    choose('oppSkill', c.opponents.skill ?? 'regular');
+    choose('wingmen', String(c.opponents.wingmen ?? 0));
     set('distance', (c.opponents.distance_m ?? 10000) / 1000); set('bearing', c.opponents.bearing_deg ?? 0); set('seed', c.opponents.seed ?? 1); choose('aspect', c.opponents.aspect ?? 'headon');
     if (c.loadout) this.fits.set(c.id, { loadout: { ...c.loadout }, equipment: c.equipment ?? { hmd: false, towed: false } });
     this.renderFit(c.id);
-    this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = scenarioDefinition(c.scenario ?? 'free').goal;
+    this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = withKeys(scenarioDefinition(c.scenario ?? 'free').goal);
   }
 
   /** a flight is under way: say how to get back to it */

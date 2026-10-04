@@ -26,6 +26,10 @@
     },
     "jammer": "pod",
     "towed": true,
+    "datalink": {
+      "name": "Link 16",
+      "range_km": 500
+    },
     "countermeasures": {
       "flares": 36,
       "chaff": 36
@@ -93,6 +97,10 @@
     },
     "jammer": "standard",
     "towed": false,
+    "datalink": {
+      "name": "IFDL",
+      "range_km": 300
+    },
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -126,6 +134,10 @@
     },
     "jammer": "standard",
     "towed": true,
+    "datalink": {
+      "name": "MADL",
+      "range_km": 300
+    },
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -159,6 +171,10 @@
     },
     "jammer": "standard",
     "towed": true,
+    "datalink": {
+      "name": "MADL",
+      "range_km": 300
+    },
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -192,6 +208,10 @@
     },
     "jammer": "standard",
     "towed": false,
+    "datalink": {
+      "name": "Datalink",
+      "range_km": 300
+    },
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -225,6 +245,10 @@
     },
     "jammer": "standard",
     "towed": false,
+    "datalink": {
+      "name": "JIDS",
+      "range_km": 300
+    },
     "countermeasures": {
       "flares": 48,
       "chaff": 48

@@ -92,11 +92,11 @@
   "maxG": 40,
   "life_s": 40,
   "seeker": {
-    "gimbal_deg": 60,
+    "gimbal_deg": 45,
     "fov_deg": 4,
     "range_m": 10000,
     "trackRate_degs": 45,
-    "ccm": 0.4
+    "ccm": 0.3
   },
   "guidance": {
     "pn": 4,
@@ -120,6 +120,6 @@
     "rMin_m": 300,
     "rMax_m": 30000
   },
-  "source": "wiki-r73 (mass, length, diameter, canard control plus gas-vane TVC, ±60° seeker, warhead); motor, aero and acquisition range estimated",
+  "source": "wiki-r73 (mass, length, diameter, canard control plus gas-vane TVC, warhead; cryogenically cooled single-band seeker, targets up to 40° off the centreline, R-73E ±45° — ±60° is the R-74); no dedicated IRCCM before the R-74M2 (ccm low); motor, aero and acquisition range estimated",
   "estimated": true
 }

@@ -22,15 +22,25 @@
     "cooldown_s": 0.35,
     "flareLife_s": 3.5,
     "chaffLife_s": 7,
-    "max": 256
+    "max": 256,
+    "discrimination_ms": 100,
+    "radarRejection_dB": 30,
+    "radarReference_m2": 25,
+    "irRejection": 12,
+    "imagingGate_deg": 2
   },
   "damage": {
     "leak_kgs": 18,
     "credit_s": 90
   },
   "ai": {
-    "firstShot_s": 8,
-    "shotInterval_s": 12
+    "skill": {
+      "rookie": { "reaction_s": 1.2, "breakTiming_s": 1.6, "firstShot_s": 14, "shotInterval_s": 18, "shotZone": 1.0, "gunCone_deg": 7, "chaff_s": 1.8 },
+      "regular": { "reaction_s": 0.6, "breakTiming_s": 0.9, "firstShot_s": 8, "shotInterval_s": 12, "shotZone": 0.5, "gunCone_deg": 4.4, "chaff_s": 1.2 },
+      "ace": { "reaction_s": 0.3, "breakTiming_s": 0.4, "firstShot_s": 6, "shotInterval_s": 9, "shotZone": 0.2, "gunCone_deg": 3.5, "chaff_s": 1.0 }
+    },
+    "breakTimeToGo_s": 2.4,
+    "rwrTimeToGo_s": 7
   },
   "events": {
     "max": 256,

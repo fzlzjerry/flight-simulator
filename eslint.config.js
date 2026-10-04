@@ -21,7 +21,7 @@ const headlessRestriction = {
 };
 
 export default defineConfig(
-  { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'public/**', 'data/**', 'tmp/**', 'tools/out/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'public/**', 'data/**', 'tmp/**', 'tools/out/**', 'release/**'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -35,6 +35,12 @@ export default defineConfig(
       '@typescript-eslint/no-non-null-assertion': 'off',
       'no-constant-condition': ['error', { checkLoops: false }],
     },
+  },
+  {
+    // the desktop app's Electron main process is CommonJS
+    files: ['desktop/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
     files: ['src/sim/**/*.ts', 'src/world/**/*.ts', 'src/control/**/*.ts'],

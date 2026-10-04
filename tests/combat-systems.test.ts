@@ -110,8 +110,8 @@ describe('helmet cue and off-axis missiles', () => {
     for (let i = 0; i < 6; i++) { look(40); run(b, 0.25); }
     expect(own.weapons.seekerDirection.y).toBeGreaterThan(Math.sin(37 * DEG));
     for (let i = 0; i < 8; i++) { look(120); run(b, 0.25); }
-    // AIM-9X gimbal 80° < F-16 helmet 85°
-    expect(Math.acos(own.weapons.seekerDirection.x) / DEG).toBeCloseTo(80, 0);
+    // AIM-9X gimbal 90° > F-16 helmet 85°: the helmet's limit holds it
+    expect(Math.acos(own.weapons.seekerDirection.x) / DEG).toBeCloseTo(85, 0);
     own.sensors.hmdOn = false; run(b, 2);
     expect(own.weapons.seekerDirection.x).toBeGreaterThan(Math.cos(1 * DEG));
   });

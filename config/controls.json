@@ -30,10 +30,10 @@
       "KeyC"
     ],
     "cycleView": [
-      "KeyV"
+      "KeyB"
     ],
     "toggleMode": [
-      "Tab"
+      "Backslash"
     ],
     "gear": [
       "KeyG"
@@ -51,7 +51,7 @@
       "KeyK"
     ],
     "brakes": [
-      "KeyB"
+      "KeyX"
     ],
     "debugPanel": [
       "Backquote"
@@ -64,6 +64,7 @@
       "NumpadEnter"
     ],
     "menu": [
+      "Escape",
       "KeyM"
     ],
     "mute": [
@@ -79,17 +80,17 @@
       "KeyO"
     ],
     "weapon": [
-      "KeyX"
+      "KeyZ"
     ],
     "fireMissile": [
-      "Space"
+      "MetaLeft"
     ],
     "seeker": [
       "ShiftLeft",
       "ShiftRight"
     ],
     "countermeasures": [
-      "KeyZ"
+      "KeyV"
     ],
     "extinguish": [
       "KeyI"
@@ -103,35 +104,31 @@
     "zoomOut": [
       "Minus"
     ],
-    "fireGun": [
-      "ControlLeft",
-      "ControlRight"
-    ],
+    "zoomToggle": [],
+    "fireGun": [],
     "targetPrevious": [
       "BracketLeft"
     ],
     "targetNext": [
+      "Digit5",
       "BracketRight"
     ],
-    "radarMode": [
+    "radarRange": [
       "Digit1"
     ],
-    "radarRange": [
+    "radarMode": [
       "Digit2"
     ],
-    "radarScan": [
+    "radarAcm": [
       "Digit3"
     ],
-    "hmd": [
+    "radarScan": [
       "Digit4"
     ],
     "sensorSource": [
-      "Digit5"
-    ],
-    "countermeasureType": [
       "Digit6"
     ],
-    "countermeasureProgram": [
+    "hmd": [
       "Digit7"
     ],
     "jammer": [
@@ -140,14 +137,31 @@
     "towedDecoy": [
       "Digit9"
     ],
-    "autoDefense": [
+    "countermeasureType": [
       "Digit0"
     ],
+    "countermeasureProgram": [
+      "Alt+KeyV"
+    ],
+    "periodicCountermeasures": [
+      "Meta+KeyX"
+    ],
+    "autoDefense": [
+      "Meta+KeyC"
+    ],
     "radarElevationUp": [
+      "Meta+KeyW",
       "PageUp"
     ],
     "radarElevationDown": [
+      "Meta+KeyS",
       "PageDown"
+    ],
+    "radarAzimuthLeft": [
+      "Meta+KeyA"
+    ],
+    "radarAzimuthRight": [
+      "Meta+KeyD"
     ],
     "radarElevationReset": [
       "Home"
@@ -163,6 +177,9 @@
     "buttons": {
       "fireGun": [
         0
+      ],
+      "zoomToggle": [
+        2
       ]
     }
   },
@@ -181,6 +198,7 @@
   "camera": {
     "chaseDistance": 1.0,
     "fov": 65,
-    "aimLag": 0.18
+    "aimLag": 0.18,
+    "zoomFov": 26
   }
 }

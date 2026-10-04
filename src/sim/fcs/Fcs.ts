@@ -340,10 +340,20 @@ export class Fcs {
   }
 
   /**
-   * Load factor commanded by a neutral stick: flight-path hold, n = cos γ / cos φ with the bank
-   * compensation capped at 60° and blended to n = cos γ·cos φ (no compensation) between 60° and 80°.
+   * Load factor commanded by a neutral stick: n = cos γ — the flight path held in the vertical plane wings level, and,
+   * as in a g-command fly-by-wire jet (the F-16's is 1 g at neutral stick), no bank compensation: banked, the jet
+   * descends unless the pilot pulls, and inverted it pulls toward the ground. (The path-hold law with bank compensation
+   * below made a neutral stick pull 1.4 g at 45° bank and 2 g at 60°, and 0 g past 80°.)
    */
   neutralNz(o: FcsObservables): number {
+    return o.gRatio * Math.cos(o.gamma);
+  }
+
+  /**
+   * Flight-path hold in any bank (the Mouse-Aim instructor's base load factor): n = cos γ / cos φ with the bank
+   * compensation capped at 60° and blended to n = cos γ·cos φ (no compensation) between 60° and 80°.
+   */
+  pathHoldNz(o: FcsObservables): number {
     const cg = o.gRatio * Math.cos(o.gamma);
     const ab = Math.abs(o.roll);
     const comp = cg / Math.max(Math.cos(Math.min(ab, 60 * DEG)), 0.5);
@@ -359,7 +369,7 @@ export class Fcs {
     return 1 + (n - 1) * this.pitchAuthority;
   }
 
-  /** Stick → Nz command mapping (neutral = flight-path hold). */
+  /** Stick → Nz command mapping (neutral = cos γ, see neutralNz). */
   nzForStick(s: number, o: FcsObservables): number {
     const L = this.data.limits;
     const nMax = this.nzMaxNow(o);
@@ -449,6 +459,8 @@ export class Fcs {
   /** net pitch deceleration available toward the positive / negative α limit (rad/s², ≥ small floor) */
   decelDown = 1;
   decelUp = 1;
+  /** net nose-down pitch acceleration of the full nose-down channel at the present α (rad/s², for the roll limiter) */
+  downNow = 1;
   /** roll acceleration (rad/s²) available from half the roll channel's range (for the Mouse-Aim instructor) */
   rollAccel = 10;
   /**
@@ -565,9 +577,25 @@ export class Fcs {
     if (limiterOn) aLim = Math.min(aLim, this.alphaLimitForNz(Math.max(o.nz, 1)) * DEG);
     // authority ceiling: never command more α than full nose-up control can hold (avoids bobbing at the edge)
     if (limiterOn) aLim = Math.min(aLim, this.alphaTrimMax);
+    // high-α law (the F-22's and F-35's command α at low speed): α beyond the type's normal (Mouse-Aim) cap comes with
+    // the aft half of the stick, so releasing the stick brings the nose down — a neutral stick asks for ~1 g, which over
+    // the top of a loop at 45 m/s only the full α limit could give, and the jet stayed pinned at 60°
+    if (limiterOn && !c.pitchByInstructor && L.mouseAimAlphaMax_deg !== undefined && L.mouseAimAlphaMax_deg * DEG < aLim) {
+      const aN = L.mouseAimAlphaMax_deg * DEG;
+      aLim = aN + (aLim - aN) * clamp(2 * sp - 1, 0, 1);
+    }
     // Mouse Aim: the instructor's α cap (post-stall flight is left to Full Real) is held by the α limiter itself —
     // the instructor's own planning lets α run past it once speed bleeds off in a sustained pull
     if (c.pitchByInstructor && L.mouseAimAlphaMax_deg !== undefined) aLim = Math.min(aLim, L.mouseAimAlphaMax_deg * DEG);
+    // departure prevention: sideslip the lateral controls cannot hold (rudder blanked at high α, at its stop) lowers
+    // the α limit by twice the excess over limits.betaMax, over half of it from 25° to 40° α — directional stability
+    // and rudder power return as α falls. An F-22 rolled at 45–60° α otherwise yawed on to 50° of sideslip and did not
+    // recover; at ordinary α the F-16's 10–12° in a slow rolling pull is no departure and keeps its limit
+    const betaCmd = -sy * this.data.yaw.betaCmdMax_deg * DEG * this.pedalFade(o.alpha);
+    const bMax = L.betaMax_deg * DEG;
+    const betaErr = Math.abs(o.beta - betaCmd);
+    const bDep = bMax * (1 - 0.5 * smoothstep(25 * DEG, 40 * DEG, o.alpha));
+    if (limiterOn && betaErr > bDep) aLim = Math.max(aLim - 2 * (betaErr - bDep), Math.min(aLim, 12 * DEG));
     const nzLim = this.nzMaxNow(o);
     let nzCmd = clamp(this.nzForStick(sp, o), L.nzMin, nzLim);
     // stick prefilter (first order) shapes g-onset and avoids overshoot of the limit
@@ -600,18 +628,21 @@ export class Fcs {
     const qG = qss(nzLim) + 3 * knz * (nzLim - nzPred);
     st.gLimiting = qCmd > qG;
     if (st.gLimiting) qCmd = qG;
-    const qGneg = qss(L.nzMin) + 3 * knz * (L.nzMin - o.nz);
+    // the negative limit predicts the same way (a faster push otherwise overran −3 g by a few hundredths)
+    const qGneg = qss(L.nzMin) + 3 * knz * (L.nzMin - (o.nz + 0.25 * Math.min(this.nzRateF, 0)));
     if (qCmd < qGneg) qCmd = qGneg;
     // α changes are approached with a square-root law sized by the NET pitch acceleration the controls can produce
     // against the airframe's own moment (evaluated now and at the limit α), so the rotation is decelerated in time
     // even for unstable airframes whose nose-down authority shrinks with α (no overshoot, no limit cycle).
     // Stopping from rate w takes w·T (surfaces still slewing to the opposite stop) + w²/2a  →  allowed
-    // rate w = a(√(T² + 2|e|/a) − T); T from the pitch channel's remaining travel at its rate limit
+    // rate w = a(√(T² + 2|e|/a) − T); T from the pitch channel's remaining travel at its rate limit. Budget: 80 % of
+    // the authority and 40 % of the travel (0.7 and half held every half-stick g onset at M0.8–0.9 to t90 ≈ 0.8 s;
+    // more than this overshot a 150° Mouse-Aim reversal and the negative G limit)
     const stopRate = (e: number) => {
       // e > 0: α rising toward a target above, stopping the rise needs nose-down authority; e < 0: the reverse
-      const acc = 0.7 * (e > 0 ? this.decelDown : this.decelUp);
+      const acc = 0.8 * (e > 0 ? this.decelDown : this.decelUp);
       const travel = e > 0 ? this.chMax[1] - this.u[1] : this.u[1] - this.chMin[1];
-      const T = (0.5 * Math.max(travel, 0)) / this.pitchChannelRate + 0.05;
+      const T = (0.4 * Math.max(travel, 0)) / this.pitchChannelRate + 0.05;
       return Math.sign(e) * acc * (Math.sqrt(T * T + (2 * Math.abs(e)) / acc) - T);
     };
     const sqrtLaw = (e: number) => Math.sign(e) * Math.min(g.kalpha * Math.abs(e), Math.abs(stopRate(e)));
@@ -647,10 +678,24 @@ export class Fcs {
     else this.nzInt *= Math.exp(-dt / 0.5);
 
     // ---------------- roll / yaw ----------------
-    const pS = sr * this.pMax(o) * (1 - 0.9 * gw);
+    let pS = sr * this.pMax(o) * (1 - 0.9 * gw);
     const ac = clamp(o.alpha, -30 * DEG, 60 * DEG);
+    // departure protection (as the F-16's roll-rate limiter): the roll command fades out between 0.6 and 1.4 × limits.
+    // betaMax of sideslip the pilot did not ask for — with the rudder at its stop against the roll surfaces' adverse
+    // yaw, β built to 20–50° and the rolling jet's kinematics (α̇ = q − p·β) drove α negative: −2.9 g with the stick
+    // full aft. (Starting the fade lower slowed the stealth jets' ordinary 1-g rolls at M0.4 by half.)
+    pS *= clamp((1.4 * bMax - betaErr) / (0.8 * bMax), 0, 1);
+    // inertia coupling: a stability-axis roll at α pitches the nose up by (Izz − Ixx)/Iyy · p² · sin α cos α, which the
+    // pitch controls must hold — a Su-27 rolling at the α limit overran it by 15–20° with the stabilator at its stop.
+    // The roll rate is held to what the full nose-down channel balances at this α by its static moment, with 20 % on
+    // top for the pitch damping it leaves out (1.0 cut the F-16's 1-g roll at M0.4; 1.4 let the Su-57 saturate)
+    const In = this.plant.inertia;
+    const kc = (Math.abs(In.get(2, 2) - In.get(0, 0)) / In.get(1, 1)) * Math.abs(Math.sin(2 * ac)) * 0.5;
+    if (kc > 1e-6 && gw < 0.5) {
+      const pLim = Math.sqrt((1.2 * this.downNow) / kc);
+      pS = clamp(pS, -pLim, pLim);
+    }
     let pCmd = pS * Math.cos(ac);
-    const betaCmd = -sy * this.data.yaw.betaCmdMax_deg * DEG * this.pedalFade(o.alpha);
     let rCmd = pS * Math.sin(ac) + (G0 / Veff) * o.gyb + g.kbeta * (o.beta - betaCmd);
     // on the ground: pedal = yaw-rate command (the rudder helps the nose-wheel steering, never fights it)
     if (gw > 0) rCmd = gw * sy * 0.25 + (1 - gw) * rCmd;
@@ -833,7 +878,9 @@ export class Fcs {
         pl.forceMomentAtAlpha(alpha, this.trial, this.f1, this.m1);
         return this.m1.y / Iyy;
       };
-      const down = Math.min(-pitchAcc(this.chMax[1], o.alpha), -pitchAcc(this.chMax[1], aLim));
+      const downAtAlpha = -pitchAcc(this.chMax[1], o.alpha);
+      const down = Math.min(downAtAlpha, -pitchAcc(this.chMax[1], aLim));
+      this.downNow = Math.max(downAtAlpha, 0.02);
       const up = Math.min(pitchAcc(this.chMin[1], o.alpha), pitchAcc(this.chMin[1], aMin));
       // authority ceilings (≈20 Hz), by bisection below the data limit: (a) full nose-up still holds the nose,
       // (b) full nose-down still recovers with a margin of RECOVER rad/s² — beyond (b) an unstable airframe can

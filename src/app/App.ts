@@ -3,6 +3,9 @@
  * interpolated visuals, camera rig + floating origin → sky, terrain, ocean, runway → HUD / debug panel.
  */
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { CockpitShell } from '../render/aircraft/CockpitShell';
 import { Aircraft } from '../sim/Aircraft';
 import { Engine } from '../sim/propulsion/Engine';
 import { Simulation } from '../sim/Simulation';
@@ -17,17 +20,21 @@ import { DEG, KMH, clamp } from '../sim/units';
 import { RUNWAY } from '../world/runway';
 import { surfaceHeight, surfaceType } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
-import { CONTROLS, actionKey, type Action } from '../input/bindings';
+import { CONTROLS, actionKey, withKeys, type Action } from '../input/bindings';
 import { CoachLine } from '../ui/CoachLine';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Battlespace, type AircraftEntity } from '../sim/combat/Battlespace';
 import { BattleView } from './BattleView';
-import type { CombatPicture, RadarPicture } from '../ui/Hud';
+import type { CombatPicture } from '../ui/Hud';
+import type { RwrPicture, TacTrack, TacticalPicture } from '../ui/TacticalDisplays';
 import type { ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
+import { ResolutionController } from '../render/ResolutionController';
+import { BloomOutputPass, GlowPass } from '../render/Bloom';
+import { displayKey, loadAutoRatio, loadGraphics, saveAutoRatio, saveGraphics, type GraphicsSettings } from '../render/graphicsSettings';
 import { Sky } from '../render/sky/Sky';
 import { SkyEnvironment } from '../render/sky/SkyEnvironment';
 import { CloudField } from '../render/sky/Clouds';
@@ -82,6 +89,8 @@ export class App {
   private keyRoll = 0;
   private keyYaw = 0;
   private keyPitch = 0;
+  /** key axes held in the previous frame (a newly held axis starts from the applied stick) */
+  private readonly keysHeld = { pitch: false, roll: false, yaw: false };
   /** stick values of the held flight-key axes (null = no key of that axis held) */
   private readonly keyAxes: KeyAxes = { pitch: null, roll: null, yaw: null };
   private readonly mixed: MixedStick = { pitch: 0, roll: 0, yaw: 0, pitchByInstructor: true };
@@ -120,13 +129,21 @@ export class App {
   private readonly acVelNed = new Vec3();
   /** parking brake (set at a runway start, released by advancing the throttle or pressing the brake key) */
   private parkingBrake = false;
+  /** right mouse button: the narrow zoom field of view (War Thunder's zoom toggle) */
+  private zoomed = false;
   private gMax = 1;
   private fps = 60;
   private frameTimes: number[] = [];
-  /** dynamic resolution: drawing-buffer scale between 0.6× and 1× of the device pixel ratio (≤ 2) */
-  private basePixelRatio = 1;
-  private pixelRatio = 1;
-  private resTimer = 0;
+  /** drawing-buffer pixel ratio: automatic (keeps up with the display's refresh rate) or fixed in the menu */
+  readonly graphics: GraphicsSettings = loadGraphics();
+  private readonly res: ResolutionController;
+  /** post-processing (bloom setting) */
+  private composer: EffectComposer | null = null;
+  /** the MSAA setting the bloom target was made with */
+  private bloomMsaa = false;
+  private display = displayKey();
+  private displayTimer = 0;
+  private savedRatio = 0;
   private lastT = performance.now();
   private readonly interp = newBodyState();
   private readonly aimDir = new Vec3();
@@ -141,19 +158,28 @@ export class App {
     private readonly aircraftList: AircraftData[],
     private readonly weapons: WeaponCatalog = {},
   ) {
-    let renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: true });
+    // with bloom the scene is drawn to a multisampled HDR target: the canvas itself needs no MSAA then
+    const antialias = this.graphics.msaa && !this.graphics.bloom;
+    let renderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance', reversedDepthBuffer: true });
     if (!renderer.capabilities.reversedDepthBuffer) {
       renderer.dispose();
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+      renderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
     }
     this.renderer = renderer;
-    this.basePixelRatio = Math.min(window.devicePixelRatio, 2);
-    this.pixelRatio = this.basePixelRatio;
-    renderer.setPixelRatio(this.pixelRatio);
+    // per-material clipping: the exterior model is cut away inside the cockpit in the cockpit view
+    renderer.localClippingEnabled = true;
+    // automatic resolution starts where it settled last time on this display, else at ~8 megapixels (4K)
+    const [minRatio, maxRatio] = App.ratioLimits();
+    const start = loadAutoRatio(this.display) ?? Math.sqrt(8.3e6 / (window.innerWidth * window.innerHeight));
+    this.res = new ResolutionController(minRatio, maxRatio, start);
+    if (this.graphics.resolution !== 'auto') this.res.setFixed(this.graphics.resolution);
+    this.stats.pixelRatio = this.res.ratio;
+    renderer.setPixelRatio(this.res.ratio);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.5;
+    // an 18 % grey card in full sun comes out near mid-grey (0.5 left paint, grass and cloud tops washed out)
+    renderer.toneMappingExposure = 0.35;
     // aircraft shadows (self-shadowing + on the runway/terrain): the sun's shadow camera is a tight box
     // re-centred on the aircraft every frame, so the map resolves centimetres; the aircraft is the only caster
     renderer.shadowMap.enabled = true;
@@ -168,6 +194,7 @@ export class App {
     container.appendChild(renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(CONTROLS.camera.fov, window.innerWidth / window.innerHeight, 0.3, 2.0e6);
     this.scene.add(this.camera);
+    if (this.graphics.bloom) this.setupBloom();
     this.scene.add(this.sky.background);
     this.skyEnv = new SkyEnvironment(renderer, this.sky);
     this.scene.add(this.sun, this.sun.target, this.hemi);
@@ -185,12 +212,28 @@ export class App {
     this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
     this.debug = new DebugPanel(this.sky, this.clouds);
     this.menu = new Menu(container, aircraftList, weapons);
+    this.menu.graphics = { settings: this.graphics, info: () => this.graphicsInfo(), apply: (g) => this.setGraphics(g) };
+    this.menu.refreshGraphics();
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
     this.combatEffects = new CombatEffects(this.scene);
-    this.menu.onStart = (c) => { void this.start(c).catch((error) => this.menu.showError(error instanceof Error ? error.message : String(error))); };
+    this.menu.onStart = (c) => {
+      // fullscreen needs the click's user gesture: before anything is awaited
+      this.enterFullscreen();
+      void this.start(c).catch((error) => this.menu.showError(error instanceof Error ? error.message : String(error)));
+    };
+    // in fullscreen the keyboard is locked: browser shortcuts (⌘W closes the tab, ⌘T, ⌘N…) reach the game; holding Esc
+    // leaves fullscreen
+    document.addEventListener('fullscreenchange', () => {
+      const kb = (navigator as Navigator & { keyboard?: { lock?: () => Promise<void>; unlock?: () => void } }).keyboard;
+      if (document.fullscreenElement) void kb?.lock?.().catch(() => { /* not supported: shortcuts stay with the browser */ });
+      else kb?.unlock?.();
+    });
+    // ⌘W and ⌘Q cannot be kept from the browser, and left ⌘ launches a missile while W is the stick: leaving a
+    // flight asks first
+    window.addEventListener('beforeunload', (e) => { if (this.ac && !this.menu.visible) { e.preventDefault(); e.returnValue = ''; } });
     renderer.domElement.addEventListener('click', () => {
       this.audio.resume();
-      if (this.ac && !this.menu.visible) this.input.requestPointerLock();
+      if (this.ac && !this.menu.visible) { this.enterFullscreen(); this.input.requestPointerLock(); }
     });
     this.audio.volume = CONTROLS.audio.volume;
     try {
@@ -203,10 +246,84 @@ export class App {
     renderer.setAnimationLoop(() => this.frame());
   }
 
+  /** Fullscreen (graphics setting): the document element, from a click's user gesture. */
+  private enterFullscreen(): void {
+    if (!this.graphics.fullscreen || document.fullscreenElement) return;
+    try { void document.documentElement.requestFullscreen?.()?.catch(() => { /* refused: stays windowed */ }); } catch { /* unsupported */ }
+  }
+
   private onResize(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.checkDisplay();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    this.menu.refreshGraphics();
+  }
+
+  /** drawing-buffer pixel ratio limits: device pixels (at most 2) down to 0.75 of a CSS pixel */
+  private static ratioLimits(): [number, number] {
+    const max = Math.min(window.devicePixelRatio || 1, 2);
+    return [Math.min(0.75, max), max];
+  }
+
+  /** the window moved to another display (or its scaling changed): new limits, measure the refresh rate again */
+  private checkDisplay(): void {
+    const key = displayKey();
+    if (key === this.display) return;
+    this.display = key;
+    const [min, max] = App.ratioLimits();
+    this.res.setLimits(min, max);
+    const saved = this.res.fixed === null ? loadAutoRatio(key) : null;
+    if (saved) this.res.ratio = Math.min(Math.max(saved, min), max);
+    this.res.reprobe();
+    this.applyPixelRatio();
+  }
+
+  private applyPixelRatio(): void {
+    this.renderer.setPixelRatio(this.res.ratio);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer?.setPixelRatio(this.res.ratio);
+    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    this.stats.pixelRatio = this.res.ratio;
+  }
+
+  /**
+   * Bloom (graphics setting): the scene renders linear HDR into a half-float target (4× MSAA when MSAA is on), a
+   * glow pass picks out radiance above 9 — about twice a sunlit white surface (≈ 5 here): afterburner cores, the sun
+   * disc, explosions, specular glints — and blurs it at half resolution, then the output pass adds the glow and
+   * tone-maps (ACES, the renderer's exposure) to sRGB (render/Bloom.ts).
+   */
+  private setupBloom(): void {
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.bloomMsaa = this.graphics.msaa;
+    const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.graphics.msaa ? 4 : 0 });
+    const composer = new EffectComposer(this.renderer, target);
+    composer.setPixelRatio(this.res.ratio);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    const glow = new GlowPass(0.5, 0.4, 9);
+    composer.addPass(glow);
+    composer.addPass(new BloomOutputPass(glow));
+    this.composer = composer;
+    // the cockpit displays are tone-mapped with everything else now: brighter source values come out as before
+    CockpitShell.displayGain = 2.6;
+  }
+
+  /** Menu: change the graphics settings (MSAA applies on the next page load). */
+  setGraphics(g: GraphicsSettings): void {
+    Object.assign(this.graphics, g);
+    saveGraphics(this.graphics);
+    if (this.res.setFixed(g.resolution === 'auto' ? null : g.resolution)) this.applyPixelRatio();
+  }
+
+  /** Menu: the drawing-buffer size a ratio gives in the current window, and the ratio in use. */
+  graphicsInfo(): { ratio: number; max: number; size: (r: number) => string; msaaActive: boolean; bloomActive: boolean } {
+    const [, max] = App.ratioLimits();
+    const size = (r: number) => `${Math.round(window.innerWidth * r)}×${Math.round(window.innerHeight * r)}`;
+    // MSAA is active on the canvas or, with bloom, on its HDR target
+    const msaaActive = this.composer ? this.bloomMsaa : (this.renderer.getContextAttributes()?.antialias ?? false);
+    return { ratio: this.res.ratio, max, size, msaaActive, bloomActive: this.composer !== null };
   }
 
   async start(c: SpawnChoice): Promise<void> {
@@ -309,6 +426,7 @@ export class App {
     this.limiterOn = true;
     this.cmd.alphaLimiter = true;
     this.coachLine.reset();
+    this.zoomed = false;
     this.joy = { x: 0, y: 0 };
     this.gMax = 1;
     this.instructor.reset();
@@ -334,6 +452,8 @@ export class App {
       if (ir) this.playerEntity.weapons.select(ir.id);
     }
     if (c.opponents.count > 0) this.battleView.spawnOpponents(this.battle, c.opponents, this.aircraftList, ac.data.id, this.world, start, (b) => this.arm(b));
+    const wingmen = this.battle.scenario.definition.training ? 0 : (c.opponents.wingmen ?? 0);
+    if (wingmen > 0) this.battleView.spawnWingmen(this.battle, wingmen, ac.data, this.world, start, (b) => this.arm(b));
     this.battleView.sync(this.battle, this.playerEntity);
     this.battle.updateSensors();
   }
@@ -425,6 +545,7 @@ export class App {
         /* storage unavailable */
       }
     }
+    if (inp.consume('zoomToggle')) this.zoomed = !this.zoomed;
     if (inp.isHeld('zoomIn')) this.rig.zoom = Math.max(0.4, this.rig.zoom * (1 - dt));
     if (inp.isHeld('zoomOut')) this.rig.zoom = Math.min(4, this.rig.zoom * (1 + dt));
     const wheel = inp.takeWheel();
@@ -448,6 +569,17 @@ export class App {
       const tgt = (pos ? 1 : 0) - (neg ? 1 : 0);
       return cur + clamp(tgt - cur, -ramp, ramp);
     };
+    // a key taking over its axis ramps from the stick already applied (the mouse's or the instructor's), not from
+    // centre: pressing S in a hard Mouse-Aim turn first unloaded the jet by ~1 g for a few tenths of a second
+    const rollKeys = inp.isHeld('rollLeft') || inp.isHeld('rollRight');
+    const yawKeys = inp.isHeld('yawLeft') || inp.isHeld('yawRight');
+    const pitchKeys = inp.isHeld('pitchDown') || inp.isHeld('pitchUp');
+    if (rollKeys && !this.keysHeld.roll) this.keyRoll = this.cmd.roll;
+    if (yawKeys && !this.keysHeld.yaw) this.keyYaw = this.cmd.yaw;
+    if (pitchKeys && !this.keysHeld.pitch) this.keyPitch = this.cmd.pitch;
+    this.keysHeld.roll = rollKeys;
+    this.keysHeld.yaw = yawKeys;
+    this.keysHeld.pitch = pitchKeys;
     this.keyRoll = axis(this.keyRoll, inp.isHeld('rollLeft'), inp.isHeld('rollRight'));
     this.keyYaw = axis(this.keyYaw, inp.isHeld('yawLeft'), inp.isHeld('yawRight'));
     this.keyPitch = axis(this.keyPitch, inp.isHeld('pitchDown'), inp.isHeld('pitchUp'));
@@ -499,7 +631,7 @@ export class App {
         this.joy.y -= this.joy.y * k;
       }
     }
-    this.handleCombatInput(dt);
+    this.handleCombatInput();
     inp.endFrame();
   }
 
@@ -509,7 +641,7 @@ export class App {
     p.gun.stop(); p.weapons.cancel(''); p.countermeasures.stop();
   }
 
-  private handleCombatInput(dt: number): void {
+  private handleCombatInput(): void {
     const p = this.playerEntity, rig = this.rig, sim = this.sim, input = this.input;
     if (!p || !rig || !sim) return;
     const sensors = p.sensors;
@@ -518,6 +650,7 @@ export class App {
     if (sim.paused || this.menu.visible || !p.alive) { p.gun.stop(); return; }
     if (input.consume('radar')) sensors.setRadar(!sensors.radarOn);
     if (input.consume('radarMode')) sensors.cycleMode();
+    if (input.consume('radarAcm')) sensors.toggleAcm();
     if (input.consume('radarRange')) sensors.cycleRange();
     if (input.consume('radarScan')) sensors.narrow = !sensors.narrow;
     if (input.consume('hmd')) sensors.toggleHmd();
@@ -525,9 +658,12 @@ export class App {
     if (input.consume('targetPrevious')) sensors.selectNext(-1);
     if (input.consume('targetNext')) sensors.selectNext(1);
     if (input.consume('lock')) sensors.requestLock();
-    if (input.isHeld('radarElevationUp')) sensors.changeElevation(dt * 15 * DEG);
-    if (input.isHeld('radarElevationDown')) sensors.changeElevation(-dt * 15 * DEG);
-    if (input.consume('radarElevationReset')) sensors.elevation = 0;
+    // the radar cue (scan centre): a step per key-down and per auto-repeat (⌘W/S elevation, ⌘A/D azimuth); moving it
+    // by hand stops the follow, Home recentres it and the follow resumes
+    const up = input.takeRepeats('radarElevationUp') - input.takeRepeats('radarElevationDown');
+    const right = input.takeRepeats('radarAzimuthRight') - input.takeRepeats('radarAzimuthLeft');
+    if (up || right) sensors.slewCue(right * 2 * DEG, up * 1.5 * DEG);
+    if (input.consume('radarElevationReset')) sensors.centerCue();
     if (input.consume('bays')) {
       const open = !p.ac.stores.bays.some((b) => b.want > 0);
       if (!open) p.weapons.cancel('LAUNCH CANCELLED');
@@ -539,16 +675,23 @@ export class App {
     p.gun.trigger = input.isHeld('fireGun');
     if (input.consume('countermeasureType')) p.countermeasures.cycleMode();
     if (input.consume('countermeasureProgram')) p.countermeasures.cycleProgram();
+    if (input.consume('periodicCountermeasures')) p.countermeasures.togglePeriodic();
     if (input.consume('countermeasures')) p.countermeasures.trigger(this.battle);
     else if (input.isHeld('countermeasures') && p.countermeasures.program === 'single') p.countermeasures.release(this.battle);
     if (input.consume('jammer')) p.defense.toggleJammer();
     if (input.consume('towedDecoy')) p.defense.toggleTowed(this.battle);
-    if (input.consume('autoDefense')) p.defense.cycleAutomatic();
+    if (input.consume('autoDefense')) p.defense.toggleAutomatic();
     if (input.consume('extinguish')) p.ac.damage.extinguish();
   }
 
   private frame(): void {
     const now = performance.now();
+    // measuring the display's refresh period: nothing is drawn (or simulated) for these ~0.25 s
+    if (this.res.probing) {
+      this.res.probe(now - this.lastT);
+      this.lastT = now;
+      return;
+    }
     const dtReal = Math.min((now - this.lastT) / 1000, 0.1);
     this.lastT = now;
     this.frameAt(dtReal);
@@ -598,8 +741,11 @@ export class App {
       const inCockpit = rig.view === 'cockpit';
       visual.setCockpitView(inCockpit);
       const near = inCockpit ? 0.05 : 0.3;
-      if (this.camera.near !== near) {
+      // the zoom eases in and out over ~0.1 s
+      const fov = this.zoomed ? CONTROLS.camera.zoomFov : CONTROLS.camera.fov;
+      if (this.camera.near !== near || this.camera.fov !== fov) {
         this.camera.near = near;
+        this.camera.fov = Math.abs(fov - this.camera.fov) < 0.05 ? fov : this.camera.fov + (fov - this.camera.fov) * (1 - Math.exp(-dtReal / 0.1));
         this.camera.updateProjectionMatrix();
       }
       this.effects?.update(ac, this.camera, this.origin, this.time);
@@ -609,7 +755,8 @@ export class App {
       s.quat.rotate(s.vel, this.velDir).normalize();
       s.quat.rotate(s.vel, this.acVelNed);
       // bots: crashed ones leave after a while; models, effects, HUD contacts
-      for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > COMBAT.effects.wreck_s) this.battle.remove(e);
+      // (an abandoned or shot-up jet still in the air is kept until it hits the ground, at most 45 s)
+      for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > COMBAT.effects.wreck_s && (e.ac.crashed || e.crashedFor > 45)) this.battle.remove(e);
       this.battleView.sync(this.battle, this.playerEntity);
       this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.time, dtReal);
       this.combatEffects.update(this.battle, alpha, this.origin);
@@ -634,9 +781,9 @@ export class App {
         if (event.id <= this.lastCombatSound) continue;
         this.lastCombatSound = event.id;
         if (!active || this.battle.time - event.time > 0.5) continue;
-        if (event.kind === 'launch' || event.kind === 'detonation') {
+        if (event.kind === 'launch' || event.kind === 'detonation' || event.kind === 'collision') {
           const distance = Math.hypot(event.pos[0] - rig.pos.x, event.pos[1] - rig.pos.y, event.pos[2] - rig.pos.z);
-          this.audio.combatEvent(event.kind, distance);
+          this.audio.combatEvent(event.kind === 'launch' ? 'launch' : 'detonation', distance);
         }
       }
     } else {
@@ -667,7 +814,8 @@ export class App {
     const g = this.ac?.data.geometry;
     const keepClear = this.visual && g ? this.visual.root.position.length() + 0.6 * Math.max(g.length_m, g.span_m) : 0;
     this.clouds.render(this.renderer, this.camera, keepClear);
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render(dtReal);
+    else this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
     this.stats.drawCalls = info.calls;
     this.stats.triangles = info.triangles;
@@ -675,6 +823,8 @@ export class App {
     if (ac && sim && rig) {
       this.coachLine.update(this.coachText(ac, dtReal), dtReal, this.coachRenew);
       this.coachRenew = false;
+      const radarPic = this.tacticalPicture(), rwrPic = this.rwrPicture();
+      if (rig.view === 'cockpit') this.visual?.updateCockpit(ac, radarPic, rwrPic, this.hud.units);
       this.hud.draw({
         ac,
         camera: this.camera,
@@ -696,8 +846,8 @@ export class App {
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
         contacts: this.battleView.contacts,
-        radar: this.radarPicture(),
-        rwr: (this.playerEntity?.sensors.rwr ?? []).map((r) => ({ az: r.az, locked: r.locked, name: `${r.level === 'illumination' ? 'ILL ' : r.level === 'jammer' ? 'JAM ' : ''}${r.from.ac.data.id.toUpperCase()}` })),
+        radar: radarPic,
+        rwr: rwrPic,
         combat: this.combatPicture(),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
@@ -741,7 +891,7 @@ export class App {
     const w = p.weapons;
     const weapon = w.station?.weapon;
     const solution = w.currentSolution;
-    const event = [...this.battle.events].reverse().find((e) => ['hit', 'critical', 'severe', 'kill'].includes(e.kind) && (e.source === p.id || e.target === p.id) && this.battle.time - e.time < COMBAT.events.display_s);
+    const event = [...this.battle.events].reverse().find((e) => ['hit', 'critical', 'severe', 'kill', 'collision'].includes(e.kind) && (e.source === p.id || e.target === p.id) && this.battle.time - e.time < COMBAT.events.display_s);
     const inFlight = this.battle.missiles.filter((m) => m.owner === p).length;
     const profile = weapon ? missileProfile(weapon) : null;
     const hitTarget = this.battle.aircraft.find((e) => e.id === event?.target);
@@ -758,12 +908,12 @@ export class App {
       }).join(' · ') : '',
       incoming: p.defense.threats.length,
       kills: p.kills,
-      notice: event ? event.target === p.id ? 'AIRCRAFT HIT' : hitTarget?.team === p.team ? 'FRIENDLY FIRE' : labels[event.kind as keyof typeof labels] : '',
+      notice: event ? event.kind === 'collision' ? 'MID-AIR COLLISION' : event.target === p.id ? 'AIRCRAFT HIT' : hitTarget?.team === p.team ? 'FRIENDLY FIRE' : event.ejected ? 'KILL · PILOT EJECTED' : labels[event.kind as keyof typeof labels] : '',
       seekerState: w.seekerState,
       seekerProgress: w.warmup < 1 ? w.warmup : w.lockProgress,
       seekerDir: w.seekerOn ? p.curr.quat.rotate(w.seekerDirection) : null,
       seekerFov: profile?.fov_deg ?? 5,
-      range: solution.range, suggestedRange: solution.suggestedRange, marginal: solution.marginal,
+      range: solution.range, rMax: solution.rMax, rNe: solution.rNe, marginal: solution.marginal,
       flares: p.countermeasures.flares, chaff: p.countermeasures.chaff,
       cue: solution.cue ?? 'nose',
       offAxis: Math.acos(clamp(p.curr.quat.rotate(new Vec3(1, 0, 0)).dot(p.sensors.lookDirection), -1, 1)) / DEG,
@@ -776,26 +926,114 @@ export class App {
       defense: `ECM ${p.defense.jammerAvailable ? p.defense.cooling ? 'COOL' : p.defense.jammerActive ? `${Math.round(p.defense.heat * 100)}%` : 'OFF' : 'N/A'} · TOW ${p.defense.towedState} ${p.defense.towedAvailable ? p.defense.towedRemaining : ''} · AUTO ${p.defense.automatic.toUpperCase()}`,
       warningSource: [...new Set(p.defense.threats.map((t) => t.source.toUpperCase()))].join('/'), warnings: p.defense.threats,
       defenseAdvice: p.defense.advice,
-      scenario: this.battle.scenario.id === 'free' ? null : { title: this.battle.scenario.definition.name, goal: this.battle.scenario.definition.goal, state: this.battle.scenario.state, progress: this.battle.scenario.progress },
+      scenario: this.battle.scenario.id === 'free' ? null : { title: this.battle.scenario.definition.name, goal: withKeys(this.battle.scenario.definition.goal), state: this.battle.scenario.state, progress: this.battle.scenario.progress },
     };
   }
 
-  /** the player's radar for the B-scope: tracks (radar and IRST), the lock, a range scale that fits them */
-  private radarPicture(): RadarPicture | null {
+  /**
+   * What the radar and situation pages show: own radar/IRST tracks (with course, speed, altitude, aspect, closure),
+   * datalink tracks and teammates, own missiles with their time to active and to impact (from the missile's own
+   * estimate of its target — what the launcher's computer models), incoming missiles the player's receivers report,
+   * and the launch zone of the selected missile.
+   */
+  private tacticalPicture(): TacticalPicture | null {
     const p = this.playerEntity;
-    const r = p?.ac.data.sensors?.radar;
-    if (!p || !r) return null;
-    const s = p.sensors;
+    if (!p) return null;
+    const s = p.sensors, me = p.curr, o = p.ac.obs;
+    const radarData = p.ac.data.sensors?.radar;
+    const ownVel = me.quat.rotate(me.vel);
+    const rel = new Vec3(), stab = { az: 0, el: 0 };
+    const geometry = (pos: Vec3, vel: Vec3) => {
+      Vec3.sub(pos, me.pos, rel);
+      const range = Math.max(rel.length(), 1);
+      // the B-scope works in the radar's stabilised frame: bearing off the heading, elevation above the horizon
+      s.stabilised(rel.clone().scale(1 / range), stab);
+      const u = rel.clone().scale(1 / range);
+      const sp = Math.hypot(vel.x, vel.y);
+      const h = sp > 1 ? new Vec3(vel.x / sp, vel.y / sp, 0) : new Vec3(1, 0, 0);
+      const uh = Math.hypot(u.x, u.y) > 1e-6 ? new Vec3(u.x, u.y, 0).normalize() : h;
+      // aspect: 0 when the target flies straight away from us (we are at its tail); our side of it
+      const aspect = Math.acos(Math.max(-1, Math.min(1, h.dot(uh))));
+      const side: 'L' | 'R' = -uh.x * -h.y + -uh.y * h.x >= 0 ? 'R' : 'L';
+      return {
+        az: stab.az, el: stab.el, range, dn: rel.x, de: rel.y,
+        alt: -pos.z, course: Math.atan2(vel.y, vel.x), speed: sp, aspect, side,
+        closure: -Vec3.sub(vel, ownVel).dot(u),
+      };
+    };
+    // own missiles: time to active (ARH: until its seeker range) and to impact, from its target estimate
+    const missiles = this.battle.missiles.filter((m) => m.owner === p).map((m) => {
+      const g = geometry(m.pos, m.vel);
+      const toTarget = Vec3.sub(m.targetPos, m.pos), dist = toTarget.length();
+      const closing = Math.max(Vec3.sub(m.vel, m.targetVel).dot(toTarget.scale(1 / Math.max(dist, 1))), 80);
+      const prof = missileProfile(m.data);
+      const state = m.data.seekerType === 'ir' ? 'IR' : m.data.seekerType === 'sarh' ? s.guidanceSupport(m.target.id)?.kind === 'stt' ? 'ILL' : 'NO ILL'
+        : m.active ? 'ACT' : m.linkReleased ? 'LOST' : m.guidance === 'midcourse' ? 'DL' : 'MEM';
+      const tta = m.data.seekerType === 'arh' && !m.active ? Math.max(0, (dist - prof.seekRange_m) / closing) : NaN;
+      return { az: g.az, range: g.range, dn: g.dn, de: g.de, targetId: m.target.id, weapon: m.data.id.replace(/^aim/, '').toUpperCase(), state, tta, tti: dist / closing };
+    });
+    const tofFor = (id: number) => {
+      const ms = missiles.filter((m) => m.targetId === id && Number.isFinite(m.tti)).sort((a, b) => a.tti - b.tti)[0];
+      if (!ms) return undefined;
+      return Number.isFinite(ms.tta) && ms.tta > 0 ? `A${Math.ceil(ms.tta)}` : `T${Math.ceil(ms.tti)}`;
+    };
+    const tracks: TacTrack[] = s.tracks.filter((t) => t.radar || t.irst).map((t) => ({
+      id: t.targetId, ...geometry(s.observationPosition(t), t.velocity),
+      radar: t.radar, irst: t.irst, datalink: false,
+      locked: s.lock === t.target || s.irstLockId === t.targetId, selected: s.selectedId === t.targetId,
+      hostile: t.target.team !== p.team, quality: t.quality, coasting: t.state === 'coasting', tof: tofFor(t.targetId),
+    }));
+    for (const d of s.datalink) {
+      const age = s.time - d.time;
+      tracks.push({ id: d.targetId, ...geometry(s.datalinkPosition(d), d.velocity), radar: false, irst: false, datalink: true, locked: false, selected: false,
+        hostile: d.target.team !== p.team, quality: Math.max(0.35, 1 - age / 8), coasting: age > 3, donor: d.donor.name, tof: tofFor(d.targetId) });
+    }
+    const friends = s.teammates.map((t) => {
+      const pos = t.position.clone().addScaled(t.velocity, s.time - t.time);
+      const g = geometry(pos, t.velocity);
+      return { id: t.entity.id, name: t.entity.name, az: g.az, range: g.range, dn: g.dn, de: g.de, alt: g.alt, course: g.course, speed: g.speed, datalink: true };
+    });
+    const threats = p.defense.threats.map((t) => ({ az: t.az, dn: t.direction.x * (Number.isFinite(t.range) ? t.range : 0), de: t.direction.y * (Number.isFinite(t.range) ? t.range : 0), range: t.range, source: t.source }));
+    const sol = p.weapons.currentSolution, weapon = p.weapons.station?.weapon;
+    const target = sol.target ? tracks.find((t) => t.id === sol.target!.id) : undefined;
+    const dlz = weapon && sol.target && sol.rMax > 0 ? { weapon: weapon.id, rMin: missileProfile(weapon).minRange_m, rNe: sol.rNe, rMax: sol.rMax, range: sol.range, closure: target?.closure ?? 0 } : null;
+    let radar: TacticalPicture['radar'] = null;
+    if (radarData) {
+      const cfg = s.config.radar;
+      const sub = { src: 'SRC', pd: 'RWS', tws: 'TWS', acm: '20', vertical: 'VS', hmd: 'ACQ' }[s.mode];
+      const mode = s.lock ? 'STT' : s.mode === 'acm' || s.mode === 'vertical' ? 'ACM' : s.mode === 'hmd' ? 'HMD' : 'CRM';
+      // altitude covered at half the range scale by the scanned band (beam included), from the pitch attitude
+      const half = s.rangeScale / 2, band = (cfg.searchElevation_deg / 2 + cfg.beam_deg / 2) * DEG;
+      const cover = (a: number) => -me.pos.z + half * Math.tan(Math.max(-1.4, Math.min(1.4, o.pitch + a)));
+      radar = {
+        name: radarData.name, on: s.radarOn, lpi: !!radarData.lpi, mode, submode: s.lock ? (s.mode === 'tws' ? 'TWS' : '') : sub,
+        source: s.source, scale: s.rangeScale, az: radarData.az_deg * DEG, scanWidth: s.scanWidth, bars: 3,
+        scanAz: s.scanAz, scanEl: s.scanEl, elevation: s.elevation, searchEl: cfg.searchElevation_deg * DEG,
+        cueAz: s.mode === 'acm' || s.mode === 'vertical' || s.mode === 'hmd' ? 0 : s.cueAz,
+        follow: s.follow && (s.lock || s.selected) ? 'TGT' : !s.follow ? 'MAN' : '',
+        scanLo: s.scanLo, scanHi: s.scanHi,
+        coverTop: cover(s.elevation + band), coverBottom: Math.max(0, cover(s.elevation - band)),
+        channels: new Set(this.battle.missiles.filter((m) => m.owner === p && m.data.seekerType === 'arh' && !m.active && !m.linkReleased).map((m) => m.target.id)).size,
+        maxChannels: cfg.supportChannels,
+      };
+    }
     return {
-      name: r.name,
-      on: s.radarOn,
-      az: r.az_deg * DEG,
-      scale: s.rangeScale, mode: s.modeLabel, source: s.source, scanAz: s.scanAz, scanEl: s.scanEl, scanWidth: s.scanWidth, elevation: s.elevation, narrow: s.narrow,
-      channels: new Set(this.battle.missiles.filter((m) => m.owner === p && m.data.seekerType === 'arh' && !m.active && !m.linkReleased).map((m) => m.target.id)).size,
-      maxChannels: s.config.radar.supportChannels,
-      tracks: s.tracks
-        .filter((t) => t.radar || t.irst)
-        .map((t) => ({ az: t.az, range: t.range, radar: t.radar, irst: t.irst, locked: s.lock === t.target || s.irstLockId === t.targetId, hostile: t.target.team !== p.team, selected: s.selectedId === t.targetId, quality: t.quality, coasting: t.state === 'coasting' })),
+      own: { heading: o.heading, alt: -me.pos.z, speed: o.V, mach: o.mach, pitch: o.pitch },
+      radar, tracks, friends, missiles, threats, dlz,
+      datalink: { name: s.config.datalink?.name ?? null, members: s.teammates.length },
+    };
+  }
+
+  /** The radar warning receiver: emitters by platform code and level, missiles heard (active seeker) or seen (MAWS). */
+  private rwrPicture(): RwrPicture | null {
+    const p = this.playerEntity, rwr = p?.ac.data.sensors?.rwr;
+    if (!p || !rwr) return null;
+    const code = (id: string) => (/\d+/.exec(id)?.[0] ?? id.slice(0, 2)).toUpperCase();
+    return {
+      name: rwr.name ?? 'RWR',
+      emitters: p.sensors.rwr.map((r) => ({ id: r.from.id, az: r.az, code: r.level === 'jammer' && !r.from.ac.data.sensors?.radar ? 'J' : code(r.from.ac.data.id),
+        level: r.level === 'illumination' ? 'launch' : r.level === 'track' ? 'track' : r.level === 'jammer' ? 'jammer' : 'search', isNew: r.age < 3 })),
+      missiles: p.defense.threats.filter((t) => t.source !== 'visual').map((t) => ({ az: t.az, kind: t.source === 'rwr' ? 'radar' : 'ir' })),
     };
   }
 
@@ -890,26 +1128,23 @@ export class App {
   }
 
   /**
-   * Dynamic-resolution fallback: if frames take clearly longer than a 60 Hz refresh for ~2 s, render fewer
-   * pixels (down to 0.6× the device ratio); recover in steps once frames are back at the refresh rate.
-   * Stalls (hidden tab, > 100 ms) are ignored.
+   * Dynamic resolution (ResolutionController): fed the real frame intervals; the ratio it settles on is remembered
+   * for this display once it has held for 10 s. Moving the window to another display is noticed within a second.
    */
-  private adaptResolution(dt: number): void {
-    if (dt > 0.1) return;
-    this.resTimer += dt;
-    if (this.resTimer < 2) return;
-    this.resTimer = 0;
-    const recent = this.frameTimes.slice(-90);
-    const avg = recent.reduce((a, b) => a + b, 0) / Math.max(recent.length, 1);
-    let next = this.pixelRatio;
-    if (avg > 19) next = Math.max(this.pixelRatio * 0.85, 0.6 * this.basePixelRatio);
-    else if (avg < 17.2 && this.pixelRatio < this.basePixelRatio) next = Math.min(this.pixelRatio / 0.85, this.basePixelRatio);
-    if (Math.abs(next - this.pixelRatio) > 1e-3) {
-      this.pixelRatio = next;
-      this.renderer.setPixelRatio(next);
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+  adaptResolution(dt: number): void {
+    if (this.res.frame(dt * 1000)) {
+      this.applyPixelRatio();
+      this.menu.refreshGraphics();
     }
-    this.stats.pixelRatio = this.pixelRatio;
+    if (this.res.fixed === null && this.res.stableFor >= 10 && Math.abs(this.savedRatio - this.res.ratio) > 1e-3) {
+      this.savedRatio = this.res.ratio;
+      saveAutoRatio(this.display, this.res.ratio);
+    }
+    this.displayTimer += dt;
+    if (this.displayTimer > 1) {
+      this.displayTimer = 0;
+      this.checkDisplay();
+    }
   }
 
   private trackFps(dt: number): void {

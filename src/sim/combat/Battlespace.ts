@@ -10,7 +10,7 @@ import type { GunData, MissileData } from '../data/weaponSchema';
 import type { Station } from '../stores/Stores';
 import type { DamageSnapshot } from './Damage';
 import { newBodyState, copyBodyState, type BodyState } from '../body/RigidBody6DOF';
-import type { PilotCommand } from '../control';
+import { neutralCommand, type PilotCommand } from '../control';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
@@ -42,6 +42,9 @@ export class AircraftEntity {
   readonly defense: DefensiveSystems;
   readonly gun: GunControl;
   kills = 0;
+  /** a bot's pilot has left the jet (severe damage): out of the fight, the jet flies on uncontrolled until it hits */
+  ejected = false;
+  severeFor = 0;
   lastDamage: { owner: AircraftEntity; weapon: string; time: number } | null = null;
   damageRank = 0;
   killRecorded = false;
@@ -63,7 +66,7 @@ export class AircraftEntity {
   }
 
   get alive(): boolean {
-    return !this.ac.crashed && !this.ac.damage.destroyed;
+    return !this.ac.crashed && !this.ac.damage.destroyed && !this.ejected;
   }
 
   /** after a spawn: no interpolation across it */
@@ -93,6 +96,7 @@ export interface AircraftSnapshot {
   omega: [number, number, number];
   throttle: number;
   crashed: boolean;
+  ejected: boolean;
   damage: DamageSnapshot;
   stores: { station: string; weapon: string | null }[];
   kills: number;
@@ -106,7 +110,9 @@ export interface AircraftSnapshot {
 export interface CombatEvent {
   id: number;
   time: number;
-  kind: 'launch' | 'detonation' | 'hit' | 'critical' | 'severe' | 'kill' | 'expired';
+  kind: 'launch' | 'detonation' | 'hit' | 'critical' | 'severe' | 'kill' | 'expired' | 'collision';
+  /** a kill by the pilot ejecting from a severely damaged jet */
+  ejected?: boolean;
   source: number;
   target: number | null;
   weapon: string;
@@ -143,9 +149,17 @@ export class Battlespace {
   /** sensors run at 10 Hz */
   private sensorClock = 0;
   static readonly SENSOR_DT = 0.1;
+  /**
+   * Seconds a bot's pilot stays with a severely damaged jet (a wing or stabilizer gone, every engine or the flight
+   * controls dead) before ejecting. Such a jet could fly on crippled for a minute or more without crashing, so the
+   * fight dragged on and the hit was not credited.
+   */
+  static readonly BAILOUT_S = 1.5;
   /** proximity-fuze samples along a missile's step (≤ ~1 m apart at closing speeds) */
   static readonly FUZE_SAMPLES = 8;
   private readonly fuzePoint = new Vec3();
+  private readonly partStart = new Vec3();
+  private readonly partEnd = new Vec3();
 
   add(ac: Aircraft, team: number, name: string, controller: AircraftController | null): AircraftEntity {
     const e = new AircraftEntity(this.nextId++, team, name, ac, controller);
@@ -214,6 +228,7 @@ export class Battlespace {
   step(dt: number): void {
     for (const e of this.aircraft) {
       copyBodyState(e.curr, e.prev);
+      if (e.controller && e.alive && e.ac.damage.severe && (e.severeFor += dt) >= Battlespace.BAILOUT_S) this.eject(e);
       if (!e.alive) e.crashedFor = Number.isNaN(e.crashedFor) ? 0 : e.crashedFor + dt;
       if (!e.controller) {
         // stepped by the Simulation already: just take its new state
@@ -237,10 +252,18 @@ export class Battlespace {
       this.resolveMissile(missile, dt);
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) if (this.missiles[i].dead) this.missiles.splice(i, 1);
+    this.collisions();
     for (const shell of this.shells) shell.step(dt, this);
     for (let i = this.shells.length - 1; i >= 0; i--) if (this.shells[i].dead) { this.shellPool.push(this.shells[i]); this.shells.splice(i, 1); }
     this.damageEvents();
     this.scenario.step(dt, this, this.aircraft.find((e) => e.controller === null));
+  }
+
+  /** The pilot leaves; the jet, idle and uncontrolled, rolls off and goes down. */
+  private eject(e: AircraftEntity): void {
+    e.ejected = true;
+    e.ac.cmd = { ...neutralCommand(), throttle: 0, roll: 0.35, pitch: -0.25, alphaLimiter: true };
+    e.gun.stop(); e.countermeasures.stop(); e.defense.jammerRequested = false;
   }
 
   /** Called by the shared weapon controller only after all release interlocks pass. */
@@ -330,6 +353,40 @@ export class Battlespace {
     }
   }
 
+  /**
+   * Mid-air collisions: each part box of one jet against the other's, the parts' centres swept over the step in the
+   * other jet's frame (a 500 m/s merge closes 2 m per step) and padded by the part's smallest half-size. Both jets are
+   * wrecked; a falling wreck still counts.
+   */
+  private collisions(): void {
+    for (let i = 0; i < this.aircraft.length; i++) {
+      const a = this.aircraft[i];
+      if (a.ac.crashed) continue;
+      for (let j = i + 1; j < this.aircraft.length; j++) {
+        const b = this.aircraft[j];
+        if (b.ac.crashed) continue;
+        const reach = 0.5 * (a.ac.data.geometry.length_m + a.ac.data.geometry.span_m + b.ac.data.geometry.length_m + b.ac.data.geometry.span_m);
+        if (Vec3.sub(a.curr.pos, b.curr.pos).length() > reach + Vec3.sub(Vec3.sub(a.curr.pos, a.prev.pos), Vec3.sub(b.curr.pos, b.prev.pos)).length()) continue;
+        if (!this.touching(a, b)) continue;
+        for (const e of [a, b]) { e.ac.damage.hitModule('fuselage', 1); e.ac.damage.hitModule('cockpit', 1); }
+        this.pushEvent({ kind: 'collision', source: a.id, target: b.id, weapon: 'collision', pos: Vec3.lerp(a.curr.pos, b.curr.pos, 0.5).toArray(), strength: 1, modules: ['fuselage'] });
+      }
+    }
+  }
+
+  private touching(a: AircraftEntity, b: AircraftEntity): boolean {
+    for (const q of b.ac.damage.modules) {
+      if (q.detached) continue;
+      // the part's centre in a's body frame, at the start and the end of the step
+      const local = (state: BodyState, own: BodyState, out: Vec3) =>
+        own.quat.rotateInverse(state.quat.rotate(Vec3.sub(q.pos, b.ac.massModel.cg, out), out).add(state.pos).sub(own.pos), out).add(a.ac.massModel.cg);
+      local(b.prev, a.prev, this.partStart); local(b.curr, a.curr, this.partEnd);
+      const pad = Math.min(q.half.x, q.half.y, q.half.z);
+      for (const p of a.ac.damage.modules) if (!p.detached && sweptBox(this.partStart, this.partEnd, p.pos, p.half, pad) !== null) return true;
+    }
+    return false;
+  }
+
   private blast(m: Missile, fraction: number): void {
     for (const e of this.aircraft) {
       if (!e.alive) continue;
@@ -356,7 +413,7 @@ export class Battlespace {
       if ((!e.alive || severity === 'destroyed') && current) {
         e.killRecorded = true; e.sensors.lock = null; e.weapons.cancel('AIRCRAFT DISABLED');
         if (last.owner.team !== e.team) last.owner.kills++;
-        this.pushEvent({ ...event, kind: 'kill' });
+        this.pushEvent({ ...event, kind: 'kill', ejected: e.ejected && !e.ac.crashed && !e.ac.damage.destroyed });
       } else if (rank > e.damageRank && current && (severity === 'critical' || severity === 'severe')) this.pushEvent({ ...event, kind: severity });
       e.damageRank = Math.max(e.damageRank, rank);
     }
@@ -366,6 +423,7 @@ export class Battlespace {
   updateSensors(dt = Battlespace.SENSOR_DT): void {
     for (const e of this.aircraft) e.sensors.update(this, dt);
     for (const e of this.aircraft) e.sensors.updateRwr(this);
+    for (const e of this.aircraft) e.sensors.updateDatalink(this, dt);
     for (const e of this.aircraft) e.defense.updateAwareness(this, dt);
     for (const e of this.aircraft) e.gun.updateSight(this.time);
   }
@@ -386,6 +444,7 @@ export class Battlespace {
           omega: [s.omega.x, s.omega.y, s.omega.z],
           throttle: e.ac.cmd.throttle,
           crashed: e.ac.crashed,
+          ejected: e.ejected,
           damage: e.ac.damage.snapshot(),
           stores: e.ac.stores.stations.map((s) => ({ station: s.id, weapon: s.weapon?.id ?? null })),
           kills: e.kills,

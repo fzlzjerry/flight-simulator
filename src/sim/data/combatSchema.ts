@@ -19,6 +19,8 @@ export const CombatSystemsS = z.object({
   maws: z.object({ range_m: z.number().nonnegative(), coverage_deg: z.number().min(0).max(180), dwell_s: z.number().positive() }),
   jammer: z.enum(['standard', 'pod', 'none']),
   towed: z.boolean(),
+  /** network datalink (absent = none): teammates' positions and the hostiles their radar/IRST hold, within range_km */
+  datalink: z.object({ name: z.string(), range_km: z.number().positive() }).optional(),
   countermeasures: z.object({ flares: z.number().int().nonnegative(), chaff: z.number().int().nonnegative() }),
   source: z.string(),
   estimated: z.literal(true),

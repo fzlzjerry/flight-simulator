@@ -113,6 +113,6 @@
     "rMin_m": 300,
     "rMax_m": 40000
   },
-  "source": "R-73 development for the Su-57 side bays (clipped fins, ±75° seeker); figures estimated from the R-73",
+  "source": "R-73 development for the Su-57 side bays (clipped fins, ±75° seeker, Karfagen-760 imaging infrared seeker from AOMZ with IRCCM, intended to match the AIM-9X: IISS 2021, TWZ); other figures estimated from the R-73",
   "estimated": true
 }

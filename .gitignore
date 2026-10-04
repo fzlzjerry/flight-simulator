@@ -9,3 +9,4 @@ tmp/
 tools/out/
 .playwright-cli/
 output/playwright/
+release/

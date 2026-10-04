@@ -83,7 +83,9 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   requirement (a canard stalled at full deflection, airframe at large negative α), while the other stop does, slews
   to the other stop — the local linearisation alone kept it at the useless one. The allocation table maps channels to physical effectors (differential stabilators, flaperons,
   all-moving tails, canards, LEVCONs, 2-D/3-D TVC).
-* Pitch: g command; neutral stick = flight-path hold (n = g_local·cosγ / cosφ, bank compensation ≤ 60°);
+* Pitch: g command; neutral stick = n = g_local·cosγ — the path held wings level, no bank compensation (as the
+  F-16's 1 g at neutral stick: banked, the jet descends unless pulled; the Mouse-Aim instructor keeps its own
+  path-hold base, cosγ/cosφ with the compensation capped at 60°);
   PI Nz loop whose gains are scheduled from the current lift slope (critically damped, ωn = wnz, the bandwidth
   limited by the net pitch authority so that a full-stick α swing of ~0.5 rad stays within it — with rate-limited
   canards or thrust vectoring at low q̄ a higher bandwidth sustained a ±2–3 g limit cycle after a stick doublet); Nz fed back at the instantaneous centre of rotation of the pitch-control
@@ -98,7 +100,17 @@ equilibrium on the wheels (Newton on height and pitch) for runway spawns.
   time the pitch channel needs to slew to the opposite stop; plus authority ceilings recomputed at 20 Hz — the α
   where full nose-up control can still hold the nose, and where full nose-down control still recovers with a
   margin of ΔCm 0.02 — so unstable airframes are never commanded past their point of no return. F-16-style
-  g-dependent α limit by inverting the data's g-reduction schedule.
+  g-dependent α limit by inverting the data's g-reduction schedule. Types with a Mouse-Aim α cap below their α limit
+  (F-22, F-35, Su-57, J-20) get the α above the cap with the aft half of the stick only, so a released stick brings
+  the nose down (a neutral stick's ~1 g over the top of a loop at 45 m/s otherwise needed, and held, the full limit).
+  Sideslip the lateral controls cannot hold (|β − β_cmd| beyond `betaMax`, half of it from 25° to 40° α) lowers the α limit by twice the
+  excess — directional stability and rudder power return as α falls.
+* Departure protection in roll: the stability-axis roll command fades out between 0.6 and 1.4 × `betaMax` of
+  unwanted sideslip (with the rudder at its stop against adverse yaw, β built to 20–50° and the rolling kinematics,
+  α̇ = q − p·β, drove α negative: −2.9 g with the stick full aft), and is held to the rate whose inertia coupling,
+  (Izz − Ixx)/Iyy · p²·sin α cos α, the full nose-down channel can balance at this α (static moment + 20 % for the
+  pitch damping it omits) — a Su-27 rolling at the α limit otherwise overran it by 15–20°. Measurements in
+  `docs/reports/handling.md`.
 * α limiter switched off (L, aircraft with `alphaLimiterSwitchable`): the aft half of the pilot's stick "pulls
   through" — the α limit opens toward the limiter-off value (Cobra); centred or forward stick restores the normal
   limit, so releasing the stick recovers the aircraft. Where q̄ can reach the G limit, the α at which it would be
@@ -153,7 +165,12 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   near 180° follows tiny attitude deviations, and climbed into an oblique loop that bled the gen-5 jets to their α
   cap); turns toward targets well below the path keep the plain lift plane;
 * small errors — a coordinated flight director on the flight path (heading rate → bank, elevation rate → Nz,
-  aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal;
+  aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal. The aim's own
+  heading/elevation rate (mouse motion, filtered 0.15 s) is fed forward — not while the mixer carries the aim with
+  the jet, where it would chase the nose with itself. The bank for a small heading error is capped (6° + 5·e: rolling
+  moves the nose by α·Δφ and a big bank for a small error limit-cycled at low q̄), but from ~130 to 230 m/s the cap
+  opens to the bank whose level turn gives the k·e heading rate (k 0.6 → 1.0/s) plus the aim's own turn rate: at
+  M0.9 the 6° + 5·e cap made a 5° step take 5 s and the nose trail an aim moving at 5°/s by 8° (now ~2.8 s and 1–2°);
 * push cone — a target mostly below the nose (within ±30° of straight below in the lift plane) and less than ~35°
   off is flown to by the flight director with negative g (down to −1.5 g) instead of rolling inverted and pulling;
   entered only from the fine regime, so a lift-plane manoeuvre is not interrupted when the nose passes the target;
@@ -177,7 +194,8 @@ nose's swing (keeping the offset the mouse set), so the instructor never fights 
 the aim moves to where the jet settles (its flight path raised by the 1-g angle of attack, plus the turn the path
 still makes while the g unloads) and rides with that point until the g has unloaded, the instructor restarting there
 from the keys' stick. With roll keys the aim stays put and the instructor rolls back toward it once they are released.
-Released axes continue from the stick the keys left.
+Released axes continue from the stick the keys left, and a newly held key ramps from the stick already applied (it
+used to ramp from centre: pressing S in a hard turn first unloaded the jet by ~1 g).
 Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits. The
 instructor plans against the FCS's active α limit, optionally capped per aircraft (`mouseAimAlphaMax_deg`, post-stall
 flight is left to Full Real); roll acceleration and lead come from the FCS's measured roll authority, and the
@@ -236,8 +254,14 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   shell, equipment and scenario state, with no render objects.
 * `sim/combat/Weapons` owns selection, seeker preparation, acquisition dwell and queued bay release for player
   and AI. The seeker slews at a bounded rate. Changing target/type, losing support or closing a queued bay cancels
-  acquisition/release. A stable lock is necessary; the range estimate is advisory rather than a hard firing gate.
+  acquisition/release. A stable lock is necessary; the launch zone is advisory rather than a hard firing gate.
   The first Space on an inactive seeker only prepares it. Only the later explicit launch spends a store.
+* `sim/combat/LaunchZone`: Rmax (target holding course) and Rne (target turning away at 6 g and running in
+  afterburner) from a straight-line fly-out of the round's own motor phases and drag law at the mean altitude
+  (lofted rounds a little higher), cached per missile/altitude/launch speed; the chase against the target's motion is
+  closed form (~2 µs). Margins of 0.92/0.90 put it at or inside full fly-outs (AIM-120, PL-15, R-27ER, 3 and 8 km,
+  head-on and tail). Off-boresight launches scale it down. The HUD shows `RNE · RMAX`; bots fire inside a skill-set
+  fraction of the zone.
 * `sim/combat/Missile` integrates a point projectile in NED. Each round has its own finite motor impulse,
   atmospheric drag, transonic penalty, steering lag, turn-energy loss and sensor profile in
   `data/combat/missiles.json`. There is no target-speed controller. This is a game flight model, not the originally
@@ -245,22 +269,45 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   controller. Turn authority is the profile's turn rate, reduced at low airspeed for fins; rounds with thrust
   vectoring in the catalogue (`aero.tvc_deg`) keep the full rate off the rail while the motor burns. The
   WeaponControl seeker, before launch, follows its cue (helmet line, designated track or boresight) until it acquires.
+  Guidance aims at the predicted intercept — target position + velocity·t + ½·acceleration·t², t the time to go at
+  the closing speed — with the acceleration estimated from successive seeker looks at the same object (low-passed over
+  0.25 s, at most 12 g). Without it a sustained max-g turn kept every round 10–15 m behind, outside the fuze; a
+  reversal or a break in the last ~2 s still beats the prediction.
   Sensor FOV, gimbal rate, target signature, terrain and look-down clutter constrain observations.
   ARH needs radar updates until autonomous acquisition; SARH needs continuous launcher support. Unsupported
   observations stop refreshing target memory, and the missile eventually coasts without guidance.
 * `Countermeasures` creates bounded, finite-life flare/chaff/towed entities with limited inventories. A seeker has to
   observe a sufficiently strong competing signal for a dwell time before it follows a decoy. Flares compete with
   aspect/engine/fire heat, including afterburner; chaff competes with radar acquisition. Decoys confer no immunity.
-  IR missiles are silent to RWR. Active radar seekers warn a suitable receiver; visual AI awareness is limited by
-  range, line of sight, viewing direction and motor visibility. A bot pilot's eyes cover all round but a 30° cone
-  aft (the player's follow the view).
+  The margin a decoy must beat is `1 + gain·rejection·min(1, separation/discrimination_ms)`: a radar seeker separates
+  chaff by Doppler (radial speed difference), so chaff works on a target flying across the line of sight and hardly
+  on one flying along it; an IR seeker by motion, so a flare that has slowed away from the target is easier to reject
+  (`config/combat.json` countermeasures). The dwell runs on while any decoy qualifies (it used to restart whenever
+  the best one changed, so the two flares of a pair, or a stream, often never completed it). Infrared seekers come in
+  two kinds (`imaging` in the profile): a non-imaging one (the original R-73: a cooled single-band seeker without
+  dedicated IRCCM, ±45°) tracks the brightness centroid of its field of view, so a flare that wins the dwell takes it, and it goes back to a target still in view only once the flare
+  has burned down below it; an imaging one (AIM-9X Block II and PL-10 focal-plane arrays, the R-74M2's Karfagen-760)
+  never follows a flare — while a fresh flare inside its 2°
+  track gate around the target's image outshines the target by the margin it coasts on the predicted track, and
+  takes the target up again once they separate. Flares alone therefore do not beat it against a jet flying on; a
+  hard turn during the coast can leave its view empty. Profile `rejection` is 0.9 × the catalogue's `seeker.ccm`;
+  gimbals follow the catalogue, while the profiles' wider fields of view (5–7° against the catalogue's 3–4°) allow for
+  the seekers' 20 Hz update. IR missiles are silent to RWR. Active radar seekers warn a suitable
+  receiver, and so does a semi-active round while its launcher holds STT on the receiver; MAWS and visual contacts
+  also give a rough range and closing speed, the RWR a bearing only. Visual AI awareness is limited by range, line
+  of sight, viewing direction and motor visibility; a bot pilot's eyes cover all round but a 30° cone aft for
+  aircraft and 120° either side of the nose for missiles (the player's follow the view).
 * `Battlespace` steps aircraft, sensors, acquisition/launch queues, defense, decoys, missiles and shells. Swept local-space part boxes
   include target motion and fuze arming time; a contact fuze fires on entering a part box, the proximity fuze at the
   closest approach within the catalogue `fuze.proximity_m` of one (firing on entering that radius burst every round
   at it, where the blast dose is a fraction); terrain intercepts the flight segment. Blast falloff is evaluated
   separately at each module. Friendlies use the same collision/damage rules. The bounded event stream distinguishes
   hits, critical damage, severe damage and destruction. A subsequent crash/fire can award the last damaging attacker
-  one kill; severe damage alone cannot. Friendly fire never adds a kill.
+  one kill. A bot's pilot ejects 1.5 s into severe damage (a wing or stabilizer gone, every engine or the controls
+  dead): the jet is out of the fight (`alive` false), the kill is credited, and it flies on idle and uncontrolled
+  until it hits the ground (a crippled jet used to fly on for a minute or more uncredited). The player is never
+  ejected. Mid-air collisions sweep each part box of one jet against the other's and wreck both. Friendly fire never
+  adds a kill.
 * `sim/combat/Damage` holds spatial modules, not a whole-aircraft health pool. Different engines and control
   surfaces lose effectiveness independently, and damaged controls, wings and stabilizers narrow the roll-rate and
   g envelope the FCS delivers (its spare authority used to trim the loss away). Damaged wings reduce lift and add
@@ -283,25 +330,55 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   easing to lag pursuit when close and overtaking), never aiming below a climb that clears the terrain under the next
   6 s of flight path and 2 km ahead by 300 m. Throttle by a PI loop on airspeed, afterburner only far below it.
   Combat bots remember where their opponent was last seen for 25 s and turn back toward it after a merge (they used
-  to resume their patrol orbit); the defensive break turns toward the threat's side; the gun stays cold on head-on
-  passes (closure above ~300 m/s).
+  to resume their patrol orbit); the gun stays cold on head-on passes (closure above ~300 m/s). Missile defence has
+  two phases for the most urgent reported missile: with time in hand it turns the threat onto the beam and descends
+  (chaff now and then against a radar seeker), and at ~2.4 s to go it breaks hard across the missile's path with a
+  countermeasure pair every dispenser cycle (afterburner only against radar). Time to go comes from range for a MAWS
+  or visual contact, from the warning's age for an RWR one. Being locked alone no longer sends it defensive. Skill
+  (`config/combat.json` `ai.skill`: rookie/regular/ace) sets reaction time, a repeatable per-missile break-timing
+  error, shot pacing, how deep into the launch zone it waits, gun discipline and chaff rate. Traffic within 150 m of
+  its path in the next 4 s overrides attack and defence (it turns away, vertically when head-on).
 * `sim/stores/Stores`: what an aircraft carries (weapons on stations, bay doors moving at their own rate, gun
   rounds); store masses in the mass model, external-store and open-bay drag applied where they are (the asymmetric
   launch of a wingtip missile rolls the jet until the FCS trims it). Missiles are drawn procedurally from their data
   (`render/weapons/MissileMesh`); internal ones only while their bay is open.
 * Signatures and sensors (`sim/combat/signature`, `Sensors`): radar cross-section interpolated in log space between
   six aspects (+ stores and open bays), IR intensity from engine power (idle … military … afterburner) brightest from
-  behind. Each aircraft's radar sees a target out to R_ref·(σ/σ_ref)^¼ inside its search volume, loses it looking down
+  behind; a running engine is a source even at idle, where its net thrust is negative at speed. Each aircraft's radar sees a target out to R_ref·(σ/σ_ref)^¼ inside its search volume, loses it looking down
   when the target's ground-relative radial speed is under the clutter notch, holds a limited number of tracks and one
   lock; IRST range ∝ √I; eyes 6 km; terrain masks the line of sight. RWRs hear a radar painting them out to their
   emission range scaled by sensitivity (searching LPI radars: reduced range), with terrain masking. 10 Hz. The HUD boxes only
-  what the player's sensors hold (lock: a diamond with range and closure); B-scope bottom left, RWR bottom right,
-  RWR tones (new emitter: three beeps, lock: warble). Brackets select contacts, T requests/releases a lock, O switches radar emission off.
+  what the player's sensors hold (lock: a diamond with range and closure), datalink tracks and teammates included,
+  and rings incoming missiles round the screen centre by bearing; RWR tones (new emitter: three beeps, lock:
+  warble). Brackets select contacts, T requests/releases a lock, O switches radar emission off.
+* Radar scan (`Sensors.update`): the search scan is stabilised — bars referenced to the horizon, azimuth to the
+  heading (`stabilised()`), so a bank or a climb does not tilt it; gimbal limits stay in body axes and the ACM modes
+  stay boresighted. The scan centre (cue: `cueAz`, `elevation`) moves by hand (`slewCue`, ⌘W/A/S/D a step per key-down
+  and auto-repeat — macOS sends no keyup under ⌘, so a ⌘ chord cannot be held) and the scan band, cue ± width, is
+  clipped to the azimuth limit. With `follow` the cue slews (≤ 90°/s) onto the lock, else the bugged track; slewing by
+  hand stops it, a new pick or recentring (Home) resumes it.
+* Network datalink (`Sensors.updateDatalink`, avionics `datalink` in `data/combat/aircraft.json`: Link 16, IFDL,
+  MADL, JIDS …; the Su-27S has none): every second, teammates fitted with one and within both sets' range report
+  their own position and the hostiles their radar or IRST hold; hostiles this aircraft's own radar/IRST hold are
+  left out (correlated). Awareness only — a datalink track gives no lock and no missile support.
+* Tactical displays (`ui/TacticalDisplays.ts`, fed by `App.tacticalPicture` / `rwrPicture`): the fire-control
+  radar page (mode, range, azimuth and bars; antenna azimuth and elevation carets with the scanned band; altitude
+  coverage at half range; search bricks, track files with velocity vector and altitude, the bugged target ringed, the
+  STT lock in a diamond, IRST triangles, datalink half-domes; a two-line target data block — track number, aspect,
+  heading, Mach, closure, altitude, range; the launch zone Rmin–Rne–Rmax with the target's range caret; own missiles
+  as crosses with time to active / to impact, from each missile's own target estimate, and datalink channels); the
+  situation page (heading-up plan view on its own range: own and datalink tracks, teammates, own missiles with a line
+  to their target, incoming missiles plotted or as bearing spokes, the radar's coverage) beside it when the screen
+  is wide enough; the RWR (platform codes with the airborne hat, placed by lethality — search, track, missile
+  guidance; lock circled, launch flashing, the most lethal in a diamond, new emitters flashing; active radar missiles
+  as M at the centre, MAWS plumes as chevrons on the rim, jammer strobes; symbol separation; status lamps; a threat
+  list with relative bearings).
 * `app/BattleView`: the bots' models (each model file loaded and prepared once, cloned per aircraft with its own
   materials), effects and sound voices; HUD contacts (box and range on screen, an arrow on a circle off screen).
-  Opponents are chosen in the menu (number, aircraft, geometry, seed and behavior) and start over with the player.
+  Opponents are chosen in the menu (number, aircraft, geometry, seed and behavior) and start over with the player;
+  up to three AI wingmen (team 0, the player's type, armed combat) fly in line abreast 2 km out.
   Combat AI prepares and acquires through the same sensor/bay interlocks, dispenses finite countermeasures and
-  temporarily breaks away from detected threats. Its combat navigation uses its own observed tracks, never a global
+  defends against detected threats. Its combat navigation uses its own observed tracks, never a global
   hostile-position query. Search/intercept/support/defend/disengage states share the player's equipment constraints.
   It cannot react to an unseen IR lock. Chase/patrol/straight training targets do not shoot.
 
@@ -348,12 +425,24 @@ distance gain → compressor. The context starts on a user gesture (Fly, a click
   roads along district edges, and villages (buildings on a 24 m grid with sun-direction shadows, yard trees,
   streets) in some districts. Lines are antialiased against the pixel footprint; each pattern fades to its mean
   colour once it is a few pixels across.
-* **Cockpit view** (`render/aircraft/CockpitShell.ts`): a generic cockpit around `pilotEye_m` (full-width
-  glareshield over an instrument panel with three displays, HUD frame and combiner, sill rails, side consoles, a tub
-  of side walls, floor and footwell bulkhead, headrest). The exterior
-  model stays visible with front faces only, so the fuselage seen from inside drops out while wings, tails and
-  effects remain; canopy glazing, pilot figures and partial interiors are hidden from the seat. The HUD clips its
-  symbology above the glareshield in this view.
+* **Cockpit view** (`render/aircraft/CockpitShell.ts`): a cockpit around `pilotEye_m`, its type details from the
+  data file's `cockpit` block (side or centre stick, windscreen bow or none, panel colour — the turquoise of Soviet
+  panels on the Su-27). An extruded glareshield hood shades a leaning instrument panel (grain, screws, engraved
+  outlines); two MFDs show the live FCR and SA pages and a small scope the RWR (`TacticalDisplays.drawPage`, the
+  pictures the HUD uses, redrawn at 12 Hz), with a data-entry display, standby attitude indicator and caution
+  lights; HUD body, frame and two combiner glasses; side consoles with switch panels; throttle and stick that move
+  with the pilot's commands; ejection seat; sills, the rear arch, the windscreen bow where the type has one; the
+  canopy glazing as a multiplied filter (gold where the canopy is coated). The exterior model stays visible with
+  front faces only, so the fuselage seen from inside drops out while wings, tails and effects remain; canopy
+  glazing, pilot figures and partial interiors are hidden from the seat, and six clipping planes (a box in the body
+  frame, intersection mode) cut the exterior model away inside the tub — interiors fused into an airframe mesh (the
+  F-16's) cannot be hidden by name. The HUD clips its symbology above the
+  glareshield in this view.
+* **Pilot figure** (`render/aircraft/PilotFigure.ts`): models without a pilot of their own (all but the J-20) get
+  one under the canopy for the outside views — helmet in the type's colour (`cockpit.helmet`: HGU-55/P grey, the
+  F-35's dark Gen III HMD, white ZSh-7), smoked visor, oxygen mask and hose, torso in a harness, arms to the
+  throttle and the stick, and a headrest and seat back where the model has no seat. Hidden from the seat, and gone
+  once a bot's pilot ejects.
 
 ## Effects, shadows, image-based lighting (Phase 3)
 * Effects (`src/render/effects/`, visual only — nothing feeds back into the sim). Strength laws are pure functions
@@ -381,6 +470,21 @@ distance gain → compressor. The context starts on a user gesture (Fly, a click
   disk) into a 64 px cube map and PMREM-filters it into `scene.environment`, refreshed on altitude/sun changes or
   every 3 s; it replaces the hemisphere fill light for the aircraft. Converted models get a PBR pass (painted
   skin near-dielectric semi-matte, exhaust hardware metal, glazing smooth glass).
+* **Aircraft materials**: the converted textures are near white on average, so `model.paint.albedoScale` brings
+  each skin to the reflectance of its real paint (FS 595 greys for the US types; `maxAlbedo` caps the F-22's
+  light-grey patches), with the paint's roughness. A shader hook on the paint adds panel-to-panel tone and
+  roughness variation and faint streaks along the airflow (body x in model space), so large flat areas are not
+  uniform. Glazing gets the type's tint (`model.canopy.tint`: gold ITO coatings on the F-16, F-22, F-35, Su-57)
+  and a Fresnel opacity — transparent head on, a mirror at grazing angles. `DamageVisual` clones materials and
+  chains its own hook after these (a three.js `Material.clone` drops `onBeforeCompile`).
+* **Exposure**: ACES with exposure 0.35 — an 18 % grey card in full sun maps near mid-grey, so light paint,
+  grass and cloud tops keep their detail (0.5 washed them out).
+* **Bloom** (Graphics → Bloom, off by default; `render/Bloom.ts`): the scene renders linear into a half-float
+  target (4× MSAA when anti-aliasing is on), UnrealBloomPass's bright-pass and mip blur pick out radiance above 9
+  (≈ 2× a sunlit white surface: afterburner cores, the sun, explosions, glints), and the output pass adds the
+  half-resolution glow while tone mapping. Unreal's own last step — drawing the glow back over the scene target —
+  re-rendered the full-resolution multisampled target and forced a second resolve (~1 ms at 3440×1300); it is
+  skipped. The cockpit displays are drawn brighter under bloom (they are tone-mapped with the scene then).
 * **Terrain detail**: four CC0 aerial textures (Poly Haven; grass, rock, sand, snow) modulate the procedural
   albedo near the camera as texture/mean (the 1×1 mip), weighted by the same biome mixes as the albedo, at two
   scales (one rotated) to break tiling, fading out by ~5 km. Texture coordinates use the origin reduced modulo

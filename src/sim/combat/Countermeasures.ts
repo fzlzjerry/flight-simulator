@@ -50,6 +50,8 @@ export class CountermeasureDispenser {
   cycleMode(): void { this.mode = this.mode === 'mixed' ? 'flare' : this.mode === 'flare' ? 'chaff' : 'mixed'; }
   cycleProgram(): void { this.stop(); this.program = this.program === 'single' ? 'burst' : this.program === 'burst' ? 'periodic' : 'single'; }
   stop(): void { this.periodic = false; this.remaining = 0; }
+  /** the periodic-flares switch (as in War Thunder): releases on a timer until switched off, whatever the program */
+  togglePeriodic(): void { this.remaining = 0; this.periodic = !this.periodic; this.next = 0; }
   trigger(world: Battlespace): void {
     if (this.program === 'periodic') { this.periodic = !this.periodic; this.next = 0; }
     else if (this.program === 'burst') { if (!this.remaining && this.release(world)) { this.remaining = 2; this.next = 0.4; } }

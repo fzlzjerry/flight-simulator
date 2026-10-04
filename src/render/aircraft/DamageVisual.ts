@@ -26,7 +26,13 @@ export class DamageVisual {
       if (!mesh.isMesh) return;
       const material = (original: THREE.Material) => {
         let copy = copies.get(original);
-        if (!copy) { copy = original.clone(); this.patch(copy); copies.set(original, copy); this.materials.add(copy); }
+        if (!copy) {
+          copy = original.clone();
+          // Material.clone drops shader hooks: keep the original's (paint weathering, canopy glass) for the chain
+          copy.onBeforeCompile = original.onBeforeCompile;
+          copy.customProgramCacheKey = original.customProgramCacheKey;
+          this.patch(copy); copies.set(original, copy); this.materials.add(copy);
+        }
         return copy;
       };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(material) : material(mesh.material);
@@ -35,7 +41,11 @@ export class DamageVisual {
   }
 
   private patch(material: THREE.Material): void {
-    material.onBeforeCompile = (shader) => {
+    // chained after a hook the material already has (the paint weathering, the canopy glass), never replacing it
+    const prev = material.onBeforeCompile.bind(material);
+    const prevKey = material.customProgramCacheKey.call(material);
+    material.onBeforeCompile = (shader, renderer) => {
+      prev(shader, renderer);
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = 'uniform mat4 uDamageToBody; varying vec3 vDamageBody;\n' + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvDamageBody = (uDamageToBody * modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -48,7 +58,7 @@ export class DamageVisual {
         float scorch = inWing ? (1.0 - wingHealth) * smoothstep(0.6, uWingCut.z, abs(vDamageBody.y)) : 0.0;
         diffuseColor.rgb *= 1.0 - 0.65 * scorch;`);
     };
-    material.customProgramCacheKey = () => 'aircraft-part-damage-v1';
+    material.customProgramCacheKey = () => `${prevKey}|aircraft-part-damage-v1`;
   }
 
   update(damage: DamageState): void {
