@@ -158,3 +158,13 @@ sharpness), and the effect is subtle: compared side by side at dusk with full af
 softer. Without MSAA bloom costs ≤ ~0.5 ms (one run against a 7.0–7.6 ms spread: within the noise) — "bloom, MSAA off" (7.6 ms) is cheaper than "MSAA, no bloom" — but the
 edges stair-step; a post-process anti-aliasing (FXAA/SMAA) after the output pass would pair with it (not built).
 
+## HUD canvas: rewrite in WebGL? — 2026-10-05
+
+Measured before deciding. An offscreen-rendered Electron window (composites the page like a real window, never
+shown), F-16 against four Su-27s at 3440×1300, frame rate uncapped, 5 s per sample, HUD shown and hidden alternately:
+21.60 / 21.51 ms and 22.07 / 21.48 ms — the HUD's share is within the run-to-run spread (offscreen rendering runs at
+one device pixel per CSS pixel, so it does not reproduce the HiDPI canvas exactly). With the earlier result that
+halving the HUD canvas's resolution changed almost nothing, the 2-D HUD's cost is small and mostly per draw call, not
+per pixel; a WebGL rewrite of `ui/Hud.ts` and `ui/TacticalDisplays.ts` (~1400 lines of drawing, text rendering
+included) is not justified by it. Not done.
+
