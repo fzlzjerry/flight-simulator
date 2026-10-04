@@ -160,6 +160,8 @@ export class CloudField {
   private readonly marchScene = new THREE.Scene();
   /** march output (half resolution): premultiplied radiance + coverage, and the cloud distance for reprojection */
   private march: THREE.WebGLRenderTarget | null = null;
+  /** ray-march resolution relative to the drawing buffer (per axis) */
+  marchScale = 0.5;
   /** the march accumulated over frames (ping-pong): what the slab composites */
   private readonly history: THREE.WebGLRenderTarget[] = [];
   private cur = 0;
@@ -474,8 +476,8 @@ export class CloudField {
       return;
     }
     renderer.getDrawingBufferSize(this.bufSize);
-    const w = Math.max(1, Math.floor(this.bufSize.x / 2)),
-      h = Math.max(1, Math.floor(this.bufSize.y / 2));
+    const w = Math.max(1, Math.floor(this.bufSize.x * this.marchScale)),
+      h = Math.max(1, Math.floor(this.bufSize.y * this.marchScale));
     if (!this.march || this.march.width !== w || this.march.height !== h) {
       this.march?.dispose();
       for (const t of this.history) t.dispose();

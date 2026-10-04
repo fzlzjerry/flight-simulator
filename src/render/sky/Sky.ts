@@ -117,6 +117,10 @@ export class Sky {
   private readonly lutCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly lutMat: THREE.ShaderMaterial;
   private ambientTimer = 0;
+  /** the LUT's inputs when it was last rendered (it costs ~3.5 ms of GPU time: one scattering march per texel) */
+  private lutAlt = NaN;
+  private lutIntensity = NaN;
+  private readonly lutSun = new THREE.Vector3();
 
   constructor() {
     this.lut = new THREE.WebGLRenderTarget(256, 128, {
@@ -202,15 +206,21 @@ export class Sky {
     return out.set(ce * Math.sin(this.sunAzimuth), Math.sin(this.sunElevation), -ce * Math.cos(this.sunAzimuth)).normalize();
   }
 
-  /** Update uniforms and re-render the LUT for the current camera altitude. */
+  /**
+   * Update uniforms, and re-render the LUT when its inputs moved: the camera altitude by more than 0.5 % (10 m at
+   * least), the sun, or its intensity. It was re-rendered every frame although level flight leaves it unchanged.
+   */
   update(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, camAlt: number, dt: number): void {
     const sun = this.sunDirection(this.shared.uSunDir.value);
     this.shared.uCamAlt.value = camAlt;
-    (this.lutMat.uniforms.uSunIntensity.value as number) = this.sunIntensity;
-    const prevTarget = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.lut);
-    renderer.render(this.lutScene, this.lutCam);
-    renderer.setRenderTarget(prevTarget);
+    if (!(Math.abs(camAlt - this.lutAlt) <= Math.max(10, 0.005 * Math.abs(camAlt))) || this.lutSun.distanceToSquared(sun) > 1e-10 || this.lutIntensity !== this.sunIntensity) {
+      (this.lutMat.uniforms.uSunIntensity.value as number) = this.sunIntensity;
+      const prevTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.lut);
+      renderer.render(this.lutScene, this.lutCam);
+      renderer.setRenderTarget(prevTarget);
+      this.lutAlt = camAlt; this.lutSun.copy(sun); this.lutIntensity = this.sunIntensity;
+    }
     const bg = this.background.material as THREE.ShaderMaterial;
     bg.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
     bg.uniforms.uCamWorld.value.copy(camera.matrixWorld);

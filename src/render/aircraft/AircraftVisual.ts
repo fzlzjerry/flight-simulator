@@ -351,6 +351,9 @@ function modelTemplate(url: string, authoredPbr: boolean): Promise<THREE.Object3
           mesh.receiveShadow = true;
           const mat = mesh.material as THREE.MeshStandardMaterial;
           if (mat && mat.isMeshStandardMaterial && mat.map) mat.map.anisotropy = 8;
+          // three.js draws a transparent double-sided material in two passes, flagging needsUpdate on each — a
+          // shader-program re-evaluation per pass of every canopy, decal and strut, every frame. One pass is enough
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m?.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
         }
       });
       if (!authoredPbr) tunePbr(gltf.scene);

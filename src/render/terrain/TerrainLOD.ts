@@ -117,7 +117,8 @@ export class TerrainLOD {
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = true;
+    // placed (and its matrix composed) only while shown: up to ~900 cached chunks were re-composed every frame
+    mesh.matrixAutoUpdate = false;
     mesh.visible = false;
     mesh.userData.chunk = c;
     c.mesh = mesh;
@@ -190,19 +191,26 @@ export class TerrainLOD {
     // sort requests near-first (queue entries were pushed in DFS order; good enough), then pump
     this.pump();
 
-    // visibility + floating origin placement
+    // visibility + floating origin placement. Chunks wholly below the horizon (their top hidden by the curvature
+    // the vertex shader applies: visible only within √(2R·h_cam) + √(2R·h_top)) are not drawn — ~10 % of the
+    // chunks in view at 3 km, more lower down
     for (const c of this.chunks.values()) if (c.mesh) c.mesh.visible = false;
-    let tris = 0;
+    let tris = 0, shown = 0;
+    const horizon = Math.sqrt(2 * R_EARTH * Math.max(camAlt, 1));
     for (const c of this.selected) {
       const m = c.mesh!;
+      const dn = Math.max(Math.abs(camN - (c.n0 + c.size / 2)) - c.size / 2, 0), de = Math.max(Math.abs(camE - (c.e0 + c.size / 2)) - c.size / 2, 0);
+      if (Math.hypot(dn, de) > horizon + Math.sqrt(2 * R_EARTH * Math.max(c.maxH, 0))) continue;
+      shown++;
       m.visible = true;
       origin.place(c.n0, c.e0, 0, m.position);
+      m.updateMatrix();
       // conservative bounding sphere growth for the curvature drop at the chunk's far edge
       const far = Math.hypot(camN - (c.n0 + c.size / 2), camE - (c.e0 + c.size / 2)) + c.size;
       m.geometry.boundingSphere!.radius = c.baseRadius + (far * far) / (2 * R_EARTH);
       tris += RES * RES * 2;
     }
-    this.visibleCount = this.selected.length;
+    this.visibleCount = shown;
     this.triangles = tris;
     if (this.chunks.size > this.maxCached) this.evict();
   }

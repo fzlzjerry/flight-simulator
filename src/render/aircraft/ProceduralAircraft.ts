@@ -41,6 +41,7 @@ const materials = (p?: Procedural['paint']) => {
       opacity: p?.glassOpacity ?? 0.75,
       side: THREE.DoubleSide,
       depthWrite: false,
+      forceSinglePass: true, // no per-frame program re-evaluation for a second (back-face) pass
     }),
     tyre: new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0, roughness: 0.9 }),
     helmet: new THREE.MeshStandardMaterial({ color: 0x8c8f86, metalness: 0.1, roughness: 0.5 }),

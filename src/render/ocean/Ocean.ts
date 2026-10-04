@@ -91,12 +91,15 @@ export class Ocean {
             float ang = 0.6 + (h1 - 0.5) * 2.4;
             vec2 dir = vec2(cos(ang), sin(ang));
             float lambda = 150.0 * pow(0.72, fi) * (0.85 + 0.3 * h2);
+            const float ak = 0.045;
+            float wf = 1.0 - smoothstep(0.1 * lambda, 0.4 * lambda, footprint);
+            // the wavelengths fall strictly (ratio 0.53–0.97 between trains): once one is below the pixel footprint
+            // every finer one is too — they only add their slope variance, so stop here (most of a far sea)
+            if (wf <= 0.0) { mss += 0.5 * ak * ak * float(K - i); break; }
             float k = 2.0 * PI / lambda;
             float w = sqrt(9.81 * k);
-            const float ak = 0.045;
             float ph = dot(dir, p) * k - w * t + h2 * 6.2831853;
-            float wf = 1.0 - smoothstep(0.1 * lambda, 0.4 * lambda, footprint);
-            float env = wf > 0.0 ? 0.25 + 1.5 * oNoise(p * (k * 0.16) + vec2(fi * 17.3, fi * 5.1)) : 1.0;
+            float env = 0.25 + 1.5 * oNoise(p * (k * 0.16) + vec2(fi * 17.3, fi * 5.1));
             s += dir * (ak * env * cos(ph)) * wf;
             mss += 0.5 * ak * ak * (1.0 - wf);
           }
@@ -137,6 +140,9 @@ export class Ocean {
     });
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
+    // after the other opaque geometry: centred on the camera it sorted first, and the costly sea shading ran under
+    // all the land drawn over it (GPUs without hidden-surface removal reject those pixels by early depth test now)
+    this.mesh.renderOrder = 1;
     this.mesh.name = 'ocean';
   }
 

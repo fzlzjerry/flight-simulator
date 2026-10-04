@@ -33,7 +33,7 @@ class SmokeTrail {
     geo.setIndex(indices);
     const mat = new THREE.ShaderMaterial({
       uniforms: { uColour: { value: new THREE.Color().setRGB(dark ? 0.035 : 2, dark ? 0.028 : 2, dark ? 0.025 : 1.9) } },
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
       vertexShader: `
         #include <common>
         #include <logdepthbuf_pars_vertex>

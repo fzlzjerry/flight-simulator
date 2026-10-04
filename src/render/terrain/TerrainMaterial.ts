@@ -224,13 +224,14 @@ export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/
         // fade fine noise with distance (anti-aliasing)
         float fd = clamp(dist / 3000.0, 0.0, 1.0);
         float n1 = vnoise(p * 0.0007) * 0.6 + vnoise(p * 0.0031) * 0.3 + vnoise(p * 0.013) * 0.1;
-        float nd = mix(vnoise(p * 0.11) * 0.5 + vnoise(p * 0.47) * 0.3 + vnoise(p * 1.9) * 0.2, 0.5, fd);
+        // (beyond the fade both are their mean: the noise is not evaluated for most of the screen)
+        float nd = fd < 1.0 ? mix(vnoise(p * 0.11) * 0.5 + vnoise(p * 0.47) * 0.3 + vnoise(p * 1.9) * 0.2, 0.5, fd) : 0.5;
         float dryN = vnoise(p * 0.00021 + 3.7);
         // linear albedos (typical measured values)
         vec3 sand = vec3(0.34, 0.29, 0.20);
         vec3 grass = mix(vec3(0.045, 0.085, 0.022), vec3(0.09, 0.12, 0.035), n1);
         // forest canopy: crowns of ~4–8 m with dark gaps (faded to their mean with distance)
-        float crowns = mix(vnoise(p * 0.21) * 0.6 + vnoise(p * 0.53 + 1.7) * 0.4, 0.5, clamp(dist / 1500.0, 0.0, 1.0));
+        float crowns = dist < 1500.0 ? mix(vnoise(p * 0.21) * 0.6 + vnoise(p * 0.53 + 1.7) * 0.4, 0.5, dist / 1500.0) : 0.5;
         // stands of different species/age (visible from altitude), lighter broadleaf to dark conifer
         float stands = vnoise(p * 0.0045 + 7.7) * 0.6 + vnoise(p * 0.018 + 2.1) * 0.4;
         vec3 forest = mix(vec3(0.026, 0.048, 0.021), vec3(0.052, 0.082, 0.03), stands) * (0.55 + 0.9 * crowns);

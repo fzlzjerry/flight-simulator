@@ -90,6 +90,7 @@ export class WingtipVortexEffect {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
+        forceSinglePass: true,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = `vortex${i}`;

@@ -162,6 +162,7 @@ export class VapourEffect {
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide,
+          forceSinglePass: true,
         });
         const m = new THREE.Mesh(upperSheet(s, side), mat);
         m.name = `vapour:${s.id}_${side > 0 ? 'R' : 'L'}`;
@@ -197,6 +198,7 @@ export class VapourEffect {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
+        forceSinglePass: true,
       });
       const m = new THREE.Mesh(geo, mat);
       m.name = 'vapour:cone';
