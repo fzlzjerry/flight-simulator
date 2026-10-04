@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Battlespace } from '../src/sim/combat/Battlespace';
 import { missileProfile } from '../src/sim/combat/tuning';
 import { Vec3 } from '../src/sim/math/vec3';
+import { DEG } from '../src/sim/units';
 import type { MissileData } from '../src/sim/data/weaponSchema';
 import { catalog, DT, jet } from './helpers/combat';
 
@@ -57,6 +58,20 @@ describe('missile energy and sensor dynamics', () => {
     fly(c, 0.2);
     expect(c.missile.guidance).toBe('memory');
     expect(before.dot(c.missile.seekerDirection)).toBeGreaterThan(0.99);
+  });
+  it('thrust vectoring keeps the full turn rate off the rail while the motor burns; fins alone need airspeed', () => {
+    const turned = (tvc: number, coasting: boolean) => {
+      const b = new Battlespace(), owner = jet(b, 'f16c', 0), target = jet(b, 'f16c', 1, 1000 * Math.cos(60 * DEG), 1000 * Math.sin(60 * DEG));
+      owner.weapons.seekerDirection.copy(owner.curr.quat.rotateInverse(Vec3.sub(target.curr.pos, owner.curr.pos).normalize()));
+      const base = catalog.aim9x as MissileData;
+      const m = b.launch(owner, target, { ...base, aero: { ...base.aero, tvc_deg: tvc } }, owner.weapons.station!);
+      if (coasting) m.age = 10;
+      const start = m.vel.clone().normalize();
+      for (let i = 0; i < 0.4 / DT; i++) m.step(DT, b);
+      return Math.acos(start.dot(m.vel.clone().normalize())) / DEG;
+    };
+    expect(turned(25, false)).toBeGreaterThan(1.2 * turned(0, false));
+    expect(turned(25, true)).toBeCloseTo(turned(0, true), 6);
   });
   it('low-speed bay ejection still ignites along the launcher attitude', () => {
     const b = new Battlespace(), owner = jet(b, 'f35b', 0), target = jet(b, 'f16c', 1, 2500);

@@ -77,6 +77,16 @@ describe('spatial aircraft damage', () => {
     hurt.spawn({ pos: [0, 0, -3000], V: 220, heading: 0 });
     expect(hurt.damage.severity).toBe('intact'); expect(hurt.damage.leakRate).toBe(0);
   });
+  it('damaged controls narrow the roll-rate and g envelope the fly-by-wire delivers (it no longer trims the loss away)', () => {
+    const b = new Battlespace(), own = jet(b, 'f16c', 0);
+    run(b, 0.1);
+    const healthy = { p: own.ac.fcs.pMax(own.ac.obs), n: own.ac.fcs.nzMaxNow(own.ac.obs) };
+    own.ac.damage.hitModule('controls', 0.7); run(b, 0.1);
+    expect(own.ac.fcs.pMax(own.ac.obs)).toBeLessThan(0.6 * healthy.p);
+    expect(own.ac.fcs.nzMaxNow(own.ac.obs)).toBeLessThan(0.65 * healthy.n);
+    own.ac.damage.reset(); run(b, 0.1);
+    expect(own.ac.fcs.pMax(own.ac.obs)).toBeCloseTo(healthy.p, 6);
+  });
   it('severed wings shed their own external stores, leaving the other stations loaded', () => {
     const b = new Battlespace(), e = jet(b, 'f16c', 0);
     e.ac.damage.hitModule('leftWing', 1); b.step(DT);

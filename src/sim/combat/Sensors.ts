@@ -79,6 +79,8 @@ export class SensorSuite {
   get scanWidth(): number { return Math.min(this.self.ac.data.sensors?.radar?.az_deg ?? 60, this.narrow ? 20 : 60) * DEG; }
   get selected(): Track | null { return this.tracks.find((t) => t.targetId === this.selectedId) ?? null; }
   get lock(): AircraftEntity | null { return this.locked; }
+  /** a lock request is waiting for detection or acquisition (requestLock again would cancel it) */
+  get lockPending(): boolean { return this.requestedId !== null || this.acquiringId !== null; }
   /** Scenario/test setup hook; player and AI use requestLock and acquisition dwell. */
   set lock(value: AircraftEntity | null) { this.locked = value; this.lockMiss = 0; this.requestedId = this.acquiringId = null; this.acquisition = 0; if (value) this.selectedId = value.id; }
   reset(): void {
@@ -177,8 +179,10 @@ export class SensorSuite {
         const toward = target.curr.quat.rotateInverse(this.los.clone().scale(-1));
         onIrst = range <= irst.range_km * 1000 * Math.sqrt(Math.max(irToward(target.ac, toward), 0));
       }
+      // the player's eyes follow the view; a bot pilot also checks over the shoulder (all round but a blind cone aft) —
+      // with only the 80° ahead it lost its opponent at every merge
       const visualDirection = me.controller ? me.curr.quat.rotate(new Vec3(1, 0, 0)) : this.lookDirection;
-      const visual = range <= VISUAL_RANGE && this.los.dot(visualDirection) > Math.cos(80 * DEG);
+      const visual = range <= VISUAL_RANGE && this.los.dot(visualDirection) > Math.cos((me.controller ? 150 : 80) * DEG);
       if (!(onRadar || onIrst || visual) || !lineOfSight(me.ac, me.curr.pos, target.curr.pos)) continue;
       const t = had ?? this.newTrack(target);
       t.position.copy(target.curr.pos); t.velocity.copy(this.velocity); t.lastSeen = this.clock;

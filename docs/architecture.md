@@ -144,9 +144,14 @@ climb-out attitude (8° above the horizon) with a held pitch key ignored until r
 ## Mouse Aim instructor
 World-space aim direction (FPS-style yaw/pitch, unbounded pitch for loops). The camera lags the aim (τ ≈ 0.18 s),
 so the aim circle moves away from the centre on a flick and recentres. Two regimes, blended by a filtered weight:
-* large errors — roll the target into the lift plane (measured from a pointer = velocity vector offset by
+* large errors — roll the turn into the lift plane (measured from a pointer = velocity vector offset by
   low-passed α/β), pull for the part already in it (square-root law with lead); the lift-plane roll fades out
-  below ~5° off (the plane of a vanishing offset is noise);
+  below ~5° off (the plane of a vanishing offset is noise). The plane is that of the turn toward the aim plus the
+  share of 1 g the lift carries, the turn direction from the path's heading/elevation errors (the great circle near
+  the vertical): a turn held toward a level aim stays level (rolling the lift straight at the target let it spiral
+  down 700–900 m in 25 s) and a target behind is a level reversal on its side (the great-circle direction to a target
+  near 180° follows tiny attitude deviations, and climbed into an oblique loop that bled the gen-5 jets to their α
+  cap); turns toward targets well below the path keep the plain lift plane;
 * small errors — a coordinated flight director on the flight path (heading rate → bank, elevation rate → Nz,
   aim offset by the 1-g α), bank capped by the available load factor; tiny lateral residuals by pedal;
 * push cone — a target mostly below the nose (within ±30° of straight below in the lift plane) and less than ~35°
@@ -218,7 +223,9 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   cannot supply a helmet cue. HUD consumers read cached weapon solutions and observed tracks.
 * `Guns` owns finite-ammunition firing and pooled point projectiles. Rounds inherit aircraft velocity, integrate
   game drag/gravity and sweep moving part boxes. Hit events are rate-limited while damage is applied per round.
-  Cannon ammunition contributes to mass through `Stores`. Lead cues use fresh nearby observations. Rendering uses
+  Cannon ammunition contributes to mass through `Stores`. The lead cue takes the sensors' 10 Hz samples of a fresh
+  nearby track (and the target's acceleration from their change) and is extrapolated every step: from the muzzle,
+  at the shells' drag-slowed time of flight, through the target's turn, above the gravity drop. Rendering uses
   one tracer buffer, muzzle sprites and a tether buffer; pools release old aircraft references on encounter reset.
 * `Defense` owns jammer duty/cooldown, observable approach warnings, towed decoys and opt-in automatic dispensing.
   MAWS uses range, coverage, terrain, closing motion and motor visibility. Countermeasure type and single/burst/
@@ -235,21 +242,29 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   atmospheric drag, transonic penalty, steering lag, turn-energy loss and sensor profile in
   `data/combat/missiles.json`. There is no target-speed controller. This is a game flight model, not the originally
   proposed six-axis fin/autopilot model. Existing real-world reference PN/aero figures are not used as a guidance
-  controller. Sensor FOV, gimbal rate, target signature, terrain and look-down clutter constrain observations.
+  controller. Turn authority is the profile's turn rate, reduced at low airspeed for fins; rounds with thrust
+  vectoring in the catalogue (`aero.tvc_deg`) keep the full rate off the rail while the motor burns. The
+  WeaponControl seeker, before launch, follows its cue (helmet line, designated track or boresight) until it acquires.
+  Sensor FOV, gimbal rate, target signature, terrain and look-down clutter constrain observations.
   ARH needs radar updates until autonomous acquisition; SARH needs continuous launcher support. Unsupported
   observations stop refreshing target memory, and the missile eventually coasts without guidance.
 * `Countermeasures` creates bounded, finite-life flare/chaff/towed entities with limited inventories. A seeker has to
   observe a sufficiently strong competing signal for a dwell time before it follows a decoy. Flares compete with
   aspect/engine/fire heat, including afterburner; chaff competes with radar acquisition. Decoys confer no immunity.
   IR missiles are silent to RWR. Active radar seekers warn a suitable receiver; visual AI awareness is limited by
-  range, line of sight, viewing direction and motor visibility.
+  range, line of sight, viewing direction and motor visibility. A bot pilot's eyes cover all round but a 30° cone
+  aft (the player's follow the view).
 * `Battlespace` steps aircraft, sensors, acquisition/launch queues, defense, decoys, missiles and shells. Swept local-space part boxes
-  include target motion and fuze arming time; terrain intercepts the flight segment. Blast falloff is evaluated
+  include target motion and fuze arming time; a contact fuze fires on entering a part box, the proximity fuze at the
+  closest approach within the catalogue `fuze.proximity_m` of one (firing on entering that radius burst every round
+  at it, where the blast dose is a fraction); terrain intercepts the flight segment. Blast falloff is evaluated
   separately at each module. Friendlies use the same collision/damage rules. The bounded event stream distinguishes
   hits, critical damage, severe damage and destruction. A subsequent crash/fire can award the last damaging attacker
   one kill; severe damage alone cannot. Friendly fire never adds a kill.
 * `sim/combat/Damage` holds spatial modules, not a whole-aircraft health pool. Different engines and control
-  surfaces lose effectiveness independently. Damaged wings reduce lift and add roll imbalance; skin adds drag;
+  surfaces lose effectiveness independently, and damaged controls, wings and stabilizers narrow the roll-rate and
+  g envelope the FCS delivers (its spare authority used to trim the loss away). Damaged wings reduce lift and add
+  roll imbalance; skin adds drag;
   leaks/fires consume fuel. Fires progress in simulation time and finite extinguishers suppress them without
   repairing parts. One lost engine or wing need not prevent continued flight. Cockpit/central-fuselage destruction,
   both wings lost, or a crash end the aircraft. Respawn resets modules, fire and consumables.
@@ -267,6 +282,9 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   altitude and cruise speed) or chase (nearest hostile: lead pursuit, closing fast from afar, matching speed and
   easing to lag pursuit when close and overtaking), never aiming below a climb that clears the terrain under the next
   6 s of flight path and 2 km ahead by 300 m. Throttle by a PI loop on airspeed, afterburner only far below it.
+  Combat bots remember where their opponent was last seen for 25 s and turn back toward it after a merge (they used
+  to resume their patrol orbit); the defensive break turns toward the threat's side; the gun stays cold on head-on
+  passes (closure above ~300 m/s).
 * `sim/stores/Stores`: what an aircraft carries (weapons on stations, bay doors moving at their own rate, gun
   rounds); store masses in the mass model, external-store and open-bay drag applied where they are (the asymmetric
   launch of a wingtip missile rolls the jet until the FCS trims it). Missiles are drawn procedurally from their data

@@ -657,7 +657,10 @@ export class Aircraft implements FcsPlant {
     if (this.damage.hasDamage) for (const s of this.stores.stations) {
       if (s.store && Math.abs(s.pos.y) > this.data.geometry.span_m * 0.22 && this.damage.module(s.pos.y < 0 ? 'leftWing' : 'rightWing').detached) { this.stores.drop(s.id); this.massModel.setStores(this.stores.masses); }
     }
-    // 1. FCS on observables from the end of the previous step
+    // 1. FCS on observables from the end of the previous step; damaged controls narrow its envelope
+    const d = this.damage;
+    this.fcs.rollAuthority = d.hasDamage ? 0.3 + 0.7 * d.controls * (0.5 + 0.5 * Math.min(d.leftWing, d.rightWing)) : 1;
+    this.fcs.pitchAuthority = d.hasDamage ? 0.3 + 0.7 * d.controls * (0.5 + 0.5 * (d.health('leftTail') + d.health('rightTail')) / 2) : 1;
     const cmd = this.fcs.update(c, this.obs, dt);
     // 2. actuators
     for (let i = 0; i < this.actuators.length; i++) this.effPos[i] = this.actuators[i].step(cmd[i], dt);

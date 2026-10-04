@@ -178,6 +178,48 @@ for (const id of allAircraftIds())
       });
   });
 
+/**
+ * Turns toward a level aim: the lift plane carries gravity too. Rolling the lift straight at the target let a held
+ * turn spiral down (700–900 m in 25 s), and a target behind was reached by an oblique loop that climbed 650–1000 m,
+ * bled the gen-5 jets below 90 m/s at their α cap and never finished the turn.
+ */
+for (const id of allAircraftIds())
+  describe(`Mouse-Aim instructor (${id}): level turns`, () => {
+    const pathAndAlt = (ac: ReturnType<typeof trimmedAircraft>['ac'], st: ReturnType<typeof newBodyState>, v: Vec3) => {
+      ac.readState(st);
+      st.quat.rotate(st.vel, v).normalize();
+    };
+    it('180° reversal toward a level aim: a level turn on its side, completed', () => {
+      const { ac, cmd } = trimmedAircraft(id, { alt: 3000, V: 250 });
+      ac.freezeFuel = true;
+      const aim = new Vec3(Math.cos(179 * DEG), Math.sin(179 * DEG), 0);
+      const ins = new Instructor(), st = newBodyState(), v = new Vec3();
+      let climb = 0, err = 180;
+      fly(ac, 20, () => {
+        const o = ins.update(aim, ac, DT);
+        return { ...cmd, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
+      }, () => {
+        climb = Math.max(climb, ac.obs.alt - 3000);
+        pathAndAlt(ac, st, v); err = Math.acos(Math.min(1, v.dot(aim))) * RAD;
+      });
+      expect(ac.crashed).toBe(false);
+      expect(climb).toBeLessThan(250);
+      expect(err).toBeLessThan(15);
+    });
+    it('a turn held 60° ahead of the path at full afterburner does not spiral down', () => {
+      const { ac, cmd } = trimmedAircraft(id, { alt: 3000, V: 250 });
+      ac.freezeFuel = true;
+      const ins = new Instructor(), aim = new Vec3();
+      fly(ac, 20, () => {
+        const h = ac.obs.track + 60 * DEG;
+        const o = ins.update(aim.set(Math.cos(h), Math.sin(h), 0), ac, DT);
+        return { ...cmd, throttle: ac.data.propulsion.throttle.max, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
+      });
+      expect(ac.crashed).toBe(false);
+      expect(ac.obs.alt - 3000).toBeGreaterThan(-450);
+    });
+  });
+
 describe('AimState.uprightIfLevel (the frame righted after the nose passed the vertical and came back)', () => {
   it('flips an over-the-top aim back to the upright frame when the jet is upright and the aim is not near the vertical', () => {
     const aim = new AimState();

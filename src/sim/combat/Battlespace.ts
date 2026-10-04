@@ -14,7 +14,7 @@ import type { PilotCommand } from '../control';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
-import { Missile, sweptBox } from './Missile';
+import { Missile, boxDistance, sweptBox } from './Missile';
 import { WeaponControl } from './Weapons';
 import { CountermeasureDispenser, Decoy, type DecoyKind } from './Countermeasures';
 import { COMBAT } from './tuning';
@@ -143,6 +143,9 @@ export class Battlespace {
   /** sensors run at 10 Hz */
   private sensorClock = 0;
   static readonly SENSOR_DT = 0.1;
+  /** proximity-fuze samples along a missile's step (≤ ~1 m apart at closing speeds) */
+  static readonly FUZE_SAMPLES = 8;
+  private readonly fuzePoint = new Vec3();
 
   add(ac: Aircraft, team: number, name: string, controller: AircraftController | null): AircraftEntity {
     const e = new AircraftEntity(this.nextId++, team, name, ac, controller);
@@ -290,13 +293,27 @@ export class Battlespace {
         const start = e.prev.quat.rotateInverse(Vec3.sub(m.prevPos, e.prev.pos)).add(e.ac.massModel.cg);
         const end = e.curr.quat.rotateInverse(Vec3.sub(m.pos, e.curr.pos)).add(e.ac.massModel.cg);
         const armedStart = Vec3.lerp(start, end, armedAt);
-        // Use actual part boxes rather than an inflated whole-aircraft hit sphere.
-        const proximity = Math.min(m.data.fuze.proximity_m, m.profile.burstRadius_m * 0.3);
+        // The catalogue proximity-fuze distance, measured to the actual part boxes rather than an inflated whole-aircraft sphere.
+        const proximity = m.data.fuze.proximity_m;
+        if (Math.min(start.length(), end.length()) > e.ac.data.geometry.length_m + e.ac.data.geometry.span_m + proximity + Vec3.sub(end, start).length()) continue;
+        // Contact fuze: the first entry into a part box. Proximity fuze: the closest approach within its distance — firing
+        // on first entry into the fuze radius burst every round at that radius, where the blast dose is a fraction of it.
+        let closest = Infinity, closestAt = 0;
         for (const part of e.ac.damage.modules) {
           if (part.detached) continue;
-          const entry = sweptBox(armedStart, end, part.pos, part.half, proximity);
-          if (entry === null) continue;
-          const t = armedAt + (1 - armedAt) * entry;
+          const entry = sweptBox(armedStart, end, part.pos, part.half, 0);
+          if (entry !== null) {
+            const t = armedAt + (1 - armedAt) * entry;
+            if (t < first) { first = t; hit = e; }
+          }
+          for (let i = 0; i <= Battlespace.FUZE_SAMPLES; i++) {
+            const d = boxDistance(Vec3.lerp(armedStart, end, i / Battlespace.FUZE_SAMPLES, this.fuzePoint), part.pos, part.half);
+            if (d < closest) { closest = d; closestAt = i; }
+          }
+        }
+        // still closing at the end of the step: the closest approach (and the burst) comes in a later step
+        if (closest <= proximity && closestAt < Battlespace.FUZE_SAMPLES) {
+          const t = armedAt + (1 - armedAt) * closestAt / Battlespace.FUZE_SAMPLES;
           if (t < first) { first = t; hit = e; }
         }
       }
@@ -350,7 +367,7 @@ export class Battlespace {
     for (const e of this.aircraft) e.sensors.update(this, dt);
     for (const e of this.aircraft) e.sensors.updateRwr(this);
     for (const e of this.aircraft) e.defense.updateAwareness(this, dt);
-    for (const e of this.aircraft) e.gun.updateSight();
+    for (const e of this.aircraft) e.gun.updateSight(this.time);
   }
 
   snapshot(): BattleSnapshot {

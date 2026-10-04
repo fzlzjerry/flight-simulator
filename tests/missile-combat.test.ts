@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Battlespace } from '../src/sim/combat/Battlespace';
 import { COMBAT } from '../src/sim/combat/tuning';
-import { sweptBox, sweptHit } from '../src/sim/combat/Missile';
+import { boxDistance, sweptBox, sweptHit } from '../src/sim/combat/Missile';
 import { neutralCommand } from '../src/sim/control';
 import { Vec3 } from '../src/sim/math/vec3';
 import { Quat } from '../src/sim/math/quat';
@@ -124,6 +124,29 @@ describe('air battle seeker support and collision', () => {
     expect(sweptBox(new Vec3(-30, 0, 0), new Vec3(30, 0, 0), new Vec3(), new Vec3(2, 1, 0.5))).toBeCloseTo(28 / 60);
     expect(sweptBox(new Vec3(-30, 2, 0), new Vec3(30, 2, 0), new Vec3(), new Vec3(2, 1, 0.5))).toBeNull();
   });
+  it('the proximity fuze fires within the catalogue distance of the airframe, not beyond it', () => {
+    const pass = (clearance: number) => {
+      const { b, shooter, target, weapon } = engagement('ir', 3000);
+      const m = b.launch(shooter, target, weapon, shooter.weapons.station!);
+      m.age = 6; // armed, motor out
+      // fly head-on over the highest part box (the fin) with the given clearance
+      const top = target.ac.damage.modules.reduce((a, p) => (p.pos.z - p.half.z < a.pos.z - a.half.z ? p : a));
+      const local = new Vec3(top.pos.x + 25, top.pos.y, top.pos.z - top.half.z - clearance).sub(target.ac.massModel.cg);
+      m.pos.copy(target.curr.quat.rotate(local).add(target.curr.pos)); m.prevPos.copy(m.pos);
+      m.vel.copy(target.curr.quat.rotate(new Vec3(-800, 0, 0)));
+      const find = () => b.events.find((e) => e.kind === 'detonation' && e.target === target.id);
+      for (let i = 0; i < 0.1 / DT && !find(); i++) b.step(DT);
+      const burst = find();
+      const at = burst ? target.curr.quat.rotateInverse(Vec3.sub(Vec3.from(burst.pos), target.curr.pos)).add(target.ac.massModel.cg) : null;
+      return { fuze: weapon.fuze.proximity_m, detonated: !!burst, burst: at ? Math.min(...target.ac.damage.modules.map((p) => boxDistance(at, p.pos, p.half))) : Infinity };
+    };
+    const { fuze } = pass(0);
+    const near = pass(fuze - 1);
+    expect(near.detonated).toBe(true);
+    // the burst comes at the closest approach (where the blast dose is full), not on entering the fuze radius
+    expect(near.burst).toBeLessThan(fuze - 0.5);
+    expect(pass(fuze + 2).detonated).toBe(false);
+  });
   it('unarmed rounds do not explode on aircraft, and unsupported high-altitude rounds expire', () => {
     const { b, shooter, target } = engagement('arh', 6000);
     expect(prepare(b, shooter)).toBe(true); shooter.weapons.request(b); b.step(DT);
@@ -148,6 +171,17 @@ describe('air battle seeker support and collision', () => {
     sim.paused = true; sim.advance(1, neutralCommand); expect(b.snapshot()).toEqual(initial);
     expect(JSON.parse(JSON.stringify(initial))).toEqual(initial);
     b.clear(); expect(b.aircraft).toHaveLength(0); expect(b.decoys).toHaveLength(0); expect(b.events).toHaveLength(0);
+  });
+  it('a combat AI with a semi-active missile holds its lock request until STT and fires', () => {
+    // it re-requested every physics step while the request was pending, which cancelled it: no STT, no R-27ER shot ever
+    const b = new Battlespace(), shooter = jet(b, 'su27', 0), target = jet(b, 'f16c', 1, 14000, 0, Math.PI);
+    target.controller = null;
+    const pilot = new AiPilot({ behaviour: 'combat', home: [0, 0], altitude_m: 3000, speed_ms: 220 });
+    pilot.reset(shooter.ac.cmd.throttle); shooter.controller = pilot;
+    let locked = false;
+    for (let i = 0; i < (COMBAT.ai.firstShot_s + 3) / DT; i++) { b.step(DT); locked ||= shooter.sensors.lock === target; }
+    expect(locked).toBe(true);
+    expect(b.events.some((e) => e.kind === 'launch' && e.weapon === 'r27er')).toBe(true);
   });
   it('combat AI prepares and fires through the same launch path; patrol remains a non-shooting exercise', () => {
     for (const behaviour of ['combat', 'patrol'] as const) {

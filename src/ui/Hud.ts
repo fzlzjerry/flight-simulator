@@ -407,11 +407,15 @@ export class Hud {
   private seekerHint(c: CombatPicture): string {
     const k = actionKey;
     const helmet = c.guidance === 'IR' && c.hmd === 'on';
+    // radar-guided rounds need a radar track first (STT, or a TWS pick for ARH), which the circle alone does not give
+    const radar = c.guidance !== 'IR' && /RADAR LOCK|STT/.test(c.status);
     if (c.seekerState === 'off') {
       if (c.guidance === 'IR' && c.hmd === 'off') return `${k('seeker')} seeker · ${k('hmd')} helmet sight · ${k('weapon')} select`;
+      if (c.guidance !== 'IR') return `${k('lock')} radar lock · ${k('seeker')} seeker · ${k('weapon')} select`;
       return `${k('seeker')} seeker · ${k('fireMissile')} launch · ${k('weapon')} select`;
     }
     if (c.seekerState === 'locked') return `${k('fireMissile')} launch${helmet ? ` (${k('freeLook')} may be released)` : ''} · ${k('seeker')} seeker off`;
+    if (radar) return `${k('lock')} radar lock (or TWS + [ / ] for ARH) · ${k('weapon')} select`;
     if (helmet) return `look at the target (hold ${k('freeLook')} + mouse): the circle follows`;
     return `put the target in the circle · ${k('seeker')} seeker off`;
   }

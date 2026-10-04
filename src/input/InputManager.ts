@@ -30,6 +30,8 @@ export class InputManager {
     target.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mousemove', this.onMouseMove);
     target.addEventListener('wheel', this.onWheel, { passive: false });
+    // a right click (or Ctrl-click on macOS, Ctrl being a gun trigger) would open the context menu and drop the pointer lock mid-fight
+    target.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.target;
       if (!this.pointerLocked) this.release();

@@ -162,10 +162,13 @@ export class Engine {
     if ((p3 <= p1 && this.power > p1 && p2 !== 60) || (p3 >= p1 && this.power < p1 && p2 !== 40)) this.power = p1;
     this.power = Math.min(Math.max(this.power, 0), 100);
 
-    if (this.power > 50) this.abTimer += dt;
+    // the afterburner burns only while commanded: the power level overshoots 50 on its way up to an exact military
+    // command (p2 = 60 above) and decays back from above, which lit a phantom afterburner (IR, plume, sound) at MIL
+    const abCommanded = powerCmd > 50;
+    if (this.power > 50 && abCommanded) this.abTimer += dt;
     else this.abTimer = 0;
     const delay = this.data.afterburner.lightOffDelay_s;
-    this.abFraction = this.power > 50 && this.abTimer >= delay ? 1 : 0;
+    this.abFraction = this.power > 50 && abCommanded && this.abTimer >= delay ? 1 : 0;
 
     this.evaluate(atm, mach);
   }

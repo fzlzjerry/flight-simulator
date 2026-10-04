@@ -152,6 +152,13 @@ export class Fcs {
   private readonly f1 = new Vec3();
   /** sensing point of the Nz loop (m ahead of the CG): instantaneous centre of rotation of the pitch-control force */
   xNz = 0;
+  /**
+   * Battle damage (0..1, set by the aircraft each step): the share of the roll-rate and load-factor envelope the
+   * damaged controls still deliver. The surfaces' own loss alone was trimmed out by spare authority — a jet with a
+   * lost wing or 30 % hydraulics flew like a healthy one.
+   */
+  rollAuthority = 1;
+  pitchAuthority = 1;
   private readonly tmp = new Vec3();
   private readonly tmp2 = new Vec3();
   mode: 'fbw' | 'direct' = 'fbw';
@@ -329,7 +336,7 @@ export class Fcs {
     let p = this.data.roll.pMax_degs;
     if (this.pMaxQ) p *= this.pMaxQ.lookup1(o.qbar);
     if (this.pMaxA) p *= this.pMaxA.lookup1(Math.abs(o.alpha) * RAD);
-    return p * DEG;
+    return p * this.rollAuthority * DEG;
   }
 
   /**
@@ -348,7 +355,8 @@ export class Fcs {
   /** Positive load-factor limit: structural limit blended to the gear-down limit with gear position. */
   nzMaxNow(o: FcsObservables): number {
     const L = this.data.limits;
-    return L.nzMax + ((L.nzMaxGearDown ?? L.nzMax) - L.nzMax) * clamp(o.gear, 0, 1);
+    const n = L.nzMax + ((L.nzMaxGearDown ?? L.nzMax) - L.nzMax) * clamp(o.gear, 0, 1);
+    return 1 + (n - 1) * this.pitchAuthority;
   }
 
   /** Stick → Nz command mapping (neutral = flight-path hold). */

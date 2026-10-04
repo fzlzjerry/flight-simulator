@@ -72,9 +72,20 @@ export class GunControl {
   private clock = 0;
   readonly leadDirection = new Vec3();
   leadValid = false;
+  /** the last sensor sample of the sighted target (10 Hz), extrapolated every step: position, velocity, acceleration */
+  private sightId = -1;
+  private sightTime = 0;
+  private readonly sightPos = new Vec3();
+  private readonly sightVel = new Vec3();
+  private readonly sightAcc = new Vec3();
+  private readonly atmosphere = newAtmosphereState();
+  private readonly muzzle = new Vec3();
+  private readonly aimPoint = new Vec3();
+  private readonly ownVel = new Vec3();
   constructor(readonly self: AircraftEntity) {}
   stop(): void { this.trigger = this.firing = false; this.clock = 0; }
   step(dt: number, world: Battlespace): void {
+    this.lead(world.time);
     const gun = this.self.ac.stores.gun;
     this.firing = this.trigger && this.self.alive && this.self.ac.wow === 0 && !!gun?.data && gun.rounds > 0;
     if (!this.firing || !gun?.data) { this.clock = 0; return; }
@@ -86,15 +97,53 @@ export class GunControl {
     }
     this.self.ac.massModel.update();
   }
-  updateSight(): void {
-    this.leadValid = false;
+  /** New sensor sample (10 Hz): the target's observed state, and its acceleration from the change since the last one. */
+  updateSight(time = 0): void {
     const gun = this.self.ac.stores.gun?.data, sensors = this.self.sensors;
     const track = sensors.track(sensors.lock?.id ?? sensors.irstLockId ?? sensors.selectedId ?? -1);
-    if (!gun || !track || track.state !== 'tracking' || track.range > COMBAT.guns.leadRange_m || track.quality < 0.8) return;
-    const relative = sensors.observationPosition(track).sub(this.self.curr.pos);
-    const velocity = track.velocity.clone().sub(this.self.curr.quat.rotate(this.self.curr.vel));
-    const time = relative.length() / gun.muzzleVelocity_ms;
-    this.leadDirection.copy(relative).addScaled(velocity, time); this.leadDirection.z -= 4.905 * time * time;
+    if (!gun || !track || track.state !== 'tracking' || track.range > COMBAT.guns.leadRange_m || track.quality < 0.8) { this.sightId = -1; this.leadValid = false; return; }
+    const pos = sensors.observationPosition(track);
+    const gap = time - this.sightTime;
+    if (track.targetId === this.sightId && gap > 0.02 && gap < 0.5) {
+      // turning targets: a straight-line lead misses a 6 g turn by ~10 m at 600 m. Low-passed, bounded to 12 g
+      this.aimPoint.copy(track.velocity).sub(this.sightVel).scale(1 / gap);
+      this.sightAcc.addScaled(this.aimPoint.sub(this.sightAcc), 1 - Math.exp(-gap / 0.2));
+      const a = this.sightAcc.length();
+      if (a > 12 * 9.81) this.sightAcc.scale(12 * 9.81 / a);
+    } else this.sightAcc.set(0, 0, 0);
+    this.sightId = track.targetId; this.sightTime = time;
+    this.sightPos.copy(pos); this.sightVel.copy(track.velocity);
+    this.lead(time);
+  }
+  /**
+   * Where the gun line (the nose) must point for the shells to meet the target: from the muzzle, at the shells' time
+   * of flight with drag (1-D, along the line: airspeed v₀/(1 + k v₀ t)), the target extrapolated with its estimated
+   * acceleration, plus the shells' gravity drop. Shells leave at the muzzle velocity relative to the jet.
+   */
+  private lead(time: number): void {
+    const gun = this.self.ac.stores.gun;
+    if (this.sightId < 0 || !gun?.data) { this.leadValid = false; return; }
+    const g = gun.data, self = this.self;
+    const age = Math.min(time - this.sightTime, 0.5);
+    self.curr.quat.rotate(Vec3.sub(gun.pos, self.ac.massModel.cg, this.muzzle), this.muzzle).add(self.curr.pos);
+    self.curr.quat.rotate(self.curr.vel, this.ownVel);
+    const rho = isa(-self.curr.pos.z, this.atmosphere).rho, r = g.calibre_mm / 2000;
+    const k = 0.5 * rho * g.cd * Math.PI * r * r / g.projectileMass_kg; // 1/m: dv/ds = −k v
+    const v0 = g.muzzleVelocity_ms + self.ac.obs.V, vOwn = self.ac.obs.V;
+    let t = Vec3.sub(this.sightPos, this.muzzle).length() / g.muzzleVelocity_ms;
+    for (let i = 0; i < 4; i++) {
+      const tt = age + t;
+      this.aimPoint.copy(this.sightPos).addScaled(this.sightVel, tt).addScaled(this.sightAcc, 0.5 * tt * tt).sub(this.muzzle).addScaled(this.ownVel, -t);
+      const R = this.aimPoint.length();
+      // relative range of a shell after t: ln(1 + k v₀ t)/k − v_own t; Newton steps on t
+      for (let j = 0; j < 3; j++) {
+        const rt = Math.log(1 + k * v0 * t) / k - vOwn * t, drt = v0 / (1 + k * v0 * t) - vOwn;
+        if (drt <= 1) break;
+        t = Math.min(Math.max(t - (rt - R) / drt, 0), COMBAT.guns.life_s);
+      }
+    }
+    // the aim point is relative to where the jet will be (own motion removed: shells inherit it); aim above the drop
+    this.leadDirection.copy(this.aimPoint); this.leadDirection.z -= 4.905 * t * t;
     this.leadDirection.normalize(); this.leadValid = true;
   }
   snapshot() { return { rounds: this.self.ac.stores.gun?.rounds ?? 0, firing: this.firing, fired: this.fired }; }

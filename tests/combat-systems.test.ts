@@ -9,6 +9,9 @@ import { AiPilot } from '../src/control/AiPilot';
 import { AimState } from '../src/control/AimState';
 import { pilotLook } from '../src/control/LookCue';
 import { COMBAT } from '../src/sim/combat/tuning';
+import { Shell } from '../src/sim/combat/Guns';
+import { irToward } from '../src/sim/combat/signature';
+import { neutralCommand } from '../src/sim/control';
 import { catalog, DT, jet, prepare, run } from './helpers/combat';
 
 const scan = (b: Battlespace, seconds = 2) => { for (let i = 0; i < seconds * 10; i++) b.updateSensors(); };
@@ -141,6 +144,59 @@ describe('helmet cue and off-axis missiles', () => {
     const station = stealth.weapons.station!, bay = stealth.ac.stores.bays.find((b) => b.id === station.bay)!;
     expect(bay.want).toBe(1); expect(stealth.weapons.candidate(c).reason).toBe('OPEN BAY FOR IR ACQUISITION');
     stealth.weapons.toggleSeeker(); run(c, 1); expect(station.weapon?.id).toBe('pl10'); expect(bay.want).toBe(0);
+  });
+});
+
+describe('engine signature', () => {
+  it('an exact military throttle never lights the afterburner (IR, plume, sound)', () => {
+    // the power level overshoots 50 on its way up and decays back from above: it read as afterburner at MIL
+    const b = new Battlespace(), own = jet(b, 'f16c', 0);
+    const mil = { ...neutralCommand(), throttle: own.ac.data.propulsion.throttle.abDetent };
+    own.controller = { command: () => mil };
+    run(b, 6);
+    expect(own.ac.engines.every((e) => e.abFraction === 0)).toBe(true);
+    expect(irToward(own.ac, new Vec3(-1, 0, 0))).toBeLessThan(1.5);
+  });
+});
+
+describe('gun sight', () => {
+  // a shell fired exactly along the lead cue, against a target held on a level 6 g circle (or straight)
+  const miss = (shooterId: string, gLoad: number, range: number) => {
+    const b = new Battlespace(), shooter = jet(b, shooterId, 0), target = jet(b, 'f16c', 1, range);
+    const V = 220, R = gLoad ? V * V / (gLoad * 9.81) : 0;
+    let th = 0;
+    const place = () => {
+      th += (gLoad ? V / R : 0) * DT;
+      const pos: [number, number, number] = gLoad ? [range + R * Math.sin(th), R * (1 - Math.cos(th)), -3000] : [target.curr.pos.x, 0, -3000];
+      target.ac.spawn({ pos, V, heading: th }); target.resync();
+    };
+    b.updateSensors(); shooter.sensors.lock = target;
+    for (let i = 0; i < 2 / DT; i++) {
+      b.step(DT); place();
+      const d = new Vec3(Math.cos(th), Math.sin(th), 0);
+      shooter.ac.spawn({ pos: target.curr.pos.clone().addScaled(d, -range).toArray() as [number, number, number], V, heading: th }); shooter.resync();
+    }
+    b.step(DT); place();
+    expect(shooter.gun.leadValid).toBe(true);
+    const q0 = shooter.curr.quat.clone(), world = q0.rotate(shooter.curr.vel);
+    Quat.fromTo(new Vec3(1, 0, 0), shooter.gun.leadDirection, shooter.curr.quat); shooter.curr.vel.copy(shooter.curr.quat.rotateInverse(world));
+    const shell = new Shell().reset(9999, shooter, { ...shooter.ac.stores.gun!.data!, dispersion_mrad: 0 }, 1);
+    shooter.curr.quat.copy(q0); shooter.curr.vel.copy(q0.rotateInverse(world));
+    shell.owner = target; // no part-box stop: measure the pass itself (a shell never hits its owner)
+    let closest = Infinity;
+    for (let i = 0; i < 2 / DT; i++) {
+      b.step(DT); place(); shell.step(DT, b);
+      const seg = Vec3.sub(shell.pos, shell.prevPos), rel = Vec3.sub(target.curr.pos, shell.prevPos);
+      const u = Math.max(0, Math.min(1, rel.dot(seg) / Math.max(seg.lengthSq(), 1e-9)));
+      closest = Math.min(closest, Vec3.sub(rel, seg.scale(u)).length());
+    }
+    return closest;
+  };
+  it('leads from the muzzle, with shell drag and the target\'s turn, so an exact aim passes through the target', () => {
+    // the Su-27's cannon sits in the right wing root: aimed from the CG, the stream passed beside the narrow fuselage
+    expect(miss('su27', 0, 600)).toBeLessThan(0.5);
+    // a straight-line lead missed a 6 g turn by ~16 m at 600 m
+    expect(miss('f16c', 6, 600)).toBeLessThan(1.5);
   });
 });
 

@@ -164,7 +164,9 @@ export class Missile {
         this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s);
         this.desired.addScaled(this.forward, -this.desired.dot(this.forward));
         // Maneuver authority falls at low energy. These are game response curves, not fin/autopilot coefficients.
-        const authority = Math.min(1, (speed / 320) ** 2) * Math.min(1, 650 / Math.max(speed, 1)) * density ** 0.2;
+        // Fins need airspeed; thrust vectoring (catalogue aero.tvc_deg) keeps the full turn rate off the rail while the motor burns.
+        const lowSpeed = this.data.aero.tvc_deg > 0 && this.motorOn ? 1 : Math.min(1, (speed / 320) ** 2);
+        const authority = lowSpeed * Math.min(1, 650 / Math.max(speed, 1)) * density ** 0.2;
         const limit = speed * p.turnRate_degs * DEG * authority;
         const demand = this.desired.length();
         if (demand > limit) this.desired.scale(limit / Math.max(demand, 1));
@@ -198,6 +200,11 @@ export function sweptHit(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3, radius: number)
   if (disc < 0) return null;
   const t = (-b - Math.sqrt(disc)) / aa;
   return t >= 0 && t <= 1 ? t : null;
+}
+
+/** Distance from a point to a local-space part box (0 inside). */
+export function boxDistance(p: Vec3, centre: Vec3, half: Vec3): number {
+  return Math.hypot(Math.max(0, Math.abs(p.x - centre.x) - half.x), Math.max(0, Math.abs(p.y - centre.y) - half.y), Math.max(0, Math.abs(p.z - centre.z) - half.z));
 }
 
 /** Segment entry into a local-space part box (the shape moves with the target aircraft). */

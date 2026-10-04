@@ -77,6 +77,7 @@ export class Instructor {
   readonly debug: InstructorDebug = { eElev: 0, eHdg: 0, bankDes: 0, nzSmall: 1, nzLarge: 1, thetaErr: 0, rollErr: 0, phiLift: 0, weight: 0, pDes: 0, qDes: 0, nzDes: 1, betaDes: 0 };
   private out: InstructorOutput = { pitch: 0, roll: 0, yaw: 0 };
   private liftSign = 1;
+  private turnSign = 1;
   /** target in the push cone (mostly below the nose, not far off): fly to it on the flight path, pushing */
   private push = false;
   private wFromTarget = true;
@@ -87,6 +88,10 @@ export class Instructor {
   private initialized = false;
   private readonly q = new Quat();
   private readonly db = new Vec3();
+  private readonly vW = new Vec3();
+  private readonly tP = new Vec3();
+  private readonly gP = new Vec3();
+  private readonly aD = new Vec3();
   private readonly st = { pos: new Vec3(), vel: new Vec3(), quat: new Quat(), omega: new Vec3() };
 
   /** Continue one stick axis from a given value (the pilot's keys held it until now). */
@@ -198,6 +203,7 @@ export class Instructor {
     const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
     const qAcc = Math.max((G0 * (nzAvail - 1)) / V / 0.6, 0.05);
     const n0 = fcs.neutralNz(o);
+    const phiTurn = this.turnPlane(aimNED, nzAvail, ux, uz, phiLift, wrapPi(aimHdg - o.track) * Math.cos(aimPitch), eElev, Math.max(Math.abs(o.gamma), Math.abs(aimPitch)));
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
     const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector
@@ -205,8 +211,8 @@ export class Instructor {
     // the pull and not far off is reached by easing the pull (below the bank's level-turn g if need be), never by
     // rolling the lift plane round toward it.
     const rollGate = behind ? smoothstep(g.blend1, g.pushEnter, thetaE) : smoothstep(1 * DEG, 5 * DEG, thetaE);
-    const eRollLarge = (phiLift - leadRoll * pStab) * rollGate;
-    const pullLift = behind ? thetaE * Math.cos(phiLift) : Math.max(thetaE * Math.cos(phiLift), 0);
+    const eRollLarge = ((behind ? phiLift : phiTurn) - leadRoll * pStab) * rollGate;
+    const pullLift = behind ? thetaE * Math.cos(phiLift) : Math.max(thetaE * Math.cos(phiTurn), 0);
     const qPath = o.q * Math.cos(o.alpha); // body pitch rate ≈ path rotation in the lift plane
     const qDesL = sqrtLaw(pullLift - g.leadPitch * qPath, g.kPitch, qAcc);
     const nzLarge = n0 + ((behind ? qDesL : Math.max(qDesL, 0)) * V) / G0;
@@ -295,5 +301,46 @@ export class Instructor {
     dbg.nzDes = nzDes;
     dbg.betaDes = betaDes;
     return this.out;
+  }
+
+  /**
+   * Roll angle (like φ_lp) that puts the lift along the turn toward the aim PLUS the share of 1 g the lift carries:
+   * a turn toward a level aim then stays level instead of spiralling down (lift aimed straight at the target leaves
+   * gravity unopposed). The turn direction comes from the heading and elevation errors of the flight path, so a target
+   * behind is reached by a level reversal on its side — the great-circle direction to a target near 180° is set by tiny
+   * attitude deviations and climbed into an oblique loop that bled the jet to its α cap. Near the vertical, where
+   * headings mean nothing, it is the great circle. Turns toward targets well below the path keep the plain lift plane
+   * (there gravity helps), and at low speed the bank stays shallow because little lift is spare.
+   */
+  private turnPlane(aimNED: Vec3, nzAvail: number, ux: number, uz: number, phiLift: number, hdgErr: number, elevErr: number, steepest: number): number {
+    const v = this.q.rotate(this.st.vel, this.vW);
+    if (v.lengthSq() < 1) return phiLift;
+    v.normalize();
+    // "up" (NED −z) perpendicular to the flight path, and the horizontal to its right
+    const gp = this.gP.set(0, 0, -1).addScaled(v, v.z);
+    const gl = gp.length();
+    if (gl < 0.05) return phiLift;
+    const up = this.aD.copy(gp).scale(1 / gl);
+    const right = this.tP.copy(v).cross(up);
+    // the same path errors as the fine regime (elevation net of the 1-g α, so the nose — not the path — ends on the aim)
+    let eH = hdgErr;
+    if (Math.abs(eH) > 160 * DEG && Math.sign(eH) !== this.turnSign) eH = this.turnSign * Math.abs(eH);
+    else this.turnSign = eH >= 0 ? 1 : -1;
+    const tx = right.x * eH + up.x * elevErr, ty = right.y * eH + up.y * elevErr, tz = right.z * eH + up.z * elevErr;
+    const t = this.tP.set(tx, ty, tz);
+    if (t.lengthSq() < 1e-8) return phiLift;
+    t.normalize();
+    const wv = smoothstep(60 * DEG, 75 * DEG, steepest);
+    if (wv > 0) {
+      // the great-circle direction: the part of the aim perpendicular to the path
+      const gx = aimNED.x - v.x * aimNED.dot(v), gy = aimNED.y - v.y * aimNED.dot(v), gz = aimNED.z - v.z * aimNED.dot(v);
+      const gn = Math.hypot(gx, gy, gz);
+      if (gn > 1e-4) t.set(t.x + wv * (gx / gn - t.x), t.y + wv * (gy / gn - t.y), t.z + wv * (gz / gn - t.z)).normalize();
+    }
+    const s = t.dot(up);
+    const k = s >= 0 ? 1 : clamp(1 + 2 * s, 0, 1);
+    const a = t.scale(Math.sqrt(Math.max(nzAvail * nzAvail - gl * gl, 0.25))).addScaled(gp, k);
+    const b = this.q.rotateInverse(a, this.aD);
+    return Math.atan2(b.y, b.x * ux + b.z * uz);
   }
 }
