@@ -459,6 +459,13 @@ distance gain → compressor. The context starts on a user gesture (Fly, a click
     trail points are kept in world NED (float64) and the camera-facing ribbon is rebuilt relative to the
     floating origin every frame. Condensation needs humidity: sea-level relative humidity (debug panel) falling
     with altitude. Droplets are lit with the sky's sun (Henyey–Greenstein forward lobe) and ambient terms.
+  * **Navigation lights** (`NavLights.ts`): red left, green right (at the drawn wingtips, just outboard and above
+    them), white at the tail (`effects.tailLight_m`, else behind the nozzles), each only in its own sector (red/green
+    ahead to 110° aft on their side, white within 70° of astern). A light is a camera-facing additive glow quad whose
+    luminance is its intensity (120 cd wingtips, 60 cd tail) spread over the quad, in the scene's radiometric units: it
+    vanishes against daylight and shows at dusk and night; far away it is held at ~1.6 px (dimmed to the same
+    intensity). On in free flight and training, off when hostiles are present (lights out). A `THREE.Sprite` failed
+    the reversed-Z depth test, hence a quad turned with `lookAt`.
   * Effect shaders are compiled when an aircraft loads (no hitch the first time an effect appears).
 * **Shadows**: the sun's shadow camera is a tight orthographic box re-centred on the aircraft every frame
   (≈ 1 cm texels); the aircraft is the only caster. Aircraft materials self-shadow; the terrain and runway

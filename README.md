@@ -15,7 +15,8 @@ aircraft cast shadows and reflect the physical sky. A raymarched cumulus layer (
 the debug panel) casts cloud shadows; the plains carry farmland, roads and villages, the sea has wind waves and
 sun glint. The cockpit view puts a cockpit of the type's layout around the pilot's eye (live radar, situation and
 RWR displays, a stick and throttle that move with the controls); from outside, a pilot sits under a canopy tinted
-like the real one, and the paint has the real finish's reflectance and wear.
+like the real one, and the paint has the real finish's reflectance and wear. Position lights (red, green, white) show
+at dusk and night, and go out when there is a fight.
 
 Air combat uses swept radar observations, helmet cueing, individual missile energy profiles, cannons and spatial
 aircraft damage. **5** (or **[ / ]**) selects a contact, **T** requests/releases a lock, **Z** selects a missile,

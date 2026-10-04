@@ -59,6 +59,8 @@ export interface Contact {
 export class BattleView {
   private readonly views = new Map<AircraftEntity, BotView>();
   readonly contacts: Contact[] = [];
+  /** the bots' position lights (the player's rule: off in a fight) */
+  navLights = true;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -171,6 +173,7 @@ export class BattleView {
       if (v.visual) {
         v.visual.update(e.ac, v.state, origin, dt);
         v.visual.setPilotAboard(!e.ejected);
+        if (v.effects) v.effects.navLights.on = this.navLights && e.alive;
         v.effects?.update(e.ac, camera, origin, time);
       }
       if (!e.alive || !player) continue;

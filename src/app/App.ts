@@ -748,6 +748,11 @@ export class App {
         this.camera.fov = Math.abs(fov - this.camera.fov) < 0.05 ? fov : this.camera.fov + (fov - this.camera.fov) * (1 - Math.exp(-dtReal / 0.1));
         this.camera.updateProjectionMatrix();
       }
+      // position lights: on in free flight and training, off when there is someone to fight (lights out)
+      const pe = this.playerEntity;
+      const lights = this.battle.scenario.definition.training || !this.battle.aircraft.some((e) => e.alive && pe !== null && e.team !== pe.team);
+      if (this.effects) this.effects.navLights.on = lights;
+      this.battleView.navLights = lights;
       this.effects?.update(ac, this.camera, this.origin, this.time);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions

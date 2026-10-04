@@ -712,6 +712,8 @@ export const AircraftS = z.object({
     .object({
       wingtips_m: z.array(Vec3S).optional(),
       vaporSurfaces: z.array(z.string()).optional(),
+      /** the white rear position light (body frame, m); default just behind the nozzles on the centre line */
+      tailLight_m: Vec3S.optional(),
     })
     .optional(),
   hud: z.object({ units: z.enum(['metric', 'imperial']).optional() }).optional(),

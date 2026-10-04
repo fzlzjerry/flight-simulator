@@ -1,9 +1,9 @@
 /**
  * All per-aircraft visual effects — afterburner plumes, wing/LEX vapour, transonic vapour cone, wingtip
- * vortex trails — driven from the physics state each rendered frame. Visual only: nothing here feeds back into
+ * vortex trails, navigation lights — driven from the physics state each rendered frame. Visual only: nothing here feeds back into
  * the simulation. Strength laws live in `laws.ts`.
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { Aircraft } from '../../sim/Aircraft';
 import type { AircraftVisual } from '../aircraft/AircraftVisual';
 import type { FloatingOrigin } from '../FloatingOrigin';
@@ -12,6 +12,7 @@ import { RAD } from '../../sim/units';
 import { AfterburnerEffect } from './Afterburner';
 import { VapourEffect } from './Vapour';
 import { WingtipVortexEffect } from './WingtipVortex';
+import { NavLights } from './NavLights';
 import { humidityAt, tipVortex, vapourCone, wingVapour } from './laws';
 
 export class AircraftEffects {
@@ -22,6 +23,9 @@ export class AircraftEffects {
   private readonly afterburner: AfterburnerEffect;
   private readonly vapour: VapourEffect;
   private readonly vortex: WingtipVortexEffect;
+  /** position lights (on unless the owner switches them off for a fight) */
+  readonly navLights: NavLights;
+  private readonly root: THREE.Object3D;
   private readonly span: number;
 
   constructor(ac: Aircraft, visual: AircraftVisual, sky: Sky, scene: THREE.Object3D) {
@@ -32,11 +36,19 @@ export class AircraftEffects {
       .filter((k) => k.startsWith('wingtip'))
       .map((k) => visual.anchors[k]);
     this.vortex = new WingtipVortexEffect(tips, scene, sky);
+    // the white tail light: the data's position, else just behind the nozzles on the centre line
+    const eng = ac.data.propulsion.engines;
+    const tail = ac.data.effects?.tailLight_m
+      ? new THREE.Vector3(...ac.data.effects.tailLight_m)
+      : new THREE.Vector3(Math.min(...eng.map((e) => e.pos_m[0])) - 0.3, 0, eng.reduce((a, e) => a + e.pos_m[2], 0) / eng.length);
+    this.navLights = new NavLights(visual.root, tips.map((t) => t.position.clone()), tail);
+    this.root = visual.root;
     this.span = ac.data.geometry.span_m;
   }
 
   dispose(): void {
     this.vortex.dispose();
+    this.navLights.dispose();
   }
 
   /**
@@ -70,5 +82,6 @@ export class AircraftEffects {
     this.afterburner.update(ac, camera, time);
     this.vapour.update(L.wingVapour, L.vapourCone, time);
     this.vortex.update(L.tipVortex, time, origin, camera, this.span);
+    this.navLights.update(camera as THREE.PerspectiveCamera, this.root);
   }
 }
