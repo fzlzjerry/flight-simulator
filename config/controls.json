@@ -1,33 +1,157 @@
 {
   "keys": {
-    "throttleUp": ["KeyR"],
-    "throttleDown": ["KeyF"],
-    "rollLeft": ["KeyA"],
-    "rollRight": ["KeyD"],
-    "yawLeft": ["KeyQ"],
-    "yawRight": ["KeyE"],
-    "pitchUp": ["KeyS", "ArrowDown"],
-    "pitchDown": ["KeyW", "ArrowUp"],
-    "freeLook": ["KeyC"],
-    "cycleView": ["KeyV"],
-    "toggleMode": ["Tab"],
-    "gear": ["KeyG"],
-    "flaps": ["KeyY"],
-    "speedbrake": ["KeyH"],
-    "alphaLimiter": ["KeyL"],
-    "stovl": ["KeyK"],
-    "brakes": ["KeyB"],
-    "debugPanel": ["Backquote"],
-    "pause": ["KeyP"],
-    "respawn": ["Enter", "NumpadEnter"],
-    "menu": ["KeyM"],
-    "mute": ["KeyN"],
-    "bays": ["KeyJ"],
-    "lock": ["KeyT"],
-    "radar": ["KeyO"],
-    "hudUnits": ["KeyU"],
-    "zoomIn": ["Equal"],
-    "zoomOut": ["Minus"]
+    "throttleUp": [
+      "KeyR"
+    ],
+    "throttleDown": [
+      "KeyF"
+    ],
+    "rollLeft": [
+      "KeyA"
+    ],
+    "rollRight": [
+      "KeyD"
+    ],
+    "yawLeft": [
+      "KeyQ"
+    ],
+    "yawRight": [
+      "KeyE"
+    ],
+    "pitchUp": [
+      "KeyS",
+      "ArrowDown"
+    ],
+    "pitchDown": [
+      "KeyW",
+      "ArrowUp"
+    ],
+    "freeLook": [
+      "KeyC"
+    ],
+    "cycleView": [
+      "KeyV"
+    ],
+    "toggleMode": [
+      "Tab"
+    ],
+    "gear": [
+      "KeyG"
+    ],
+    "flaps": [
+      "KeyY"
+    ],
+    "speedbrake": [
+      "KeyH"
+    ],
+    "alphaLimiter": [
+      "KeyL"
+    ],
+    "stovl": [
+      "KeyK"
+    ],
+    "brakes": [
+      "KeyB"
+    ],
+    "debugPanel": [
+      "Backquote"
+    ],
+    "pause": [
+      "KeyP"
+    ],
+    "respawn": [
+      "Enter",
+      "NumpadEnter"
+    ],
+    "menu": [
+      "KeyM"
+    ],
+    "mute": [
+      "KeyN"
+    ],
+    "bays": [
+      "KeyJ"
+    ],
+    "lock": [
+      "KeyT"
+    ],
+    "radar": [
+      "KeyO"
+    ],
+    "weapon": [
+      "KeyX"
+    ],
+    "fireMissile": [
+      "Space"
+    ],
+    "seeker": [
+      "ShiftLeft",
+      "ShiftRight"
+    ],
+    "countermeasures": [
+      "KeyZ"
+    ],
+    "extinguish": [
+      "KeyI"
+    ],
+    "hudUnits": [
+      "KeyU"
+    ],
+    "zoomIn": [
+      "Equal"
+    ],
+    "zoomOut": [
+      "Minus"
+    ],
+    "fireGun": [
+      "ControlLeft",
+      "ControlRight"
+    ],
+    "targetPrevious": [
+      "BracketLeft"
+    ],
+    "targetNext": [
+      "BracketRight"
+    ],
+    "radarMode": [
+      "Digit1"
+    ],
+    "radarRange": [
+      "Digit2"
+    ],
+    "radarScan": [
+      "Digit3"
+    ],
+    "hmd": [
+      "Digit4"
+    ],
+    "sensorSource": [
+      "Digit5"
+    ],
+    "countermeasureType": [
+      "Digit6"
+    ],
+    "countermeasureProgram": [
+      "Digit7"
+    ],
+    "jammer": [
+      "Digit8"
+    ],
+    "towedDecoy": [
+      "Digit9"
+    ],
+    "autoDefense": [
+      "Digit0"
+    ],
+    "radarElevationUp": [
+      "PageUp"
+    ],
+    "radarElevationDown": [
+      "PageDown"
+    ],
+    "radarElevationReset": [
+      "Home"
+    ]
   },
   "mouse": {
     "aimSensitivity": 0.0022,
@@ -35,11 +159,28 @@
     "joystickRadiusPx": 260,
     "joystickDeadzone": 0.03,
     "joystickExpo": 0.35,
-    "joystickAutoCenter": false
+    "joystickAutoCenter": false,
+    "buttons": {
+      "fireGun": [
+        0
+      ]
+    }
   },
-  "throttle": { "ratePerSecond": 0.55 },
-  "keyboard": { "rampTime": 0.18 },
-  "hud": { "units": "metric" },
-  "audio": { "volume": 0.7 },
-  "camera": { "chaseDistance": 1.0, "fov": 65, "aimLag": 0.18 }
+  "throttle": {
+    "ratePerSecond": 0.55
+  },
+  "keyboard": {
+    "rampTime": 0.18
+  },
+  "hud": {
+    "units": "metric"
+  },
+  "audio": {
+    "volume": 0.7
+  },
+  "camera": {
+    "chaseDistance": 1.0,
+    "fov": 65,
+    "aimLag": 0.18
+  }
 }

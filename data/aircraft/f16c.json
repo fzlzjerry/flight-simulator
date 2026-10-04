@@ -1810,8 +1810,8 @@
     "stations": [
       { "id": "tipL", "pos_m": [-1.2, -4.95, 0.05], "launch": "rail", "types": ["aim120c", "aim9x"] },
       { "id": "outerL", "pos_m": [-1, -3.8, 0.55], "launch": "rail", "types": ["aim9x", "aim120c"], "pylon_m": 0.16 },
-      { "id": "midL", "pos_m": [-0.6, -2.9, 0.7], "launch": "rail", "types": ["aim120c", "aim9x"], "pylon_m": 0.28 },
-      { "id": "midR", "pos_m": [-0.6, 2.9, 0.7], "launch": "rail", "types": ["aim120c", "aim9x"], "pylon_m": 0.28 },
+      { "id": "midL", "pos_m": [-0.6, -2.9, 0.7], "launch": "rail", "types": ["aim120c", "aim9x", "ecm-pod"], "pylon_m": 0.28 },
+      { "id": "midR", "pos_m": [-0.6, 2.9, 0.7], "launch": "rail", "types": ["aim120c", "aim9x", "ecm-pod"], "pylon_m": 0.28 },
       { "id": "outerR", "pos_m": [-1, 3.8, 0.55], "launch": "rail", "types": ["aim9x", "aim120c"], "pylon_m": 0.16 },
       { "id": "tipR", "pos_m": [-1.2, 4.95, 0.05], "launch": "rail", "types": ["aim120c", "aim9x"] }
     ],
@@ -1937,5 +1937,25 @@
     "knobs": { "thrustScale": 1, "waveDrag": 1 },
     "notes": "F-16 low-speed NASA data is not calibrated; only estimated parts (wave drag, M>1 thrust lapse TR) may be tuned.",
     "tool": "tools/calibrate.ts"
+  },
+  "avionics": {
+    "radar": {
+      "modes": ["src", "pd", "tws", "acm", "vertical", "hmd"],
+      "sweep_s": 2.4,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 2,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
+    "jammer": "pod",
+    "towed": true,
+    "countermeasures": { "flares": 36, "chaff": 36 },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
   }
 }

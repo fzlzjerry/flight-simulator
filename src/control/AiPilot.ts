@@ -14,8 +14,9 @@ import { neutralCommand, type PilotCommand } from '../sim/control';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, clamp } from '../sim/units';
 import { Instructor } from './Instructor';
+import { COMBAT } from '../sim/combat/tuning';
 
-export type AiBehaviour = 'patrol' | 'chase';
+export type AiBehaviour = 'patrol' | 'chase' | 'combat' | 'target';
 
 export interface AiPilotOptions {
   behaviour: AiBehaviour;
@@ -25,6 +26,7 @@ export interface AiPilotOptions {
   altitude_m: number;
   /** cruise speed (m/s) */
   speed_ms: number;
+  heading?: number;
 }
 
 export class AiPilot implements AircraftController {
@@ -33,11 +35,16 @@ export class AiPilot implements AircraftController {
   readonly aim = new Vec3(1, 0, 0);
   speedWanted = 0;
   target: AircraftEntity | null = null;
+  combatState: 'search' | 'intercept' | 'support' | 'defend' | 'disengage' = 'search';
   private readonly cmd: PilotCommand = neutralCommand();
   private thrInt = 0;
   private readonly tmp = new Vec3();
   private readonly vel = new Vec3();
   private readonly tVel = new Vec3();
+  private nextShot = COMBAT.ai.firstShot_s;
+  private defendFor = 0;
+  private awarenessClock = 0;
+  private decoyClock = 0;
 
   constructor(readonly opts: AiPilotOptions) {}
 
@@ -45,6 +52,8 @@ export class AiPilot implements AircraftController {
     this.instructor.reset();
     this.thrInt = lever;
     this.cmd.throttle = lever;
+    this.nextShot = COMBAT.ai.firstShot_s;
+    this.defendFor = this.awarenessClock = this.decoyClock = 0;
   }
 
   command(self: AircraftEntity, world: Battlespace, dt: number): PilotCommand {
@@ -54,11 +63,13 @@ export class AiPilot implements AircraftController {
     self.curr.quat.rotate(self.curr.vel, this.vel); // NED velocity
     let speed = this.opts.speed_ms;
     this.target = null;
-    if (this.opts.behaviour === 'chase') {
+    if (this.opts.behaviour !== 'patrol' && this.opts.behaviour !== 'target') {
       let best: AircraftEntity | null = null,
         bestD = Infinity;
-      for (const h of world.hostiles(self.team)) {
-        const d = Math.hypot(h.curr.pos.x - p.x, h.curr.pos.y - p.y, h.curr.pos.z - p.z);
+      const candidates = this.opts.behaviour === 'combat' ? self.sensors.tracks.filter((t) => t.target.team !== self.team).map((t) => t.target) : world.hostiles(self.team);
+      for (const h of candidates) {
+        const track = self.sensors.track(h.id);
+        const d = this.opts.behaviour === 'combat' ? track!.range : Math.hypot(h.curr.pos.x - p.x, h.curr.pos.y - p.y, h.curr.pos.z - p.z);
         if (d < bestD) {
           bestD = d;
           best = h;
@@ -67,9 +78,12 @@ export class AiPilot implements AircraftController {
       this.target = best;
     }
     const t = this.target;
+    if (this.opts.behaviour === 'combat') this.fight(self, world, dt);
     if (t) {
-      t.curr.quat.rotate(t.curr.vel, this.tVel);
-      const rel = this.tmp.copy(t.curr.pos).sub(p);
+      const observation = this.opts.behaviour === 'combat' ? self.sensors.track(t.id) : null;
+      if (observation) { this.tVel.copy(observation.velocity); self.sensors.observationPosition(observation, this.tmp); }
+      else { t.curr.quat.rotate(t.curr.vel, this.tVel); this.tmp.copy(t.curr.pos); }
+      const rel = this.tmp.sub(p);
       const range = rel.length();
       // closure rate (positive = closing)
       const closure = -((this.tVel.x - this.vel.x) * rel.x + (this.tVel.y - this.vel.y) * rel.y + (this.tVel.z - this.vel.z) * rel.z) / Math.max(range, 1);
@@ -80,6 +94,13 @@ export class AiPilot implements AircraftController {
       // speed: close fast from afar, match the target (plus a little) inside 2 km, never slower than a turning speed
       const tSpeed = this.tVel.length();
       speed = range > 4000 ? Math.max(this.opts.speed_ms, tSpeed + 80) : Math.max(tSpeed + 0.02 * (range - 600), 150);
+      if (this.combatState === 'support' && range > 10000) {
+        const side = new Vec3(-this.aim.y, this.aim.x, 0).normalize(); this.aim.addScaled(side, self.id % 2 ? 0.35 : -0.35).normalize();
+      }
+      if (this.combatState === 'disengage') { this.aim.scale(-1); this.aim.z = -0.08; this.aim.normalize(); }
+    } else if (this.opts.behaviour === 'target') {
+      const heading = this.opts.heading ?? 0, elevation = clamp((this.opts.altitude_m - o.alt) / 3000, -0.15, 0.15);
+      this.aim.set(Math.cos(heading) * Math.cos(elevation), Math.sin(heading) * Math.cos(elevation), -Math.sin(elevation));
     } else {
       // patrol orbit (clockwise seen from above): along the tangent, steered onto the circle
       const R = this.opts.orbitRadius_m ?? 6000;
@@ -91,6 +112,11 @@ export class AiPilot implements AircraftController {
       const hdg = bearing + Math.PI / 2 + clamp((r - R) / R, -1, 1) * 0.9;
       const el = clamp((this.opts.altitude_m - o.alt) / 2500, -0.25, 0.25);
       this.aim.set(Math.cos(hdg) * Math.cos(el), Math.sin(hdg) * Math.cos(el), -Math.sin(el));
+    }
+    if (this.defendFor > 0) {
+      // A visible/receiver-detected threat causes a temporary break; no knowledge of hidden IR locks.
+      self.curr.quat.rotate(this.tmp.set(0.45, self.id % 2 ? 0.85 : -0.85, -0.12).normalize(), this.aim);
+      speed = Math.max(speed, 220);
     }
     this.avoidTerrain(ac, p, this.aim);
     this.speedWanted = speed;
@@ -111,6 +137,53 @@ export class AiPilot implements AircraftController {
     // too fast close behind the target: speedbrake
     c.speedbrake = t && e < -60 ? 1 : 0;
     return c;
+  }
+
+  /** Deliberate, paced shots through exactly the player's launch path; patrol/chase stay unarmed exercises. */
+  private fight(self: AircraftEntity, world: Battlespace, dt: number): void {
+    this.nextShot = Math.max(0, this.nextShot - dt);
+    this.defendFor = Math.max(0, this.defendFor - dt);
+    this.awarenessClock -= dt; this.decoyClock -= dt;
+    if (this.awarenessClock <= 0) {
+      this.awarenessClock = 0.2;
+      if (self.defense.threats.length || self.sensors.rwr.some((r) => r.level === 'illumination')) this.defendFor = 1.2;
+    }
+    if (this.defendFor > 0 && this.decoyClock <= 0) {
+      self.countermeasures.release(world, self.defense.threats.some((t) => t.source === 'rwr') ? 'chaff' : 'mixed'); this.decoyClock = 0.8;
+      if (self.defense.towedAvailable && !self.defense.towed?.alive) self.defense.toggleTowed(world);
+    }
+    const target = this.target;
+    self.gun.trigger = false;
+    self.defense.jammerRequested = this.defendFor > 0;
+    this.combatState = this.defendFor > 0 ? 'defend' : target ? 'intercept' : 'search';
+    if (!target) { self.sensors.lock = null; return; }
+    const track = self.sensors.track(target.id);
+    if (!track) return;
+    self.sensors.selectedId = target.id;
+    const weapons = self.ac.stores.stations.flatMap((s) => s.weapon ? [s.weapon] : []);
+    const weapon = (track.range < 5000 ? weapons.find((w) => w.seekerType === 'ir') : null) ?? weapons.find((w) => w.seekerType === 'arh') ?? weapons.find((w) => w.seekerType === 'sarh') ?? weapons[0];
+    if (weapon) {
+      self.weapons.select(weapon.id);
+      self.sensors.source = track.radar ? 'radar' : 'irst';
+      if (weapon.seekerType === 'sarh' && track.radar && self.sensors.lock !== target && self.sensors.acquiringId !== target.id) self.sensors.requestLock();
+      if (weapon.seekerType === 'arh' && !self.sensors.lock) self.sensors.mode = 'tws';
+      if (weapon.seekerType === 'ir' && self.sensors.hmdAvailable) {
+        self.sensors.hmdOn = true;
+        self.sensors.observationPosition(track, self.sensors.lookDirection).sub(self.curr.pos).normalize();
+      }
+    }
+    const supporting = world.missiles.some((m) => m.owner === self && !m.active && !m.linkReleased && m.guidance !== 'lost' && m.data.seekerType !== 'ir');
+    if (this.defendFor <= 0 && supporting) this.combatState = 'support';
+    if (!weapon && !(self.ac.stores.gun?.rounds ?? 0)) this.combatState = 'disengage';
+    if (this.defendFor <= 0 && track.range < 1200 && track.state === 'tracking') {
+      const nose = self.curr.quat.rotate(new Vec3(1, 0, 0));
+      const direction = self.gun.leadValid ? self.gun.leadDirection : self.sensors.observationPosition(track).sub(self.curr.pos).normalize();
+      self.gun.trigger = nose.dot(direction) > 0.997;
+    }
+    if (self.weapons.pending || this.defendFor > 0 || world.missiles.some((m) => m.owner === self && m.target === target && m.guidance !== 'lost')) return;
+    if (!self.weapons.seekerOn && weapon) self.weapons.toggleSeeker();
+    const solution = self.weapons.solution(world);
+    if (this.nextShot <= 0 && solution.ready && solution.target?.team !== self.team && self.weapons.request(world)) this.nextShot = COMBAT.ai.shotInterval_s;
   }
 
   /**

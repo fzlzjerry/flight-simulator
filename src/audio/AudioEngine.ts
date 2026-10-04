@@ -337,6 +337,51 @@ export class AudioEngine {
   private rwrOsc: OscillatorNode | null = null;
   private rwrGain: GainNode | null = null;
   private rwrHeard = new Set<unknown>();
+  private missileOsc: OscillatorNode | null = null;
+  private missileGain: GainNode | null = null;
+  private lastGunSound = -Infinity;
+
+  gunSound(firing: boolean, distance: number, time: number): void {
+    const c = this.ctx;
+    if (time < this.lastGunSound) this.lastGunSound = -Infinity;
+    if (!c || this.muted || !firing || distance > 6000 || time - this.lastGunSound < 0.08) return;
+    this.lastGunSound = time;
+    const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain();
+    source.buffer = this.noiseBuf; filter.type = 'bandpass'; filter.frequency.value = 650; filter.Q.value = 0.7;
+    const t = c.currentTime;
+    gain.gain.setValueAtTime(0.6 / (1 + distance / 300), t); gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    source.connect(filter).connect(gain).connect(this.master); source.start(t); source.stop(t + 0.14);
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+  }
+
+  missileTone(incoming: boolean, irReady: boolean, time: number): void {
+    const c = this.ctx;
+    if (!c) return;
+    if (!this.missileOsc) {
+      this.missileOsc = c.createOscillator(); this.missileOsc.type = 'triangle';
+      this.missileGain = c.createGain(); this.missileGain.gain.value = 0;
+      this.missileOsc.connect(this.missileGain).connect(this.warnBus); this.missileOsc.start();
+    }
+    this.missileOsc.frequency.setTargetAtTime(incoming ? (time % 0.18 < 0.09 ? 1850 : 1250) : 650, c.currentTime, 0.008);
+    this.missileGain!.gain.setTargetAtTime(incoming ? 0.5 : irReady ? 0.08 : 0, c.currentTime, 0.025);
+  }
+
+  combatEvent(kind: 'launch' | 'detonation', distance: number): void {
+    const c = this.ctx;
+    if (!c || this.muted || distance > 18000) return;
+    const source = c.createBufferSource(); source.buffer = this.noiseBuf;
+    const filter = c.createBiquadFilter(); filter.type = 'lowpass';
+    const gain = c.createGain();
+    const t = c.currentTime, duration = kind === 'launch' ? 0.5 : 1.2;
+    const level = (kind === 'launch' ? 0.9 : 2) / (1 + distance / 700);
+    filter.frequency.setValueAtTime(kind === 'launch' ? 2500 : 700, t);
+    filter.frequency.exponentialRampToValueAtTime(60, t + duration);
+    gain.gain.setValueAtTime(Math.max(0.001, level), t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    source.connect(filter).connect(gain).connect(this.master);
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+    source.start(t); source.stop(t + duration);
+  }
 
   /**
    * Radar warning receiver tones: a new emitter painting us — three short beeps; a lock — a fast warble while it lasts.

@@ -14,6 +14,7 @@ import { Mat3 } from '../src/sim/math/mat3';
 import { Vec3 } from '../src/sim/math/vec3';
 import { AircraftS, type AircraftInput, type TableData, type TermData } from '../src/sim/data/schema';
 import { formatAircraftJson } from './json-format';
+import { applyCombatData } from './combat-data';
 import { DECK_ALT_M, DECK_MACH, deckTable } from './engine-deck';
 
 const RAW = resolve('data/raw/f16-nasa');
@@ -596,7 +597,7 @@ const aircraft: AircraftInput = {
 };
 
 // validate & write
-const parsed = AircraftS.parse(aircraft);
+const parsed = AircraftS.parse(applyCombatData(aircraft));
 // add pmax schedule tables used by the FCS (aero.tables namespace)
 parsed.aero.tables.f16_pmax_qbar = T(['qbar'], [[0, 2000, 5000, 10000, 20000]], [0.3, 0.45, 0.7, 0.9, 1.0], 'est-fcs', { estimated: true, notes: 'roll-rate command authority vs dynamic pressure' });
 parsed.aero.tables.f16_pmax_alpha = T(['alpha_deg'], [[0, 10, 15, 20, 25, 30]], [1, 1, 0.8, 0.55, 0.35, 0.25], 'est-fcs', { estimated: true, notes: 'F-16 roll-rate limiting with AoA (TP-1538 App. A schedule shape)' });

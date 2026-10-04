@@ -10,6 +10,7 @@
  *    `estimated: true` when it is not taken from published data.
  */
 import { z } from 'zod';
+import { CombatSystemsS } from './combatSchema';
 
 export const Vec3S = z.tuple([z.number(), z.number(), z.number()]);
 const Num = z.number();
@@ -699,6 +700,7 @@ export const AircraftS = z.object({
   stores: StoresS.optional(),
   signature: SignatureS.optional(),
   sensors: SensorsS.optional(),
+  avionics: CombatSystemsS.optional(),
   performanceTargets: z.array(PerfTargetS),
   calibration: z
     .object({ knobs: z.record(z.string(), Num), notes: z.string().optional(), tool: z.string().optional() })

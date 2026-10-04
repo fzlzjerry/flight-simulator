@@ -19,6 +19,7 @@ export class AimState {
     this.yaw = heading;
     this.pitch = elevation;
     this.lookYaw = this.lookPitch = 0;
+    this.freeLook = false;
   }
 
   /**

@@ -1,0 +1,15 @@
+{
+  "id": "ecm-pod",
+  "name": "ECM pod (game retrofit)",
+  "kind": "equipment",
+  "role": "jammer",
+  "mass_kg": 120,
+  "length_m": 2.1,
+  "diameter_m": 0.28,
+  "carriage": {
+    "dragArea_m2": 0.025,
+    "rcs_m2": 0.2
+  },
+  "source": "Generic gameplay pod; mounting and performance are estimates.",
+  "estimated": true
+}

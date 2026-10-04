@@ -21,6 +21,8 @@ function put(b: Battlespace, id: string, team: number, n: number, e: number, alt
 }
 
 const track = (who: AircraftEntity, of: AircraftEntity) => who.sensors.tracks.find((t) => t.target === of);
+/** Let the actual swept beam visit the targets; a sensor tick no longer reveals an entire volume. */
+const sweep = (b: Battlespace) => { for (let i = 0; i < 20; i++) b.updateSensors(); };
 
 describe('signatures', () => {
   it('radar cross-section: stealth fighters are smaller head-on than abeam and far smaller than legacy jets; stores add', () => {
@@ -67,12 +69,12 @@ describe('sensors', () => {
       const b = new Battlespace();
       const f16 = put(b, 'f16c', 0, 0, 0, 6000, 0);
       const t1 = put(b, tgt, 1, far, 0, 6000, Math.PI);
-      b.updateSensors();
+      sweep(b);
       expect(track(f16, t1)?.radar, `${tgt} at ${far}`).toBe(true);
       const b2 = new Battlespace();
       const g = put(b2, 'f16c', 0, 0, 0, 6000, 0);
       const t2 = put(b2, tgt, 1, near, 0, 6000, Math.PI);
-      b2.updateSensors();
+      sweep(b2);
       expect(track(g, t2)?.radar ?? false, `${tgt} at ${near}`).toBe(false);
     }
   });
@@ -85,7 +87,7 @@ describe('sensors', () => {
       const b = new Battlespace();
       const f16 = put(b, 'f16c', 0, 0, 0, 8000, 0);
       const su = put(b, 'su27', 1, 30e3, 0, 1000, hdg);
-      b.updateSensors();
+      sweep(b);
       expect(track(f16, su)?.radar ?? false, `heading ${hdg}`).toBe(seen);
     }
   });
@@ -96,7 +98,7 @@ describe('sensors', () => {
     const b = new Battlespace();
     const f16 = put(b, 'f16c', 0, 0, 0, 1500, 0, { world });
     const su = put(b, 'su27', 1, 20e3, 0, 1500, Math.PI, { world });
-    b.updateSensors();
+    sweep(b);
     expect(track(f16, su)).toBeUndefined();
   });
 
@@ -106,14 +108,14 @@ describe('sensors', () => {
     su.sensors.radarOn = false;
     const f16 = put(b, 'f16c', 0, 40e3, 0, 5000, 0); // flying away: its tail toward the Su-27
     f16.ac.engines[0].reset(50);
-    b.updateSensors();
+    sweep(b);
     expect(track(su, f16)?.irst).toBe(true);
     expect(f16.sensors.rwr).toHaveLength(0);
     const b2 = new Battlespace();
     const su2 = put(b2, 'su27', 1, 0, 0, 5000, 0);
     const head = put(b2, 'f16c', 0, 40e3, 0, 5000, Math.PI); // nose-on: about 19 km
     head.ac.engines[0].reset(50);
-    b2.updateSensors();
+    sweep(b2);
     expect(track(su2, head)?.irst ?? false).toBe(false);
   });
 
@@ -121,21 +123,21 @@ describe('sensors', () => {
     const b = new Battlespace();
     const f16 = put(b, 'f16c', 0, 0, 0, 8000, 0);
     const f22 = put(b, 'f22a', 1, 150e3, 0, 8000, Math.PI);
-    b.updateSensors();
+    sweep(b);
     // the F-22 tracks the F-16 at 150 km; the F-16 neither sees it nor hears its radar
     expect(track(f22, f16)?.radar).toBe(true);
     expect(track(f16, f22)).toBeUndefined();
     expect(f16.sensors.rwr).toHaveLength(0);
     f22.sensors.cycleLock();
     expect(f22.sensors.lock).toBe(f16);
-    b.updateSensors();
+    sweep(b);
     expect(f16.sensors.rwr.map((r) => [r.locked, r.name])).toEqual([[true, 'AN/APG-77']]);
     // a Su-27's N001 sees the F-16 out to ≈68 km; the F-16's RWR hears it out to ≈1.5× that: at 90 km the F-16 is
     // warned while the Su-27 still cannot see it
     const b3 = new Battlespace();
     const g = put(b3, 'f16c', 0, 0, 0, 8000, 0);
     const su = put(b3, 'su27', 1, 90e3, 0, 8000, Math.PI);
-    b3.updateSensors();
+    sweep(b3);
     expect(track(su, g)?.radar ?? false).toBe(false);
     expect(g.sensors.rwr.map((r) => r.locked)).toEqual([false]);
   });
@@ -145,7 +147,7 @@ describe('sensors', () => {
     const f16 = put(b, 'f16c', 0, 0, 0, 6000, 0);
     const a = put(b, 'su27', 1, 40e3, 3e3, 6000, Math.PI);
     const c = put(b, 'su27', 1, 40e3, 15e3, 6000, Math.PI);
-    b.updateSensors();
+    sweep(b);
     expect(f16.sensors.cycleLock()).toBe(a);
     expect(f16.sensors.cycleLock()).toBe(c);
     expect(f16.sensors.cycleLock()).toBeNull();
@@ -153,7 +155,7 @@ describe('sensors', () => {
     // the target flies to 90° off the nose (outside ±60°)
     a.ac.spawn({ pos: [0, 40e3, -6000], V: 230, heading: 0 });
     a.resync();
-    b.updateSensors();
+    sweep(b);
     expect(f16.sensors.lock).toBeNull();
   });
 });

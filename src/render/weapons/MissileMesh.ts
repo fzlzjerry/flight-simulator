@@ -4,7 +4,18 @@
  * made once per weapon type and shared.
  */
 import * as THREE from 'three';
-import type { MissileData } from '../../sim/data/weaponSchema';
+import type { EquipmentData, MissileData } from '../../sim/data/weaponSchema';
+
+const equipmentGeometry = new Map<string, THREE.BufferGeometry>();
+const equipmentMaterial = new THREE.MeshStandardMaterial({ color: 0x959e9e, roughness: 0.6, metalness: 0.15 });
+export function equipmentMesh(data: EquipmentData): THREE.Object3D {
+  let geometry = equipmentGeometry.get(data.id);
+  if (!geometry) {
+    geometry = new THREE.CapsuleGeometry(data.diameter_m / 2, Math.max(0.01, data.length_m - data.diameter_m), 4, 12);
+    geometry.rotateZ(Math.PI / 2); equipmentGeometry.set(data.id, geometry);
+  }
+  const mesh = new THREE.Mesh(geometry, equipmentMaterial); mesh.name = `equipment:${data.id}`; mesh.castShadow = true; return mesh;
+}
 
 type Fin = MissileData['fins']['tail'];
 

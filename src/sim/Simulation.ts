@@ -23,7 +23,7 @@ export class Simulation {
   lastSteps = 0;
   /** wall time of the last advance's physics work, ms */
   lastPhysicsMs = 0;
-  /** everything else in the world (bots, later missiles), stepped right after this aircraft every step */
+  /** everything else in the world (bots and missiles), stepped right after this aircraft every step */
   battle: Battlespace | null = null;
 
   constructor(

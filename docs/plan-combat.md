@@ -4,7 +4,30 @@ Goal: air combat against AI now, with friends later. Same rules as the flight mo
 missiles, shells) comes from integrating forces and moments; every aircraft / weapon / sensor parameter lives in
 data (`data/aircraft/*.json`, `data/weapons/*.json`), estimated values marked `estimated` with their method.
 
-## Architecture
+## Playable implementation
+The air combat loop follows the feel of an air-realistic game: per-round energy/drag/turn behaviour, seeker
+preparation and acquisition, support-dependent observations and finite memory, spatial module hits, progressive
+fires, severe damage with continued flight, separate destruction credit, and visual broken parts. Limited flare/chaff
+bursts compete with seeker signals. Combat AI uses these same systems and only defends against detectable threats.
+Controls: X weapon, T radar lock, Shift seeker, Space launch (first Space can prepare), Z countermeasures, I extinguisher.
+
+The expanded loop also includes swept SRC/PD/TWS/STT and close-combat radar modes, helmet cueing in cockpit/chase
+views, off-axis IR acquisition, multi-target ARH support, finite-ammunition cannons and lead cues, configurable
+flare/chaff programs, ECM, MAWS and towed decoys. Equipment varies by aircraft and optional game retrofit.
+The menu exposes per-station loadouts, training objectives, quick battles and seeded custom encounters.
+See [the current combat guide](combat-guide.md) and [verification results](reports/combat-upgrade.md).
+
+The current missile integrates a game point projectile and bounded steering response; the six-axis fin/autopilot and
+PN model below remains the original proposal. Per-round values in `data/combat/missiles.json` are game simulation
+estimates, not measured performance data or a one-to-one copy of War Thunder. Cannons now integrate point shells
+with drag and gravity and use the existing moving-part damage volumes. The six-axis missile controller remains
+future work; this upgrade preserves the current bounded game steering model.
+
+Gameplay references: [War Thunder's air-to-air missile guide](https://old-wiki.warthunder.com/Air-to-air_missiles),
+[aircraft damage/credit rules](https://wiki.warthunder.com/mechanics/destroy_rules), and
+[severe damage](https://warthunder.com/en/news/8749-development-testing-out-the-severe-damage-mechanic-en).
+
+## Original architecture proposal
 - `src/sim/combat/` (pure TS, no DOM/three, headless-testable):
   - `Battlespace`: the entities (aircraft, missiles, shells, decoys), stepped in lockstep at the physics rate in a
     fixed order (entity id), teams, an event log (launch, hit, kill) and serialisable snapshots — the hooks a

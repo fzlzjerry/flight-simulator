@@ -1,0 +1,63 @@
+{
+  "description": "Air battle gameplay: individual missile energy profiles in data/combat/missiles.json and spatial aircraft damage modules. Values are game balancing estimates, not measured weapon performance.",
+  "launch": {
+    "cooldown_s": 0.8,
+    "ejectDelay_s": 0.3,
+    "ejectSpeed_ms": 8,
+    "railSpeed_ms": 24,
+    "bayCloseDelay_s": 0.7,
+    "queueTimeout_s": 5,
+    "maxMissiles": 64
+  },
+  "guidance": {
+    "update_s": 0.05,
+    "lead_s": 2.8,
+    "gravity_ms2": 9.81,
+    "clutterSpeed_ms": 25,
+    "seekerTimeout_s": 30
+  },
+  "countermeasures": {
+    "flares": 36,
+    "chaff": 36,
+    "cooldown_s": 0.35,
+    "flareLife_s": 3.5,
+    "chaffLife_s": 7,
+    "max": 256
+  },
+  "damage": {
+    "leak_kgs": 18,
+    "credit_s": 90
+  },
+  "ai": {
+    "firstShot_s": 8,
+    "shotInterval_s": 12
+  },
+  "events": {
+    "max": 256,
+    "display_s": 4
+  },
+  "effects": {
+    "trail_s": 5,
+    "explosion_s": 1.6,
+    "wreck_s": 16
+  },
+  "guns": {
+    "life_s": 6,
+    "maxShells": 4096,
+    "damageScale": 0.17,
+    "leadRange_m": 1500,
+    "roundMassFactor": 2.1
+  },
+  "defense": {
+    "jammerWork_s": 20,
+    "jammerCool_s": 12,
+    "jammerRange_m": 45000,
+    "burnThrough_m": 5500,
+    "towedCount": 2,
+    "towedDeploy_s": 2,
+    "towedLife_s": 90,
+    "towedLength_m": 80,
+    "towedMaxSpeed_ms": 440,
+    "towedSignal": 16
+  }
+}

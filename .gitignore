@@ -7,3 +7,5 @@ coverage/
 .vite/
 tmp/
 tools/out/
+.playwright-cli/
+output/playwright/

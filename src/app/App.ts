@@ -22,7 +22,7 @@ import { CoachLine } from '../ui/CoachLine';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Battlespace, type AircraftEntity } from '../sim/combat/Battlespace';
 import { BattleView } from './BattleView';
-import type { RadarPicture } from '../ui/Hud';
+import type { CombatPicture, RadarPicture } from '../ui/Hud';
 import type { ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
@@ -38,6 +38,10 @@ import { RunwayMesh } from '../render/runway/RunwayMesh';
 import { CameraRig, VIEW_MODES } from '../render/camera/CameraRig';
 import { AircraftVisual } from '../render/aircraft/AircraftVisual';
 import { AircraftEffects } from '../render/effects/AircraftEffects';
+import { CombatEffects } from '../render/weapons/CombatEffects';
+import { COMBAT, missileProfile } from '../sim/combat/tuning';
+import { pilotLook } from '../control/LookCue';
+import { BattleScenario } from '../sim/combat/Scenario';
 import { Hud } from '../ui/Hud';
 import { DebugPanel } from '../ui/DebugPanel';
 import { Menu, type SpawnChoice } from '../ui/Menu';
@@ -104,6 +108,8 @@ export class App {
   readonly battle = new Battlespace();
   private battleView!: BattleView;
   private playerEntity: AircraftEntity | null = null;
+  private readonly combatEffects: CombatEffects;
+  private lastCombatSound = 0;
   private readonly heard: { ac: Aircraft; L: ListenerGeometry }[] = [];
   private readonly botVel = new Vec3();
   private readonly botNose = new Vec3();
@@ -174,12 +180,14 @@ export class App {
     this.scene.add(this.runway.group);
     this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType });
     this.input = new InputManager(renderer.domElement);
+    this.input.onCombatRelease = () => this.stopCombatActions();
     this.hud = new Hud(container);
     this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
     this.debug = new DebugPanel(this.sky, this.clouds);
-    this.menu = new Menu(container, aircraftList);
+    this.menu = new Menu(container, aircraftList, weapons);
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
-    this.menu.onStart = (c) => void this.start(c);
+    this.combatEffects = new CombatEffects(this.scene);
+    this.menu.onStart = (c) => { void this.start(c).catch((error) => this.menu.showError(error instanceof Error ? error.message : String(error))); };
     renderer.domElement.addEventListener('click', () => {
       this.audio.resume();
       if (this.ac && !this.menu.visible) this.input.requestPointerLock();
@@ -202,6 +210,8 @@ export class App {
   }
 
   async start(c: SpawnChoice): Promise<void> {
+    this.menu.validateChoice(c);
+    this.stopCombatActions();
     this.menu.hide();
     // the Fly button is a user gesture: the browser lets audio start now
     this.audio.resume();
@@ -212,7 +222,7 @@ export class App {
       // loads (the old aircraft, paused, or the menu backdrop), and they must never mix the two
       const visual = new AircraftVisual(data);
       await visual.load(import.meta.env.BASE_URL);
-      if (this.visual) this.scene.remove(this.visual.root);
+      this.visual?.dispose();
       this.ac = new Aircraft(data, this.world);
       this.sim = new Simulation(this.ac, 240);
       this.battle.clear();
@@ -233,17 +243,13 @@ export class App {
     this.spawn(c);
     this.sim!.paused = false;
     this.menu.setResumable(true);
+    this.menu.setBusy(false);
     this.input.requestPointerLock();
   }
 
   /** the default loadout (a data problem is reported, the jet then flies clean) */
-  private arm(ac: Aircraft): void {
-    try {
-      if (ac.data.stores) ac.loadStores(undefined, this.weapons);
-    } catch (e) {
-      console.error(e);
-      ac.stores.clear();
-    }
+  private arm(ac: Aircraft, choice?: SpawnChoice): void {
+    if (ac.data.stores) ac.loadStores(choice?.loadout, this.weapons, choice?.equipment);
   }
 
   /** M: the start menu over the paused flight (another aircraft or spawn); M again goes back to the flight. */
@@ -257,6 +263,7 @@ export class App {
     } else {
       this.pausedBeforeMenu = sim.paused;
       sim.paused = true;
+      this.stopCombatActions();
       if (this.lastSpawn) this.menu.select(this.lastSpawn);
       this.menu.show();
       document.exitPointerLock?.();
@@ -264,10 +271,13 @@ export class App {
   }
 
   private spawn(c: SpawnChoice): void {
+    this.input.release();
     const ac = this.ac!,
       sim = this.sim!;
     // armed with the aircraft's default loadout before it is trimmed (the trim carries its mass and drag)
-    this.arm(ac);
+    this.arm(ac, c);
+    ac.damage.reset();
+    ac.massModel.setFuelFraction(ac.data.mass.defaultFuelFraction);
     let hdg = c.heading * DEG;
     // Mouse Aim starts where the nose points: level on the runway, at the trimmed attitude in the air (aimed at the
     // horizon, a slow start — α 7° at 400 km/h — pushed over into a 13 m/s descent)
@@ -311,10 +321,21 @@ export class App {
     sim.resync();
     this.rig!.reset(sim.curr);
     // the opponents start over with the player
-    for (const e of [...this.battle.aircraft]) if (e !== this.playerEntity) this.battle.remove(e);
-    this.playerEntity?.resync();
+    this.battle.clear();
+    this.battleView.clear();
+    this.combatEffects.clear();
+    this.lastCombatSound = 0;
+    this.playerEntity = this.battle.add(ac, 0, 'player', null);
+    this.battle.scenario = new BattleScenario(c.scenario ?? 'free', c.opponents.seed ?? 1);
+    if (c.scenario === 'hmd-training') {
+      this.playerEntity.sensors.setRadar(false);
+      this.playerEntity.sensors.hmdOn = true;
+      const ir = ac.stores.stations.find((s) => s.weapon?.seekerType === 'ir')?.weapon;
+      if (ir) this.playerEntity.weapons.select(ir.id);
+    }
     if (c.opponents.count > 0) this.battleView.spawnOpponents(this.battle, c.opponents, this.aircraftList, ac.data.id, this.world, start, (b) => this.arm(b));
     this.battleView.sync(this.battle, this.playerEntity);
+    this.battle.updateSensors();
   }
 
   /** Per-physics-step command (instructor runs at the physics rate). */
@@ -393,19 +414,9 @@ export class App {
     // STOVL hover law: R/F become the climb input and the lever follows the power the law flies, so it hands back
     // where the engine is
     const hover = ac.fcs.status.hoverMode;
-    if (inp.consume('pause')) this.sim.paused = !this.sim.paused;
+    if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
     if (inp.consume('respawn') && this.lastSpawn) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
-    if (inp.consume('lock') && this.playerEntity) this.playerEntity.sensors.cycleLock();
-    if (inp.consume('radar') && this.playerEntity) {
-      const s = this.playerEntity.sensors;
-      s.radarOn = !s.radarOn;
-      if (!s.radarOn) s.lock = null;
-    }
-    if (inp.consume('bays') && ac.stores.bays.length) {
-      const open = !ac.stores.bays.some((b) => b.want > 0);
-      for (const b of ac.stores.bays) ac.stores.setBay(b.id, open);
-    }
     if (inp.consume('mute')) {
       this.audio.muted = !this.audio.muted;
       try {
@@ -442,7 +453,7 @@ export class App {
     this.keyPitch = axis(this.keyPitch, inp.isHeld('pitchDown'), inp.isHeld('pitchUp'));
     // mouse
     this.aim.freeLook = inp.isHeld('freeLook');
-    if (!this.aim.freeLook && this.aim.lookYaw !== 0) {
+    if (!this.aim.freeLook && (this.aim.lookYaw !== 0 || this.aim.lookPitch !== 0)) {
       // return the free-look offset smoothly
       const k = 1 - Math.exp(-dt / 0.15);
       this.aim.lookYaw -= this.aim.lookYaw * k;
@@ -488,7 +499,52 @@ export class App {
         this.joy.y -= this.joy.y * k;
       }
     }
+    this.handleCombatInput(dt);
     inp.endFrame();
+  }
+
+  private stopCombatActions(): void {
+    const p = this.playerEntity;
+    if (!p) return;
+    p.gun.stop(); p.weapons.cancel(''); p.countermeasures.stop();
+  }
+
+  private handleCombatInput(dt: number): void {
+    const p = this.playerEntity, rig = this.rig, sim = this.sim, input = this.input;
+    if (!p || !rig || !sim) return;
+    const sensors = p.sensors;
+    pilotLook(sim.curr.quat, this.aim, rig.view, this.mode === 'mouseAim', sensors.lookDirection);
+    sensors.viewAvailable = rig.view !== 'flyby';
+    if (sim.paused || this.menu.visible || !p.alive) { p.gun.stop(); return; }
+    if (input.consume('radar')) sensors.setRadar(!sensors.radarOn);
+    if (input.consume('radarMode')) sensors.cycleMode();
+    if (input.consume('radarRange')) sensors.cycleRange();
+    if (input.consume('radarScan')) sensors.narrow = !sensors.narrow;
+    if (input.consume('hmd')) sensors.toggleHmd();
+    if (input.consume('sensorSource')) sensors.cycleSource();
+    if (input.consume('targetPrevious')) sensors.selectNext(-1);
+    if (input.consume('targetNext')) sensors.selectNext(1);
+    if (input.consume('lock')) sensors.requestLock();
+    if (input.isHeld('radarElevationUp')) sensors.changeElevation(dt * 15 * DEG);
+    if (input.isHeld('radarElevationDown')) sensors.changeElevation(-dt * 15 * DEG);
+    if (input.consume('radarElevationReset')) sensors.elevation = 0;
+    if (input.consume('bays')) {
+      const open = !p.ac.stores.bays.some((b) => b.want > 0);
+      if (!open) p.weapons.cancel('LAUNCH CANCELLED');
+      for (const b of p.ac.stores.bays) p.ac.stores.setBay(b.id, open);
+    }
+    if (input.consume('weapon')) p.weapons.cycle();
+    if (input.consume('seeker')) p.weapons.toggleSeeker();
+    if (input.consume('fireMissile')) p.weapons.request(this.battle);
+    p.gun.trigger = input.isHeld('fireGun');
+    if (input.consume('countermeasureType')) p.countermeasures.cycleMode();
+    if (input.consume('countermeasureProgram')) p.countermeasures.cycleProgram();
+    if (input.consume('countermeasures')) p.countermeasures.trigger(this.battle);
+    else if (input.isHeld('countermeasures') && p.countermeasures.program === 'single') p.countermeasures.release(this.battle);
+    if (input.consume('jammer')) p.defense.toggleJammer();
+    if (input.consume('towedDecoy')) p.defense.toggleTowed(this.battle);
+    if (input.consume('autoDefense')) p.defense.cycleAutomatic();
+    if (input.consume('extinguish')) p.ac.damage.extinguish();
   }
 
   private frame(): void {
@@ -553,9 +609,10 @@ export class App {
       s.quat.rotate(s.vel, this.velDir).normalize();
       s.quat.rotate(s.vel, this.acVelNed);
       // bots: crashed ones leave after a while; models, effects, HUD contacts
-      for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > 6) this.battle.remove(e);
+      for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > COMBAT.effects.wreck_s) this.battle.remove(e);
       this.battleView.sync(this.battle, this.playerEntity);
       this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.time, dtReal);
+      this.combatEffects.update(this.battle, alpha, this.origin);
       this.heard.length = 0;
       this.heard.push({ ac, L: { ...this.hearing(s.pos, this.acVelNed, this.noseDir, rig, dtReal) } });
       for (const e of this.battle.aircraft) {
@@ -566,7 +623,22 @@ export class App {
         this.heard.push({ ac: e.ac, L: { ...this.hearing(bs.pos, this.botVel, this.botNose, rig, 0) } });
       }
       this.audio.update(this.heard, ac, !sim.paused && !this.menu.visible, this.time);
-      this.audio.rwr(this.playerEntity?.sensors.rwr ?? [], this.time);
+      const player = this.playerEntity;
+      const active = !sim.paused && !this.menu.visible;
+      this.audio.rwr(active ? this.playerEntity?.sensors.rwr ?? [] : [], this.time);
+      const gunDistances = this.battle.aircraft.filter((e) => e.gun.firing).map((e) => Vec3.sub(e.curr.pos, rig.pos).length());
+      this.audio.gunSound(active && gunDistances.length > 0, Math.min(...gunDistances), this.battle.time);
+      this.audio.missileTone(active && !!player && player.defense.threats.some((t) => t.source !== 'visual'),
+        active && !!player && player.weapons.station?.weapon?.seekerType === 'ir' && player.weapons.currentSolution.ready, this.battle.time);
+      for (const event of this.battle.events) {
+        if (event.id <= this.lastCombatSound) continue;
+        this.lastCombatSound = event.id;
+        if (!active || this.battle.time - event.time > 0.5) continue;
+        if (event.kind === 'launch' || event.kind === 'detonation') {
+          const distance = Math.hypot(event.pos[0] - rig.pos.x, event.pos[1] - rig.pos.y, event.pos[2] - rig.pos.z);
+          this.audio.combatEvent(event.kind, distance);
+        }
+      }
     } else {
       this.audio.update([], null, false, this.time);
       // menu backdrop: slow orbit over the airfield
@@ -619,13 +691,14 @@ export class App {
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',
         gMax: this.gMax,
-        message: ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
+        message: ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
         contacts: this.battleView.contacts,
         radar: this.radarPicture(),
-        rwr: (this.playerEntity?.sensors.rwr ?? []).map((r) => ({ az: r.az, locked: r.locked, name: r.from.ac.data.id.toUpperCase() })),
+        rwr: (this.playerEntity?.sensors.rwr ?? []).map((r) => ({ az: r.az, locked: r.locked, name: `${r.level === 'illumination' ? 'ILL ' : r.level === 'jammer' ? 'JAM ' : ''}${r.from.ac.data.id.toUpperCase()}` })),
+        combat: this.combatPicture(),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
@@ -661,22 +734,68 @@ export class App {
     return L;
   }
 
+  /** Compact player weapon, damage feedback and incoming-threat readout. */
+  private combatPicture(): CombatPicture | null {
+    const p = this.playerEntity;
+    if (!p) return null;
+    const w = p.weapons;
+    const weapon = w.station?.weapon;
+    const solution = w.currentSolution;
+    const event = [...this.battle.events].reverse().find((e) => ['hit', 'critical', 'severe', 'kill'].includes(e.kind) && (e.source === p.id || e.target === p.id) && this.battle.time - e.time < COMBAT.events.display_s);
+    const inFlight = this.battle.missiles.filter((m) => m.owner === p).length;
+    const profile = weapon ? missileProfile(weapon) : null;
+    const hitTarget = this.battle.aircraft.find((e) => e.id === event?.target);
+    const labels = { hit: 'HIT', critical: 'CRITICAL HIT', severe: 'SEVERE DAMAGE', kill: 'TARGET DESTROYED' } as const;
+    return {
+      name: weapon?.id.toUpperCase() ?? 'NO MISSILES', count: w.count,
+      guidance: weapon?.seekerType.toUpperCase() ?? '',
+      status: w.pending ? 'OPENING BAY' : w.messageFor > 0 && /AWAY|CANCELLED|TIMEOUT/.test(w.message) ? w.message : solution.reason,
+      ready: solution.ready && !w.pending,
+      target: solution.target?.ac.data.id.toUpperCase() ?? '',
+      flight: inFlight ? this.battle.missiles.filter((m) => m.owner === p).slice(-2).map((m) => {
+        const status = m.data.seekerType === 'ir' ? 'AWAY' : m.data.seekerType === 'sarh' ? p.sensors.guidanceSupport(m.target.id)?.kind === 'stt' ? 'ILLUMINATING' : 'SUPPORT LOST' : m.active ? 'ACTIVE' : m.linkReleased ? 'LINK LOST' : m.guidance === 'midcourse' ? 'MIDCOURSE' : 'MEMORY';
+        return `${m.data.id.toUpperCase()} ${status}`;
+      }).join(' · ') : '',
+      incoming: p.defense.threats.length,
+      kills: p.kills,
+      notice: event ? event.target === p.id ? 'AIRCRAFT HIT' : hitTarget?.team === p.team ? 'FRIENDLY FIRE' : labels[event.kind as keyof typeof labels] : '',
+      seekerState: w.seekerState,
+      seekerProgress: w.warmup < 1 ? w.warmup : w.lockProgress,
+      seekerDir: w.seekerOn ? p.curr.quat.rotate(w.seekerDirection) : null,
+      seekerFov: profile?.fov_deg ?? 5,
+      range: solution.range, suggestedRange: solution.suggestedRange, marginal: solution.marginal,
+      flares: p.countermeasures.flares, chaff: p.countermeasures.chaff,
+      cue: solution.cue ?? 'nose',
+      offAxis: Math.acos(clamp(p.curr.quat.rotate(new Vec3(1, 0, 0)).dot(p.sensors.lookDirection), -1, 1)) / DEG,
+      hmd: !p.sensors.hmdAvailable ? 'none' : p.sensors.hmdOn ? 'on' : 'off',
+      hmdDir: p.sensors.hmdOn && p.sensors.hmdAvailable && p.sensors.viewAvailable ? p.sensors.lookDirection : null,
+      hmdLimit: Math.min(p.sensors.config.hmdLimit_deg, profile?.gimbal_deg ?? p.sensors.config.hmdLimit_deg),
+      hmdWithinLimit: p.curr.quat.rotate(new Vec3(1, 0, 0)).dot(p.sensors.lookDirection) >= Math.cos(Math.min(p.sensors.config.hmdLimit_deg, profile?.gimbal_deg ?? 90) * DEG),
+      gunRounds: p.ac.stores.gun?.rounds ?? null, gunFiring: p.gun.firing, gunLead: p.gun.leadValid ? p.gun.leadDirection : null,
+      countermeasureMode: p.countermeasures.mode.toUpperCase(), countermeasureProgram: `${p.countermeasures.program.toUpperCase()}${p.countermeasures.periodic ? ' RUNNING' : ''}`,
+      defense: `ECM ${p.defense.jammerAvailable ? p.defense.cooling ? 'COOL' : p.defense.jammerActive ? `${Math.round(p.defense.heat * 100)}%` : 'OFF' : 'N/A'} · TOW ${p.defense.towedState} ${p.defense.towedAvailable ? p.defense.towedRemaining : ''} · AUTO ${p.defense.automatic.toUpperCase()}`,
+      warningSource: [...new Set(p.defense.threats.map((t) => t.source.toUpperCase()))].join('/'), warnings: p.defense.threats,
+      defenseAdvice: p.defense.advice,
+      scenario: this.battle.scenario.id === 'free' ? null : { title: this.battle.scenario.definition.name, goal: this.battle.scenario.definition.goal, state: this.battle.scenario.state, progress: this.battle.scenario.progress },
+    };
+  }
+
   /** the player's radar for the B-scope: tracks (radar and IRST), the lock, a range scale that fits them */
   private radarPicture(): RadarPicture | null {
     const p = this.playerEntity;
     const r = p?.ac.data.sensors?.radar;
     if (!p || !r) return null;
     const s = p.sensors;
-    const far = Math.max(0, ...s.tracks.filter((t) => t.radar || t.irst).map((t) => t.range));
-    const scale = [20e3, 40e3, 80e3, 160e3, 320e3].find((x) => x >= far * 1.15) ?? 320e3;
     return {
       name: r.name,
       on: s.radarOn,
       az: r.az_deg * DEG,
-      scale,
+      scale: s.rangeScale, mode: s.modeLabel, source: s.source, scanAz: s.scanAz, scanEl: s.scanEl, scanWidth: s.scanWidth, elevation: s.elevation, narrow: s.narrow,
+      channels: new Set(this.battle.missiles.filter((m) => m.owner === p && m.data.seekerType === 'arh' && !m.active && !m.linkReleased).map((m) => m.target.id)).size,
+      maxChannels: s.config.radar.supportChannels,
       tracks: s.tracks
         .filter((t) => t.radar || t.irst)
-        .map((t) => ({ az: t.az, range: t.range, radar: t.radar, irst: t.irst, locked: s.lock === t.target, hostile: t.target.team !== p.team })),
+        .map((t) => ({ az: t.az, range: t.range, radar: t.radar, irst: t.irst, locked: s.lock === t.target || s.irstLockId === t.targetId, hostile: t.target.team !== p.team, selected: s.selectedId === t.targetId, quality: t.quality, coasting: t.state === 'coasting' })),
     };
   }
 

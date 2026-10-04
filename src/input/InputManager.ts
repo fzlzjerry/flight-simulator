@@ -12,6 +12,8 @@ export class InputManager {
   mouseDY = 0;
   wheel = 0;
   pointerLocked = false;
+  private readonly mouseButtons = new Set<number>();
+  onCombatRelease: () => void = () => {};
   /** absolute mouse offset from screen centre (px) when not locked */
   mouseX = 0;
   mouseY = 0;
@@ -21,18 +23,24 @@ export class InputManager {
       for (const c of codes) this.codeToActions.set(c, [...(this.codeToActions.get(c) ?? []), action]);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+    target.addEventListener('mousedown', (e) => { if (this.pointerLocked) this.mouseButtons.add(e.button); });
+    window.addEventListener('mouseup', (e) => this.mouseButtons.delete(e.button));
     target.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mousemove', this.onMouseMove);
     target.addEventListener('wheel', this.onWheel, { passive: false });
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.target;
+      if (!this.pointerLocked) this.release();
     });
   }
 
   requestPointerLock(): void {
-    if (!this.pointerLocked) this.target.requestPointerLock?.();
+    if (this.pointerLocked || !this.target.isConnected) return;
+    try { void this.target.requestPointerLock?.()?.catch(() => { /* A later click can retry with a fresh user gesture. */ }); } catch { /* Unsupported or inactive document. */ }
   }
+  release(): void { this.held.clear(); this.mouseButtons.clear(); this.pressedQueue.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
 
   /** keys typed into form fields (start menu) are not flight controls */
   private static isFormField(t: EventTarget | null): boolean {
@@ -70,6 +78,7 @@ export class InputManager {
   };
 
   isHeld(a: Action): boolean {
+    if (a === 'fireGun' && CONTROLS.mouse.buttons.fireGun.some((b) => this.mouseButtons.has(b))) return true;
     for (const c of CONTROLS.keys[a]) if (this.held.has(c)) return true;
     return false;
   }

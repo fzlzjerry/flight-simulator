@@ -15,6 +15,39 @@ aircraft cast shadows and reflect the physical sky. A raymarched cumulus layer (
 the debug panel) casts cloud shadows; the plains carry farmland, roads and villages, the sea has wind waves and
 sun glint, and the cockpit view puts a generic cockpit around the pilot's eye.
 
+Air combat uses swept radar observations, helmet cueing, individual missile energy profiles, cannons and spatial
+aircraft damage. **[ / ]** selects a contact, **T** requests/releases a lock, **X** selects a missile,
+**Shift** prepares/cages the seeker, and **Space** launches after a stable lock.
+The first Space press also prepares an inactive seeker, but never queues an automatic shot. Internal bays open
+before release; internal IR missiles also need the bay open to acquire. **4** enables the helmet sight;
+hold **C** and look toward a target to cue an off-axis IR shot. Radar search, PD search, TWS, STT and three close-combat
+acquisition patterns have different behavior. TWS supports multiple active-radar missiles within the aircraft's
+datalink capacity; SARH needs STT illumination until impact. IR acquisition depends on aspect and engine heat.
+Coasting and hard turns lose energy, and an advisory range estimate
+changes with the engagement: acquiring a lock does not guarantee an intercept.
+
+**Mouse left / Ctrl** fires the fitted cannon with finite ammunition and moving-part collision; a fresh designated
+track provides a lead cue. **Z** dispenses limited countermeasures, **6 / 7** choose their type/program, and **I** uses
+a fire extinguisher. **8 / 9 / 0** control fitted ECM, towed decoys and automatic defense. Countermeasures compete
+with seeker signals. RWR detects radar emissions; only equipped MAWS sensors or visual observation reveal IR threats.
+Choose **Opponents → armed combat** for bots that prepare weapons, fire and react to observed threats.
+Chase/patrol remain flight exercises.
+
+Damage is applied to body-space part volumes: cockpit, fuselage, each wing/stabilizer/engine, controls and fuel.
+There is no overall aircraft HP pool. The HUD shows a part silhouette, hit/critical/severe/destruction feedback,
+fires and leaks. One failed engine or a lost wing can leave the aircraft airborne; destruction is credited separately,
+including a later crash after a damaging hit. Severed wings disappear from the model, shed their stores and leave
+falling debris. Friendly aircraft can also be damaged. Enter restarts the encounter with fresh modules, ammunition
+and countermeasures. Gameplay parameters are in `data/combat/missiles.json` and `config/combat.json`; they are
+simulation estimates, not measured weapon performance. Equipment differences and optional game retrofits are in
+`data/combat/aircraft.json`; aircraft generation preserves them. F-35B and J-20 have no cannon in the current catalogue.
+
+The start menu offers **radar, helmet, radar-missile, cannon and defense training**, **Dogfight**, **Beyond visual
+range** and seeded custom encounters. Choose a preset or edit every compatible station, including empty/asymmetric
+fits and ECM pods; payload mass, drag and radar reflection follow the fit. Invalid fits do not partially apply.
+**Enter** restarts the chosen encounter and restores its equipment and ammunition.
+See [the combat controls and training guide (中文)](docs/combat-guide.md).
+
 ```
 npm install
 npm run dev          # http://localhost:5173
@@ -50,11 +83,19 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
-| T | radar lock: the track nearest the nose; again: the next; past the last: off |
+| [ / ] · T | previous/next radar or IRST contact · request/release lock (TWS selection is separate from STT) |
 | O | radar on / off (off: no radar tracks, and nobody's RWR hears you) |
-| J | weapon bays open / close (F-22, F-35, Su-57, J-20; the doors open by themselves for a launch later) |
+| J | weapon bays open / close (F-22, F-35, Su-57, J-20; automatic during launch; closing a queued bay cancels launch) |
+| X · Shift · Space | select missile · prepare/cage seeker · launch after LOCK (first Space also prepares; internal bays open automatically) |
+| Mouse left / Ctrl | hold to fire the fitted cannon; the click that captures the mouse does not fire |
+| 1 · 2 · 3 | radar mode · display range · wide/narrow scan |
+| 4 · C (hold) · 5 | helmet sight · look to cue it without steering the aircraft · radar/IRST designation source |
+| PageUp / PageDown · Home | radar elevation up/down · centre elevation |
+| 6 · 7 · Z | flare/chaff/mixed · single/burst/periodic program · dispense (hold for single bursts; periodic toggles) |
+| 8 · 9 · 0 | ECM on/off · deploy/cut towed decoy · automatic defense off/assist/auto (fitted equipment only) |
+| I | use a fire extinguisher |
 | N | sound on / off (procedural engine, airflow, buffet, wheels, warnings; volume in `config/controls.json`) |
-| (menu) | Opponents: 1–4 AI aircraft of any type that chase you or fly a patrol orbit; the HUD boxes them (range in km) and points to them when off screen |
+| (menu) | Training, quick battles or custom encounters with 1–4 opponents; per-station weapon/equipment fits; only sensor observations appear as HUD contacts |
 | M | menu during a flight (pauses; pick another aircraft or spawn and Fly), M again goes back |
 | wheel, + / − | camera distance |
 

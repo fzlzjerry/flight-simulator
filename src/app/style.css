@@ -28,3 +28,20 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .menu table.keys td:first-child { white-space: nowrap; color: var(--accent); font-family: ui-monospace, Menlo, monospace; }
 .lil-gui.root { position: fixed; top: 8px; right: 8px; z-index: 10; }
 @media (max-width: 760px) { .menu .cols { grid-template-columns: 1fr; } }
+.scenario-label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+.station-list { display: grid; gap: 6px; margin: 12px 0; }
+.station-list label { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; }
+.station-list small { display: block; color: var(--muted); font-size: 10px; }
+.station-list select { min-width: 0; width: 100%; font-size: 12px; }
+.equipment-fit { display: flex; gap: 8px; align-items: center; margin: 10px 0; font-size: 12px; }
+.fit-summary { white-space: pre-line; color: var(--hud); font-size: 12px; line-height: 1.8; }
+.setup-error { color: #ff9580; padding: 10px; background: rgba(100,20,10,.3); border-left: 2px solid #ff9580; }
+.controls-help { margin-top: 24px; }
+.controls-help summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
+.menu button.go:disabled { opacity: .55; cursor: wait; }
+.menu .aclist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.menu label.ac { padding: 8px; }
+.menu label.ac .name { font-size: 12px; }
+.menu label.ac .desc { font-size: 10px; }
+.encounter-options { margin-top: 16px; }
+.encounter-options summary { cursor: pointer; color: var(--muted); padding: 7px 0; }

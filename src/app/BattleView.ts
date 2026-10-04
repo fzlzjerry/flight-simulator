@@ -15,12 +15,17 @@ import { AircraftEffects } from '../render/effects/AircraftEffects';
 import type { FloatingOrigin } from '../render/FloatingOrigin';
 import type { Sky } from '../render/sky/Sky';
 import { Vec3 } from '../sim/math/vec3';
+import { seededRandom } from '../sim/combat/Scenario';
 
 export interface OpponentChoice {
   count: number;
   /** aircraft id, 'same' (as the player's) or 'random' */
   type: string;
   behaviour: AiBehaviour;
+  distance_m?: number;
+  bearing_deg?: number;
+  aspect?: 'headon' | 'tail' | 'crossing';
+  seed?: number;
 }
 
 interface BotView {
@@ -44,6 +49,8 @@ export interface Contact {
   closure: number;
   /** which of the player's sensors hold it: R radar, I IRST, V eyes */
   via: string;
+  selected: boolean;
+  coasting: boolean;
 }
 
 export class BattleView {
@@ -69,8 +76,9 @@ export class BattleView {
     start: { n: number; e: number; alt: number; hdg: number; V: number },
     arm: (ac: Aircraft) => void,
   ): void {
+    const random = seededRandom(choice.seed ?? 1);
     for (let i = 0; i < choice.count; i++) {
-      const id = choice.type === 'same' ? playerType : choice.type === 'random' ? aircraft[Math.floor(Math.random() * aircraft.length)].id : choice.type;
+      const id = choice.type === 'same' ? playerType : choice.type === 'random' ? aircraft[Math.floor(random() * aircraft.length)].id : choice.type;
       const data = aircraft.find((a) => a.id === id) ?? aircraft[0];
       const ac = new Aircraft(data, world);
       arm(ac);
@@ -80,13 +88,14 @@ export class BattleView {
       const alt = start.alt + 250 * side;
       let n: number, e: number, hdg: number, home: [number, number];
       const V = Math.max(start.V, 200);
-      if (choice.behaviour === 'chase') {
-        n = start.n + 10000 * ch - 1500 * side * sh;
-        e = start.e + 10000 * sh + 1500 * side * ch;
-        hdg = start.hdg + Math.PI;
+      if (choice.behaviour !== 'patrol') {
+        const bearing = start.hdg + (choice.bearing_deg ?? 0) * Math.PI / 180, distance = choice.distance_m ?? 10000;
+        n = start.n + distance * Math.cos(bearing) - 1500 * side * sh;
+        e = start.e + distance * Math.sin(bearing) + 1500 * side * ch;
+        hdg = start.hdg + (choice.aspect === 'tail' ? 0 : choice.aspect === 'crossing' ? Math.PI / 2 : Math.PI);
         home = [n, e];
       } else {
-        home = [start.n + 15000 * ch, start.e + 15000 * sh];
+        home = [start.n + (choice.distance_m ?? 15000) * ch, start.e + (choice.distance_m ?? 15000) * sh];
         const b = (i / Math.max(choice.count, 1)) * 2 * Math.PI;
         n = home[0] + 6000 * Math.cos(b);
         e = home[1] + 6000 * Math.sin(b);
@@ -94,7 +103,7 @@ export class BattleView {
       }
       const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
       ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
-      const pilot = new AiPilot({ behaviour: choice.behaviour, home, orbitRadius_m: 6000, altitude_m: alt, speed_ms: V });
+      const pilot = new AiPilot({ behaviour: choice.behaviour, home, orbitRadius_m: 6000, altitude_m: alt, speed_ms: V, heading: hdg });
       pilot.reset(tr.lever);
       battle.add(ac, 1, `${data.name} ${i + 1}`, pilot);
     }
@@ -104,7 +113,7 @@ export class BattleView {
   sync(battle: Battlespace, player: AircraftEntity | null): void {
     for (const [e, v] of this.views)
       if (!battle.aircraft.includes(e)) {
-        if (v.visual) this.scene.remove(v.visual.root);
+        v.visual?.dispose();
         v.effects?.dispose();
         this.views.delete(e);
       }
@@ -114,7 +123,7 @@ export class BattleView {
       this.views.set(e, v);
       const visual = new AircraftVisual(e.ac.data);
       void visual.load(this.baseUrl).then(() => {
-        if (!this.views.has(e)) return;
+        if (!this.views.has(e)) { visual.dispose(); return; }
         v.visual = visual;
         v.effects = new AircraftEffects(e.ac, visual, this.sky, this.scene);
         this.scene.add(visual.root);
@@ -136,14 +145,16 @@ export class BattleView {
       // only what the player's own sensors (radar, IRST, eyes) hold is marked
       const t = player.sensors.tracks.find((x) => x.target === e);
       if (!t) continue;
-      const p = v.state.pos;
+      const p = player.sensors.observationPosition(t);
       const d = new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
       this.contacts.push({
         dir: d.normalize(),
         range: t.range,
-        label: e.ac.data.id.toUpperCase(),
+        label: t.visual ? e.ac.data.id.toUpperCase() : e.team === player.team ? 'FRIEND' : 'CONTACT',
         hostile: e.team !== player.team,
-        locked: player.sensors.lock === e,
+        locked: player.sensors.lock === e || player.sensors.irstLockId === e.id,
+        selected: player.sensors.selectedId === e.id,
+        coasting: t.state === 'coasting',
         closure: t.closure,
         via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}`,
       });
@@ -157,7 +168,7 @@ export class BattleView {
 
   clear(): void {
     for (const v of this.views.values()) {
-      if (v.visual) this.scene.remove(v.visual.root);
+      v.visual?.dispose();
       v.effects?.dispose();
     }
     this.views.clear();

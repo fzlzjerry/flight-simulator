@@ -1,0 +1,235 @@
+{
+  "f16c": {
+    "radar": {
+      "modes": [
+        "src",
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 2.4,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 2,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": {
+      "range_m": 0,
+      "coverage_deg": 0,
+      "dwell_s": 0.3
+    },
+    "jammer": "pod",
+    "towed": true,
+    "countermeasures": {
+      "flares": 36,
+      "chaff": 36
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  },
+  "su27": {
+    "radar": {
+      "modes": [
+        "src",
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 2.4,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 1,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 70,
+    "maws": {
+      "range_m": 0,
+      "coverage_deg": 0,
+      "dwell_s": 0.3
+    },
+    "jammer": "pod",
+    "towed": false,
+    "countermeasures": {
+      "flares": 36,
+      "chaff": 36
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  },
+  "f22a": {
+    "radar": {
+      "modes": [
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 4,
+      "minRange_m": 150
+    },
+    "hmd": "optional",
+    "hmdLimit_deg": 85,
+    "maws": {
+      "range_m": 6500,
+      "coverage_deg": 180,
+      "dwell_s": 0.3
+    },
+    "jammer": "standard",
+    "towed": false,
+    "countermeasures": {
+      "flares": 48,
+      "chaff": 48
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  },
+  "f35a": {
+    "radar": {
+      "modes": [
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 4,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": {
+      "range_m": 6500,
+      "coverage_deg": 180,
+      "dwell_s": 0.3
+    },
+    "jammer": "standard",
+    "towed": true,
+    "countermeasures": {
+      "flares": 48,
+      "chaff": 48
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  },
+  "f35b": {
+    "radar": {
+      "modes": [
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 4,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": {
+      "range_m": 6500,
+      "coverage_deg": 180,
+      "dwell_s": 0.3
+    },
+    "jammer": "standard",
+    "towed": true,
+    "countermeasures": {
+      "flares": 48,
+      "chaff": 48
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  },
+  "su57": {
+    "radar": {
+      "modes": [
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 4,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": {
+      "range_m": 6500,
+      "coverage_deg": 180,
+      "dwell_s": 0.3
+    },
+    "jammer": "standard",
+    "towed": false,
+    "countermeasures": {
+      "flares": 48,
+      "chaff": 48
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  },
+  "j20": {
+    "radar": {
+      "modes": [
+        "pd",
+        "tws",
+        "acm",
+        "vertical",
+        "hmd"
+      ],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 4,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": {
+      "range_m": 6500,
+      "coverage_deg": 180,
+      "dwell_s": 0.3
+    },
+    "jammer": "standard",
+    "towed": false,
+    "countermeasures": {
+      "flares": 48,
+      "chaff": 48
+    },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
+  }
+}

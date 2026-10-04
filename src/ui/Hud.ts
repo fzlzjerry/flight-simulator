@@ -13,6 +13,7 @@ import { KMH, KT, FT, RAD, DEG, smoothstep } from '../sim/units';
 import { nedToThree } from '../render/frames';
 import { Vec3 } from '../sim/math/vec3';
 import type { Contact } from '../app/BattleView';
+import { actionKey } from '../input/bindings';
 
 export type HudUnits = 'metric' | 'imperial';
 
@@ -45,6 +46,26 @@ export interface HudFrame {
   /** the player's radar picture (B-scope, bottom left) and radar warning receiver (bottom right) */
   radar: RadarPicture | null;
   rwr: readonly { az: number; locked: boolean; name: string }[];
+  combat?: CombatPicture | null;
+}
+
+export interface CombatPicture {
+  name: string; count: number; guidance: string; status: string; ready: boolean; target: string;
+  flight: string; incoming: number; kills: number; notice: string;
+  seekerState: 'off' | 'preparing' | 'search' | 'track' | 'locked';
+  seekerProgress: number; seekerDir: Vec3 | null; seekerFov: number;
+  range: number; suggestedRange: number; marginal: boolean;
+  flares: number; chaff: number;
+  cue: string; offAxis: number;
+  /** the helmet sight: fitted and switched on, fitted and off, or not fitted */
+  hmd: 'on' | 'off' | 'none';
+  hmdDir: Vec3 | null; hmdLimit: number; hmdWithinLimit: boolean;
+  gunRounds: number | null; gunFiring: boolean; gunLead: Vec3 | null;
+  countermeasureMode: string; countermeasureProgram: string;
+  defense: string; warningSource: string;
+  defenseAdvice: string;
+  warnings: readonly { az: number; source: string }[];
+  scenario: { title: string; goal: string; state: string; progress: string } | null;
 }
 
 export interface RadarPicture {
@@ -53,7 +74,9 @@ export interface RadarPicture {
   /** search volume half-angle (rad) and the display's range scale (m) */
   az: number;
   scale: number;
-  tracks: readonly { az: number; range: number; radar: boolean; irst: boolean; locked: boolean; hostile: boolean }[];
+  mode: string; source: string; scanAz: number; scanEl: number; scanWidth: number; elevation: number; narrow: boolean;
+  channels: number; maxChannels: number;
+  tracks: readonly { az: number; range: number; radar: boolean; irst: boolean; locked: boolean; hostile: boolean; selected: boolean; quality: number; coasting: boolean }[];
 }
 
 const GREEN = '#86ff6a';
@@ -134,10 +157,6 @@ export class Hud {
 
     this.ladder(f, cx, cy, H);
     this.contacts(f, cx, cy, W, H);
-    if (!cockpit) {
-      this.radarScope(f.radar, H);
-      this.rwrScope(f.rwr, W, H);
-    }
 
     // ---- markers ----
     const nose = this.project(f.nose, f.camera);
@@ -154,6 +173,37 @@ export class Hud {
     if (f.aim) {
       const a = this.project(f.aim, f.camera);
       if (a) this.circle(a[0], a[1], 14, '#ffffff');
+    }
+    const seeker = f.combat;
+    // helmet sight: a small box where the pilot looks. In Mouse Aim it sits on the aim circle until the head is turned
+    // (free look), so it is drawn only once it leaves it; past the helmet's limit it turns amber
+    if (seeker?.hmdDir && !(f.aim && f.aim.dot(seeker.hmdDir) > Math.cos(1.5 * DEG))) {
+      const point = this.project(seeker.hmdDir, f.camera);
+      if (point) {
+        const colour = seeker.hmdWithinLimit ? '#ffffff' : AMBER;
+        g.strokeStyle = colour; g.strokeRect(point[0] - 10, point[1] - 10, 20, 20);
+        this.font(10); g.fillStyle = colour; g.textAlign = 'center';
+        // above the box: a contact under the sight has its own labels below
+        if (!seeker.hmdWithinLimit) g.fillText(`LIMIT ${seeker.hmdLimit.toFixed(0)}°`, point[0], point[1] - 15);
+        else if (seeker.offAxis >= 10) g.fillText(`${seeker.offAxis.toFixed(0)}°`, point[0], point[1] - 15);
+      }
+    }
+    if (seeker?.gunLead) {
+      const point = this.project(seeker.gunLead, f.camera);
+      if (point) { this.circle(point[0], point[1], 8, FRIEND); this.cross(point[0], point[1], 3, FRIEND); }
+    }
+    if (seeker?.seekerDir) {
+      const p = this.project(seeker.seekerDir, f.camera);
+      if (p) {
+        const radius = Math.min(100, Math.max(18, H / 2 * Math.tan(seeker.seekerFov * DEG) / Math.tan(f.camera.fov * DEG / 2)));
+        const colour = seeker.seekerState === 'locked' ? HOSTILE : seeker.seekerState === 'preparing' ? '#c8c8c8' : AMBER;
+        g.setLineDash(seeker.seekerState === 'search' ? [5, 5] : []);
+        this.circle(p[0], p[1], radius, colour); g.setLineDash([]);
+        if (seeker.seekerState !== 'locked') {
+          g.strokeStyle = colour; g.beginPath();
+          g.arc(p[0], p[1], radius + 4, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * seeker.seekerProgress); g.stroke();
+        } else this.circle(p[0], p[1], radius - 5, colour);
+      }
     }
     if (f.showStick) {
       g.strokeStyle = 'rgba(255,255,255,0.35)';
@@ -258,11 +308,13 @@ export class Hud {
     if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
     if (f.paused) flags.push(['PAUSED', AMBER]);
     if (cockpit) g.restore();
+    this.radarScope(f.radar, H);
+    this.rwrScope(f.rwr, W, H);
     g.textAlign = 'center';
     this.font(14);
     flags.forEach(([t, c], i) => {
       g.fillStyle = c;
-      g.fillText(t, cx, cockpit ? 92 + i * 19 : H - 70 - (flags.length - 1 - i) * 19);
+      g.fillText(t, cx, cockpit ? (f.combat?.incoming ? 136 : 92) + i * 19 : H - 70 - (flags.length - 1 - i) * 19);
     });
     if (f.message) {
       this.font(22, 700);
@@ -285,7 +337,109 @@ export class Hud {
     g.textAlign = 'right';
     g.fillStyle = 'rgba(255,255,255,0.75)';
     g.fillText(`${f.fps.toFixed(0)} FPS  ${f.view.toUpperCase()}`, W - 14, 18);
+    this.combatStatus(f, W, H);
     g.shadowBlur = 0;
+  }
+
+  private combatStatus(f: HudFrame, W: number, H: number): void {
+    const c = f.combat;
+    if (!c) return;
+    const g = this.g;
+    const maxWidth = Math.min(340, W * 0.4);
+    g.textAlign = 'left';
+    this.font(14);
+    g.fillStyle = GREEN;
+    g.fillText(`${c.name} ×${c.count}  ${c.guidance}${c.hmd === 'none' ? '' : `  HMD ${c.hmd.toUpperCase()}`}`, 18, 28, maxWidth);
+    this.font(12);
+    g.fillStyle = c.ready ? GREEN : AMBER;
+    g.fillText(`${c.status}${c.ready && c.target ? ` · ${c.target}` : ''}`, 18, 49, maxWidth);
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    g.fillText(this.seekerHint(c), 18, 69, maxWidth);
+    g.fillStyle = AMBER;
+    if (c.range > 0 && c.suggestedRange > 0) {
+      g.fillStyle = c.marginal ? AMBER : GREEN;
+      g.fillText(`${(c.range / 1000).toFixed(1)} km / EST ${(c.suggestedRange / 1000).toFixed(1)} km${c.marginal ? ' — LONG SHOT' : ''}`, 18, 89, maxWidth);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    g.fillText(`${actionKey('countermeasures')}  FLR ${c.flares} · CHAFF ${c.chaff}`, 18, 109, maxWidth);
+    g.fillText(`${c.countermeasureMode} · ${c.countermeasureProgram}`, 18, 126, maxWidth);
+    g.fillStyle = c.gunFiring ? AMBER : GREEN;
+    g.fillText(c.gunRounds === null ? 'NO CANNON' : `GUN ${c.gunRounds} · Mouse left / Ctrl`, 18, 146, maxWidth);
+    this.font(10); g.fillStyle = '#d0d8df'; g.fillText(c.defense, 18, 164, maxWidth);
+    if (c.flight) { g.fillStyle = AMBER; g.fillText(c.flight, 18, 184, maxWidth); }
+    if (c.notice) { this.font(17, 700); g.fillStyle = c.notice === 'TARGET DESTROYED' ? HOSTILE : AMBER; g.fillText(c.notice, 18, 211, maxWidth); }
+    this.font(12);
+    g.textAlign = 'right';
+    const d = f.ac.damage;
+    g.fillStyle = GREEN;
+    g.fillText(`KILLS ${c.kills}`, W - 18, 43, maxWidth);
+    this.damageDiagram(f.ac, W - 86, 118);
+    g.textAlign = 'right'; this.font(11);
+    const alerts = d.modules.filter((m) => m.detached || m.fire > 0 || m.health < 0.35).map((m) => `${m.label.toUpperCase()} ${m.detached ? 'LOST' : m.fire > 0 ? 'FIRE' : m.health <= 0 ? 'OUT' : 'DAMAGED'}`);
+    if (d.leakRate > 0.1) alerts.push('FUEL LEAK');
+    g.fillStyle = AMBER;
+    alerts.slice(0, 4).forEach((t, i) => g.fillText(t, W - 18, 190 + i * 17, maxWidth));
+    if (d.modules.some((m) => m.fire > 0)) g.fillText(`${actionKey('extinguish')} EXTINGUISH · ${d.extinguishers}`, W - 18, 266, maxWidth);
+    if (c.incoming) {
+      g.textAlign = 'center'; g.fillStyle = RED; this.font(18, 700);
+      g.fillText(`${c.warningSource} — MISSILE ×${c.incoming}`, W / 2, 105, W * 0.5);
+      if (c.defenseAdvice) { this.font(11); g.fillStyle = AMBER; g.fillText(`${actionKey('countermeasures')} · ${c.defenseAdvice}`, W / 2, 124, W * 0.5); }
+    }
+    for (const warning of c.warnings) {
+      const cx = W - 104, cy = H - 128, x = cx + Math.sin(warning.az) * 65, y = cy - Math.cos(warning.az) * 65;
+      g.fillStyle = warning.source === 'rwr' ? RED : AMBER; g.textAlign = 'center'; this.font(12, 700); g.fillText('▲', x, y);
+    }
+    if (c.scenario) {
+      const mission = c.scenario;
+      g.textAlign = 'center'; this.font(11, 600); g.fillStyle = mission.state === 'failed' ? RED : mission.state === 'complete' ? GREEN : '#e8edf2';
+      const title = mission.state === 'running' ? mission.title : `${mission.state.toUpperCase()} · ${actionKey('respawn')} retry · ${actionKey('menu')} setup`;
+      g.fillText(title, W / 2, H - 146, Math.min(650, W - 460));
+      this.font(10, 500); g.fillText(mission.progress || mission.goal, W / 2, H - 127, Math.min(760, W - 460));
+    }
+    // A brief hit flash, with opacity capped so the flight scene stays readable.
+    if (c.notice === 'AIRCRAFT HIT' && !f.ac.damage.destroyed) {
+      g.strokeStyle = 'rgba(255,80,45,0.45)'; g.lineWidth = 5;
+      g.strokeRect(3, 3, W - 6, H - 6); g.lineWidth = 1.5;
+    }
+  }
+
+  /** What to press next for the selected missile (the helmet sight steps spelled out, as they are the least obvious). */
+  private seekerHint(c: CombatPicture): string {
+    const k = actionKey;
+    const helmet = c.guidance === 'IR' && c.hmd === 'on';
+    if (c.seekerState === 'off') {
+      if (c.guidance === 'IR' && c.hmd === 'off') return `${k('seeker')} seeker · ${k('hmd')} helmet sight · ${k('weapon')} select`;
+      return `${k('seeker')} seeker · ${k('fireMissile')} launch · ${k('weapon')} select`;
+    }
+    if (c.seekerState === 'locked') return `${k('fireMissile')} launch${helmet ? ` (${k('freeLook')} may be released)` : ''} · ${k('seeker')} seeker off`;
+    if (helmet) return `look at the target (hold ${k('freeLook')} + mouse): the circle follows`;
+    return `put the target in the circle · ${k('seeker')} seeker off`;
+  }
+
+  /** A module silhouette replaces the old whole-aircraft health percentage. */
+  private damageDiagram(ac: Aircraft, x: number, y: number): void {
+    const g = this.g, d = ac.damage;
+    const part = (id: string, points: number[][]) => {
+      const m = d.module(id);
+      g.fillStyle = m.detached || m.health <= 0 ? '#151915' : m.fire > 0 ? '#ff783e' : m.health < 0.35 ? '#e95543' : m.health < 0.75 ? '#edbf52' : 'rgba(120,220,150,0.15)';
+      g.strokeStyle = m.health < 0.75 ? '#ffc888' : 'rgba(165,220,180,0.8)';
+      g.lineWidth = 1;
+      g.beginPath(); points.forEach(([px, py], i) => i ? g.lineTo(x + px, y + py) : g.moveTo(x + px, y + py));
+      g.closePath(); g.fill(); g.stroke();
+    };
+    part('fuselage', [[0, -49], [8, -30], [11, 31], [0, 39], [-11, 31], [-8, -30]]);
+    part('leftWing', [[-7, -13], [-57, 22], [-49, 31], [-8, 15]]);
+    part('rightWing', [[7, -13], [57, 22], [49, 31], [8, 15]]);
+    part('leftTail', [[-9, 21], [-29, 40], [-12, 36]]);
+    part('rightTail', [[9, 21], [29, 40], [12, 36]]);
+    part('cockpit', [[-4, -31], [4, -31], [5, -17], [-5, -17]]);
+    part('fuel', [[-5, -10], [5, -10], [5, 4], [-5, 4]]);
+    part('controls', [[-5, 7], [5, 7], [5, 13], [-5, 13]]);
+    ac.engines.forEach((_, i) => {
+      const px = (i - (ac.engines.length - 1) / 2) * 9;
+      part(`engine${i}`, [[px - 3, 19], [px + 3, 19], [px + 3, 34], [px - 3, 34]]);
+    });
+    g.lineWidth = 1.5;
   }
 
   /**
@@ -300,6 +454,7 @@ export class Hud {
     g.textAlign = 'center';
     for (const c of f.contacts) {
       const col = c.hostile ? HOSTILE : FRIEND;
+      g.setLineDash(c.coasting ? [4, 4] : []);
       g.strokeStyle = col;
       g.fillStyle = col;
       const km = c.range >= 10000 ? (c.range / 1000).toFixed(0) : (c.range / 1000).toFixed(1);
@@ -318,8 +473,10 @@ export class Hud {
           g.closePath();
         } else g.rect(p[0] - s, p[1] - s, 2 * s, 2 * s);
         g.stroke();
+        if (c.selected && !c.locked) g.strokeRect(p[0] - s - 4, p[1] - s - 4, 2 * s + 8, 2 * s + 8);
+        g.setLineDash([]);
         g.fillText(`${c.label} ${km}${c.via ? ' ' + c.via : ''}`, p[0], p[1] + s + 10);
-        if (c.locked) g.fillText(`LOCK  Vc ${Math.round(c.closure * 3.6)}`, p[0], p[1] + s + 23);
+        if (c.locked || c.selected || c.coasting) g.fillText(`${c.coasting ? 'MEM' : c.locked ? 'LOCK' : 'SELECT'}  Vc ${Math.round(c.closure * 3.6)}`, p[0], p[1] + s + 23);
       } else {
         const a = Math.atan2(-this.v.y, this.v.x);
         const x = cx + R * Math.cos(a),
@@ -333,6 +490,7 @@ export class Hud {
         g.fillText(km, x - 14 * Math.cos(a), y - 14 * Math.sin(a) + 4);
       }
     }
+    g.setLineDash([]);
   }
 
   /**
@@ -343,9 +501,9 @@ export class Hud {
     if (!r) return;
     const g = this.g;
     const x0 = 16,
-      y0 = H - 216,
-      w = 180,
-      h = 170;
+      y0 = H - 236,
+      w = 216,
+      h = 182;
     g.fillStyle = 'rgba(0,12,4,0.35)';
     g.fillRect(x0, y0, w, h);
     g.strokeStyle = 'rgba(134,255,106,0.55)';
@@ -362,7 +520,15 @@ export class Hud {
     this.font(10, 600);
     g.fillStyle = GREEN;
     g.textAlign = 'left';
-    g.fillText(`${r.name}  ${Math.round(r.scale / 1000)} km`, x0 + 4, y0 - 8);
+    g.fillText(`${r.name}  ${Math.round(r.scale / 1000)} km`, x0 + 4, y0 - 26);
+    g.fillText(`${r.source.toUpperCase()} · ${r.mode} · ${r.narrow ? 'NARROW' : 'WIDE'}`, x0 + 4, y0 - 10);
+    g.fillText(`EL ${(r.elevation / DEG).toFixed(0)}° · DL ${r.channels}/${r.maxChannels} · 1/2/3`, x0 + 4, y0 + h + 13);
+    if (r.on && !r.mode.startsWith('STT')) {
+      const x = x0 + w / 2 + r.scanAz / r.az * w / 2;
+      g.strokeStyle = 'rgba(134,255,106,.35)'; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + h); g.stroke();
+      const edge = r.scanWidth / r.az * w / 2;
+      g.strokeRect(x0 + w / 2 - edge, y0, edge * 2, h);
+    }
     if (!r.on) {
       g.textAlign = 'center';
       g.fillStyle = AMBER;
@@ -375,6 +541,7 @@ export class Hud {
         y = y0 + h - (t.range / r.scale) * h;
       if (x < x0 || x > x0 + w) continue;
       g.fillStyle = g.strokeStyle = t.hostile ? HOSTILE : FRIEND;
+      g.globalAlpha = Math.max(0.25, t.quality); g.setLineDash(t.coasting ? [3, 3] : []);
       g.beginPath();
       if (t.locked) {
         g.moveTo(x, y - 7);
@@ -392,6 +559,8 @@ export class Hud {
         g.closePath();
         g.stroke();
       }
+      if (t.selected) { g.strokeRect(x - 8, y - 8, 16, 16); }
+      g.globalAlpha = 1; g.setLineDash([]);
     }
     g.lineWidth = 1.5;
     this.font(14);

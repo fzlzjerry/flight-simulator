@@ -27,7 +27,7 @@
       "url": "https://en.wikipedia.org/wiki/Sukhoi_Su-27"
     },
     { "id": "wiki-al31", "title": "Wikipedia: Saturn AL-31", "url": "https://en.wikipedia.org/wiki/Saturn_AL-31" },
-    { "id": "est-geom", "title": "Estimated from three-view drawings (positions,    chords,    stations)" },
+    { "id": "est-geom", "title": "Estimated from three-view drawings (positions,     chords,     stations)" },
     {
       "id": "est-aero",
       "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
@@ -2287,7 +2287,7 @@
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "tipL", "pos_m": [-15.394, -7.556, -0.259], "launch": "rail", "types": ["r73"] },
+      { "id": "tipL", "pos_m": [-15.394, -7.556, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] },
       { "id": "outerL", "pos_m": [-15.564, -6.471, -0.127], "launch": "rail", "types": ["r73", "r77"] },
       { "id": "midL", "pos_m": [-14.35, -4.85, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"] },
       { "id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er"] },
@@ -2296,7 +2296,7 @@
       { "id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er"] },
       { "id": "midR", "pos_m": [-14.35, 4.848, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"] },
       { "id": "outerR", "pos_m": [-15.564, 6.469, -0.127], "launch": "rail", "types": ["r73", "r77"] },
-      { "id": "tipR", "pos_m": [-15.394, 7.554, -0.259], "launch": "rail", "types": ["r73"] }
+      { "id": "tipR", "pos_m": [-15.394, 7.554, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] }
     ],
     "bays": [],
     "loadouts": {
@@ -2422,5 +2422,25 @@
     "knobs": { "cd0Scale": 1.323, "waveDrag": 1.303, "thrustScale": 0.97, "TR": 1.208, "suction": 0.779 },
     "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, climb_sl, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]",
     "tool": "tools/calibrate.ts"
+  },
+  "avionics": {
+    "radar": {
+      "modes": ["src", "pd", "tws", "acm", "vertical", "hmd"],
+      "sweep_s": 2.4,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 1,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 70,
+    "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
+    "jammer": "pod",
+    "towed": false,
+    "countermeasures": { "flares": 36, "chaff": 36 },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
   }
 }

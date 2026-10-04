@@ -45,10 +45,12 @@ describe('stores', () => {
     ac.loadStores(undefined, catalog);
     const added = ac.stores.stations.reduce((a, s) => a + (s.weapon?.mass_kg ?? 0), 0);
     expect(added).toBeCloseTo(2 * 161.5 + 2 * 85 + 2 * 161.5, 6);
-    expect(ac.massModel.mass - m0).toBeCloseTo(added, 6);
+    const ammunition = ac.stores.masses.find((m) => m.id === 'gun-ammunition')!.mass;
+    expect(ammunition).toBeGreaterThan(0);
+    expect(ac.massModel.mass - m0).toBeCloseTo(added + ammunition, 6);
     const w = ac.releaseStore('tipL');
     expect(w?.id).toBe('aim120c');
-    expect(ac.massModel.mass - m0).toBeCloseTo(added - 161.5, 6);
+    expect(ac.massModel.mass - m0).toBeCloseTo(added + ammunition - 161.5, 6);
     // a wingtip missile gone: the CG moves toward the right wing
     expect(ac.massModel.cg.y).toBeGreaterThan(0);
     expect(ac.releaseStore('tipL')).toBeNull();

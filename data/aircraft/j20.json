@@ -2674,5 +2674,25 @@
     "knobs": { "cd0Scale": 1.074, "waveDrag": 1.36, "thrustScale": 0.908, "TR": 1.093, "suction": 0.742 },
     "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, climb_sl); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]",
     "tool": "tools/calibrate.ts"
+  },
+  "avionics": {
+    "radar": {
+      "modes": ["pd", "tws", "acm", "vertical", "hmd"],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 4,
+      "minRange_m": 150
+    },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
+    "jammer": "standard",
+    "towed": false,
+    "countermeasures": { "flares": 48, "chaff": 48 },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
+    "estimated": true
   }
 }

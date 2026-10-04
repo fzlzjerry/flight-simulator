@@ -63,7 +63,7 @@ export class AircraftEffects {
     const L = this.level;
     L.humidity = rh;
     // condensation needs flight: nothing on the ground roll below rotation speeds
-    const flying = ac.crashed ? 0 : Math.min(1, Math.max(0, (o.V - 40) / 30));
+    const flying = ac.crashed ? 0 : Math.min(1, Math.max(0, (o.V - 40) / 30)) * Math.min(ac.damage.leftWing, ac.damage.rightWing);
     L.wingVapour = flying * wingVapour(o.alpha * RAD, o.qbar, rh, o.mach);
     L.vapourCone = flying * vapourCone(o.mach, rh, o.qbar);
     L.tipVortex = flying * tipVortex(o.nz, o.qbar, rh);
@@ -72,4 +72,3 @@ export class AircraftEffects {
     this.vortex.update(L.tipVortex, time, origin, camera, this.span);
   }
 }
-

@@ -22,6 +22,7 @@ import type { DragSettings } from './aero/drag';
 import type { PlanformData } from './aero/planform';
 import { DECK_ALT_M, DECK_MACH, deckTable } from './engine-deck';
 import { formatAircraftJson } from './json-format';
+import { applyCombatData } from './combat-data';
 
 type V3 = [number, number, number];
 const DEG = Math.PI / 180;
@@ -313,7 +314,7 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
     calibration: { knobs: all, notes: spec.calibration?.notes ?? 'estimated aircraft: knobs set by tools/calibrate.ts', tool: 'tools/calibrate.ts' },
   };
   return {
-    data,
+    data: applyCombatData(data),
     report: { S, b, cbar, xNp, xRef: ref[0], mRef, ...est.report },
   };
 }

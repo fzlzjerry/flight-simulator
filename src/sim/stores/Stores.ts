@@ -4,7 +4,9 @@
  * aircraft starts clean — the game loads a loadout, the tests fly clean.
  */
 import type { AircraftData } from '../data/schema';
-import type { GunData, MissileData, WeaponCatalog } from '../data/weaponSchema';
+import type { EquipmentData, GunData, MissileData, WeaponCatalog } from '../data/weaponSchema';
+import { BASIC_COMBAT_SYSTEMS, type CombatSystems } from '../data/combatSchema';
+import { COMBAT } from '../combat/tuning';
 import { Vec3 } from '../math/vec3';
 
 type StoresData = NonNullable<AircraftData['stores']>;
@@ -17,7 +19,10 @@ export interface Station {
   readonly launch: 'rail' | 'eject' | 'trapeze';
   readonly types: readonly string[];
   weapon: MissileData | null;
+  equipment: EquipmentData | null;
+  readonly store: MissileData | EquipmentData | null;
 }
+export interface EquipmentFit { hmd: boolean; towed: boolean; }
 
 export interface Bay {
   readonly id: string;
@@ -43,10 +48,12 @@ export class Stores {
   readonly masses: { id: string; mass: number; pos: Vec3 }[] = [];
   readonly drag: DragItem[] = [];
   version = 0;
+  readonly upgrades: EquipmentFit = { hmd: false, towed: false };
+  private gunMass: { id: string; mass: number; pos: Vec3 } | null = null;
   private readonly bayCentre = new Map<string, Vec3>();
 
-  constructor(readonly data: StoresData | undefined) {
-    this.stations = (data?.stations ?? []).map((s) => ({ id: s.id, pos: Vec3.from(s.pos_m), bay: s.bay ?? null, launch: s.launch, types: s.types, weapon: null }));
+  constructor(readonly data: StoresData | undefined, readonly avionics: CombatSystems = BASIC_COMBAT_SYSTEMS) {
+    this.stations = (data?.stations ?? []).map((s) => ({ id: s.id, pos: Vec3.from(s.pos_m), bay: s.bay ?? null, launch: s.launch, types: s.types, weapon: null, equipment: null, get store() { return this.weapon ?? this.equipment; } }));
     this.bays = (data?.bays ?? []).map((b) => ({ id: b.id, open_s: b.open_s, dragArea: b.dragArea_m2, rcsOpen: b.rcsOpen_m2, open: 0, want: 0 }));
     // a bay's drag acts at the middle of its stations
     for (const b of this.bays) {
@@ -68,16 +75,28 @@ export class Stores {
    * Arm: a named loadout (or the default) or an explicit station → weapon map; the gun is filled. Weapons a station
    * cannot carry, or that are not in the catalogue, throw.
    */
-  load(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog): void {
-    const map = typeof loadout === 'object' ? loadout : (this.data?.loadouts[loadout ?? this.data.defaultLoadout] ?? {});
-    for (const s of this.stations) s.weapon = null;
+  validate(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog, upgrades: EquipmentFit = { hmd: false, towed: false }): Record<string, string> {
+    if (upgrades.hmd && this.avionics.hmd === 'none') throw new Error('This aircraft does not support a helmet sight');
+    if (upgrades.towed && !this.avionics.towed) throw new Error('This aircraft does not support a towed decoy');
+    const map = typeof loadout === 'object' ? loadout : this.data?.loadouts[loadout ?? this.data.defaultLoadout];
+    if (!map && loadout !== undefined) throw new Error(`Unknown loadout '${String(loadout)}'`);
+    for (const [sid, wid] of Object.entries(map ?? {})) {
+      const s = this.stations.find((x) => x.id === sid), w = catalog[wid];
+      if (!s) throw new Error(`No station '${sid}'`);
+      if (!w || w.kind === 'gun' || !s.types.includes(wid)) throw new Error(`Station '${sid}' cannot carry '${wid}'`);
+    }
+    if (this.gun && catalog[this.gun.type]?.kind !== 'gun') throw new Error(`Gun '${this.gun.type}' is not in the catalogue`);
+    return { ...map };
+  }
+
+  load(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog, upgrades: EquipmentFit = { hmd: false, towed: false }): void {
+    // Validate the entire proposal before touching ammunition, bays or installed stores.
+    const map = this.validate(loadout, catalog, upgrades);
+    for (const s of this.stations) { s.weapon = null; s.equipment = null; }
     for (const [sid, wid] of Object.entries(map)) {
-      const s = this.stations.find((x) => x.id === sid);
-      if (!s) throw new Error(`stores: no station '${sid}'`);
-      const w = catalog[wid];
-      if (!w || w.kind !== 'missile') throw new Error(`stores: '${wid}' is not a missile in the weapon catalogue`);
-      if (!s.types.includes(wid)) throw new Error(`stores: station '${sid}' cannot carry '${wid}'`);
-      s.weapon = w;
+      const s = this.stations.find((x) => x.id === sid)!, w = catalog[wid];
+      if (w.kind === 'missile') s.weapon = w;
+      else if (w.kind === 'equipment') s.equipment = w;
     }
     if (this.gun) {
       const g = catalog[this.gun.type];
@@ -86,11 +105,12 @@ export class Stores {
       this.gun.rounds = this.gun.capacity;
     }
     for (const b of this.bays) b.open = b.want = 0;
+    Object.assign(this.upgrades, upgrades);
     this.rebuild();
   }
 
   clear(): void {
-    for (const s of this.stations) s.weapon = null;
+    for (const s of this.stations) { s.weapon = null; s.equipment = null; }
     if (this.gun) this.gun.rounds = 0;
     this.rebuild();
   }
@@ -103,6 +123,18 @@ export class Stores {
     s.weapon = null;
     this.rebuild();
     return w;
+  }
+
+  drop(stationId: string): void {
+    const s = this.stations.find((x) => x.id === stationId);
+    if (s) { s.weapon = null; s.equipment = null; this.rebuild(); }
+  }
+
+  consumeGunRound(): boolean {
+    if (!this.gun?.data || this.gun.rounds <= 0) return false;
+    this.gun.rounds--;
+    if (this.gunMass) this.gunMass.mass = this.gun.rounds * this.gun.data.projectileMass_kg * COMBAT.guns.roundMassFactor;
+    return true;
   }
 
   /** command a bay's doors open or closed */
@@ -127,21 +159,24 @@ export class Stores {
   /** radar cross-section added by external stores and open bays (m²) */
   get rcsAdded(): number {
     let r = 0;
-    for (const s of this.stations) if (s.weapon && !s.bay) r += s.weapon.carriage.rcs_m2;
+    for (const s of this.stations) if (s.store && !s.bay) r += s.store.carriage.rcs_m2;
     for (const b of this.bays) r += b.rcsOpen * b.open;
     return r;
   }
 
   private rebuild(): void {
     this.masses.length = 0;
-    for (const s of this.stations) if (s.weapon) this.masses.push({ id: s.id, mass: s.weapon.mass_kg, pos: s.pos });
+    for (const s of this.stations) if (s.store) this.masses.push({ id: s.id, mass: s.store.mass_kg, pos: s.pos });
+    this.gunMass = this.gun?.data ? { id: 'gun-ammunition', mass: this.gun.rounds * this.gun.data.projectileMass_kg * COMBAT.guns.roundMassFactor, pos: this.gun.pos } : null;
+    if (this.gunMass) this.masses.push(this.gunMass);
+    if (this.upgrades.towed) this.masses.push({ id: 'towed-kit', mass: 18, pos: new Vec3() });
     this.rebuildDrag();
     this.version++;
   }
 
   private rebuildDrag(): void {
     this.drag.length = 0;
-    for (const s of this.stations) if (s.weapon && !s.bay) this.drag.push({ pos: s.pos, area: s.weapon.carriage.dragArea_m2 });
+    for (const s of this.stations) if (s.store && !s.bay) this.drag.push({ pos: s.pos, area: s.store.carriage.dragArea_m2 });
     for (const b of this.bays) if (b.open > 0) this.drag.push({ pos: this.bayCentre.get(b.id)!, area: b.dragArea * b.open });
   }
 }

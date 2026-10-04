@@ -15,6 +15,10 @@ const NAMED: Record<string, string> = {
   ArrowLeft: '←',
   ArrowRight: '→',
   NumpadEnter: 'Num Enter',
+  Space: 'Space',
+  ShiftLeft: 'Shift',
+  ShiftRight: 'Shift',
+  ControlLeft: 'Ctrl', ControlRight: 'Ctrl', BracketLeft: '[', BracketRight: ']', PageUp: 'PgUp', PageDown: 'PgDn', Home: 'Home',
 };
 
 /** Display label of a KeyboardEvent.code ("KeyR" → "R", "Digit1" → "1", "Backquote" → "`"). */

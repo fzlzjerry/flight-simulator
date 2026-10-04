@@ -17,6 +17,7 @@ import { Engine } from './propulsion/Engine';
 import { LiftSystem } from './propulsion/LiftSystem';
 import { LandingGear, type GearCommand } from './gear/LandingGear';
 import { Stores } from './stores/Stores';
+import { DamageState } from './combat/Damage';
 import type { MissileData, WeaponCatalog } from './data/weaponSchema';
 import { Actuator } from './systems/Actuator';
 import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
@@ -144,6 +145,7 @@ export class Aircraft implements FcsPlant {
   readonly gear: LandingGear;
   /** weapons carried, bay doors, gun (empty until a loadout is loaded) */
   readonly stores: Stores;
+  readonly damage: DamageState;
   /** steering/brake inputs to the gear (set each step from the pilot command) */
   readonly gearCmd: GearCommand = { steer: 0, brakeL: 0, brakeR: 0 };
   /** wheels in contact at the last observation */
@@ -180,7 +182,8 @@ export class Aircraft implements FcsPlant {
     this.data = data;
     this.world = world;
     this.aero = new AeroModel(data.aero);
-    this.stores = new Stores(data.stores);
+    this.stores = new Stores(data.stores, data.avionics);
+    this.damage = new DamageState(data);
     this.massModel = new MassModel(data.mass);
     this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));
     this.actuators = data.effectors.map((e) => new Actuator(e.id, e.min_deg * DEG, e.max_deg * DEG, e.rate_degs * DEG, e.tau_s));
@@ -317,7 +320,7 @@ export class Aircraft implements FcsPlant {
     v[this.vi.hagl] = Math.max(0, -s.pos.z - hTerrain) / ref.b;
     for (const m of this.inputMix) {
       let x = 0;
-      for (let i = 0; i < m.eff.length; i++) x += m.gain[i] * eff[m.eff[i]];
+      for (let i = 0; i < m.eff.length; i++) x += m.gain[i] * eff[m.eff[i]] * this.damage.effectorScale(this.effectorIds[m.eff[i]]);
       v[m.varIdx] = x * RAD;
     }
     const c = this.aero.evaluate(alpha, beta, record ? this.coeffs : this.scratchCoeffs);
@@ -326,6 +329,13 @@ export class Aircraft implements FcsPlant {
     // aero force (body) and moment about ref → CG
     const Fa = this.t1.set(qS * c.CX, qS * c.CY, qS * c.CZ);
     const Ma = this.t2.set(qS * ref.b * c.Cl, qS * ref.cbar * c.Cm, qS * ref.b * c.Cn);
+    if (this.damage.dragArea > 0) {
+      Fa.z *= this.damage.liftScale;
+      // Damaged skin adds drag along the airflow; unequal wing health creates a rolling moment.
+      const drag = qbar * this.damage.dragArea;
+      Fa.addScaled(vel, -drag / Vh);
+      Ma.x += qS * ref.b * 0.025 * (this.damage.leftWing - this.damage.rightWing);
+    }
     const rRef = this.t3.copy(this.aeroRef).sub(cg);
     // M_cg = M_ref + r × F
     const Mx = Ma.x + (rRef.y * Fa.z - rRef.z * Fa.y);
@@ -569,6 +579,7 @@ export class Aircraft implements FcsPlant {
 
   // ---------------------------------------------------------------- lifecycle
   spawn(ic: SpawnConditions): void {
+    this.damage.reset();
     const gamma = ic.gamma ?? 0;
     const alpha = ic.alpha ?? 2 * DEG;
     const roll = ic.roll ?? 0;
@@ -627,8 +638,8 @@ export class Aircraft implements FcsPlant {
 
   /** Advance the simulation by dt with pilot command c. */
   /** Arm: a named loadout (default if omitted) or station → weapon ids; the mass model follows at once. */
-  loadStores(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog): void {
-    this.stores.load(loadout, catalog);
+  loadStores(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog, upgrades?: { hmd: boolean; towed: boolean }): void {
+    this.stores.load(loadout, catalog, upgrades);
     this.massModel.setStores(this.stores.masses);
   }
 
@@ -642,6 +653,10 @@ export class Aircraft implements FcsPlant {
   step(dt: number, c: PilotCommand): void {
     if (this.crashed) return;
     this.cmd = c;
+    this.damage.step(dt, this.massModel.fuelMass, c.throttle, this.obs.V);
+    if (this.damage.hasDamage) for (const s of this.stores.stations) {
+      if (s.store && Math.abs(s.pos.y) > this.data.geometry.span_m * 0.22 && this.damage.module(s.pos.y < 0 ? 'leftWing' : 'rightWing').detached) { this.stores.drop(s.id); this.massModel.setStores(this.stores.masses); }
+    }
     // 1. FCS on observables from the end of the previous step
     const cmd = this.fcs.update(c, this.obs, dt);
     // 2. actuators
@@ -670,12 +685,14 @@ export class Aircraft implements FcsPlant {
     for (let i = 0; i < this.engines.length; i++) {
       const dry = this.lift !== null && this.lift.engineIndex === i && this.lift.conv > 0;
       this.engines[i].step(dry ? Math.min(powerCmd, 50) : powerCmd, atm, this.obs.mach, dt, fuelOk);
+      this.engines[i].thrust *= this.damage.engineScale(i);
+      this.engines[i].fuelFlow *= this.damage.engineScale(i);
     }
     this.updateMassProps();
     // 4. integrate
     this.body.step(dt, this.mp, this.forceFn);
     // 5. fuel
-    let ff = 0;
+    let ff = this.damage.leakRate + this.damage.fireFuelRate;
     for (const e of this.engines) ff += e.fuelFlow;
     if (ff > 0 && !this.freezeFuel) {
       this.massModel.burn(ff * dt);

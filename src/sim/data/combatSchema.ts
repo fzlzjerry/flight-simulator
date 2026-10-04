@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+/** Gameplay equipment, deliberately separate from measured airframe/aerodynamic data. */
+export const RadarModeS = z.enum(['src', 'pd', 'tws', 'acm', 'vertical', 'hmd']);
+export type RadarMode = z.infer<typeof RadarModeS>;
+export const CombatSystemsS = z.object({
+  radar: z.object({
+    modes: z.array(RadarModeS).min(1),
+    sweep_s: z.number().positive(),
+    beam_deg: z.number().positive(),
+    searchElevation_deg: z.number().positive(),
+    memory_s: z.number().positive(),
+    acquire_s: z.number().positive(),
+    supportChannels: z.number().int().positive(),
+    minRange_m: z.number().nonnegative(),
+  }),
+  hmd: z.enum(['standard', 'optional', 'none']),
+  hmdLimit_deg: z.number().min(0).max(120),
+  maws: z.object({ range_m: z.number().nonnegative(), coverage_deg: z.number().min(0).max(180), dwell_s: z.number().positive() }),
+  jammer: z.enum(['standard', 'pod', 'none']),
+  towed: z.boolean(),
+  countermeasures: z.object({ flares: z.number().int().nonnegative(), chaff: z.number().int().nonnegative() }),
+  source: z.string(),
+  estimated: z.literal(true),
+});
+export type CombatSystems = z.infer<typeof CombatSystemsS>;
+
+export const BASIC_COMBAT_SYSTEMS: CombatSystems = {
+  radar: { modes: ['pd', 'tws', 'acm', 'vertical', 'hmd'], sweep_s: 2.4, beam_deg: 8, searchElevation_deg: 24, memory_s: 3, acquire_s: 0.3, supportChannels: 2, minRange_m: 150 },
+  hmd: 'none', hmdLimit_deg: 0, maws: { range_m: 0, coverage_deg: 0, dwell_s: 0.3 },
+  jammer: 'none', towed: false, countermeasures: { flares: 36, chaff: 36 },
+  source: 'Generic game equipment fallback', estimated: true,
+};

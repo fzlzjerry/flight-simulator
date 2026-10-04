@@ -110,10 +110,17 @@ export const GunS = z.object({
   estimated: z.boolean().optional(),
 });
 
-export const WeaponS = z.discriminatedUnion('kind', [MissileS, GunS]);
+export const EquipmentS = z.object({
+  $schema: z.string().optional(), id: z.string(), name: z.string(), kind: z.literal('equipment'),
+  role: z.literal('jammer'), mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
+  carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
+  source: z.string(), estimated: z.literal(true),
+});
+export const WeaponS = z.discriminatedUnion('kind', [MissileS, GunS, EquipmentS]);
 
 export type MissileData = z.output<typeof MissileS>;
 export type GunData = z.output<typeof GunS>;
+export type EquipmentData = z.output<typeof EquipmentS>;
 export type WeaponData = z.output<typeof WeaponS>;
 export type WeaponCatalog = Record<string, WeaponData>;
 

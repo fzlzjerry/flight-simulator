@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { missileMesh } from '../weapons/MissileMesh';
+import { equipmentMesh, missileMesh } from '../weapons/MissileMesh';
 import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
 import type { BodyState } from '../../sim/body/RigidBody6DOF';
@@ -19,6 +19,7 @@ import { buildProceduralAircraft } from './ProceduralAircraft';
 import { buildCockpitShell } from './CockpitShell';
 import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './placement';
 import { RAD } from '../../sim/units';
+import { DamageVisual } from './DamageVisual';
 
 interface Part {
   name: string;
@@ -59,6 +60,7 @@ export class AircraftVisual {
   private cockpitHidden: THREE.Object3D[] = [];
   private exteriorMaterials: THREE.Material[] = [];
   private cockpitView = false;
+  private damageVisual: DamageVisual | null = null;
 
   constructor(private readonly data: AircraftData) {
     this.storesGroup.name = 'stores';
@@ -98,6 +100,7 @@ export class AircraftVisual {
       this.source = 'procedural';
       this.drawn = fromOffsets(this.data.procedural?.surfaceOffsets_m);
     }
+    this.damageVisual = new DamageVisual(this.root, this.modelFrame, this.data, this.drawn);
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
     this.cockpit = buildCockpitShell(this.data);
@@ -261,8 +264,15 @@ export class AircraftVisual {
       }
       if (p.translate) p.pivot.position.copy(p.basePos).addScaledVector(p.translate, v);
       if (p.scale) p.pivot.scale.copy(p.baseScale).multiplyScalar(p.scale[0] + (p.scale[1] - p.scale[0]) * v);
+      if (/^(stab|elev|canard)/.test(p.drive)) {
+        if (/_L$/.test(p.drive)) p.pivot.visible = !ac.damage.module('leftTail').detached;
+        if (/_R$/.test(p.drive)) p.pivot.visible = !ac.damage.module('rightTail').detached;
+      }
     }
+    this.damageVisual?.update(ac.damage);
   }
+
+  dispose(): void { this.root.removeFromParent(); this.damageVisual?.dispose(); }
 
   /** Drive value: effector deflection in DEGREES, 0..1 for gear/canopy/nozzle area, metres for strut compression. */
   /** the weapons on their stations (rebuilt when the stores change: a loadout, a launch) */
@@ -272,8 +282,8 @@ export class AircraftVisual {
     this.internalStores.length = 0;
     const st = ac.data.stores?.stations ?? [];
     for (const s of ac.stores.stations) {
-      if (!s.weapon) continue;
-      const m = missileMesh(s.weapon, st.find((x) => x.id === s.id)?.pylon_m);
+      if (!s.store) continue;
+      const m = s.weapon ? missileMesh(s.weapon, st.find((x) => x.id === s.id)?.pylon_m) : equipmentMesh(s.equipment!);
       m.position.set(s.pos.x, s.pos.y, s.pos.z);
       this.storesGroup.add(m);
       if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });

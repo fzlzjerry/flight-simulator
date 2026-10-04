@@ -446,6 +446,76 @@
         "tracerEvery",
         "source"
       ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "equipment"
+        },
+        "role": {
+          "type": "string",
+          "const": "jammer"
+        },
+        "mass_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "length_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "diameter_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "carriage": {
+          "type": "object",
+          "properties": {
+            "dragArea_m2": {
+              "type": "number",
+              "minimum": 0
+            },
+            "rcs_m2": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "dragArea_m2",
+            "rcs_m2"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "estimated": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "role",
+        "mass_kg",
+        "length_m",
+        "diameter_m",
+        "carriage",
+        "source",
+        "estimated"
+      ]
     }
   ]
 }
