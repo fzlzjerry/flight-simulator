@@ -24,6 +24,8 @@
     }
   },
   "colour": "#e6e8ea",
+  "bands": [{"from_m": 1.03, "to_m": 1.1, "colour": "#d7b21f"}, {"from_m": 1.47, "to_m": 1.54, "colour": "#7a4a26"}],
+  "bandsSource": "MIL-STD-1168 colour code: yellow band at the warhead (armament) section, brown at the rocket motor; positions estimated from the section breaks",
   "motor": {
     "phases": [
       {

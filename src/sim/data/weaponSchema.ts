@@ -33,6 +33,9 @@ export const MissileS = z.object({
   fins: z.object({ tail: FinS, mid: FinS.optional(), canard: FinS.optional() }),
   /** body colour for the procedural model (hex) */
   colour: z.string().default('#e4e6e8'),
+  /** painted marking bands, measured from the nose (MIL-STD-1168 on US missiles: yellow warhead, brown rocket motor) */
+  bands: z.array(z.object({ from_m: Num, to_m: Num, colour: z.string() })).optional(),
+  bandsSource: z.string().optional(),
   motor: z.object({
     /** thrust phases in order (boost, sustain, a second pulse with its delay …) */
     phases: z.array(z.object({ thrust_N: Num, duration_s: Num, delay_s: Num.default(0) })),

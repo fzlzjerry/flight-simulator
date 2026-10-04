@@ -1,5 +1,6 @@
 /**
- * Procedural missile models from their data (body, nose, fin sets — lattice fins as a frame and grid), built in the
+ * Procedural missile models from their data (body with seeker dome or radome, marking bands, boat-tail and nozzle,
+ * wiring raceway, fin sets — lattice fins as a frame and grid), built in the
  * body frame of whatever carries them (x forward, y right, z down) and centred on the missile's middle. Geometry is
  * made once per weapon type and shared.
  */
@@ -19,7 +20,7 @@ export function equipmentMesh(data: EquipmentData): THREE.Object3D {
 
 type Fin = MissileData['fins']['tail'];
 
-const cache = new Map<string, { body: THREE.BufferGeometry; fins: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }>();
+const cache = new Map<string, { body: THREE.BufferGeometry; fins: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; dome: THREE.BufferGeometry | null }>();
 const finMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bcbf, roughness: 0.55, metalness: 0.2 });
 const pylonMaterial = new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.6, metalness: 0.15 });
 
@@ -93,33 +94,118 @@ function finSet(f: Fin | undefined, r: number, L: number, roll0: number): THREE.
   return out;
 }
 
+/**
+ * The body as one lathe from the nozzle to the nose, coloured per vertex: the paint, the data's marking bands (US
+ * missiles: yellow warhead, brown rocket motor), a slightly darker radome on radar missiles, a dark boat-tail and
+ * nozzle. Infrared missiles end in a seeker collar and a glass dome (its own mesh); radar missiles in a tangent ogive.
+ */
+function bodyLathe(w: MissileData): { body: THREE.BufferGeometry; dome: THREE.BufferGeometry | null } {
+  const L = w.length_m,
+    r = w.diameter_m / 2;
+  const ir = w.seekerType === 'ir';
+  const paint = new THREE.Color(w.colour);
+  const radome = paint.clone().multiplyScalar(0.86);
+  const dark = new THREE.Color(0x2c2e30);
+  const nozzleIn = new THREE.Color(0x0c0c0c);
+  // profile (radius, distance from the tail) with a colour per point; a repeated x makes a sharp colour edge
+  const prof: { r: number; x: number; c: THREE.Color }[] = [];
+  const at = (rr: number, x: number, c: THREE.Color) => prof.push({ r: rr, x, c });
+  const tailCone = 0.06 * L;
+  // nozzle: a recessed dark cone, its lip, then the boat-tail out to the body radius
+  at(0.0, 0.04 * L, nozzleIn);
+  at(0.55 * r, 0.01 * L, nozzleIn);
+  at(0.62 * r, 0, dark);
+  at(0.8 * r, 0, dark);
+  at(0.9 * r, tailCone * 0.6, dark);
+  at(r, tailCone, paint);
+  // the cylinder with its marking bands
+  const noseL = ir ? 0.55 * w.diameter_m : Math.min(2.6 * w.diameter_m, 0.3 * L);
+  const cylEnd = L - noseL;
+  const bands = [...(w.bands ?? [])].map((b) => ({ from: L - b.to_m, to: L - b.from_m, c: new THREE.Color(b.colour) })).sort((a, b) => a.from - b.from);
+  let x = tailCone;
+  for (const b of bands) {
+    if (b.from <= x || b.to >= cylEnd) continue;
+    at(r, b.from, paint);
+    at(r * 1.004, b.from, b.c);
+    at(r * 1.004, b.to, b.c);
+    at(r, b.to, paint);
+    x = b.to;
+  }
+  at(r, cylEnd, paint);
+  let dome: THREE.BufferGeometry | null = null;
+  if (ir) {
+    // seeker collar tapering to the dome
+    at(r, cylEnd, radome);
+    at(0.86 * r, L - 0.18 * w.diameter_m, radome);
+    const rd = 0.78 * r;
+    at(rd, L - 0.18 * w.diameter_m, radome);
+    at(0, L - 0.18 * w.diameter_m, radome);
+    const g = new THREE.SphereGeometry(rd, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    g.rotateZ(-Math.PI / 2); // pole (+y) → +x
+    g.translate(L / 2 - 0.18 * w.diameter_m, 0, 0);
+    dome = g;
+  } else {
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      // tangent ogive: radius vs distance from the base, rounding to a small tip
+      const rr = r * Math.sqrt(Math.max(0, 1 - t * t)) * (1 - 0.04 * t);
+      at(i === 14 ? 0 : Math.max(rr, 0.04 * r), cylEnd + noseL * t, radome);
+    }
+  }
+  // lathe: points (radius, height) about +y; then +y → +x and centred
+  const pts = prof.map((p) => new THREE.Vector2(p.r, p.x));
+  const g = new THREE.LatheGeometry(pts, 24);
+  const seg = 24 + 1;
+  const col = new Float32Array(g.getAttribute('position').count * 3);
+  for (let i = 0; i < seg; i++) {
+    for (let j = 0; j < prof.length; j++) {
+      const c = prof[j].c;
+      col.set([c.r, c.g, c.b], (i * prof.length + j) * 3);
+    }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.rotateZ(-Math.PI / 2);
+  g.translate(-L / 2, 0, 0);
+  return { body: g, dome };
+}
+
+const domeMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.04, metalness: 0.3, envMapIntensity: 1.6 });
+
 function parts(w: MissileData) {
   let c = cache.get(w.id);
   if (c) return c;
   const L = w.length_m,
     r = w.diameter_m / 2;
-  const noseL = Math.min(2.6 * w.diameter_m, 0.3 * L);
-  // body: cylinder along x from the tail to the nose base; ogive nose (lathe)
-  const body = new THREE.CylinderGeometry(r, r * 0.92, L - noseL, 20, 1, false);
-  body.rotateZ(-Math.PI / 2); // y → x
-  body.translate(-noseL / 2, 0, 0);
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    // tangent ogive profile: radius vs distance from the tip
-    pts.push(new THREE.Vector2(r * Math.sqrt(Math.max(0, 1 - (1 - t) * (1 - t))), noseL * t));
-  }
-  const nose = new THREE.LatheGeometry(pts, 20);
-  // the lathe turns about +y with the tip at y = 0: +y onto −x puts the base behind the tip; then the tip forward
-  nose.rotateZ(Math.PI / 2);
-  nose.translate(L / 2, 0, 0);
-  const bodyGeo = merge([body, nose]);
+  const { body, dome } = bodyLathe(w);
+  // wiring raceway along the top, between the X-arranged fins, from behind the seeker to the tail fins
+  const raceway = new THREE.BoxGeometry(0.62 * L, 0.028, 0.014);
+  raceway.translate(-0.06 * L, 0, -(r + 0.006));
+  const colour = new THREE.Color(w.colour).multiplyScalar(0.94);
+  const rc = new Float32Array(raceway.toNonIndexed().getAttribute('position').count * 3);
+  for (let i = 0; i < rc.length; i += 3) rc.set([colour.r, colour.g, colour.b], i);
+  const rw = raceway.toNonIndexed();
+  rw.setAttribute('color', new THREE.BufferAttribute(rc, 3));
+  const bodyGeo = mergeColoured([body.index ? body.toNonIndexed() : body, rw]);
   // fins in an X (45°) arrangement: they clear the launch rail and the bay walls
   const fins = merge([...finSet(w.fins.tail, r, L, Math.PI / 4), ...finSet(w.fins.mid, r, L, Math.PI / 4), ...finSet(w.fins.canard, r, L, Math.PI / 4)]);
-  const material = new THREE.MeshStandardMaterial({ color: new THREE.Color(w.colour), roughness: 0.5, metalness: 0.1 });
-  c = { body: bodyGeo, fins, material };
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.05 });
+  c = { body: bodyGeo, fins, material, dome };
   cache.set(w.id, c);
   return c;
+}
+
+function mergeColoured(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const out = merge(parts);
+  let n = 0;
+  for (const g of parts) n += g.getAttribute('position').count;
+  const col = new Float32Array(n * 3);
+  let o = 0;
+  for (const g of parts) {
+    col.set(g.getAttribute('color').array as Float32Array, o * 3);
+    o += g.getAttribute('position').count;
+  }
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
 }
 
 /** A missile (with its pylon when the station draws one), centred on the station point. */
@@ -129,7 +215,9 @@ export function missileMesh(w: MissileData, pylon_m?: number): THREE.Object3D {
   g.name = `store:${w.id}`;
   const body = new THREE.Mesh(p.body, p.material);
   const fins = new THREE.Mesh(p.fins, finMaterial);
-  for (const m of [body, fins]) {
+  const meshes = [body, fins];
+  if (p.dome) meshes.push(new THREE.Mesh(p.dome, domeMaterial));
+  for (const m of meshes) {
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);

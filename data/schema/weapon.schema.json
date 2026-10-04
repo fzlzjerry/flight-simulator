@@ -143,6 +143,31 @@
           "default": "#e4e6e8",
           "type": "string"
         },
+        "bands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from_m": {
+                "type": "number"
+              },
+              "to_m": {
+                "type": "number"
+              },
+              "colour": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from_m",
+              "to_m",
+              "colour"
+            ]
+          }
+        },
+        "bandsSource": {
+          "type": "string"
+        },
         "motor": {
           "type": "object",
           "properties": {
