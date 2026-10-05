@@ -47,6 +47,8 @@ export class AircraftEffects {
   }
 
   dispose(): void {
+    this.afterburner.dispose();
+    this.vapour.dispose();
     this.vortex.dispose();
     this.navLights.dispose();
   }

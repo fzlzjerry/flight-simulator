@@ -111,6 +111,8 @@ export class App {
   private coachRenew = false;
   /** pause state to restore when the in-flight menu (M) closes */
   private pausedBeforeMenu = false;
+  /** a new aircraft's model is loading (`start`): the menu, respawn and flight keys wait for it */
+  private starting = false;
   /** procedural sound; the listener is the camera */
   readonly audio = new AudioEngine();
   /** every aircraft in the world (the player's and the bots'), and the bots on screen */
@@ -150,6 +152,8 @@ export class App {
   private readonly noseDir = new Vec3();
   private readonly velDir = new Vec3();
   private time = 0;
+  /** the clock of what the world draws (effects, the bots' effects, the sea): it stops while the flight is paused */
+  private worldTime = 0;
   /** exposed for automated performance checks */
   readonly stats = { frameMsP95: 0, frameMsAvg: 0, physicsMs: 0, terrainChunks: 0, drawCalls: 0, triangles: 0, pixelRatio: 1 };
 
@@ -242,6 +246,7 @@ export class App {
       /* storage unavailable: not muted */
     }
     window.addEventListener('resize', () => this.onResize());
+    document.addEventListener('visibilitychange', () => this.audio.setPageHidden(document.hidden));
     (window as unknown as { app: App }).app = this;
     renderer.setAnimationLoop(() => this.frame());
   }
@@ -278,6 +283,8 @@ export class App {
     if (saved) this.res.ratio = Math.min(Math.max(saved, min), max);
     this.res.reprobe();
     this.applyPixelRatio();
+    // the HUD canvas follows the device pixels too (no resize event comes with a move between displays)
+    this.hud.resize();
   }
 
   private applyPixelRatio(): void {
@@ -333,8 +340,24 @@ export class App {
     // the Fly button is a user gesture: the browser lets audio start now
     this.audio.resume();
     const data = this.aircraftList.find((a) => a.id === c.id)!;
+    this.starting = true;
+    try {
+      await this.swapAircraft(data);
+    } finally {
+      this.starting = false;
+    }
+    // only now: a respawn during the load would have armed the old jet with the new type's loadout
     this.lastSpawn = c;
-    if (!this.ac || this.ac.data.id !== c.id) {
+    this.spawn(c);
+    this.sim!.paused = false;
+    this.menu.setResumable(true);
+    this.menu.setBusy(false);
+    this.input.requestPointerLock();
+  }
+
+  /** the chosen type, built completely before it replaces the current one (nothing to do if it is the same type) */
+  private async swapAircraft(data: AircraftData): Promise<void> {
+    if (!this.ac || this.ac.data.id !== data.id) {
       // the new aircraft is built completely before it replaces the old one: frames keep running while its model
       // loads (the old aircraft, paused, or the menu backdrop), and they must never mix the two
       const visual = new AircraftVisual(data);
@@ -357,11 +380,6 @@ export class App {
       this.rig.aimLag = CONTROLS.camera.aimLag;
       this.debug.bind(this.ac, this.sim, this.instructor, this.effects);
     }
-    this.spawn(c);
-    this.sim!.paused = false;
-    this.menu.setResumable(true);
-    this.menu.setBusy(false);
-    this.input.requestPointerLock();
   }
 
   /** the default loadout (a data problem is reported, the jet then flies clean) */
@@ -498,6 +516,11 @@ export class App {
   private handleInput(dt: number): void {
     const inp = this.input;
     const ac = this.ac;
+    if (this.starting) {
+      // keys pressed while the new model loads would act on the old flight (or reopen the menu behind the start)
+      inp.endFrame();
+      return;
+    }
     if (inp.consume('debugPanel')) this.debug.setVisible(!this.debug.visible);
     if (inp.consume('menu')) this.toggleMenu();
     if (!ac || !this.sim || !this.rig || this.menu.visible) {
@@ -723,6 +746,7 @@ export class App {
 
   private frameAt(dtReal: number): void {
     this.time += dtReal;
+    if (!this.sim?.paused) this.worldTime += dtReal;
     this.trackFps(dtReal);
     this.handleInput(dtReal);
     const ac = this.ac,
@@ -737,7 +761,9 @@ export class App {
       rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
       this.origin.set(rig.pos.x, rig.pos.y, rig.pos.z);
       rig.applyTo(this.camera);
-      visual.update(ac, s, this.origin, dtReal);
+      // spinning parts (a lift fan) stop with the world
+      const dtWorld = sim.paused ? 0 : dtReal;
+      visual.update(ac, s, this.origin, dtWorld);
       const inCockpit = rig.view === 'cockpit';
       visual.setCockpitView(inCockpit);
       const near = inCockpit ? 0.05 : 0.3;
@@ -753,7 +779,7 @@ export class App {
       const lights = this.battle.scenario.definition.training || !this.battle.aircraft.some((e) => e.alive && pe !== null && e.team !== pe.team);
       if (this.effects) this.effects.navLights.on = lights;
       this.battleView.navLights = lights;
-      this.effects?.update(ac, this.camera, this.origin, this.time);
+      this.effects?.update(ac, this.camera, this.origin, this.worldTime);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
@@ -763,7 +789,7 @@ export class App {
       // (an abandoned or shot-up jet still in the air is kept until it hits the ground, at most 45 s)
       for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > COMBAT.effects.wreck_s && (e.ac.crashed || e.crashedFor > 45)) this.battle.remove(e);
       this.battleView.sync(this.battle, this.playerEntity);
-      this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.time, dtReal);
+      this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.worldTime, dtWorld);
       this.combatEffects.update(this.battle, alpha, this.origin);
       this.heard.length = 0;
       this.heard.push({ ac, L: { ...this.hearing(s.pos, this.acVelNed, this.noseDir, rig, dtReal) } });
@@ -812,7 +838,7 @@ export class App {
       updateTerrainDetail(this.terrain.material, this.origin.n, this.origin.e);
     }
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
-    this.ocean.update(this.time, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
+    this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     this.runway.update(this.origin.n, this.origin.e, this.origin.d);
     this.clouds.update(dtReal, this.origin.n, this.origin.e, camAlt);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)

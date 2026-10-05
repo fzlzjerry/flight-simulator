@@ -246,6 +246,15 @@ export class AudioEngine {
     void this.ctx?.resume();
   }
 
+  /**
+   * The page is hidden: no frames run, so nothing would update the voices — the engines would roar on and a warning
+   * tone switched on in the last frame would sound until the page came back. The context stops meanwhile.
+   */
+  setPageHidden(hidden: boolean): void {
+    if (!this.ctx) return;
+    void (hidden ? this.ctx.suspend() : this.ctx.resume());
+  }
+
   private init(): void {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;

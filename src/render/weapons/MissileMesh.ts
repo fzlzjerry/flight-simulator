@@ -6,14 +6,15 @@
  */
 import * as THREE from 'three';
 import type { EquipmentData, MissileData } from '../../sim/data/weaponSchema';
+import { markShared } from '../dispose';
 
 const equipmentGeometry = new Map<string, THREE.BufferGeometry>();
-const equipmentMaterial = new THREE.MeshStandardMaterial({ color: 0x959e9e, roughness: 0.6, metalness: 0.15 });
+const equipmentMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x959e9e, roughness: 0.6, metalness: 0.15 }));
 export function equipmentMesh(data: EquipmentData): THREE.Object3D {
   let geometry = equipmentGeometry.get(data.id);
   if (!geometry) {
     geometry = new THREE.CapsuleGeometry(data.diameter_m / 2, Math.max(0.01, data.length_m - data.diameter_m), 4, 12);
-    geometry.rotateZ(Math.PI / 2); equipmentGeometry.set(data.id, geometry);
+    geometry.rotateZ(Math.PI / 2); equipmentGeometry.set(data.id, markShared(geometry));
   }
   const mesh = new THREE.Mesh(geometry, equipmentMaterial); mesh.name = `equipment:${data.id}`; mesh.castShadow = true; return mesh;
 }
@@ -21,8 +22,10 @@ export function equipmentMesh(data: EquipmentData): THREE.Object3D {
 type Fin = MissileData['fins']['tail'];
 
 const cache = new Map<string, { body: THREE.BufferGeometry; fins: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; dome: THREE.BufferGeometry | null }>();
-const finMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bcbf, roughness: 0.55, metalness: 0.2 });
-const pylonMaterial = new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.6, metalness: 0.15 });
+const finMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0xb9bcbf, roughness: 0.55, metalness: 0.2 }));
+const pylonMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.6, metalness: 0.15 }));
+/** pylons by size: the stores are rebuilt on every launch */
+const pylonGeometry = new Map<string, THREE.BufferGeometry>();
 
 function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   // non-indexed concatenation (positions + normals), enough for these simple shapes
@@ -169,7 +172,7 @@ function bodyLathe(w: MissileData): { body: THREE.BufferGeometry; dome: THREE.Bu
   return { body: g, dome };
 }
 
-const domeMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.04, metalness: 0.3, envMapIntensity: 1.6 });
+const domeMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.04, metalness: 0.3, envMapIntensity: 1.6 }));
 
 function parts(w: MissileData) {
   let c = cache.get(w.id);
@@ -189,7 +192,7 @@ function parts(w: MissileData) {
   // fins in an X (45°) arrangement: they clear the launch rail and the bay walls
   const fins = merge([...finSet(w.fins.tail, r, L, Math.PI / 4), ...finSet(w.fins.mid, r, L, Math.PI / 4), ...finSet(w.fins.canard, r, L, Math.PI / 4)]);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.05 });
-  c = { body: bodyGeo, fins, material, dome };
+  c = { body: markShared(bodyGeo), fins: markShared(fins), material: markShared(material), dome: dome && markShared(dome) };
   cache.set(w.id, c);
   return c;
 }
@@ -225,7 +228,11 @@ export function missileMesh(w: MissileData, pylon_m?: number): THREE.Object3D {
   if (pylon_m && pylon_m > 0) {
     const r = w.diameter_m / 2;
     // the pylon and its launch rail above the missile (z up is negative)
-    const py = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.55 * w.length_m, 2.2), 0.07, pylon_m), pylonMaterial);
+    const length = Math.min(0.55 * w.length_m, 2.2);
+    const key = `${length}:${pylon_m}`;
+    let geometry = pylonGeometry.get(key);
+    if (!geometry) pylonGeometry.set(key, (geometry = markShared(new THREE.BoxGeometry(length, 0.07, pylon_m))));
+    const py = new THREE.Mesh(geometry, pylonMaterial);
     py.position.set(0.05 * w.length_m, 0, -(r + pylon_m / 2));
     py.castShadow = true;
     g.add(py);

@@ -14,7 +14,7 @@
  *    seconds, one 8 % step up. A ratio that failed is not probed again for a back-off that doubles after each
  *    failed probe (15 s … 10 min);
  *  - half a second after each change is ignored (resizing the buffers costs a hitch);
- *  - intervals over 100 ms (hidden tab, a stall) are ignored.
+ *  - intervals of 100 ms and more (hidden tab, a stall; the app caps its frame step at 100 ms) are ignored.
  */
 const BACKOFF_S = 15;
 const MAX_BACKOFF_S = 600;
@@ -56,6 +56,9 @@ export class ResolutionController {
   reprobe(): void {
     this.probing = true;
     this.probeSamples.length = 0;
+    // the new display has to earn a saved ratio of its own
+    this.stableFor = 0;
+    this.quiet = 0;
   }
 
   /** One frame interval (ms) while probing: nothing was drawn. */
@@ -95,7 +98,7 @@ export class ResolutionController {
 
   /** One frame interval (ms) of a rendered frame; returns true when the ratio changed. */
   frame(dtMs: number): boolean {
-    if (this.probing || this.fixed !== null || !(dtMs > 0) || dtMs > 100) return false;
+    if (this.probing || this.fixed !== null || !(dtMs > 0) || dtMs >= 100) return false;
     const dt = dtMs / 1000;
     this.clock += dt;
     if (this.settle > 0) {

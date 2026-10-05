@@ -71,4 +71,17 @@ describe('dynamic resolution', () => {
     run(ctl, 60, 10, () => 25);
     expect(ctl.ratio).toBe(0.75);
   });
+
+  it('ignores the capped 100 ms stall frames, and a new display earns its own saved ratio', () => {
+    // at its ceiling and fitting: quiet seconds accumulate
+    const ctl = new ResolutionController(0.75, 2, 2);
+    run(ctl, 20, 10, () => 5);
+    expect(ctl.stableFor).toBeGreaterThan(10);
+    // a hidden tab or a long stall reaches the controller as exactly 100 ms (App caps the frame step there)
+    const before = ctl.ratio;
+    for (let i = 0; i < 300; i++) ctl.frame(100);
+    expect(ctl.ratio).toBe(before);
+    ctl.reprobe();
+    expect(ctl.stableFor).toBe(0);
+  });
 });

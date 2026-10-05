@@ -110,9 +110,11 @@ export class Hud {
 
   /** Screen position (CSS px) of a world direction, or null if behind the camera. */
   private project(dir: Vec3, cam: THREE.PerspectiveCamera): [number, number] | null {
-    nedToThree(dir.x, dir.y, dir.z, this.v).multiplyScalar(1e4);
-    this.v.project(cam);
-    if (this.v.z > 1 || this.v.z < -1) return null;
+    // camera space first (three looks along −z): with the reversed depth buffer a point behind the camera projects
+    // to a depth just below 0, inside [−1, 1], and would be drawn mirrored through the screen centre
+    nedToThree(dir.x, dir.y, dir.z, this.v).multiplyScalar(1e4).applyMatrix4(cam.matrixWorldInverse);
+    if (this.v.z >= 0) return null;
+    this.v.applyMatrix4(cam.projectionMatrix);
     return [((this.v.x + 1) / 2) * window.innerWidth, ((1 - this.v.y) / 2) * window.innerHeight];
   }
 

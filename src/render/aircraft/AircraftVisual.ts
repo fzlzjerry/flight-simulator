@@ -23,6 +23,7 @@ import type { HudUnits } from '../../ui/Hud';
 import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './placement';
 import { RAD } from '../../sim/units';
 import { DamageVisual } from './DamageVisual';
+import { disposeObject, markShared } from '../dispose';
 
 interface Part {
   name: string;
@@ -343,7 +344,13 @@ export class AircraftVisual {
     if (this.cockpitView) this.placeTubClip();
   }
 
-  dispose(): void { this.root.removeFromParent(); this.damageVisual?.dispose(); }
+  /** detach and free what this aircraft owns: its materials, the cockpit, the pilot, procedural parts and effects under
+   * the root (the model file's geometry and the store caches are shared and stay) */
+  dispose(): void {
+    this.root.removeFromParent();
+    this.damageVisual?.dispose();
+    disposeObject(this.root);
+  }
 
   /** Drive value: effector deflection in DEGREES, 0..1 for gear/canopy/nozzle area, metres for strut compression. */
   /** the weapons on their stations (rebuilt when the stores change: a loadout, a launch) */
@@ -418,6 +425,8 @@ function modelTemplate(url: string, authoredPbr: boolean, paint?: { albedoScale:
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) {
+          // every aircraft of the type draws this geometry (cloneTemplate shares it)
+          markShared(mesh.geometry);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           const mat = mesh.material as THREE.MeshStandardMaterial;

@@ -20,6 +20,7 @@ import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
 import { TacticalDisplays, type RwrPicture, type TacticalPicture } from '../../ui/TacticalDisplays';
 import type { HudUnits } from '../../ui/Hud';
+import { markOwned } from '../dispose';
 
 const DISPLAY_HZ = 12;
 /** logical page size the tactical displays draw at (their canvases are 512 px) */
@@ -31,7 +32,8 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   c.height = h;
   const g = c.getContext('2d')!;
   draw(g);
-  const texture = new THREE.CanvasTexture(c);
+  // the cockpit's own drawing: freed with it (AircraftVisual.dispose)
+  const texture = markOwned(new THREE.CanvasTexture(c));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   return { texture, g };

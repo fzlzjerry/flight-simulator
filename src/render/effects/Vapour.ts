@@ -209,6 +209,14 @@ export class VapourEffect {
     }
   }
 
+  dispose(): void {
+    for (const m of [...this.sheets, ...(this.cone ? [this.cone] : [])]) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      m.material.dispose();
+    }
+  }
+
   update(wing: number, cone: number, time: number): void {
     for (const m of this.sheets) {
       m.visible = wing > 0.01;

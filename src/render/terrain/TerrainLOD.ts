@@ -109,7 +109,8 @@ export class TerrainLOD {
   private onResult(r: ChunkResult): void {
     this.inFlight--;
     const c = this.chunks.get(r.key);
-    if (!c) return;
+    // a chunk already built answers a second request (never evicted while pending, so this is a safeguard)
+    if (!c || c.mesh) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(r.positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(r.normals, 3));
@@ -216,10 +217,13 @@ export class TerrainLOD {
   }
 
   private evict(): void {
-    const old = [...this.chunks.values()].filter((c) => c.lastUsed < this.frame - 2).sort((a, b) => a.lastUsed - b.lastUsed);
+    // a chunk in a worker stays: dropped, a request for it again would send a second job and two meshes would come back
+    const old = [...this.chunks.values()].filter((c) => !c.pending && c.lastUsed < this.frame - 2).sort((a, b) => a.lastUsed - b.lastUsed);
     for (const c of old.slice(0, this.chunks.size - this.maxCached + 100)) {
       if (c.mesh) {
         this.group.remove(c.mesh);
+        // the index buffer is every chunk's: disposing it with the geometry re-uploaded it on the next frame
+        c.mesh.geometry.setIndex(null);
         c.mesh.geometry.dispose();
       }
       this.chunks.delete(c.key);

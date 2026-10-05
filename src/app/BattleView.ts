@@ -161,6 +161,10 @@ export class BattleView {
         v.effects = new AircraftEffects(e.ac, visual, this.sky, this.scene);
         this.scene.add(visual.root);
         v.loading = false;
+      }).catch((error: unknown) => {
+        // the bot flies on unseen (its HUD box and sound still work); the error says why
+        console.error(`[BattleView] ${e.ac.data.id} model failed to build`, error);
+        v.loading = false;
       });
     }
   }

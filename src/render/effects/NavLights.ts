@@ -10,6 +10,7 @@
  * point instead of vanishing below a pixel.
  */
 import * as THREE from 'three';
+import { markShared } from '../dispose';
 
 /** scene radiance unit (a white surface under the top-of-atmosphere sun is sunIntensity/π ≈ 7 units ≈ 40 700 cd/m²) */
 const NITS_PER_UNIT = 5800;
@@ -42,7 +43,7 @@ function glowTexture(): { texture: THREE.Texture; mean: number } {
 }
 
 let glow: { texture: THREE.Texture; mean: number } | null = null;
-const QUAD = new THREE.PlaneGeometry(1, 1);
+const QUAD = markShared(new THREE.PlaneGeometry(1, 1));
 
 interface Light {
   sprite: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;

@@ -135,6 +135,14 @@ export class AfterburnerEffect {
     }
   }
 
+  dispose(): void {
+    for (const m of this.plumes) {
+      m.removeFromParent();
+      m.material.dispose();
+    }
+    this.plumes[0]?.geometry.dispose();
+  }
+
   update(ac: Aircraft, camera: THREE.Camera, time: number): void {
     isa(ac.obs.alt, this.atm);
     const pRatio = this.atm.P / 101325;
