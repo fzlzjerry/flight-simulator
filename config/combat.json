@@ -69,5 +69,10 @@
     "towedLength_m": 80,
     "towedMaxSpeed_ms": 440,
     "towedSignal": 16
+  },
+  "player": {
+    "description": "the player's avionics at every spawn: the radar's search mode (where the aircraft has it; it also comes back to it after an ACM or helmet lock) and the helmet sight switched on where one is fitted",
+    "radarMode": "tws",
+    "helmetSight": true
   }
 }

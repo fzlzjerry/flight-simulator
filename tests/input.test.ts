@@ -47,6 +47,19 @@ describe('War Thunder style bindings', () => {
     key('keyup', 'MetaLeft');
     expect(input.consume('fireMissile')).toBe(false);
   });
+  it('⌘F requests the radar lock: no find bar, no missile, and plain F stays the throttle', () => {
+    const { input, key } = setup();
+    key('keydown', 'MetaLeft', { meta: true });
+    const chord = key('keydown', 'KeyF', { meta: true });
+    expect(chord.defaultPrevented).toBe(true);
+    expect(input.consume('lock')).toBe(true);
+    expect(input.isHeld('throttleDown')).toBe(false);
+    key('keyup', 'MetaLeft');
+    expect(input.consume('fireMissile')).toBe(false);
+    key('keydown', 'KeyF');
+    expect(input.isHeld('throttleDown')).toBe(true);
+    expect(input.consume('lock')).toBe(false);
+  });
   it('a held flight key does not spoil the ⌘ tap, and keys whose keyup macOS swallowed under ⌘ are released', () => {
     const { input, key } = setup();
     key('keydown', 'KeyW');

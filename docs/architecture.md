@@ -360,7 +360,8 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   emission range scaled by sensitivity (searching LPI radars: reduced range), with terrain masking. 10 Hz. The HUD boxes only
   what the player's sensors hold (lock: a diamond with range and closure), datalink tracks and teammates included,
   and rings incoming missiles round the screen centre by bearing; RWR tones (new emitter: three beeps, lock:
-  warble). Brackets select contacts, T requests/releases a lock, O switches radar emission off.
+  warble). Brackets select contacts, ⌘F requests/releases a lock, O switches radar emission off. The player starts each
+  flight with the radar in TWS and the helmet sight on where fitted (`config/combat.json` `player`).
 * Radar scan (`Sensors.update`): the search scan is stabilised — bars referenced to the horizon, azimuth to the
   heading (`stabilised()`), so a bank or a climb does not tilt it; gimbal limits stay in body axes and the ACM modes
   stay boresighted. The scan centre (cue: `cueAz`, `elevation`) moves by hand (`slewCue`, ⌘W/A/S/D a step per key-down

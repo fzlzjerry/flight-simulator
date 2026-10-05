@@ -13,6 +13,7 @@ import { trimGround, trimLevel } from '../sim/trim';
 import { neutralCommand, type PilotCommand } from '../sim/control';
 import { defaultWorld, type World } from '../sim/World';
 import type { AircraftData } from '../sim/data/schema';
+import type { RadarMode } from '../sim/data/combatSchema';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { newBodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
@@ -500,6 +501,10 @@ export class App {
     this.combatEffects.clear();
     this.lastCombatSound = 0;
     this.playerEntity = this.battle.add(ac, 0, 'player', null);
+    // the player's avionics as config/combat.json `player` sets them: the radar's search mode, the helmet sight on
+    const sensors = this.playerEntity.sensors;
+    sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
+    if (COMBAT.player.helmetSight && sensors.hmdAvailable) sensors.hmdOn = true;
     this.battle.scenario = new BattleScenario(c.scenario ?? 'free', c.opponents.seed ?? 1);
     if (c.scenario === 'hmd-training') {
       this.playerEntity.sensors.setRadar(false);

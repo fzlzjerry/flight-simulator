@@ -95,6 +95,8 @@ export class SensorSuite {
   private requestedId: number | null = null;
   private beforeHmd: RadarMode = 'pd';
   private beforeAcm: RadarMode = 'pd';
+  /** the search mode the radar starts in and goes back to when an ACM or helmet lock is released */
+  searchMode: RadarMode = 'pd';
   private readonly los = new Vec3();
   private readonly body = new Vec3();
   private readonly velocity = new Vec3();
@@ -116,10 +118,15 @@ export class SensorSuite {
   /** Scenario/test setup hook; player and AI use requestLock and acquisition dwell. */
   set lock(value: AircraftEntity | null) { this.locked = value; this.lockMiss = 0; this.requestedId = this.acquiringId = null; this.acquisition = 0; if (value) this.selectedId = value.id; }
   reset(): void {
-    this.lock = null; this.radarOn = true; this.mode = 'pd'; this.source = 'radar'; this.selectedId = this.irstLockId = null;
+    this.lock = null; this.radarOn = true; this.mode = this.searchMode; this.source = 'radar'; this.selectedId = this.irstLockId = null;
     this.hmdOn = false; this.tracks.length = this.rwr.length = 0; this.clock = this.sweep = this.elevation = 0; this.rangeScale = 80000; this.narrow = false;
     this.cueAz = 0; this.follow = true;
     this.datalink.length = this.teammates.length = 0; this.datalinkTimer = 0; this.heard.clear();
+  }
+  /** start in (and return to) this search mode, if the radar has it */
+  setSearchMode(mode: RadarMode): void {
+    if (!this.modes.includes(mode)) return;
+    this.searchMode = this.mode = this.beforeAcm = this.beforeHmd = mode;
   }
   setRadar(on: boolean): void {
     this.radarOn = on;
@@ -186,7 +193,7 @@ export class SensorSuite {
     }
     if (this.locked || this.requestedId !== null || this.acquiringId !== null) {
       this.lock = null;
-      if (['acm', 'vertical', 'hmd'].includes(this.mode)) this.mode = 'pd';
+      if (['acm', 'vertical', 'hmd'].includes(this.mode)) this.mode = this.searchMode;
       return;
     }
     if (!this.radarOn) return;

@@ -19,7 +19,7 @@ like the real one, and the paint has the real finish's reflectance and wear. Pos
 at dusk and night, and go out when there is a fight.
 
 Air combat uses swept radar observations, helmet cueing, individual missile energy profiles, cannons and spatial
-aircraft damage. **5** (or **[ / ]**) selects a contact, **T** requests/releases a lock, **Z** selects a missile,
+aircraft damage. **5** (or **[ / ]**) selects a contact, **⌘F** requests/releases a lock, **Z** selects a missile,
 **Shift** prepares/cages the seeker, and a tap of **left ⌘** launches after a stable lock.
 The first tap also prepares an inactive seeker, but never queues an automatic shot. Internal bays open
 before release; internal IR missiles also need the bay open to acquire. **7** enables the helmet sight;
@@ -110,7 +110,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
-| 5 or ] · [ · T | next / previous radar or IRST contact · request/release lock (TWS selection is separate from STT) |
+| 5 or ] · [ · ⌘F | next / previous radar or IRST contact · request/release lock (TWS selection is separate from STT). Each flight starts with the radar in TWS and the helmet sight on where one is fitted (`config/combat.json` `player`) |
 | O | radar on / off (off: no radar tracks, and nobody's RWR hears you) |
 | J | weapon bays open / close (F-22, F-35, Su-57, J-20; automatic during launch; closing a queued bay cancels launch) |
 | Z · Shift · left ⌘ | select missile · prepare/cage seeker · launch after LOCK with a tap of ⌘ (the first also prepares; internal bays open automatically) |
