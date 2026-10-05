@@ -119,8 +119,12 @@ export class Missile {
       d.scale(1 / distance);
       const inView = sensorLive && boresight.dot(d) >= Math.cos(p.gimbal_deg * DEG) && this.seekerDirection.dot(d) >= Math.cos(p.fov_deg * DEG);
       // a (non-imaging) infrared seeker tracks the brightness centroid: back to a target still in its view once the
-      // flare has burned down below it
-      const recovered = this.data.seekerType === 'ir' && visible && this.decoyExcess(this.decoy, heatSignal(t, this.pos), range, distance, d, tv, false) < 1;
+      // flare has burned down below it; a radar seeker goes back once its Doppler filter can tell the target from the
+      // chaff again (the cloud slows to the air mass and fades while the target flies on) — it used to stay on the chaff
+      // until the cloud was gone and the target out of view, a certain miss
+      const recovered = visible && (this.data.seekerType === 'ir'
+        ? this.decoyExcess(this.decoy, heatSignal(t, this.pos), range, distance, d, tv, false) < 1
+        : this.decoyExcess(this.decoy, radarSignal(t, this.pos), range, distance, d, tv, true) < this.decoyThreshold(this.decoy));
       if (inView && !recovered) {
         slewDirection(this.seekerDirection, d, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
         this.observe(this.decoy.pos, this.decoy.vel, -this.decoy.id); this.guidance = 'decoy'; return;
@@ -144,8 +148,14 @@ export class Missile {
     } else if (midcourse && updatePosition && support) {
       this.observe(updatePosition, support.velocity); this.guidance = 'midcourse';
     } else {
+      // out of sight (a notch, a decoy gone, a link lost): the seeker looks where the target should be by now — it used
+      // to stay frozen on the last direction, so a target that flew on was never found again
+      slewDirection(this.seekerDirection, Vec3.sub(this.targetPos, this.pos).normalize(), p.trackRate_degs * DEG * COMBAT.guidance.update_s);
       this.guidance = this.memoryAge <= p.memory_s ? 'memory' : 'lost';
-      if (this.guidance === 'lost' && this.data.seekerType === 'arh') this.linkReleased = true;
+      if (this.guidance === 'lost') {
+        this.targetAcc.set(0, 0, 0);
+        if (this.data.seekerType === 'arh') this.linkReleased = true;
+      }
     }
   }
 
@@ -162,7 +172,7 @@ export class Missile {
     let margin = 1;
     if (discriminate) {
       const mismatch = Vec3.sub(targetVel, d.vel, this.accSample);
-      const separation = Math.min(1, (ir ? mismatch.length() : Math.abs(mismatch.dot(direction))) / cm.discrimination_ms);
+      const separation = Math.min(1, (ir ? mismatch.length() : Math.abs(mismatch.dot(direction))) / (ir ? cm.discrimination_ms : cm.radarDiscrimination_ms));
       margin = ir ? 1 + cm.irRejection * this.profile.rejection * separation : 10 ** (cm.radarRejection_dB * this.profile.rejection * separation / 10);
     }
     return d.signal / Math.max(signal, 1e-6) * (targetRange / distance) ** 2 / margin;
@@ -184,6 +194,19 @@ export class Missile {
   }
 
   /**
+   * How far a chaff cloud must outshine the target (after the seeker's Doppler rejection) to take this seeker: the same
+   * cloud does not always do the same — how it blooms, where it sits in the seeker's range and Doppler cells, the target's
+   * glint — so each cloud gets its own repeatable factor, log-uniform within ±spread/2 decades of 1 (a cloud near the
+   * balance takes some missiles and not others; one far stronger or far weaker always does or never does). Flares and
+   * towed decoys (a repeater) are what their signal says.
+   */
+  private decoyThreshold(d: Decoy): number {
+    if (d.kind !== 'chaff') return 1;
+    const x = Math.sin(this.id * 12.9898 + d.id * 78.233) * 43758.5453;
+    return 10 ** ((x - Math.floor(x) - 0.5) * COMBAT.countermeasures.chaffSpread_log10);
+  }
+
+  /**
    * A decoy in view that beats the target (`decoyExcess` > 1) for the seeker's dwell takes a non-imaging seeker (it
    * sees everything in its field of view). The dwell runs on while any decoy qualifies (a stream of flares, the two
    * of a pair), not per decoy.
@@ -198,7 +221,7 @@ export class Missile {
       const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1);
       v.scale(1 / distance);
       if (this.seekerDirection.dot(v) < Math.cos(p.fov_deg * DEG)) continue;
-      const excess = this.decoyExcess(d, signal, targetRange, distance, v, this.targetVel, true);
+      const excess = this.decoyExcess(d, signal, targetRange, distance, v, this.targetVel, true) / this.decoyThreshold(d);
       if (excess > bestExcess && lineOfSight(this.owner.ac, this.pos, d.pos)) { bestExcess = excess; best = d; }
     }
     if (!best) { this.decoyDwell = 0; this.decoyCandidate = -1; return; }
@@ -230,7 +253,9 @@ export class Missile {
       const thrustDirection = speed < 80 ? this.quat.rotate(new Vec3(1, 0, 0)) : this.forward;
       this.accel.addScaled(thrustDirection, this.motorAcceleration);
       this.desired.set(0, 0, 0);
-      if (this.guidance !== 'lost' && this.memoryAge <= p.memory_s) {
+      // without the target in sight the missile flies on to where it should be (the estimate run forward, as an inertial
+      // midcourse would) while its seeker searches there; it used to stop steering and fly straight
+      {
         const range = Vec3.sub(this.targetPos, this.pos, this.desired).length();
         // time to go at the closing speed (not the missile's own speed: 25 % too much lead head-on, too little from behind)
         const closing = (this.vel.dot(this.desired) - this.targetVel.dot(this.desired)) / Math.max(range, 1);

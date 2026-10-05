@@ -290,15 +290,26 @@ last minute stays hidden when it comes back, the key it is about (K, L) shows it
   0.25 s, at most 12 g). Without it a sustained max-g turn kept every round 10–15 m behind, outside the fuze; a
   reversal or a break in the last ~2 s still beats the prediction.
   Sensor FOV, gimbal rate, target signature, terrain and look-down clutter constrain observations.
-  ARH needs radar updates until autonomous acquisition; SARH needs continuous launcher support. Unsupported
-  observations stop refreshing target memory, and the missile eventually coasts without guidance.
+  ARH needs radar updates until autonomous acquisition; SARH needs continuous launcher support. Without an
+  observation (a datalink lost, a notch, a decoy gone) the missile flies on toward the estimate run forward — an
+  inertial midcourse — and its seeker searches there, so a target that flew on is found again (it used to stop
+  steering after `memory_s`, freeze its seeker and fly straight).
 * `Countermeasures` creates bounded, finite-life flare/chaff/towed entities with limited inventories. A seeker has to
   observe a sufficiently strong competing signal for a dwell time before it follows a decoy. Flares compete with
   aspect/engine/fire heat, including afterburner; chaff competes with radar acquisition. Decoys confer no immunity.
-  The margin a decoy must beat is `1 + gain·rejection·min(1, separation/discrimination_ms)`: a radar seeker separates
-  chaff by Doppler (radial speed difference), so chaff works on a target flying across the line of sight and hardly
-  on one flying along it; an IR seeker by motion, so a flare that has slowed away from the target is easier to reject
-  (`config/combat.json` countermeasures). The dwell runs on while any decoy qualifies (it used to restart whenever
+  An IR seeker's margin is `1 + irRejection·rejection·min(1, separation/discrimination_ms)`, the separation by motion,
+  so a flare that has slowed away from the target is easier to reject. A radar seeker separates chaff by Doppler: the
+  margin is `radarRejection_dB·rejection·min(1, Δv_radial/radarDiscrimination_ms)` dB (45 dB × 0.54 = 24 dB for the
+  AIM-120C at 60 m/s of radial-speed difference), so chaff works on a target holding the beam — the cloud, slowing to
+  the air mass across the line of sight, stays in the target's Doppler cell — and hardly on one flying along the line
+  of sight, unless the target is stealthy (the cloud's ~100 m² against a J-20's ~0.5 m² abeam is 23 dB). Each cloud
+  gets its own repeatable factor on the margin, log-uniform within ±`chaffSpread_log10`/2 decades, so a cloud near the
+  balance takes some rounds and not others; a radar seeker taken by chaff goes back to the target once it can tell
+  them apart again. The bots hold the beam with a repeatable per-missile error by skill (`ai.skill.beamError_deg`:
+  30° / 18° / 9°). Against a jet without a missile warner (F-16, Su-27) the first warning is the seeker going active a
+  few seconds out — too late to reach the beam — while the fifth-generation jets see the launch and notch. Before,
+  with 30 dB at 100 m/s, chaff took every seeker off any fighter under ~10 m² at any aspect: a radar missile at a
+  defending F-16 or Su-57 missed every time, 15 to 55 km (`config/combat.json` countermeasures). The dwell runs on while any decoy qualifies (it used to restart whenever
   the best one changed, so the two flares of a pair, or a stream, often never completed it). Infrared seekers come in
   two kinds (`imaging` in the profile): a non-imaging one (the original R-73: a cooled single-band seeker without
   dedicated IRCCM, ±45°) tracks the brightness centroid of its field of view, so a flare that wins the dwell takes it, and it goes back to a target still in view only once the flare

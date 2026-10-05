@@ -158,6 +158,10 @@ export class AiPilot implements AircraftController {
       const d = this.evade.direction, h = Math.hypot(d.x, d.y);
       if (h > 0.2) this.tmp.set(-d.y / h, d.x / h, 0); else this.tmp.set(-this.vel.y, this.vel.x, 0).normalize();
       if (this.tmp.x * this.vel.x + this.tmp.y * this.vel.y < 0) this.tmp.scale(-1);
+      // nobody holds the beam exactly: a repeatable per-missile error by skill. Off the beam the jet keeps a radial
+      // speed, and a Doppler seeker tells it from its chaff (exactly on it, the two share the seeker's Doppler cell)
+      const err = this.timingError(self.id + 17, this.evade.missile) * this.skill.beamError_deg * DEG, ce = Math.cos(err), se = Math.sin(err);
+      this.tmp.set(this.tmp.x * ce - this.tmp.y * se, this.tmp.x * se + this.tmp.y * ce, 0);
       if (this.evade.phase === 'break') {
         if (h > 0.2) { this.tmp.x += 0.5 * d.x / h; this.tmp.y += 0.5 * d.y / h; }
         afterburner = this.evade.radar;

@@ -192,3 +192,41 @@ The headless shell reads 12–20 % slower than current Chrome or Electron (`docs
 - **F-16 frame cost.** The F-16 alone at the auto ratio on the ultrawide is about 13.5 ms here (about 11–12 ms in
   Chrome), so the dynamic resolution settles a little below 1.36 at 100 Hz. Where that time goes is in
   `render-performance.md`; this check found no further waste there.
+
+## Follow-up (2026-10-06): radar missile hit rate
+
+The radar-profile alignment above made it worse. Lowering the AIM-120C's rejection from 0.65 to 0.54 turned its hits
+on a defending F-16 bot into misses. The cause, though, was in the chaff model, measured by a sweep of hundreds of shots
+(4 missiles × 7 targets × 4 behaviours × 15–55 km):
+
+- **Chaff always won against small targets.** Against non-manoeuvring targets every missile hit inside its launch
+  zone. Against defending bots, chaff took every seeker off any fighter under ~10 m², at any aspect and range, 100 % of
+  the time. Doppler rejection was capped at 30 dB × rejection (16 dB for the AIM-120C). A cloud ~12–17 dB brighter
+  than an F-16 or Su-57 therefore won even head-on, where a pulse-Doppler seeker should filter out a cloud at rest.
+- **A deceived missile never got back.** A missile taken by chaff stayed on the cloud.
+- **A missile out of contact flew straight.** One that lost its datalink or the target (a notch) stopped steering after
+  3 s, froze its seeker and flew straight.
+
+Changes:
+
+- **Doppler rejection.** 45 dB × rejection at 60 m/s of radial-speed difference; the beam is still where chaff works.
+- **Chaff variation.** A repeatable per-cloud factor (±0.6 decades), so near-balance clouds take some rounds and not
+  others.
+- **Re-acquisition.** A radar seeker goes back to the target once it can separate it again.
+- **Inertial coast and seeker search.** Out of contact, the missile flies toward the target's predicted position and
+  its seeker searches there.
+- **Bot beam error.** Bots hold the beam with a per-missile error by skill (30° / 18° / 9°).
+
+Results against defending bots (regular / ace, 20 and 40 km, 8 shots per cell):
+
+| shot | hits |
+|---|---|
+| AIM-120C → F-16 (no missile warner: warned only at seeker activation) | 100 % |
+| AIM-120C → Su-57 | 50–60 % |
+| R-77M → Su-57 | 100 % (better seeker) |
+| PL-15 → J-20 | 75 % (regular, 20 km), 0–12 % otherwise |
+| AIM-120C → J-20 | 0–12 % (23 dB below the cloud abeam) |
+| R-27ER → Su-57 | 0 % (semi-active, notched) |
+
+Before these changes every cell except those against the Su-27 was 0 %. The results are pinned in
+`tests/radar-missile-pk.test.ts`.
