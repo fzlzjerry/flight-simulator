@@ -242,6 +242,17 @@ describe('AimState.uprightIfLevel (the frame righted after the nose passed the v
     aim.uprightIfLevel(1);
     expect(aim.pitch * RAD).toBeCloseTo(100, 9);
   });
+  it('leaves an aim the mouse pulled over the top ahead of the climbing nose alone (a loop, not a Cobra)', () => {
+    const aim = new AimState();
+    aim.yaw = 0;
+    aim.pitch = 112 * DEG;
+    // the jet still upright at 64° nose-up: the aim 48° ahead of it
+    aim.uprightIfLevel(0.44, 48 * DEG);
+    expect(aim.pitch * RAD).toBeCloseTo(112, 9);
+    // the same aim with the nose on it (after a Cobra) is righted
+    aim.uprightIfLevel(0.44, 5 * DEG);
+    expect(aim.pitch * RAD).toBeCloseTo(68, 9);
+  });
 });
 
 describe('AimState.pointAt (aim riding with the nose while the keys fly the jet)', () => {

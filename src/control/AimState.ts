@@ -54,12 +54,15 @@ export class AimState {
    * Immelmann rolled out, the bottom of a split-S): the aim is "over the top" (its frame — and the camera — upside
    * down) while the direction is well away from the vertical and the jet itself flies upright. The direction is
    * unchanged; only its yaw/pitch representation (and so the camera's up) flips. In a loop the jet is inverted at
-   * the top, so the frame stays over the top there.
+   * the top, so the frame stays over the top there. Only with the jet on the aim (`offset` small): the mouse pulling a
+   * loop puts the aim over the top 40° or more ahead of a nose still climbing upright — righted there, the mouse's "up"
+   * turned round, the aim bounced back toward the vertical and the instructor rolled the jet over to chase it.
    * @param jetUp world-up component of the jet's own up axis (1 upright, −1 inverted)
+   * @param offset angle between the jet's nose and the aim (rad)
    */
-  uprightIfLevel(jetUp: number): void {
+  uprightIfLevel(jetUp: number, offset = 0): void {
     const cp = Math.cos(this.pitch);
-    if (cp >= 0 || jetUp < 0.3) return;
+    if (cp >= 0 || jetUp < 0.3 || offset > (30 * Math.PI) / 180) return;
     const elev = Math.asin(Math.max(-1, Math.min(1, Math.sin(this.pitch))));
     if (Math.abs(elev) > (70 * Math.PI) / 180) return;
     this.yaw = Math.atan2(Math.sin(this.yaw + Math.PI), Math.cos(this.yaw + Math.PI));

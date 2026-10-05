@@ -9,6 +9,11 @@ import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { Stores, type EquipmentFit } from '../sim/stores/Stores';
 import { SCENARIOS, scenarioDefinition, type ScenarioId } from '../sim/combat/Scenario';
 import { DESKTOP, type GraphicsSettings } from '../render/graphicsSettings';
+import { COMBAT } from '../sim/combat/tuning';
+
+/** the equipment fit a type starts with: an optional helmet sight retrofit (the F-22's) is fitted when the player's
+ * helmet sight is on by default (config/combat.json `player.helmetSight`) */
+const defaultEquipment = (): EquipmentFit => ({ hmd: COMBAT.player.helmetSight, towed: false });
 
 /** what the graphics section shows: the settings, the ratio in use and the buffer size a ratio gives */
 export interface GraphicsSource {
@@ -221,7 +226,7 @@ export class Menu {
   private renderFit(id: string): void {
     this.fitAircraft = id;
     const data = this.aircraft.find((a) => a.id === id)!, stores = data.stores;
-    const fit = this.fits.get(id) ?? { loadout: stores?.loadouts[stores.defaultLoadout] ?? {}, equipment: { hmd: false, towed: false } };
+    const fit = this.fits.get(id) ?? { loadout: stores?.loadouts[stores.defaultLoadout] ?? {}, equipment: defaultEquipment() };
     const editor = this.el.querySelector<HTMLElement>('.loadout-editor')!;
     editor.innerHTML = `<label class="scenario-label">Preset <select name="loadoutPreset"><option value="custom">Custom</option>${Object.keys(stores?.loadouts ?? {}).map((name) => `<option value="${name}">${name}</option>`).join('')}<option value="ir-only">IR missiles</option><option value="bvr-only">Radar missiles</option><option value="gun-only">Cannon only / clean</option></select></label>
       <div class="station-list">${(stores?.stations ?? []).map((station) => `<label><span>${station.id}<small>${station.bay ? `Bay ${station.bay}` : 'External'}</small></span><select data-station="${station.id}" aria-label="Station ${station.id}"><option value="">Empty</option>${station.types.filter((type) => this.weapons[type]).map((type) => `<option value="${type}" ${fit.loadout[station.id] === type ? 'selected' : ''}>${this.weapons[type].name}</option>`).join('')}</select></label>`).join('')}</div>
@@ -304,7 +309,7 @@ export class Menu {
     choose('oppSkill', c.opponents.skill ?? 'regular');
     choose('wingmen', String(c.opponents.wingmen ?? 0));
     set('distance', (c.opponents.distance_m ?? 10000) / 1000); set('bearing', c.opponents.bearing_deg ?? 0); set('seed', c.opponents.seed ?? 1); choose('aspect', c.opponents.aspect ?? 'headon');
-    if (c.loadout) this.fits.set(c.id, { loadout: { ...c.loadout }, equipment: c.equipment ?? { hmd: false, towed: false } });
+    if (c.loadout) this.fits.set(c.id, { loadout: { ...c.loadout }, equipment: c.equipment ?? defaultEquipment() });
     this.renderFit(c.id);
     this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = withKeys(scenarioDefinition(c.scenario ?? 'free').goal);
   }

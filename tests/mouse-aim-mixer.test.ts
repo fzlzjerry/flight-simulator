@@ -177,3 +177,56 @@ describe('MouseAimMixer.reset', () => {
   });
 });
 
+
+/**
+ * The mouse pulling a loop: the aim kept up to 45° ahead of the nose (as a pilot leads it), carried over the top and
+ * round. The aim's frame used to be "righted" while it was over the top ahead of a nose still climbing upright — the
+ * mouse's up turned round, the aim bounced back toward the vertical and the instructor rolled the jet at 120–190°/s to
+ * chase it (all but the F-16 and F-35B, near the vertical); on the way down the loop was planned as a level reversal.
+ */
+describe('Mouse Aim: loops and tail slides', () => {
+  for (const id of ['f22a', 'f35a', 'j20', 'su27'])
+    it(`${id}: a loop pulled with the mouse goes over the top without rolling`, () => {
+      let offset = 0,
+        pulled = 0,
+        maxP = 0,
+        maxBeta = 0;
+      fly(
+        id,
+        30,
+        () => {
+          if (offset > 45 || pulled >= 2 * Math.PI) return {};
+          pulled += 5 * 0.0022;
+          return { mouse: [0, -5] };
+        },
+        (f) => {
+          offset = f.offset;
+          maxP = Math.max(maxP, Math.abs(f.ac.obs.p * RAD));
+          maxBeta = Math.max(maxBeta, Math.abs(f.ac.obs.beta * RAD));
+        },
+        { alt: 3000, V: 250 },
+      );
+      expect(pulled).toBeGreaterThan(6);
+      expect(maxP).toBeLessThan(20);
+      expect(maxBeta).toBeLessThan(5);
+    });
+
+  it('F-35B: out of speed straight up, it falls through and pulls out without corkscrewing', () => {
+    let maxP = 0,
+      slid = false;
+    fly(
+      'f35b',
+      40,
+      (t) => (t < 1 / 60 ? { mouse: [0, -(88 * Math.PI) / 180 / 0.0022] } : {}),
+      (f) => {
+        if (f.ac.obs.V < 5) slid = true;
+        if (slid) maxP = Math.max(maxP, Math.abs(f.ac.obs.p * RAD));
+      },
+      { alt: 3000, V: 250 },
+    );
+    expect(slid).toBe(true);
+    // the aim straight up behind a nose falling straight down lies in every lift plane: the roll command flipped with
+    // the noise and the jet spun about its nose at 110–160°/s
+    expect(maxP).toBeLessThan(50);
+  });
+});

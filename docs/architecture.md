@@ -184,8 +184,18 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   to zero and the pointer is the nose itself: the FCS brings the nose down by itself, and the filtered pointer would
   trail α's fast recovery by tens of degrees — the target looked far "below" and the instructor rolled the jet over.
   The aim's frame is righted (`AimState.uprightIfLevel`) when the nose passed the vertical and came back on the same
-  side with the jet upright, and the chase camera turns its up vector round the view axis (a lerp toward the
-  opposite vector never moves), so the view is not left upside down after a Cobra.
+  side with the jet upright and on the aim (within 30°), and the chase camera turns its up vector round the view axis
+  (a lerp toward the opposite vector never moves), so the view is not left upside down after a Cobra;
+* loops — the mouse pulling the aim through the vertical: the aim goes over the top ahead of a nose still climbing
+  upright, so the righting above waits for the nose (it used to right the frame there: the mouse's "up" turned round,
+  the aim bounced back toward the vertical and the instructor rolled the jet at 120–190°/s to chase it). While the aim's
+  frame is over the top, and on the way down until the jet is upright again, the mixer flags a loop
+  (`Instructor.aimOverTop`): the turn follows the great circle through the vertical — an aim behind and above, or
+  behind by heading on the back of the loop, is "keep pulling over", not a level reversal on the jet's side;
+* an aim (nearly) straight behind — from the pointer, the nose or the flight path, beyond 135–165° — lies in every lift
+  plane once the geometry is steep: the jet pulls on in the plane it is in and rolls once the nose has come round.
+  Falling nose-down out of a tail slide with the aim still straight up, the roll command used to flip with the noise
+  and the jet corkscrewed down at 110–160°/s.
 A (re)started instructor starts in the regime of the current error (it used to start in the lift-plane regime and
 roll at full rate toward a sub-degree offset after every spawn). Keyboard and mouse work
 together (`control/MouseAimMixer.ts`): the mouse always moves the aim; a held flight key takes over its own stick

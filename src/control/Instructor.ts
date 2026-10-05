@@ -92,6 +92,9 @@ export class Instructor {
    * the settling point): its motion is the jet's own, and feeding it forward would chase the nose with itself
    */
   aimFollowsJet = false;
+  /** a loop is being flown: the aim's frame went over the top (the mouse, or the keys, took it through the vertical) and
+   * the jet has not come back upright yet (set by the Mouse-Aim mixer) */
+  aimOverTop = false;
   /** the aim's own heading / elevation rates (filtered), fed forward in the fine regime */
   private prevAimHdg = NaN;
   private prevAimPitch = 0;
@@ -218,7 +221,16 @@ export class Instructor {
     const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
     const qAcc = Math.max((G0 * (nzAvail - 1)) / V / 0.6, 0.05);
     const n0 = fcs.pathHoldNz(o);
-    const phiTurn = this.turnPlane(aimNED, nzAvail, ux, uz, phiLift, wrapPi(aimHdg - o.track) * Math.cos(aimPitch), eElev, Math.max(Math.abs(o.gamma), Math.abs(aimPitch)));
+    // an aim straight behind the pointer (thetaE → 180°) lies in every lift plane: its roll angle is noise, and far
+    // behind in a steep turn (a loop, the aim swept well ahead over the top) the plane to it swings with every degree of
+    // attitude — the jet pulls on in the plane it is in, and rolls once the nose has come round within ~135°
+    // — measured from the nose and from the flight path as well as the pointer: after a tail slide α swings by 100°
+    // in a second, the filtered pointer trails it, and the aim straight up looked 40° nearer than it was
+    const cosB = Math.cos(o.beta);
+    const offNose = Math.acos(clamp(d.x, -1, 1));
+    const offPath = Math.acos(clamp(d.x * Math.cos(o.alpha) * cosB + d.y * Math.sin(o.beta) + d.z * Math.sin(o.alpha) * cosB, -1, 1));
+    const antipodal = smoothstep(135 * DEG, 165 * DEG, Math.max(thetaE, offNose, offPath));
+    const phiTurn = this.turnPlane(aimNED, nzAvail, ux, uz, phiLift, wrapPi(aimHdg - o.track) * Math.cos(aimPitch), eElev, Math.max(Math.abs(o.gamma), Math.abs(aimPitch)), antipodal);
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
     const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector
@@ -345,14 +357,18 @@ export class Instructor {
    * headings mean nothing, it is the great circle. Turns toward targets well below the path keep the plain lift plane
    * (there gravity helps), and at low speed the bank stays shallow because little lift is spare.
    */
-  private turnPlane(aimNED: Vec3, nzAvail: number, ux: number, uz: number, phiLift: number, hdgErr: number, elevErr: number, steepest: number): number {
+  private turnPlane(aimNED: Vec3, nzAvail: number, ux: number, uz: number, phiLift: number, hdgErr: number, elevErr: number, steepest: number, antipodal: number): number {
+    // without a usable flight path (a tail slide, a vertical path) only the lift plane says where to turn — and with
+    // the aim straight behind not even that: the jet pulls through in the plane it is in. Falling nose-down out of a
+    // tail slide with the aim still straight up, the roll command flipped ±1 with the noise and the jet corkscrewed
+    // down at 100–160°/s
     const v = this.q.rotate(this.st.vel, this.vW);
-    if (v.lengthSq() < 1) return phiLift;
+    if (v.lengthSq() < 1) return phiLift * (1 - antipodal);
     v.normalize();
     // "up" (NED −z) perpendicular to the flight path, and the horizontal to its right
     const gp = this.gP.set(0, 0, -1).addScaled(v, v.z);
     const gl = gp.length();
-    if (gl < 0.05) return phiLift;
+    if (gl < 0.05) return phiLift * (1 - antipodal);
     const up = this.aD.copy(gp).scale(1 / gl);
     const right = this.tP.copy(v).cross(up);
     // the same path errors as the fine regime (elevation net of the 1-g α, so the nose — not the path — ends on the aim)
@@ -363,7 +379,9 @@ export class Instructor {
     const t = this.tP.set(tx, ty, tz);
     if (t.lengthSq() < 1e-8) return phiLift;
     t.normalize();
-    const wv = smoothstep(60 * DEG, 75 * DEG, steepest);
+    // steep geometry, or an aim the mouse pushed over the top (a loop): the turn follows the great circle — an aim behind
+    // and above after it went over the vertical means "keep pulling over", not a level reversal on the jet's side
+    const wv = this.aimOverTop ? 1 : smoothstep(60 * DEG, 75 * DEG, steepest);
     if (wv > 0) {
       // the great-circle direction: the part of the aim perpendicular to the path
       const gx = aimNED.x - v.x * aimNED.dot(v), gy = aimNED.y - v.y * aimNED.dot(v), gz = aimNED.z - v.z * aimNED.dot(v);
@@ -374,6 +392,7 @@ export class Instructor {
     const k = s >= 0 ? 1 : clamp(1 + 2 * s, 0, 1);
     const a = t.scale(Math.sqrt(Math.max(nzAvail * nzAvail - gl * gl, 0.25))).addScaled(gp, k);
     const b = this.q.rotateInverse(a, this.aD);
-    return Math.atan2(b.y, b.x * ux + b.z * uz);
+    // the great circle to an aim straight behind is noise too
+    return Math.atan2(b.y, b.x * ux + b.z * uz) * (1 - antipodal * wv);
   }
 }

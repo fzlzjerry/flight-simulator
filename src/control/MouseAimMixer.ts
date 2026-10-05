@@ -54,8 +54,12 @@ export class MouseAimMixer {
     private readonly instructor: Instructor,
   ) {}
 
+  /** a loop in progress: the aim went over the top, and the jet is not yet upright again on the way down */
+  private looping = false;
+
   /** Start over (spawn, mode change): nothing is carried. */
   reset(): void {
+    this.looping = false;
     this.carrying = false;
     this.pitchHeld = false;
     this.settle = 0;
@@ -98,7 +102,13 @@ export class MouseAimMixer {
     this.prevNose.copy(this.nose);
     this.prevSettle.copy(this.settleDir);
     // a nose that went past the vertical and came back (Cobra) left the aim's frame upside down: right it
-    this.aim.uprightIfLevel(-q.rotate(this.dir.set(0, 0, -1), this.dir).z);
+    const offset = Math.acos(clamp(this.nose.dot(this.aim.direction(this.dir)), -1, 1));
+    const jetUp = -q.rotate(this.dir.set(0, 0, -1), this.dir).z;
+    this.aim.uprightIfLevel(jetUp, offset);
+    // the loop lasts while the aim is over the top and, after the aim passes straight down, until the jet is upright
+    // again: on the way down the jet still flies inverted toward an aim "behind" it by heading, and planning that as a
+    // level reversal rolled it half over in the dive
+    this.looping = Math.cos(this.aim.pitch) < 0 || (this.looping && jetUp < 0.3);
   }
 
   /** rotate the aim by the swing that takes direction a to direction b (no twist about them) */
@@ -119,6 +129,7 @@ export class MouseAimMixer {
     if (keys.pitch === null && this.lastKey.pitch) this.instructor.seed('pitch', this.lastStick.pitch);
     if (keys.roll === null && this.lastKey.roll) this.instructor.seed('roll', this.lastStick.roll);
     if (keys.yaw === null && this.lastKey.yaw) this.instructor.seed('yaw', this.lastStick.yaw);
+    this.instructor.aimOverTop = this.looping;
     const o = this.instructor.update(this.aim.direction(this.dir), ac, dt, limiterOn);
     out.pitch = keys.pitch ?? o.pitch;
     out.roll = keys.roll ?? o.roll;
