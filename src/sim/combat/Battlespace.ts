@@ -122,6 +122,8 @@ export interface CombatEvent {
   weaponKind?: 'gun' | 'missile';
   seekerType?: 'ir' | 'arh' | 'sarh';
   offAxis?: number;
+  /** the missile's id (launch, hit, detonation, expiry): which round of a type it was */
+  missile?: number;
 }
 
 export interface BattleSnapshot {
@@ -270,7 +272,7 @@ export class Battlespace {
   launch(owner: AircraftEntity, target: AircraftEntity, data: MissileData, station: Station): Missile {
     const m = new Missile(this.nextId++, owner, target, data, station);
     this.missiles.push(m);
-    this.pushEvent({ kind: 'launch', source: owner.id, target: target.id, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution.offAxis ?? 0 });
+    this.pushEvent({ kind: 'launch', source: owner.id, target: target.id, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution.offAxis ?? 0, missile: m.id });
     return m;
   }
   fireShell(owner: AircraftEntity, data: GunData, sequence: number): void {
@@ -278,7 +280,7 @@ export class Battlespace {
     this.shells.push((this.shellPool.pop() ?? new Shell()).reset(this.nextId++, owner, data, sequence));
   }
   recordGunHit(owner: AircraftEntity, target: AircraftEntity, weapon: string, pos: Vec3, module: string): void {
-    target.lastDamage = { owner, weapon, time: this.time };
+    this.recordDamage(target, owner, weapon);
     const key = `${owner.id}:${target.id}`;
     if (this.time - (this.gunHitTimes.get(key) ?? -Infinity) < 0.1) return;
     this.gunHitTimes.set(key, this.time);
@@ -286,7 +288,7 @@ export class Battlespace {
   }
 
   private emit(kind: CombatEvent['kind'], m: Missile, pos: Vec3, target: number | null = null, strength = 1, modules: string[] = []): void {
-    this.pushEvent({ kind, source: m.owner.id, target, weapon: m.data.id, pos: pos.toArray(), strength, modules, weaponKind: 'missile', seekerType: m.data.seekerType });
+    this.pushEvent({ kind, source: m.owner.id, target, weapon: m.data.id, pos: pos.toArray(), strength, modules, weaponKind: 'missile', seekerType: m.data.seekerType, missile: m.id });
   }
 
   private pushEvent(event: Omit<CombatEvent, 'id' | 'time'>): void {
@@ -368,8 +370,13 @@ export class Battlespace {
         const reach = 0.5 * (a.ac.data.geometry.length_m + a.ac.data.geometry.span_m + b.ac.data.geometry.length_m + b.ac.data.geometry.span_m);
         if (Vec3.sub(a.curr.pos, b.curr.pos).length() > reach + Vec3.sub(Vec3.sub(a.curr.pos, a.prev.pos), Vec3.sub(b.curr.pos, b.prev.pos)).length()) continue;
         if (!this.touching(a, b)) continue;
-        for (const e of [a, b]) { e.ac.damage.hitModule('fuselage', 1); e.ac.damage.hitModule('cockpit', 1); }
-        this.pushEvent({ kind: 'collision', source: a.id, target: b.id, weapon: 'collision', pos: Vec3.lerp(a.curr.pos, b.curr.pos, 0.5).toArray(), strength: 1, modules: ['fuselage'] });
+        let wrecked = false;
+        for (const e of [a, b]) {
+          if (e.ac.damage.hitModule('fuselage', 1)) wrecked = true;
+          if (e.ac.damage.hitModule('cockpit', 1)) wrecked = true;
+        }
+        // once: the two wrecks fly on through each other (no collision response), touching every step
+        if (wrecked) this.pushEvent({ kind: 'collision', source: a.id, target: b.id, weapon: 'collision', pos: Vec3.lerp(a.curr.pos, b.curr.pos, 0.5).toArray(), strength: 1, modules: ['fuselage'] });
       }
     }
   }
@@ -397,9 +404,16 @@ export class Battlespace {
       const local = e.curr.quat.rotateInverse(delta).add(e.ac.massModel.cg);
       const modules = e.ac.damage.blast(local, m.profile.burstRadius_m, m.profile.burstPower);
       if (!modules.length) continue;
-      e.lastDamage = { owner: m.owner, weapon: m.data.id, time: this.time };
+      this.recordDamage(e, m.owner, m.data.id);
       this.emit('hit', m, p, e.id, 1, modules);
     }
+  }
+
+  /** who damaged an aircraft last (the kill credit); a friendly's hit never takes it from a hostile's recent one */
+  private recordDamage(target: AircraftEntity, owner: AircraftEntity, weapon: string): void {
+    const last = target.lastDamage;
+    if (owner.team === target.team && last && last.owner.team !== target.team && this.time - last.time <= COMBAT.damage.credit_s) return;
+    target.lastDamage = { owner, weapon, time: this.time };
   }
 
   private damageEvents(): void {

@@ -126,6 +126,11 @@ export class AiPilot implements AircraftController {
         const side = new Vec3(-this.aim.y, this.aim.x, 0).normalize(); this.aim.addScaled(side, self.id % 2 ? 0.35 : -0.35).normalize();
       }
       if (this.combatState === 'disengage') { this.aim.scale(-1); this.aim.z = -0.08; this.aim.normalize(); }
+    } else if (memory && this.combatState === 'disengage') {
+      // nothing left to fight with: keep running from where the opponent was last seen (turning back toward it, the
+      // bot found it again, disengaged again, and so on for the rest of the fight)
+      this.aim.copy(p).sub(memory.pos); this.aim.z = 0; this.aim.normalize(); this.aim.z = -0.08; this.aim.normalize();
+      speed = Math.max(this.opts.speed_ms, 250);
     } else if (memory) {
       // lost sight (typically past the merge): turn toward where it was, dead-reckoned a few seconds, to find it again
       this.aim.copy(memory.pos).addScaled(memory.vel, Math.min(world.time - memory.time, 6)).sub(p).normalize();
@@ -200,7 +205,9 @@ export class AiPilot implements AircraftController {
     const target = this.target;
     self.gun.trigger = false;
     self.defense.jammerRequested = this.defendFor > 0;
-    this.combatState = this.defendFor > 0 ? 'defend' : target ? 'intercept' : 'search';
+    // out of missiles and rounds: it disengages, also once the opponent is out of sight
+    const unarmed = !self.ac.stores.stations.some((s) => s.weapon) && !(self.ac.stores.gun?.rounds ?? 0);
+    this.combatState = this.defendFor > 0 ? 'defend' : unarmed ? 'disengage' : target ? 'intercept' : 'search';
     if (!target) { self.sensors.lock = null; return; }
     const track = self.sensors.track(target.id);
     if (!track) return;

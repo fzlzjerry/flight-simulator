@@ -3,7 +3,8 @@ import { Battlespace } from '../src/sim/combat/Battlespace';
 import { neutralCommand } from '../src/sim/control';
 import { Vec3 } from '../src/sim/math/vec3';
 import { irToward } from '../src/sim/combat/signature';
-import { DT, engagement, jet, prepare, run } from './helpers/combat';
+import { catalog, DT, engagement, jet, prepare, run } from './helpers/combat';
+import type { MissileData } from '../src/sim/data/weaponSchema';
 
 describe('countermeasures and combat awareness', () => {
   it('bursts consume finite inventories, respect cooldown and expire from the world', () => {
@@ -105,5 +106,13 @@ describe('countermeasures and combat awareness', () => {
     b.updateSensors(); shooter.sensors.lock = friend;
     expect(prepare(b, shooter)).toBe(true); expect(shooter.weapons.request(b)).toBe(true); run(b, 14);
     expect(friend.ac.damage.hasDamage).toBe(true); expect(shooter.kills).toBe(0);
+  });
+  it('a wingman gets no missile warning from its own side launch flying past it', () => {
+    const b = new Battlespace(), shooter = jet(b, 'f16c', 0), mate = jet(b, 'f22a', 0, 1500, 30, Math.PI), bandit = jet(b, 'su27', 1, 9000, 0, Math.PI);
+    b.updateSensors(); shooter.sensors.lock = bandit;
+    b.launch(shooter, bandit, catalog.aim120c as MissileData, shooter.weapons.station!);
+    let warned = false;
+    for (let i = 0; i < 3 / DT; i++) { b.step(DT); warned ||= mate.defense.threats.length > 0; }
+    expect(warned).toBe(false);
   });
 });

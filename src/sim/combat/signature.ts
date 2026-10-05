@@ -4,7 +4,8 @@
  *
  * RCS: interpolated in log space between the six principal aspects (front, rear, side, top, bottom) with squared
  * direction cosines as weights (they sum to one), plus what external stores and open bays add. IR: each engine's
- * intensity from its power (idle … military … afterburner), seen fully from behind and partly from ahead and abeam.
+ * intensity from its power (idle … military … afterburner) and its health, seen fully from behind and partly from ahead
+ * and abeam.
  */
 import type { Aircraft } from '../Aircraft';
 import type { Vec3 } from '../math/vec3';
@@ -28,11 +29,12 @@ export function rcsToward(ac: Aircraft, d: Vec3): number {
 export function irToward(ac: Aircraft, d: Vec3): number {
   const s = ac.data.signature?.ir ?? DEFAULT_IR;
   let I = 0;
-  for (const e of ac.engines) {
-    // a running engine is hot even at idle, where its net thrust can be negative at speed (ram drag)
+  for (const [i, e] of ac.engines.entries()) {
+    // a running engine is hot even at idle, where its net thrust can be negative at speed (ram drag); a damaged one
+    // runs cooler, in proportion to the thrust it still gives (a destroyed one is cold)
     if (!e.running) continue;
     const p = e.power;
-    I += p <= 50 ? s.idle + (s.mil - s.idle) * (p / 50) : s.mil + (s.ab - s.mil) * e.abFraction;
+    I += (p <= 50 ? s.idle + (s.mil - s.idle) * (p / 50) : s.mil + (s.ab - s.mil) * e.abFraction) * ac.damage.engineScale(i);
   }
   if (ac.crashed) I = 0;
   const fx = Math.max(d.x, 0) ** 2,

@@ -58,6 +58,15 @@ describe('signatures', () => {
     e.ac.engines[0].reset(100);
     expect(irToward(e.ac, behind)).toBeGreaterThan(4 * cruise);
   });
+
+  it('infrared: a destroyed engine of a twin is cold, halving the plume', () => {
+    const b = new Battlespace();
+    const e = put(b, 'su27', 0, 0, 0, 3000, 0);
+    const behind = new Vec3(-1, 0, 0);
+    const intact = irToward(e.ac, behind);
+    e.ac.damage.hitModule('engine0', 1);
+    expect(irToward(e.ac, behind)).toBeCloseTo(intact / 2, 6);
+  });
 });
 
 describe('sensors', () => {
@@ -158,4 +167,24 @@ describe('sensors', () => {
     sweep(b);
     expect(f16.sensors.lock).toBeNull();
   });
+
+  it('a lock requested on a contact that is shot down stops pending, so the next request locks', () => {
+    const b = new Battlespace();
+    const f16 = put(b, 'f16c', 0, 0, 0, 6000, 0);
+    const a = put(b, 'su27', 1, 30e3, 2e3, 6000, Math.PI);
+    const c = put(b, 'su27', 1, 30e3, 8e3, 6000, Math.PI);
+    sweep(b);
+    f16.sensors.selectedId = a.id;
+    f16.sensors.requestLock();
+    expect(f16.sensors.lockPending).toBe(true);
+    b.remove(a);
+    sweep(b);
+    expect(f16.sensors.lockPending).toBe(false);
+    f16.sensors.selectedId = c.id;
+    f16.sensors.requestLock();
+    sweep(b);
+    sweep(b);
+    expect(f16.sensors.lock).toBe(c);
+  });
 });
+

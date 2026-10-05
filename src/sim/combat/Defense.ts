@@ -51,7 +51,9 @@ export class DefensiveSystems {
     const me = this.self, nose = me.curr.quat.rotate(new Vec3(1, 0, 0)), ownVelocity = me.curr.quat.rotate(me.curr.vel);
     const seen = new Set<number>();
     for (const m of world.missiles) {
-      if (m.owner === me || m.dead) continue;
+      // own side's launches are known (radio calls, datalink): no warning, no defence, no automatic dispensing against
+      // a wingman's missile on its way past
+      if (m.owner === me || m.owner.team === me.team || m.dead) continue;
       const direction = Vec3.sub(m.pos, me.curr.pos), range = direction.length(); direction.scale(1 / Math.max(range, 1));
       if (range > Math.max(12000, this.config.maws.range_m) || !lineOfSight(me.ac, me.curr.pos, m.pos)) continue;
       const closing = -Vec3.sub(m.vel, ownVelocity).dot(direction);

@@ -9,9 +9,10 @@ import { COMBAT } from './tuning';
 /** A game sensor signal, shared by acquisition and decoy competition. */
 export function heatSignal(target: AircraftEntity, from: Vec3): number {
   const direction = target.curr.quat.rotateInverse(Vec3.sub(from, target.curr.pos).normalize());
-  const engine = Math.max(...target.ac.engines.map((_, i) => target.ac.damage.engineScale(i)));
-  const fire = Math.max(...target.ac.damage.modules.map((m) => m.fire));
-  return Math.max(0.08, irToward(target.ac, direction) * engine + fire * 2);
+  // engine damage is in the signature itself (per engine: one engine lost halves a twin's plume, not nothing)
+  let fire = 0;
+  for (const m of target.ac.damage.modules) fire = Math.max(fire, m.fire);
+  return Math.max(0.08, irToward(target.ac, direction) + fire * 2);
 }
 
 /**

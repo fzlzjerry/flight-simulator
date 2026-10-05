@@ -1,4 +1,4 @@
-import type { AircraftEntity, Battlespace } from './Battlespace';
+import type { AircraftEntity, Battlespace, CombatEvent } from './Battlespace';
 
 export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training';
 /** `goal` names keys as `{action}` placeholders; the UI writes them with the keys actually bound. */
@@ -19,6 +19,8 @@ export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
 }
+const qualifyKey = (event: CombatEvent) => event.missile !== undefined ? `missile:${event.missile}` : `${event.weapon}:${event.target}`;
+
 export class BattleScenario {
   state: 'running' | 'complete' | 'failed' = 'running';
   progress = '';
@@ -33,16 +35,16 @@ export class BattleScenario {
   step(dt: number, world: Battlespace, player: AircraftEntity | undefined): void {
     if (!player || this.state !== 'running' || this.id === 'free') return;
     if (!player.alive) { this.state = 'failed'; this.progress = 'AIRCRAFT LOST'; return; }
-    if (this.initialCM === null) this.initialCM = player.countermeasures.flares + player.countermeasures.chaff;
     if (this.id === 'radar-training') {
       this.lockFor = player.sensors.lock && player.sensors.guidanceSupport(player.sensors.lock.id)?.age === 0 ? this.lockFor + dt : 0;
       this.progress = `STT ${Math.min(3, this.lockFor).toFixed(1)} / 3 s`;
       if (this.lockFor >= 3) this.state = 'complete';
     }
     if (this.id === 'defense-training') {
-      if (player.defense.threats.length && this.warnedAt === null) this.warnedAt = world.time;
+      // countermeasures count from the warning on (a flare dispensed before it is no reaction to the threat)
+      if (player.defense.threats.length && this.warnedAt === null) { this.warnedAt = world.time; this.initialCM = player.countermeasures.flares + player.countermeasures.chaff; }
       if (this.warnedAt !== null) {
-        this.usedDefense ||= player.countermeasures.flares + player.countermeasures.chaff < this.initialCM || player.defense.jammerActive || !!player.defense.towed?.alive;
+        this.usedDefense ||= player.countermeasures.flares + player.countermeasures.chaff < (this.initialCM ?? 0) || player.defense.jammerActive || !!player.defense.towed?.alive;
         const survived = world.time - this.warnedAt;
         this.progress = `SURVIVE ${Math.min(20, survived).toFixed(0)} / 20 s · ${this.usedDefense ? 'DEFENSE USED' : 'USE DEFENSE'}`;
         if (survived >= 20 && this.usedDefense) this.state = 'complete';
@@ -52,13 +54,14 @@ export class BattleScenario {
       if (event.id <= this.lastEvent) continue;
       this.lastEvent = event.id;
       if (event.source !== player.id) continue;
-      if (event.kind === 'launch' && (this.id === 'hmd-training' ? event.seekerType === 'ir' && (event.offAxis ?? 0) >= 25 : event.seekerType !== 'ir')) this.qualified.add(`${event.weapon}:${event.target}`);
+      // keyed by the round itself: a second missile of the same type fired straight ahead does not inherit the first's
+      if (event.kind === 'launch' && (this.id === 'hmd-training' ? event.seekerType === 'ir' && (event.offAxis ?? 0) >= 25 : event.seekerType !== 'ir')) this.qualified.add(qualifyKey(event));
       if (event.kind === 'launch' && this.id === 'hmd-training') {
         const off = Math.round(event.offAxis ?? 0);
         this.progress = off >= 25 ? `LAUNCHED ${off}° OFF THE NOSE — WAIT FOR THE HIT` : `LAUNCHED ${off}° OFF THE NOSE — NEEDS 25°+, TRY AGAIN WITHOUT TURNING TOWARD IT`;
       }
       if (event.kind !== 'hit') continue;
-      const valid = this.id === 'gun-training' ? event.weaponKind === 'gun' : ['hmd-training', 'missile-training'].includes(this.id) && this.qualified.has(`${event.weapon}:${event.target}`);
+      const valid = this.id === 'gun-training' ? event.weaponKind === 'gun' : ['hmd-training', 'missile-training'].includes(this.id) && this.qualified.has(qualifyKey(event));
       if (valid) { this.state = 'complete'; this.progress = 'TARGET HIT'; }
     }
     if (['dogfight', 'intercept', 'custom'].includes(this.id) && !world.aircraft.some((e) => e.team !== player.team && e.alive)) { this.state = 'complete'; this.progress = 'ENCOUNTER WON'; }

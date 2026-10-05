@@ -306,6 +306,9 @@ export class SensorSuite {
     for (const t of tracked.slice(radar?.tracks ?? 0)) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; }
     if (this.irstLockId !== null && !this.track(this.irstLockId)?.irst) this.irstLockId = null;
     if (this.selectedId !== null && !this.track(this.selectedId)) this.selectedId = null;
+    // a lock requested on a contact that is gone (shot down, out of memory) is no longer pending: kept, it blocked every
+    // later request (a bot's lockPending stayed true for the rest of the fight)
+    if (this.requestedId !== null && this.requestedId >= 0 && !this.track(this.requestedId)) this.requestedId = null;
   }
   private newTrack(target: AircraftEntity): Track {
     const t: Track = { target, targetId: target.id, position: new Vec3(), velocity: new Vec3(), radarObservation: null, lastSeen: this.clock,
