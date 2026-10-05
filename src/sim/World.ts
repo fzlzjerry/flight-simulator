@@ -7,9 +7,11 @@ export interface Terrain {
   heightAt(north: number, east: number): number;
   /** surface type for ground contact friction: 'runway' | 'grass' | 'water' | … */
   surfaceAt?(north: number, east: number): 'runway' | 'ground' | 'water';
+  /** an upper bound of `heightAt` anywhere (m): line-of-sight and crash checks above it need no terrain samples */
+  maxHeight?: number;
 }
 
-export const flatTerrain = (h = 0): Terrain => ({ heightAt: () => h, surfaceAt: () => 'runway' });
+export const flatTerrain = (h = 0): Terrain => ({ heightAt: () => h, surfaceAt: () => 'runway', maxHeight: h });
 
 export interface World {
   terrain: Terrain;

@@ -81,10 +81,18 @@ export class MassModel {
     this.update();
   }
 
+  /** scratch vectors: update() runs every physics step while fuel burns */
+  private readonly sumC = new Vec3();
+  private readonly arm = new Vec3();
+
   update(): void {
     let m = this.emptyMass;
-    const c = Vec3.scale(this.cgEmpty, this.emptyMass);
-    for (const f of [...this.fixed, ...this.stores]) {
+    const c = Vec3.scale(this.cgEmpty, this.emptyMass, this.sumC);
+    for (const f of this.fixed) {
+      m += f.mass;
+      c.addScaled(f.pos, f.mass);
+    }
+    for (const f of this.stores) {
       m += f.mass;
       c.addScaled(f.pos, f.mass);
     }
@@ -96,11 +104,12 @@ export class MassModel {
     this.cg.copy(c.scale(1 / m));
     // inertia about the current CG (parallel-axis theorem)
     const I = this.inertia.copy(this.inertiaEmpty);
-    I.addPointMass(this.emptyMass, Vec3.sub(this.cgEmpty, this.cg));
-    for (const f of this.fixed) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg));
-    for (const f of this.stores) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg));
+    const r = this.arm;
+    I.addPointMass(this.emptyMass, Vec3.sub(this.cgEmpty, this.cg, r));
+    for (const f of this.fixed) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg, r));
+    for (const f of this.stores) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg, r));
     for (const t of this.tanks) {
-      I.addPointMass(t.mass, Vec3.sub(t.pos, this.cg));
+      I.addPointMass(t.mass, Vec3.sub(t.pos, this.cg, r));
       I.e[0] += t.mass * t.inertiaPerKg.x;
       I.e[4] += t.mass * t.inertiaPerKg.y;
       I.e[8] += t.mass * t.inertiaPerKg.z;

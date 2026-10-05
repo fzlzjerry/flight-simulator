@@ -97,7 +97,9 @@ export class AircraftVisual {
     this.tubClip = this.tubLocal.map((p) => p.clone());
   }
 
-  async load(baseUrl: string): Promise<void> {
+  /** `cockpit`: build the cockpit interior now (the player's aircraft); otherwise only if its view is ever entered —
+   * a bot never needs its ten display canvases and per-pixel panel textures */
+  async load(baseUrl: string, opts: { cockpit?: boolean } = {}): Promise<void> {
     const m = this.data.model;
     let scene: THREE.Object3D | null = null;
     if (m) {
@@ -133,10 +135,7 @@ export class AircraftVisual {
     this.damageVisual = new DamageVisual(this.root, this.modelFrame, this.data, this.drawn);
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
-    this.cockpitShell = new CockpitShell(this.data);
-    this.cockpit = this.cockpitShell.group;
-    this.cockpit.visible = false;
-    this.root.add(this.cockpit);
+    if (opts.cockpit) this.buildCockpit();
     const interior = /canopy|glass|windshield|windscreen|pilot|helmet|seat|hud|panel|cockpit|stick|throttle|mirror/i;
     const mats = new Set<THREE.Material>();
     let seat = false;
@@ -182,6 +181,13 @@ export class AircraftVisual {
     });
   }
 
+  private buildCockpit(): void {
+    this.cockpitShell = new CockpitShell(this.data);
+    this.cockpit = this.cockpitShell.group;
+    this.cockpit.visible = false;
+    this.root.add(this.cockpit);
+  }
+
   /** Cockpit view: throttle, stick and the cockpit displays (live radar, situation and RWR pages). */
   updateCockpit(ac: Aircraft, pic: TacticalPicture | null, rwr: RwrPicture | null, units: HudUnits): void {
     if (this.cockpitView) this.cockpitShell?.update(ac, pic, rwr, units);
@@ -194,6 +200,7 @@ export class AircraftVisual {
   setCockpitView(on: boolean): void {
     if (on === this.cockpitView) return;
     this.cockpitView = on;
+    if (on && !this.cockpitShell) this.buildCockpit();
     if (this.cockpit) this.cockpit.visible = on;
     for (const o of this.cockpitHidden) o.visible = !on;
     this.showCrew();
@@ -434,6 +441,10 @@ function modelTemplate(url: string, authoredPbr: boolean, paint?: { albedoScale:
           // three.js draws a transparent double-sided material in two passes, flagging needsUpdate on each — a
           // shader-program re-evaluation per pass of every canopy, decal and strut, every frame. One pass is enough
           for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m?.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
+          // no physical transmission (the F-22 file's canopy has 0.35): one transmissive material makes three.js draw
+          // every opaque object a second time, at full resolution, into a mipmapped target each frame (an F-22 frame at
+          // 3440×1300: 21 → 12 ms) and compile a second program for each. Glazing is blended with a Fresnel opacity
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if ((m as THREE.MeshPhysicalMaterial).transmission > 0) (m as THREE.MeshPhysicalMaterial).transmission = 0;
         }
       });
       if (!authoredPbr) tunePbr(gltf.scene, paint);

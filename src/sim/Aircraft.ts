@@ -27,7 +27,7 @@ import type { Mat3 } from './math/mat3';
 import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure, eas, type AtmosphereState } from './atmosphere';
 import { DEG, G0, RAD, R_EARTH, smoothstep, wrapPi } from './units';
 import { neutralCommand, type PilotCommand } from './control';
-import type { World } from './World';
+import type { Terrain, World } from './World';
 import { defaultWorld } from './World';
 
 export interface Observables extends FcsObservables {
@@ -132,6 +132,7 @@ export class Aircraft implements FcsPlant {
   readonly forces: ForcesBreakdown = newForces();
   readonly aeroRef: Vec3;
   readonly contactPoints: Vec3[];
+  private readonly reach: number;
   /** effector positions (rad), held through a step */
   readonly effPos: Float64Array;
   /** gear extension 0..1 (1 = down and locked) */
@@ -188,6 +189,7 @@ export class Aircraft implements FcsPlant {
     this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));
     this.actuators = data.effectors.map((e) => new Actuator(e.id, e.min_deg * DEG, e.max_deg * DEG, e.rate_degs * DEG, e.tau_s));
     this.effectorIds = data.effectors.map((e) => e.id);
+    this.effScale = new Float64Array(this.effectorIds.length).fill(1);
     this.effIndex = new Map(this.effectorIds.map((id, i) => [id, i]));
     this.effMin = Float64Array.from(this.actuators.map((a) => a.min));
     this.effMax = Float64Array.from(this.actuators.map((a) => a.max));
@@ -195,6 +197,8 @@ export class Aircraft implements FcsPlant {
     this.effPos = new Float64Array(this.actuators.length);
     this.aeroRef = Vec3.from(data.geometry.aeroRefPoint_m);
     this.contactPoints = data.geometry.contactPoints_m.map((p) => Vec3.from(p));
+    // how far any contact point can be from the CG (CG travel included)
+    this.reach = Math.max(data.geometry.length_m, data.geometry.span_m, ...this.contactPoints.map((p) => p.length()));
     this.gear = new LandingGear(data.gear);
     this.wheelProbe = this.gear.units.map(() => ({ height: 0, sink: 0 }));
     this.inputMix = Object.entries(data.aero.inputs).map(([name, mix]) => {
@@ -316,11 +320,12 @@ export class Aircraft implements FcsPlant {
     v[this.vi.rhat] = (s.omega.z * ref.b) / (2 * Vh);
     v[this.vi.adot] = this.noAlphaDot ? 0 : (this.obs.alphaDot * ref.cbar) / (2 * Vh);
     v[this.vi.gear] = this.gearPos;
-    const hTerrain = this.world.terrain.heightAt(s.pos.x, s.pos.y);
+    const hTerrain = this.terrainUnder(s.pos.x, s.pos.y, -s.pos.z);
     v[this.vi.hagl] = Math.max(0, -s.pos.z - hTerrain) / ref.b;
+    const effScale = this.effectorScales();
     for (const m of this.inputMix) {
       let x = 0;
-      for (let i = 0; i < m.eff.length; i++) x += m.gain[i] * eff[m.eff[i]] * this.damage.effectorScale(this.effectorIds[m.eff[i]]);
+      for (let i = 0; i < m.eff.length; i++) x += m.gain[i] * eff[m.eff[i]] * effScale[m.eff[i]];
       v[m.varIdx] = x * RAD;
     }
     const c = this.aero.evaluate(alpha, beta, record ? this.coeffs : this.scratchCoeffs);
@@ -554,8 +559,51 @@ export class Aircraft implements FcsPlant {
   private noAlphaDot = false;
 
   private readonly perturbed = newBodyState();
+  /** terrain height under a point; the force model asks ~15 times a step for nearly the same spot: in flight (50 m
+   * clear) the answer for a point within 2 m stands, near the ground it is exact (the gear and ground effect read it) */
+  private readonly hCache: { n: number; e: number; h: number; terrain: Terrain | null } = { n: Number.NaN, e: Number.NaN, h: 0, terrain: null };
+  private terrainUnder(n: number, e: number, alt: number): number {
+    const c = this.hCache, terrain = this.world.terrain;
+    if (Math.abs(n - c.n) + Math.abs(e - c.e) < 2 && alt - c.h > 50 && c.terrain === terrain) return c.h;
+    c.n = n;
+    c.e = e;
+    c.terrain = terrain;
+    c.h = terrain.heightAt(n, e);
+    return c.h;
+  }
+
+  /** battle damage per effector, once per step (computeForces runs ~15 times a step; each lookup was three regexes) */
+  private readonly effScale: Float64Array;
+  private readonly effScaleKey = { time: Number.NaN, epoch: -1, damage: -1 };
+
+  private effectorScales(): Float64Array {
+    const k = this.effScaleKey, d = this.damage;
+    if (k.time !== this.body.time || k.epoch !== this.epoch || k.damage !== d.version) {
+      k.time = this.body.time;
+      k.epoch = this.epoch;
+      k.damage = d.version;
+      for (let i = 0; i < this.effScale.length; i++) this.effScale[i] = d.effectorScale(this.effectorIds[i]);
+    }
+    return this.effScale;
+  }
+
+  /** nzPerAlpha for one state: the instructor (twice) and the FCS ask in the same step, each answer two force build-ups */
+  private readonly nzpa = { time: Number.NaN, epoch: -1, damage: -1, mass: Number.NaN, value: 0 };
+  /** counts spawns (the body clock starts over at each) */
+  private epoch = 0;
   /** FcsPlant: ∂Nz/∂α (g/rad) at the current state, by a +1° α perturbation (speed and rates held). */
   nzPerAlpha(): number {
+    const c = this.nzpa;
+    if (c.time === this.body.time && c.epoch === this.epoch && c.damage === this.damage.version && c.mass === this.massModel.mass) return c.value;
+    c.time = this.body.time;
+    c.epoch = this.epoch;
+    c.damage = this.damage.version;
+    c.mass = this.massModel.mass;
+    c.value = this.computeNzPerAlpha();
+    return c.value;
+  }
+
+  private computeNzPerAlpha(): number {
     const s = this.state;
     const V = s.vel.length();
     if (V < 1) return 0;
@@ -579,6 +627,7 @@ export class Aircraft implements FcsPlant {
 
   // ---------------------------------------------------------------- lifecycle
   spawn(ic: SpawnConditions): void {
+    this.epoch++;
     this.damage.reset();
     const gamma = ic.gamma ?? 0;
     const alpha = ic.alpha ?? 2 * DEG;
@@ -740,6 +789,8 @@ export class Aircraft implements FcsPlant {
 
   private checkCrash(): void {
     const s = this.state;
+    // far above the ground (observe() has just measured it) no part can touch it, even on a steep slope
+    if (this.obs.agl > 3 * this.reach + 30) return;
     const cg = this.massModel.cg;
     for (const p of this.contactPoints) {
       const w = s.quat.rotate(this.t1.copy(p).sub(cg), this.t1).add(s.pos);

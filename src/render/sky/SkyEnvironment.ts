@@ -55,7 +55,7 @@ export class SkyEnvironment {
     return this.envRT?.texture ?? null;
   }
 
-  /** Call after the sky LUT has been rendered for this frame. */
+  /** Call after the sky LUT has been rendered for this frame; true when the texture is new (set it as the environment). */
   update(renderer: THREE.WebGLRenderer, camAlt: number, sunDir: THREE.Vector3, dt: number): boolean {
     this.timer -= dt;
     const moved = !(Math.abs(camAlt - this.lastAlt) < 400) || this.lastSun.distanceToSquared(sunDir) > 4e-4 || this.timer <= 0;
@@ -68,9 +68,10 @@ export class SkyEnvironment {
     renderer.toneMapping = THREE.NoToneMapping;
     this.cubeCam.update(renderer, this.scene);
     renderer.toneMapping = tm;
-    const next = this.pmrem.fromCubemap(this.cubeRT.texture);
-    this.envRT?.dispose();
-    this.envRT = next;
-    return true;
+    // into the same target after the first time: a new texture every 3 s reallocated it and made every PBR material
+    // re-validate its shader program on the next frame
+    const first = !this.envRT;
+    this.envRT = this.pmrem.fromCubemap(this.cubeRT.texture, this.envRT);
+    return first;
   }
 }

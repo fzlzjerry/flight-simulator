@@ -18,7 +18,7 @@ import { newBodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, KMH, clamp } from '../sim/units';
 import { RUNWAY } from '../world/runway';
-import { surfaceHeight, surfaceType } from '../world/terrainHeight';
+import { surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, withKeys, type Action } from '../input/bindings';
 import { CoachLine } from '../ui/CoachLine';
@@ -54,6 +54,9 @@ import { DebugPanel } from '../ui/DebugPanel';
 import { Menu, type SpawnChoice } from '../ui/Menu';
 
 type Mode = 'mouseAim' | 'fullReal';
+
+/** combat events the HUD's notice line reports */
+const SHOWN_EVENTS = new Set(['hit', 'critical', 'severe', 'kill', 'collision']);
 
 export class App {
   readonly renderer: THREE.WebGLRenderer;
@@ -136,6 +139,7 @@ export class App {
   private gMax = 1;
   private fps = 60;
   private frameTimes: number[] = [];
+  private statsFrame = 0;
   /** drawing-buffer pixel ratio: automatic (keeps up with the display's refresh rate) or fixed in the menu */
   readonly graphics: GraphicsSettings = loadGraphics();
   private readonly res: ResolutionController;
@@ -209,7 +213,7 @@ export class App {
     this.runway = new RunwayMesh(this.sky, this.clouds, renderer);
     this.scene.add(this.clouds.mesh);
     this.scene.add(this.runway.group);
-    this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType });
+    this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
     this.input = new InputManager(renderer.domElement);
     this.input.onCombatRelease = () => this.stopCombatActions();
     this.hud = new Hud(container);
@@ -219,6 +223,7 @@ export class App {
     this.menu.graphics = { settings: this.graphics, info: () => this.graphicsInfo(), apply: (g) => this.setGraphics(g) };
     this.menu.refreshGraphics();
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
+    this.battleView.prepare = (root) => this.prepareObject(root);
     this.combatEffects = new CombatEffects(this.scene);
     this.menu.onStart = (c) => {
       // fullscreen needs the click's user gesture: before anything is awaited
@@ -248,7 +253,9 @@ export class App {
     window.addEventListener('resize', () => this.onResize());
     document.addEventListener('visibilitychange', () => this.audio.setPageHidden(document.hidden));
     (window as unknown as { app: App }).app = this;
-    renderer.setAnimationLoop(() => this.frame());
+    // the frame's own timestamp (vsync-aligned): intervals read in whole refresh periods, without the jitter of when
+    // this callback happened to run
+    renderer.setAnimationLoop((t: number) => this.frame(t));
   }
 
   /** Fullscreen (graphics setting): the document element, from a click's user gesture. */
@@ -361,7 +368,7 @@ export class App {
       // the new aircraft is built completely before it replaces the old one: frames keep running while its model
       // loads (the old aircraft, paused, or the menu backdrop), and they must never mix the two
       const visual = new AircraftVisual(data);
-      await visual.load(import.meta.env.BASE_URL);
+      await visual.load(import.meta.env.BASE_URL, { cockpit: true });
       this.visual?.dispose();
       this.ac = new Aircraft(data, this.world);
       this.sim = new Simulation(this.ac, 240);
@@ -376,10 +383,41 @@ export class App {
       this.effects = new AircraftEffects(this.ac, this.visual, this.sky, this.scene);
       if (humidity !== undefined) this.effects.humidity = humidity;
       this.effects.precompile(this.renderer, this.scene, this.camera, this.visual.root);
+      this.uploadTextures(this.visual.root);
       this.rig = new CameraRig(data.geometry.length_m, Vec3.from(data.geometry.pilotEye_m));
       this.rig.aimLag = CONTROLS.camera.aimLag;
       this.debug.bind(this.ac, this.sim, this.instructor, this.effects);
     }
+  }
+
+  /**
+   * Before an object is first drawn: its shader programs compiled (in parallel where the driver can, its hidden effect
+   * meshes included) and its textures uploaded — otherwise the frame that first draws it does both and stalls.
+   */
+  private async prepareObject(root: THREE.Object3D): Promise<void> {
+    const shown: THREE.Object3D[] = [];
+    root.traverse((o) => {
+      if (!o.visible && /^(afterburner|vapour|navLight)/.test(o.name)) {
+        o.visible = true;
+        shown.push(o);
+      }
+    });
+    try {
+      await this.renderer.compileAsync(root, this.camera, this.scene);
+    } finally {
+      for (const o of shown) o.visible = false;
+    }
+    this.uploadTextures(root);
+  }
+
+  private uploadTextures(root: THREE.Object3D): void {
+    const done = new Set<THREE.Texture>();
+    root.traverse((o) => {
+      const material = (o as THREE.Mesh).material;
+      if (!material) return;
+      for (const m of Array.isArray(material) ? material : [material])
+        for (const v of Object.values(m)) if (v instanceof THREE.Texture && !done.has(v)) { done.add(v); this.renderer.initTexture(v); }
+    });
   }
 
   /** the default loadout (a data problem is reported, the jet then flies clean) */
@@ -707,15 +745,15 @@ export class App {
     if (input.consume('extinguish')) p.ac.damage.extinguish();
   }
 
-  private frame(): void {
-    const now = performance.now();
+  private frame(now = performance.now()): void {
     // measuring the display's refresh period: nothing is drawn (or simulated) for these ~0.25 s
     if (this.res.probing) {
       this.res.probe(now - this.lastT);
       this.lastT = now;
       return;
     }
-    const dtReal = Math.min((now - this.lastT) / 1000, 0.1);
+    // (a frame timestamp can precede a performance.now() read just before it: never negative)
+    const dtReal = Math.min(Math.max(now - this.lastT, 0) / 1000, 0.1);
     this.lastT = now;
     this.frameAt(dtReal);
   }
@@ -929,7 +967,7 @@ export class App {
     const w = p.weapons;
     const weapon = w.station?.weapon;
     const solution = w.currentSolution;
-    const event = [...this.battle.events].reverse().find((e) => ['hit', 'critical', 'severe', 'kill', 'collision'].includes(e.kind) && (e.source === p.id || e.target === p.id) && this.battle.time - e.time < COMBAT.events.display_s);
+    const event = this.battle.events.findLast((e) => SHOWN_EVENTS.has(e.kind) && (e.source === p.id || e.target === p.id) && this.battle.time - e.time < COMBAT.events.display_s);
     const inFlight = this.battle.missiles.filter((m) => m.owner === p).length;
     const profile = weapon ? missileProfile(weapon) : null;
     const hitTarget = this.battle.aircraft.find((e) => e.id === event?.target);
@@ -1189,6 +1227,8 @@ export class App {
     this.frameTimes.push(dt * 1000);
     if (this.frameTimes.length > 240) this.frameTimes.shift();
     this.adaptResolution(dt);
+    // the readouts twice a second (sorting the 240 samples every frame was work for a number nobody reads that often)
+    if (++this.statsFrame % 30 !== 0) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.fps = 1000 / Math.max(avg, 1e-3);
     const sorted = [...this.frameTimes].sort((a, b) => a - b);

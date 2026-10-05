@@ -16,6 +16,12 @@ const smooth = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * No terrain is higher (m): plains ≤ 25 + 45, hills ≤ 380, mountains ≤ 3200 (fbm within ±1, ridged within [0, 1]);
+ * the highest point found sampling 800 × 800 km every 400 m is 2886 m.
+ */
+export const TERRAIN_MAX_M = 3700;
+
 /** "Landness" in roughly [-1, 2]: < 0 sea, > 0 land, larger = further inland. */
 export function continent(n: number, e: number): number {
   let v = (e + 6000) / 25000 + 0.45 * N.fbm(n / 45000 + 11.3, e / 45000 - 7.1, 4);

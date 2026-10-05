@@ -61,6 +61,8 @@ export class BattleView {
   readonly contacts: Contact[] = [];
   /** the bots' position lights (the player's rule: off in a fight) */
   navLights = true;
+  /** compiles a new bot's shaders and uploads its textures before it is first drawn (set by the app, which has the renderer) */
+  prepare: ((root: THREE.Object3D) => Promise<void>) | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -155,10 +157,14 @@ export class BattleView {
       const v: BotView = { visual: null, effects: null, state: newBodyState(), loading: true };
       this.views.set(e, v);
       const visual = new AircraftVisual(e.ac.data);
-      void visual.load(this.baseUrl).then(() => {
+      void visual.load(this.baseUrl).then(async () => {
         if (!this.views.has(e)) { visual.dispose(); return; }
+        const effects = new AircraftEffects(e.ac, visual, this.sky, this.scene);
+        // drawn for the first time unprepared, its shaders compiled and textures uploaded inside one frame: 0.1–2 s
+        await this.prepare?.(visual.root);
+        if (!this.views.has(e)) { visual.dispose(); effects.dispose(); return; }
         v.visual = visual;
-        v.effects = new AircraftEffects(e.ac, visual, this.sky, this.scene);
+        v.effects = effects;
         this.scene.add(visual.root);
         v.loading = false;
       }).catch((error: unknown) => {

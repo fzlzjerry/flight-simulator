@@ -40,6 +40,9 @@ export interface Teammate { entity: AircraftEntity; position: Vec3; velocity: Ve
 export const DATALINK_S = 1;
 
 export function lineOfSight(ac: Aircraft, a: Vec3, b: Vec3): boolean {
+  // both ends above the highest terrain: nothing can be in the way (most lines of sight, each up to 128 samples)
+  const top = ac.world.terrain.maxHeight;
+  if (top !== undefined && -a.z > top && -b.z > top) return true;
   const samples = Math.min(128, Math.max(8, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 500)));
   for (let k = 1; k < samples; k++) {
     const t = k / samples;
