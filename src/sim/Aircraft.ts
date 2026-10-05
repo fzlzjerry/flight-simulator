@@ -25,7 +25,7 @@ import { Vec3 } from './math/vec3';
 import { Quat } from './math/quat';
 import type { Mat3 } from './math/mat3';
 import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure, eas, type AtmosphereState } from './atmosphere';
-import { DEG, G0, RAD, R_EARTH, smoothstep } from './units';
+import { DEG, G0, RAD, R_EARTH, smoothstep, wrapPi } from './units';
 import { neutralCommand, type PilotCommand } from './control';
 import type { World } from './World';
 import { defaultWorld } from './World';
@@ -762,7 +762,8 @@ export class Aircraft implements FcsPlant {
     o.V = o.tas = V;
     o.alpha = Math.atan2(s.vel.z, s.vel.x);
     o.beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, s.vel.y / V))) : 0;
-    o.alphaDot = dt > 0 ? (o.alpha - this.prevAlpha) / dt : 0;
+    // across ±180° (a tail slide) the raw difference is a full turn: ±1500 rad/s into the FCS's flight-path rate
+    o.alphaDot = dt > 0 ? wrapPi(o.alpha - this.prevAlpha) / dt : 0;
     this.prevAlpha = o.alpha;
     o.alt = -s.pos.z;
     o.agl = o.alt - this.world.terrain.heightAt(s.pos.x, s.pos.y);

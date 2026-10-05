@@ -262,5 +262,41 @@ describe('AimState.pointAt (aim riding with the nose while the keys fly the jet)
       expect(back.z).toBeCloseTo(d.z, 9);
     }
   });
+
+  it('stays continuous through the bottom of the loop (pitch 270°) and on into a second one', () => {
+    const aim = new AimState();
+    aim.reset(0, 170 * DEG);
+    const d = new Vec3();
+    for (const el of [200, 240, 265, 269.9, 270.1, 280, 330, 380, 450.1]) {
+      const e = el * DEG;
+      d.set(Math.cos(e), 0, -Math.sin(e));
+      aim.pointAt(d);
+      expect(aim.pitch * RAD).toBeCloseTo(el, 6);
+      expect(Math.abs(aim.yaw)).toBeLessThan(1e-9);
+    }
+  });
+});
+
+describe('Instructor plans with the limits the FCS enforces now', () => {
+  it('a gear-down turn banks for the 4 g the FCS allows, holding its height', () => {
+    const { ac, cmd } = trimmedAircraft('f16c', { alt: 1500, V: 200 });
+    ac.freezeFuel = true;
+    const aim = new AimState();
+    const ins = new Instructor();
+    const dir = new Vec3();
+    const fly1 = (T: number, sample: () => void) =>
+      fly(ac, T, () => { const o = ins.update(aim.direction(dir), ac, DT); return { ...cmd, throttle: 1, gearDown: true, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw }; }, sample);
+    // gear down and locked straight ahead, then a 90° turn
+    aim.reset(0, 0);
+    fly1(10, () => {});
+    expect(ac.gearPos).toBe(1);
+    const alt0 = ac.obs.alt;
+    let minAlt = alt0;
+    aim.reset(90 * DEG, 0);
+    fly1(25, () => { minAlt = Math.min(minAlt, ac.obs.alt); });
+    // planned for the clean 9 g it rolled to 86° and lost ~150 m: the lift the FCS delivers is the gear-down 4 g
+    expect(alt0 - minAlt).toBeLessThan(80);
+    expect(ac.crashed).toBe(false);
+  });
 });
 

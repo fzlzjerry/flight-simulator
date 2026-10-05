@@ -152,3 +152,28 @@ describe('Mouse Aim + keyboard: Cobra (Su-57, α limiter off)', () => {
     expect(ac.obs.alpha * RAD).toBeLessThan(30);
   });
 });
+
+describe('MouseAimMixer.reset', () => {
+  it('a respawn forgets the keys of the last flight: the first step does not seed their stick', () => {
+    const { ac, cmd } = trimmedAircraft('f16c', { alt: 4000, V: 230 });
+    const aim = new AimState();
+    aim.reset(0, 0);
+    const ins = new Instructor();
+    const mix = new MouseAimMixer(aim, ins);
+    const out: MixedStick = { pitch: 0, roll: 0, yaw: 0, pitchByInstructor: true };
+    // a full pull held on the keys
+    for (let i = 0; i < 20; i++) {
+      const s = mix.command({ pitch: 1, roll: null, yaw: null }, ac, 1 / 240, true, out);
+      ac.step(1 / 240, { ...cmd, pitch: s.pitch, roll: s.roll, yaw: s.yaw, pitchByInstructor: s.pitchByInstructor });
+    }
+    // respawn: the same aircraft trimmed again, instructor and mixer restarted, no key held
+    const again = trimmedAircraft('f16c', { alt: 4000, V: 230 });
+    ins.reset();
+    mix.reset();
+    aim.reset(0, 0);
+    const s = mix.command({ pitch: null, roll: null, yaw: null }, again.ac, 1 / 240, true, out);
+    // the instructor's own stick for a trimmed jet aimed at its nose: near centre, not the old full pull
+    expect(Math.abs(s.pitch)).toBeLessThan(0.3);
+  });
+});
+

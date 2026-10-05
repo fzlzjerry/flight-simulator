@@ -420,6 +420,7 @@ export class Fcs {
     this.swHeld = Math.PI / 2;
     this.status.hover = this.status.autoPowerW = this.hoverW * o.stovl;
     this.status.hoverMode = this.hoverMode;
+    this.seedFilters = true;
   }
 
   /** Compute effector commands from channel values + schedules + flaps/speedbrake. */
@@ -463,6 +464,9 @@ export class Fcs {
   downNow = 1;
   /** roll acceleration (rad/s²) available from half the roll channel's range (for the Mouse-Aim instructor) */
   rollAccel = 10;
+  /** after a reset the filtered plant measures (xNz, rollAccel) take the first step's value instead of easing from the
+   * last flight's (a respawn from a slow crash planned rolls with the stalled jet's roll authority for ~1 s) */
+  private seedFilters = true;
   /**
    * authority ceiling (rad, updated at ≈20 Hz): the lower of the highest α at which full nose-up still holds the
    * nose, and the highest α from which full nose-down still recovers with margin
@@ -548,6 +552,12 @@ export class Fcs {
       sr = this.hoverMode ? 0 : c.roll,
       sy = this.hoverMode ? 0 : c.yaw;
     if (this.mode === 'direct') {
+      // the Nz loop's memory follows the jet, so switching back to fbw starts from the present load factor (stale, a
+      // 2 g difference read as a −38 g/s rate: the negative-g predictor kicked the nose up for 0.1–0.2 s)
+      this.prevNz = o.nz;
+      this.nzRateF = 0;
+      this.nzCmdF = o.nz;
+      this.nzInt = 0;
       this.directChannels(c, this.u);
       st.u = [this.u[0], this.u[1], this.u[2]];
       this.composeCommands(this.u, c.flaps, c.speedbrake, sched, this.cmd);
@@ -867,7 +877,7 @@ export class Fcs {
       const xc = -B[4] / dFzPitch;
       if (Math.abs(xc) > 0.5) xIcr = clamp(-Iyy / (pl.mass * xc), -4, 4);
     }
-    this.xNz += (xIcr - this.xNz) * (1 - Math.exp(-dt / 0.5));
+    this.xNz += (xIcr - this.xNz) * (this.seedFilters ? 1 : 1 - Math.exp(-dt / 0.5));
     // net pitch acceleration at full nose-down / nose-up channel, now and at the α limits (for the limiter)
     {
       const uP = this.u[1];
@@ -912,7 +922,8 @@ export class Fcs {
       this.decelUp = Math.max(up, 0.02);
     }
     const Ixx = pl.inertia.get(0, 0);
-    this.rollAccel += ((Math.abs(B[0]) * 0.5 * (this.chMax[0] - this.chMin[0])) / Ixx - this.rollAccel) * (1 - Math.exp(-dt / 0.3));
+    this.rollAccel += ((Math.abs(B[0]) * 0.5 * (this.chMax[0] - this.chMin[0])) / Ixx - this.rollAccel) * (this.seedFilters ? 1 : 1 - Math.exp(-dt / 0.3));
+    this.seedFilters = false;
     // the inversion works in angular-acceleration units (B̃ = I⁻¹B, ẽ = I⁻¹e) so its damping can carry an absolute
     // effectiveness floor: a channel whose effect is far below EFF_FLOOR (surfaces in fully separated flow near
     // α = 90°) holds still instead of being driven stop-to-stop by a near-singular inverse

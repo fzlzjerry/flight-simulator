@@ -201,7 +201,8 @@ export class AeroModel {
       if (m.kind === 'var') val *= v[m.idx] * m.scale + m.offset;
       else if (m.kind === 'table') {
         const a = m.args;
-        val *= a.length === 1 ? m.table.lookup1(v[a[0]]) : a.length === 2 ? m.table.lookup2(v[a[0]], v[a[1]]) : m.table.lookup3(v[a[0]], v[a[1]], v[a[2]]);
+        // four or more dimensions through the general lookup (lookup3 read only the first three)
+        val *= a.length === 1 ? m.table.lookup1(v[a[0]]) : a.length === 2 ? m.table.lookup2(v[a[0]], v[a[1]]) : a.length === 3 ? m.table.lookup3(v[a[0]], v[a[1]], v[a[2]]) : m.table.lookup(a.map((i) => v[i]));
       } else val *= this.knobs[m.name] ?? 1;
     }
     t.value = val;

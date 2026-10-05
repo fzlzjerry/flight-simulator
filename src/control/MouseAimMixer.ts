@@ -59,6 +59,10 @@ export class MouseAimMixer {
     this.carrying = false;
     this.pitchHeld = false;
     this.settle = 0;
+    // kept, the first step after a respawn "released" the keys of the last flight and seeded the instructor with their
+    // stick (a pull held into a crash came back as a g kick)
+    this.lastKey.pitch = this.lastKey.roll = this.lastKey.yaw = false;
+    this.lastStick.pitch = this.lastStick.roll = this.lastStick.yaw = 0;
   }
 
   /**

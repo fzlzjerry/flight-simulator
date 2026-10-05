@@ -24,7 +24,9 @@ export class AimState {
 
   /**
    * Point the aim along a NED direction (the jet's nose while the pilot flies with the keys), keeping yaw/pitch
-   * continuous: a direction past the vertical stays "over the top" instead of flipping the heading by 180°.
+   * continuous: a direction past the vertical stays "over the top" instead of flipping the heading by 180°. Pitch is
+   * compared modulo a full turn and continues from where it is, so a key-flown loop's bottom (pitch ≈ 270°) does not
+   * jump to the other representation (yaw + 180°, the camera upside down and the mouse's yaw reversed).
    */
   pointAt(d: Vec3): void {
     const p0 = Math.asin(Math.max(-1, Math.min(1, -d.z)));
@@ -37,14 +39,14 @@ export class AimState {
       [y0 + Math.PI, Math.PI - p0],
       [y0 + Math.PI, -Math.PI - p0],
     ]) {
-      const c = Math.abs(wrap(y - this.yaw)) + Math.abs(p - this.pitch);
+      const c = Math.abs(wrap(y - this.yaw)) + Math.abs(wrap(p - this.pitch));
       if (c < cost) {
         cost = c;
         best = [y, p];
       }
     }
     this.yaw = wrap(best[0]);
-    this.pitch = best[1];
+    this.pitch += wrap(best[1] - this.pitch);
   }
 
   /**

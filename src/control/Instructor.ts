@@ -209,7 +209,9 @@ export class Instructor {
     // roll lead ≈ the FCS roll-mode time constant (1/kp) — slower-rolling airframes need more anticipation
     const leadRoll = Math.max(g.leadRoll, 0.9 / fcs.gains.kp);
     const sqrtLaw = (e: number, k: number, acc: number) => Math.sign(e) * Math.min(k * Math.abs(e), Math.sqrt(2 * acc * Math.abs(e)));
-    const nzMax = L.nzMax - g.nzMargin;
+    // the limit the FCS enforces now (gear down, battle damage), not the clean airframe's: planning a bank for 5.7 g
+    // that the FCS holds to 4 g left the jet sinking through a gear-down turn
+    const nzMax = fcs.nzMaxNow(o) - g.nzMargin;
     const nzMin = Math.max(L.nzMin + g.nzMargin, -2);
     // load factor actually available now (lift-limited at low q̄, G-limited at high q̄)
     const aLimNow = aActive - g.alphaMargin;

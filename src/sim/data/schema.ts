@@ -144,9 +144,11 @@ export const EngineS = z.object({
     model: z.literal('stevens-lewis'),
     /** time-constant scale (1 = F-16 F100 behaviour); >1 slower */
     timeScale: Num.default(1),
-    /** throttle lever position that maps to MIL power (power level 50) */
+    /** throttle lever position that maps to MIL power (power level 50). Reserved: the engine maps MIL to
+     * `propulsion.throttle.abDetent` (every file has 1 here) */
     milLever: Num.default(1),
   }),
+  /** `minStage` is reserved (not read: the afterburner model is continuous from light-off) */
   afterburner: z.object({ lightOffDelay_s: Num, minStage: Num.default(0) }),
   tsfc: z.object({
     dry_kgPerNs: Num,
@@ -306,6 +308,8 @@ export const FcsS = z.object({
   /** virtual channel limits in channel units */
   channelLimits: z.object({ roll: z.tuple([Num, Num]), pitch: z.tuple([Num, Num]), yaw: z.tuple([Num, Num]) }),
   schedules: z.array(ScheduleS).optional(),
+  /** descriptive only: the allocation uses every thrust-vectoring effector the file defines, all the time ('always'
+   * where TVC exists, 'none' where it does not); 'whenSaturated' is not implemented */
   tvcBlend: z.enum(['none', 'always', 'whenSaturated']).optional(),
   /**
    * STOVL hover law (aircraft with `propulsion.stovl`): converted and slow, the stick commands ground velocity

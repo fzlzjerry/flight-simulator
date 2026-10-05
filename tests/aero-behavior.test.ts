@@ -5,7 +5,9 @@ import { stallAlpha, staticPoint, thrustRequired } from '../src/sim/analysis/per
 import { isa } from '../src/sim/atmosphere';
 import { loadAircraftData } from './helpers/load';
 import { trimmedAircraft, fly } from './helpers/sim';
-import { DEG, RAD } from '../src/sim/units';
+import { DEG, RAD, smoothstep } from '../src/sim/units';
+import { neutralCommand } from '../src/sim/control';
+import { Simulation } from '../src/sim/Simulation';
 
 const data = loadAircraftData('f16c');
 
@@ -82,3 +84,37 @@ describe('aerodynamic phenomena (F-16)', () => {
     expect(ac.crashed).toBe(false);
   });
 });
+
+describe('observables at the edges', () => {
+  it('α̇ stays bounded when α crosses ±180° (a tail slide pitching through)', () => {
+    const ac = new Aircraft(loadAircraftData('f16c'));
+    ac.spawn({ pos: [0, 0, -5000], V: 8, heading: 0, gamma: -89 * DEG, alpha: 178 * DEG, power: 0, omega: [0, 0.6, 0] });
+    let maxRate = 0, crossed = false, prev = ac.obs.alpha;
+    for (let i = 0; i < 240; i++) {
+      ac.step(1 / 240, { ...neutralCommand(), throttle: 0 });
+      maxRate = Math.max(maxRate, Math.abs(ac.obs.alphaDot));
+      crossed ||= Math.sign(ac.obs.alpha) !== Math.sign(prev) && Math.abs(ac.obs.alpha) > 3;
+      prev = ac.obs.alpha;
+    }
+    expect(crossed).toBe(true);
+    // the raw difference across the wrap read as ±1500 rad/s into the FCS's flight-path rate
+    expect(maxRate).toBeLessThan(5);
+  });
+
+  it('a zero-width smoothstep from data is a step, not NaN', () => {
+    expect(smoothstep(5, 5, 4)).toBe(0);
+    expect(smoothstep(5, 5, 5)).toBe(1);
+    expect(smoothstep(5, 5, 6)).toBe(1);
+  });
+});
+
+describe('simulation loop', () => {
+  it('a 4× time scale runs 4× at 60 fps (the step budget grows with it)', () => {
+    const { ac, cmd } = trimmedAircraft('f16c', { alt: 3000, V: 200 });
+    const sim = new Simulation(ac, 240);
+    sim.timeScale = 4;
+    sim.advance(1 / 60, () => cmd);
+    expect(sim.lastSteps).toBe(16);
+  });
+});
+

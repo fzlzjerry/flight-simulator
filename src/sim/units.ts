@@ -21,6 +21,8 @@ export const TSFC_KG_KGF_H = 1 / KGF / 3600;
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const smoothstep = (e0: number, e1: number, x: number): number => {
+  // a zero-width ramp from data (e.g. a fade given as [v, v]) is a step, not 0/0
+  if (e1 === e0) return x < e0 ? 0 : 1;
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
