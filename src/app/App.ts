@@ -610,7 +610,8 @@ export class App {
     if (inp.isHeld('zoomIn')) this.rig.zoom = Math.max(0.4, this.rig.zoom * (1 - dt));
     if (inp.isHeld('zoomOut')) this.rig.zoom = Math.min(4, this.rig.zoom * (1 + dt));
     const wheel = inp.takeWheel();
-    if (wheel) this.rig.zoom = clamp(this.rig.zoom * (1 + 0.1 * wheel), 0.4, 4);
+    // ×1.1 per ~100 px (a mouse-wheel notch); a trackpad's many small events add up to the same travel
+    if (wheel) this.rig.zoom = clamp(this.rig.zoom * Math.exp(0.00095 * wheel), 0.4, 4);
     // throttle
     const th = ac.data.propulsion.throttle;
     const rate = CONTROLS.throttle.ratePerSecond;

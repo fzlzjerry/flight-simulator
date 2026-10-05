@@ -23,6 +23,7 @@ export class InputManager {
   private tap: string | null = null;
   mouseDX = 0;
   mouseDY = 0;
+  /** wheel travel (px, + = scroll down) since the last takeWheel() */
   wheel = 0;
   pointerLocked = false;
   private readonly mouseButtons = new Set<number>();
@@ -126,7 +127,9 @@ export class InputManager {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    this.wheel += Math.sign(e.deltaY);
+    // the travel, not the event count: a trackpad swipe sends dozens of small events, a mouse wheel one per notch
+    // (~100 px); lines and pages are converted to pixels
+    this.wheel += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
   };
 
   isHeld(a: Action): boolean {

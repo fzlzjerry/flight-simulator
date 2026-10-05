@@ -52,7 +52,8 @@ export class Stores {
   private gunMass: { id: string; mass: number; pos: Vec3 } | null = null;
   private readonly bayCentre = new Map<string, Vec3>();
 
-  constructor(readonly data: StoresData | undefined, readonly avionics: CombatSystems = BASIC_COMBAT_SYSTEMS) {
+  /** `tail`: where a towed-decoy kit sits (body frame, m): the aft fuselage, not the datum — the F-35's datum is its nose */
+  constructor(readonly data: StoresData | undefined, readonly avionics: CombatSystems = BASIC_COMBAT_SYSTEMS, private readonly tail = new Vec3()) {
     this.stations = (data?.stations ?? []).map((s) => ({ id: s.id, pos: Vec3.from(s.pos_m), bay: s.bay ?? null, launch: s.launch, types: s.types, weapon: null, equipment: null, get store() { return this.weapon ?? this.equipment; } }));
     this.bays = (data?.bays ?? []).map((b) => ({ id: b.id, open_s: b.open_s, dragArea: b.dragArea_m2, rcsOpen: b.rcsOpen_m2, open: 0, want: 0 }));
     // a bay's drag acts at the middle of its stations
@@ -169,7 +170,7 @@ export class Stores {
     for (const s of this.stations) if (s.store) this.masses.push({ id: s.id, mass: s.store.mass_kg, pos: s.pos });
     this.gunMass = this.gun?.data ? { id: 'gun-ammunition', mass: this.gun.rounds * this.gun.data.projectileMass_kg * COMBAT.guns.roundMassFactor, pos: this.gun.pos } : null;
     if (this.gunMass) this.masses.push(this.gunMass);
-    if (this.upgrades.towed) this.masses.push({ id: 'towed-kit', mass: 18, pos: new Vec3() });
+    if (this.upgrades.towed) this.masses.push({ id: 'towed-kit', mass: 18, pos: this.tail });
     this.rebuildDrag();
     this.version++;
   }

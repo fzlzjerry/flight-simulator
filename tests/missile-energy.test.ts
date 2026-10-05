@@ -84,3 +84,18 @@ describe('missile energy and sensor dynamics', () => {
     expect(m.pos.x - initial.x).toBeGreaterThan(25); expect(m.pos.z - initial.z).toBeLessThan(20);
   });
 });
+
+describe('missile profiles follow the weapon catalogue', () => {
+  it('seeker gimbal as catalogued, counter-countermeasure rejection 0.9 × ccm (IR and radar alike)', () => {
+    let checked = 0;
+    for (const w of Object.values(catalog)) {
+      if (!('seekerType' in w)) continue;
+      checked++;
+      const m = w as MissileData, p = missileProfile(m);
+      expect(p.gimbal_deg, m.id).toBe(m.seeker.gimbal_deg);
+      expect(p.rejection, m.id).toBeCloseTo(Math.floor(0.9 * m.seeker.ccm * 100 + 1e-9) / 100, 6);
+    }
+    expect(checked).toBe(9);
+  });
+});
+

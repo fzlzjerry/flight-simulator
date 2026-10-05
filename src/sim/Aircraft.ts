@@ -183,7 +183,9 @@ export class Aircraft implements FcsPlant {
     this.data = data;
     this.world = world;
     this.aero = new AeroModel(data.aero);
-    this.stores = new Stores(data.stores, data.avionics);
+    // the towed-decoy kit in the aft fuselage: at the rearmost nozzle
+    const aft = data.propulsion.engines.reduce((a, e) => (e.pos_m[0] < a[0] ? e.pos_m : a), data.propulsion.engines[0].pos_m);
+    this.stores = new Stores(data.stores, data.avionics, Vec3.from(aft));
     this.damage = new DamageState(data);
     this.massModel = new MassModel(data.mass);
     this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));

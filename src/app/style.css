@@ -35,6 +35,7 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .station-list select { min-width: 0; width: 100%; font-size: 12px; }
 .equipment-fit { display: flex; gap: 8px; align-items: center; margin: 10px 0; font-size: 12px; }
 .fit-summary { white-space: pre-line; color: var(--hud); font-size: 12px; line-height: 1.8; }
+.fatal { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #ff9580; font-size: 16px; }
 .setup-error { color: #ff9580; padding: 10px; background: rgba(100,20,10,.3); border-left: 2px solid #ff9580; }
 .controls-help { margin-top: 24px; }
 .controls-help summary { cursor: pointer; color: var(--accent); padding: 8px 0; }

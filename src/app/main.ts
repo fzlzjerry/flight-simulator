@@ -10,6 +10,15 @@ const loaders = import.meta.glob('/data/aircraft/*.json', { import: 'default' })
 // weapons (missiles, guns) are small: bundled
 const weaponFiles = import.meta.glob('/data/weapons/*.json', { import: 'default', eager: true }) as Record<string, unknown>;
 
+/** a start-up failure shown on the page (it used to leave it blank, the reason only in the console) */
+function fatal(message: string, error?: unknown): void {
+  console.error(error ?? message);
+  const box = document.createElement('div');
+  box.className = 'fatal';
+  box.textContent = message;
+  document.getElementById('app')!.replaceChildren(box);
+}
+
 void (async () => {
   const parsed = await Promise.all(
     Object.entries(loaders).map(async ([path, load]) => {
@@ -33,5 +42,13 @@ void (async () => {
       console.error(e);
     }
   }
-  new App(document.getElementById('app')!, aircraft, weapons);
+  if (aircraft.length === 0) {
+    fatal('No aircraft data file could be read (data/aircraft/*.json) — the console has the details.');
+    return;
+  }
+  try {
+    new App(document.getElementById('app')!, aircraft, weapons);
+  } catch (e) {
+    fatal(`The simulator could not start: ${e instanceof Error ? e.message : String(e)}. It needs WebGL 2 with hardware acceleration enabled in the browser.`, e);
+  }
 })();

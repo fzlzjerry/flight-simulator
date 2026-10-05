@@ -37,7 +37,8 @@ function serveDist() {
   protocol.handle('app', (request) => {
     const { pathname } = new URL(request.url);
     const file = path.normalize(path.join(DIST, decodeURIComponent(pathname === '/' ? '/index.html' : pathname)));
-    if (!file.startsWith(DIST)) return new Response('Not found', { status: 404 });
+    // inside dist/ only (a bare prefix test also let through a sibling folder named dist-something)
+    if (!file.startsWith(DIST + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
 }
@@ -99,7 +100,12 @@ function createWindow() {
   });
   // pinch / ⌘+ zoom would rescale the HUD
   win.webContents.setVisualZoomLevelLimits(1, 1);
-  void win.loadURL(dev ? 'http://localhost:5173/' : 'app://game/');
+  // the window shows the game and nothing else: a file dropped on it, or a link, would navigate it away (and a flight
+  // with it); new windows are refused
+  const home = dev ? 'http://localhost:5173/' : 'app://game/';
+  win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(home)) event.preventDefault(); });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  void win.loadURL(home);
   return win;
 }
 
