@@ -311,3 +311,36 @@ describe('Instructor plans with the limits the FCS enforces now', () => {
   });
 });
 
+
+describe('Instructor: a push at altitude (low q̄) stays wings level', () => {
+  // 15 km, M0.7: the 1-g α is ~11°. A −1.5 g push for an aim lowered 8° took the F-22 to α −14°, the nose fell far
+  // below the aim before the path had bent, and the jet rolled inverted chasing it; an aim on the horizon (8–10° under
+  // a nose trimmed at that α) rolled the F-22 50°, the F-16 97°
+  for (const id of allAircraftIds())
+    for (const [label, lower] of [['aim lowered 8°', 8], ['aim lowered 15°', 15], ['aim on the horizon', -1]] as const)
+      it(`${id}: ${label}`, () => {
+        let sp: ReturnType<typeof trimmedAircraft>;
+        try {
+          sp = trimmedAircraft(id, { alt: 15000, V: 207 });
+        } catch {
+          return; // no level flight there
+        }
+        const { ac, cmd } = sp;
+        ac.freezeFuel = true;
+        const aim = new AimState();
+        aim.reset(0, lower < 0 ? 0 : ac.obs.alpha - lower * DEG);
+        const ins = new Instructor(), dir = new Vec3();
+        let maxRoll = 0, minAlpha = 90;
+        fly(ac, 20, () => {
+          const o = ins.update(aim.direction(dir), ac, DT);
+          return { ...cmd, pitchByInstructor: true, pitch: o.pitch, roll: o.roll, yaw: o.yaw };
+        }, (t) => {
+          maxRoll = Math.max(maxRoll, Math.abs(ac.obs.roll) * RAD);
+          // the push itself (the F-16, near its ceiling at M0.7, hunts in pitch afterwards)
+          if (t < 4) minAlpha = Math.min(minAlpha, ac.obs.alpha * RAD);
+        });
+        expect(ac.crashed).toBe(false);
+        expect(maxRoll).toBeLessThan(10);
+        expect(minAlpha).toBeGreaterThan(-5);
+      });
+});

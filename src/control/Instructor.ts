@@ -70,6 +70,7 @@ export class Instructor {
     pushEnter: 35 * DEG, // push cone: targets below the nose closer than this are pushed to (left beyond pushExit)
     pushExit: 45 * DEG,
     nzPush: -1.5, // load factor floor of a push (g)
+    alphaPush: -2 * DEG, // … and the α a push goes no lower than (at altitude it binds long before nzPush)
     alphaMargin: 1.5 * DEG,
     nzMargin: 0.15,
     betaMax: 4 * DEG,
@@ -155,6 +156,11 @@ export class Instructor {
     // past the planning limit (a post-stall manoeuvre the keys flew, a Cobra) the pointer is the nose itself: the
     // filter would trail α's fast recovery by tens of degrees and put the target far "below" the pointer
     if (o.alpha > aActive) this.alphaF = o.alpha;
+    // in a push the pointer is where the nose settles (the path plus the 1-g α, as the fine regime flies it): the
+    // unloaded α swings 10–15° at altitude, and the filter trailing it put the pointer on the aim while the path had
+    // still to bend — the push let go, the nose came back up below an aim 9° "above" the trailing pointer, and the
+    // lift-plane regime rolled the jet ±30° to chase it
+    else if (this.push) this.alphaF = this.alpha1g;
     this.betaF += (o.beta - this.betaF) * kOffA;
     const da = o.alpha - this.alphaF,
       dbb = o.beta - this.betaF;
@@ -310,7 +316,11 @@ export class Instructor {
     // tracking never pushes below ~0 g unless the target is genuinely below the nose (push cone, or beyond the
     // blend band)
     const allowPush = this.push || ePitchBody < -g.blend1;
-    nzDes = clamp(nzDes, allowPush ? Math.max(nzMin, g.nzPush) : 0, nzMax);
+    // a push is held to the α it costs (predicted from the lift slope): at 15 km, M0.7, −1.5 g took the F-22 from
+    // α +11° to −14° for an aim lowered 8° — the nose fell far below the aim before the path had bent, the push cone
+    // let go and the lift-plane regime rolled the jet inverted to chase an aim that was "above" the nose again
+    const pushFloor = Math.min(Math.max(nzMin, g.nzPush, o.nz + (g.alphaPush - o.alpha) * nzPerA), 0);
+    nzDes = clamp(nzDes, allowPush ? pushFloor : 0, nzMax);
 
     // ---- yaw: small residual lateral errors only ----
     const betaDes = clamp(-g.kYaw * eHdg * (1 - w) * (1 - smoothstep(1 * DEG, 3 * DEG, Math.abs(eHdg))), -g.betaMax, g.betaMax);

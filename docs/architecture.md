@@ -172,8 +172,12 @@ so the aim circle moves away from the centre on a flick and recentres. Two regim
   opens to the bank whose level turn gives the k·e heading rate (k 0.6 → 1.0/s) plus the aim's own turn rate: at
   M0.9 the 6° + 5·e cap made a 5° step take 5 s and the nose trail an aim moving at 5°/s by 8° (now ~2.8 s and 1–2°);
 * push cone — a target mostly below the nose (within ±30° of straight below in the lift plane) and less than ~35°
-  off is flown to by the flight director with negative g (down to −1.5 g) instead of rolling inverted and pulling;
-  entered only from the fine regime, so a lift-plane manoeuvre is not interrupted when the nose passes the target;
+  off is flown to by the flight director with negative g (down to −1.5 g, and to no less than α −2° by the lift slope)
+  instead of rolling inverted and pulling; entered only from the fine regime, so a lift-plane manoeuvre is not
+  interrupted when the nose passes the target. While it pushes, the pointer is where the nose settles (the path plus
+  the 1-g α), so the push holds until the path has bent. At 15 km, M0.7 (1-g α ~11°) the −1.5 g push for an aim
+  lowered 8° took the F-22 to α −14°, the trailing pointer reached the aim long before the path had bent, the push let
+  go and the lift-plane regime rolled the jet inverted; an aim on the horizon rolled the F-22 50°, the F-16 97°;
 * target behind the pull and less than ~35° off (the nose has swung past it — at low speed the flight path lags the
   nose by the excess α and is still turning toward the target): no lift-plane roll toward it below 15° (fading in up
   to 35°), the pull eases (below the bank's level-turn g if need be), and the flight-path error no longer holds the
@@ -205,7 +209,13 @@ the aim moves to where the jet settles (its flight path raised by the 1-g angle 
 still makes while the g unloads) and rides with that point until the g has unloaded, the instructor restarting there
 from the keys' stick. With roll keys the aim stays put and the instructor rolls back toward it once they are released.
 Released axes continue from the stick the keys left, and a newly held key ramps from the stick already applied (it
-used to ramp from centre: pressing S in a hard turn first unloaded the jet by ~1 g).
+used to ramp from centre: pressing S in a hard turn first unloaded the jet by ~1 g). macOS sends no keyup for a key
+released while ⌘ is down, so when ⌘ comes up the input drops the chord's own keys (their leftover auto-repeat is
+ignored until pressed again: ⌘F with ⌘ let go first is not the throttle) but keeps the keys held from before ⌘ — the
+stick through a missile launch (⌘ tap), the free look through a lock (⌘F). Dropping them all snapped the free look
+back to the front, and let go of a held pull until the key's next auto-repeat: the mixer read that as a release and
+moved the aim ~9° below the nose for the rest of the pull. A key released while ⌘ was down stays held until it is
+pressed again.
 Desired Nz / roll rate / β go through the FCS's inverse stick maps; predicted α and G are kept inside limits — the G
 limit the FCS enforces now (`Fcs.nzMaxNow`: 4 g with the gear down, narrowed by battle damage), not the clean airframe's,
 so a gear-down turn is banked for the lift it will get. The

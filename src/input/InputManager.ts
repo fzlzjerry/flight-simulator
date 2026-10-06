@@ -13,6 +13,8 @@ export class InputManager {
   private readonly held = new Set<string>();
   /** keys pressed while ⌘/⌥/⌃ was down: chords, not their plain actions */
   private readonly chordKeys = new Set<string>();
+  /** keys of a ⌘ chord whose ⌘ has come up: their auto-repeat is still the chord's, not the plain key (until pressed again) */
+  private readonly staleChords = new Set<string>();
   private readonly pressedQueue = new Set<Action>();
   /** key-downs per action including the auto-repeat (stepped controls such as the radar cue) */
   private readonly repeats = new Map<Action, number>();
@@ -66,7 +68,7 @@ export class InputManager {
     if (this.pointerLocked || !this.target.isConnected) return;
     try { void this.target.requestPointerLock?.()?.catch(() => { /* A later click can retry with a fresh user gesture. */ }); } catch { /* Unsupported or inactive document. */ }
   }
-  release(): void { this.held.clear(); this.chordKeys.clear(); this.tap = null; this.mouseButtons.clear(); this.pressedQueue.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
+  release(): void { this.held.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null; this.mouseButtons.clear(); this.pressedQueue.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
 
   /** keys typed into form fields (start menu) are not flight controls */
   private static isFormField(t: EventTarget | null): boolean {
@@ -81,6 +83,11 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (InputManager.isFormField(e.target)) return;
+    // ⌘F with ⌘ let go first: F's auto-repeat is not the throttle
+    if (this.staleChords.has(e.code)) {
+      if (e.repeat) { e.preventDefault(); return; }
+      this.staleChords.delete(e.code);
+    }
     // another key pressed meanwhile makes it a chord, not a tap (the auto-repeat of a key held from before does not)
     if (this.tap && e.code !== this.tap && !e.repeat) this.tap = null;
     const mods: Mods = { Meta: e.metaKey, Alt: e.altKey, Control: e.ctrlKey, Shift: e.shiftKey };
@@ -105,13 +112,20 @@ export class InputManager {
   private onKeyUp = (e: KeyboardEvent) => {
     this.held.delete(e.code);
     this.chordKeys.delete(e.code);
+    this.staleChords.delete(e.code);
     if (this.tap === e.code) {
       this.tap = null;
       for (const { action, binding } of this.codeToActions.get(e.code) ?? []) if (!binding.mods.length) this.pressedQueue.add(action);
     }
-    // macOS sends no keyup for keys released while ⌘ is down: drop them all (keys still held come back with their
-    // auto-repeat)
-    if (e.code === 'MetaLeft' || e.code === 'MetaRight') { this.held.clear(); this.chordKeys.clear(); }
+    // macOS sends no keyup for keys released while ⌘ is down: the chord's own keys are dropped. Keys held from before ⌘
+    // stay held — the stick through a missile launch (⌘ tap), the free look through a lock (⌘F). Dropped, the free look
+    // snapped back to the front, and the pull let go until the key's next auto-repeat (the aim moved to where the jet
+    // would settle, ~9° below the nose for the rest of the pull) — or for good, when a chord key had taken the repeat
+    // over. One released while ⌘ was down stays held until it is pressed again.
+    if (e.code === 'MetaLeft' || e.code === 'MetaRight') {
+      for (const c of this.chordKeys) { this.held.delete(c); this.staleChords.add(c); }
+      this.chordKeys.clear();
+    }
   };
 
   private onMouseMove = (e: MouseEvent) => {

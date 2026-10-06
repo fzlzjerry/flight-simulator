@@ -121,6 +121,36 @@ describe('War Thunder style bindings', () => {
     key('keyup', 'MetaLeft');
     expect(input.isHeld('freeLook')).toBe(false);
   });
+  it('a stick key held through a missile launch (⌘ tap) stays held: no gap until its next auto-repeat', () => {
+    const { input, key } = setup();
+    key('keydown', 'KeyS');
+    key('keydown', 'MetaLeft', { meta: true });
+    key('keyup', 'MetaLeft');
+    expect(input.consume('fireMissile')).toBe(true);
+    expect(input.isHeld('pitchUp')).toBe(true);
+    key('keyup', 'KeyS');
+    expect(input.isHeld('pitchUp')).toBe(false);
+  });
+  it('the free look held through a lock (⌘F) keeps looking until C is let go; F is not the throttle afterwards', () => {
+    const { input, key } = setup();
+    key('keydown', 'KeyC');
+    key('keydown', 'MetaLeft', { meta: true });
+    key('keydown', 'KeyF', { meta: true });
+    expect(input.consume('lock')).toBe(true);
+    // F's keyup is swallowed under ⌘ (or F is still down): ⌘ comes up first
+    key('keyup', 'MetaLeft');
+    expect(input.isHeld('freeLook')).toBe(true);
+    expect(input.isHeld('throttleDown')).toBe(false);
+    // F still down: its auto-repeat, now without ⌘, belongs to the chord
+    key('keydown', 'KeyF', {}, true);
+    expect(input.isHeld('throttleDown')).toBe(false);
+    key('keyup', 'KeyF');
+    key('keyup', 'KeyC');
+    expect(input.isHeld('freeLook')).toBe(false);
+    expect(input.consume('fireMissile')).toBe(false);
+    key('keydown', 'KeyF');
+    expect(input.isHeld('throttleDown')).toBe(true);
+  });
   it('plain keys: V dispenses, B changes the view, 1–6 drive the radar; ⌥V is the countermeasure program', () => {
     const { input, key } = setup();
     for (const [code, action] of [['KeyV', 'countermeasures'], ['KeyB', 'cycleView'], ['KeyZ', 'weapon'], ['Digit1', 'radarRange'], ['Digit2', 'radarMode'], ['Digit3', 'radarAcm'], ['Digit4', 'radarScan'], ['Digit5', 'targetNext'], ['Digit6', 'sensorSource']] as const) {
