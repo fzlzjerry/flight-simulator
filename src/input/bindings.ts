@@ -74,3 +74,44 @@ export function actionKeys(a: Action): string {
 export function withKeys(text: string): string {
   return text.replace(/\{(\w+)\}/g, (whole, a: string) => (a in CONTROLS.keys ? actionKeys(a as Action) : whole));
 }
+
+/** What each action does, in the groups the Controls section lists them (rebinding). */
+export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
+  { name: 'Flight', actions: [
+    ['throttleUp', 'Throttle up'], ['throttleDown', 'Throttle down'], ['pitchDown', 'Stick forward (nose down)'], ['pitchUp', 'Stick back (nose up)'],
+    ['rollLeft', 'Roll left'], ['rollRight', 'Roll right'], ['yawLeft', 'Yaw left'], ['yawRight', 'Yaw right'], ['toggleMode', 'Mouse Aim / Full Real'],
+    ['alphaLimiter', 'AoA limiter on / off'], ['gear', 'Landing gear'], ['flaps', 'Flaps'], ['speedbrake', 'Speedbrake'], ['brakes', 'Wheel brakes'],
+    ['stovl', 'STOVL mode (F-35B)'], ['eject', 'Eject (press twice)'],
+  ] },
+  { name: 'View', actions: [
+    ['freeLook', 'Free look (hold)'], ['cycleView', 'Cycle view'], ['zoomToggle', 'Zoom in / out'], ['zoomIn', 'Camera closer'], ['zoomOut', 'Camera farther'],
+    ['padlock', 'Track a visible aircraft (hold)'], ['missileView', 'Follow own missile'], ['nextMissileView', 'Next own missile'],
+  ] },
+  { name: 'Weapons', actions: [
+    ['fireGun', 'Fire cannon (hold)'], ['fireMissile', 'Launch missile'], ['weapon', 'Select missile'], ['seeker', 'Prepare / cage seeker'], ['launchMode', 'Launch mode'],
+    ['bays', 'Weapon bays'], ['groundMode', 'Air / ground mode'], ['dropBomb', 'Release bomb'], ['jettison', 'Jettison external stores (press twice)'],
+  ] },
+  { name: 'Sensors', actions: [
+    ['lock', 'Radar lock / unlock'], ['targetNext', 'Next contact'], ['targetPrevious', 'Previous contact'], ['radar', 'Radar on / off'], ['radarRange', 'Radar range scale'],
+    ['radarMode', 'Radar mode'], ['radarAcm', 'ACM in / out'], ['radarScan', 'Wide / narrow scan'], ['radarBars', 'Scan bars'], ['sensorSource', 'Designation source'],
+    ['hmd', 'Helmet sight on / off'], ['radarElevationUp', 'Radar scan up'], ['radarElevationDown', 'Radar scan down'], ['radarAzimuthLeft', 'Radar scan left'],
+    ['radarAzimuthRight', 'Radar scan right'], ['radarElevationReset', 'Recentre radar scan'],
+  ] },
+  { name: 'Defence', actions: [
+    ['countermeasures', 'Flares / chaff'], ['countermeasureType', 'Countermeasure type'], ['countermeasureProgram', 'Countermeasure program'],
+    ['periodicCountermeasures', 'Periodic release on / off'], ['autoDefense', 'Automatic release on / off'], ['jammer', 'ECM on / off'], ['towedDecoy', 'Towed decoy'],
+    ['extinguish', 'Fire extinguisher'],
+  ] },
+  { name: 'Panels & game', actions: [
+    ['storesPage', 'Weapons & fuel inventory'], ['engagementPage', 'Air contacts'], ['wingmanMenu', 'Wingman commands'], ['tacticalPage', 'Situation map'],
+    ['panelPrevious', 'Panel: previous'], ['panelNext', 'Panel: next'], ['groundService', 'Ground service'], ['pause', 'Pause'], ['respawn', 'Respawn'],
+    ['menu', 'Menu'], ['mute', 'Sound on / off'], ['hudUnits', 'HUD units'], ['debugPanel', 'Debug panel'],
+  ] },
+];
+
+/** The binding a key event makes: its modifiers and code ("Meta+KeyF"); a modifier key alone is itself ("MetaLeft"). */
+export function bindingFromEvent(e: { code: string; metaKey: boolean; altKey: boolean; ctrlKey: boolean; shiftKey: boolean }): string {
+  if (isModifierCode(e.code)) return e.code;
+  const mods = [e.metaKey && 'Meta', e.altKey && 'Alt', e.ctrlKey && 'Control', e.shiftKey && 'Shift'].filter(Boolean);
+  return [...mods, e.code].join('+');
+}

@@ -23,6 +23,10 @@ export class CameraRig {
   view: ViewMode = 'chase';
   /** chase distance multiplier (zoom) */
   zoom = 1;
+  /** the player's chase distance setting (multiplies the zoom) */
+  distanceScale = 1;
+  /** a subject other than the aircraft (an ejected pilot): its size sets the chase distance instead of the jet's */
+  subjectLength: number | null = null;
   aimLag = 0.18;
   private readonly smFwd = new Vec3(1, 0, 0);
   private readonly smUp = new Vec3(0, 0, -1);
@@ -75,7 +79,7 @@ export class CameraRig {
         // the up vector may turn round completely (the aim's frame righted after a Cobra): rotate it about the view
         // axis rather than lerp it (a lerp toward the opposite vector never moves)
         rotateToward(this.smUp, tu, k, this.smFwd);
-        const dist = this.length * 2.4 * this.zoom + 6;
+        const dist = (this.subjectLength ?? this.length) * 2.4 * this.zoom * this.distanceScale + 6;
         this.fwd.copy(this.smFwd);
         orthoUp(this.fwd, this.smUp, this.up);
         this.pos.copy(s.pos).addScaled(this.fwd, -dist).addScaled(this.up, dist * 0.22);

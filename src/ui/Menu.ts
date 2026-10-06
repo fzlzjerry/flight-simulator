@@ -3,6 +3,7 @@
  */
 import type { AircraftData } from '../sim/data/schema';
 import { CONTROLS, actionKey, actionKeys, withKeys } from '../input/bindings';
+import { ControlsSection, type ControlsHost } from './ControlsSection';
 import type { OpponentChoice } from '../app/BattleView';
 import type { AiSkill } from '../control/AiPilot';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
@@ -46,7 +47,8 @@ export interface SpawnChoice {
 }
 
 const k = actionKey;
-const KEY_HELP: [string, string][] = [
+/** the key reference, with the keys bound now (the player can rebind them) */
+const keyHelp = (): [string, string][] => [
   ['Mouse', 'Mouse Aim: aim direction · Full Real: virtual stick'],
   [k('toggleMode'), 'toggle Mouse Aim / Full Real'],
   [`${k('throttleUp')} / ${k('throttleDown')}`, 'throttle up / down (beyond 100 % = afterburner)'],
@@ -82,7 +84,12 @@ const KEY_HELP: [string, string][] = [
   [k('respawn'), 'respawn'],
   [actionKeys('menu'), 'this menu during a flight (another aircraft or spawn); again to go back'],
   [`Wheel / ${k('zoomIn')} ${k('zoomOut')}`, 'camera distance'],
+  [k('eject'), 'eject: press twice within 2 s'],
 ];
+
+/** the last flight's choices and each type's fit and fuel, kept for the next session */
+const LAST_KEY = 'flightsim.lastFlight';
+interface Remembered { choice?: SpawnChoice; fits?: Record<string, { loadout: Record<string, string>; equipment: EquipmentFit }>; fuel?: Record<string, FuelSelection> }
 
 export class Menu {
   readonly el: HTMLDivElement;
@@ -91,6 +98,12 @@ export class Menu {
   /** set by the app: the graphics section reads and changes the settings through it */
   graphics: GraphicsSource | null = null;
   audio: AudioSource | null = null;
+  private controlsSection: ControlsSection | null = null;
+  /** set by the app: the Controls section changes the running game through it */
+  set controls(host: ControlsHost) {
+    const body = this.el.querySelector<HTMLElement>('.controls-body')!;
+    this.controlsSection = new ControlsSection(body, host, () => this.renderKeyHelp());
+  }
   private fitAircraft = '';
   private readonly fits = new Map<string, { loadout: Record<string, string>; equipment: EquipmentFit }>();
   private readonly fuelChoices = new Map<string, FuelSelection>();
@@ -153,9 +166,10 @@ export class Menu {
             <p class="hint fuel-summary"></p>
             <p class="hint">Internal fuel only. Bingo is your reserve reminder; critical fuel still warns at 5%. Fuel and payload both change take-off mass.</p>
             <details class="controls-help"><summary>Flight &amp; combat controls</summary>
-            <table class="keys">${KEY_HELP.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
-            <p class="hint">Rebind keys in <code>config/controls.json</code> (mouse sensitivity ${CONTROLS.mouse.aimSensitivity}).</p>
+            <table class="keys key-help"></table>
+            <p class="hint">Rebind keys and set up a gamepad or joystick under Controls.</p>
             </details>
+            <details class="controls-settings"><summary>Controls</summary><div class="controls-body"></div></details>
             <details class="graphics-options"><summary>Graphics</summary>
             <div class="spawn">
               <label>Resolution <select name="resolution"></select></label>
@@ -206,7 +220,7 @@ export class Menu {
         opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: scenarioDefinition(scenario).training && scenario !== 'defense-training' ? 'target' : sel('oppBehaviour') as OpponentChoice['behaviour'], distance_m: Number(q('distance').value) * 1000, bearing_deg: Number(q('bearing').value), aspect: sel('aspect') as 'headon' | 'tail' | 'crossing', seed: Number(q('seed').value), skill: sel('oppSkill') as AiSkill, wingmen: Number(sel('wingmen')) },
         scenario, loadout: fit.loadout, equipment: fit.equipment, ...this.readFuelSelection(),
       };
-      try { this.validateChoice(choice); this.setBusy(true); this.onStart(choice); }
+      try { this.validateChoice(choice); this.remember(choice); this.setBusy(true); this.onStart(choice); }
       catch (error) { this.showError(error instanceof Error ? error.message : String(error)); }
     };
     this.el.querySelectorAll<HTMLInputElement>('input[name="ac"]').forEach((radio) => radio.addEventListener('change', () => {
@@ -214,7 +228,11 @@ export class Menu {
     }));
     this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.addEventListener('change', () => this.applyScenario());
     this.el.querySelector<HTMLButtonElement>('.replay-launch')!.addEventListener('click', () => this.onReplay());
-    this.renderFit(aircraft[0].id); this.applyScenario();
+    this.renderFit(aircraft[0].id); this.applyScenario(); this.renderKeyHelp();
+    this.el.querySelector('.controls-settings')!.addEventListener('toggle', (e) => {
+      if ((e.target as HTMLDetailsElement).open) this.controlsSection?.render(); else this.controlsSection?.cancel();
+    });
+    this.restore();
     const graphicsChanged = () => {
       if (!this.graphics) return;
       const r = this.el.querySelector<HTMLSelectElement>('select[name="resolution"]')!.value;
@@ -223,6 +241,39 @@ export class Menu {
       this.refreshGraphics();
     };
     this.el.querySelectorAll('select[name="resolution"], select[name="msaa"], select[name="bloom"], select[name="fullscreen"], select[name="trails"], select[name="cameraBuffet"]').forEach((e) => e.addEventListener('change', graphicsChanged));
+  }
+
+  renderKeyHelp(): void {
+    this.el.querySelector('.key-help')!.innerHTML = keyHelp().map(([key, v]) => `<tr><td>${key}</td><td>${v}</td></tr>`).join('');
+  }
+
+  /** Keep the flight's choices (and every type's fit and fuel) for the next session. */
+  private remember(choice: SpawnChoice): void {
+    this.fits.set(this.fitAircraft, this.readFit());
+    const r: Remembered = { choice, fits: Object.fromEntries(this.fits), fuel: Object.fromEntries(this.fuelChoices) };
+    try { localStorage.setItem(LAST_KEY, JSON.stringify(r)); } catch { /* not kept: the next session starts from the defaults */ }
+  }
+
+  /** The last session's choices in the form (a type that is gone, or a fit that no longer loads, is left at its default). */
+  private restore(): void {
+    let r: Remembered;
+    try { r = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as Remembered; } catch { return; }
+    if (!r || typeof r !== 'object') return;
+    for (const [id, fit] of Object.entries(r.fits ?? {})) {
+      const data = this.aircraft.find((a) => a.id === id);
+      if (!data || !fit || typeof fit.loadout !== 'object') continue;
+      try { new Stores(data.stores, data.avionics).load(fit.loadout, this.weapons, fit.equipment); this.fits.set(id, { loadout: { ...fit.loadout }, equipment: { hmd: !!fit.equipment?.hmd, towed: !!fit.equipment?.towed } }); } catch { /* a fit that no longer loads */ }
+    }
+    for (const [id, fuel] of Object.entries(r.fuel ?? {})) {
+      const data = this.aircraft.find((a) => a.id === id);
+      if (data && fuel) try { this.fuelChoices.set(id, resolveFuelSelection(data.mass, fuel)); } catch { /* out of range */ }
+    }
+    const c = r.choice;
+    if (!c || !this.aircraft.some((a) => a.id === c.id) || !c.opponents || !SCENARIOS.some((s) => s.id === (c.scenario ?? 'free'))) { this.renderFit(this.fitAircraft); return; }
+    try {
+      const { loadout: _loadout, equipment: _equipment, ...rest } = c;
+      this.select({ ...rest, ...this.fits.get(c.id) });
+    } catch { /* the stored choice does not fit this version: defaults */ }
   }
 
   /** Rebuild the graphics section (resolution choices are drawing-buffer sizes for the current window). */

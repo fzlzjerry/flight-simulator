@@ -17,6 +17,7 @@ import type { RadarMode } from '../sim/data/combatSchema';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { newBodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
+import { Quat } from '../sim/math/quat';
 import { DEG, KMH, clamp } from '../sim/units';
 import { RUNWAY } from '../world/runway';
 import { surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../world/terrainHeight';
@@ -63,13 +64,17 @@ import { COMBAT, missileProfile } from '../sim/combat/tuning';
 import { pilotLook } from '../control/LookCue';
 import { BattleScenario } from '../sim/combat/Scenario';
 import { isAirMissionId } from '../sim/combat/AirMission';
-import { Hud } from '../ui/Hud';
+import { Hud, type HudFrame } from '../ui/Hud';
 import { DebugPanel } from '../ui/DebugPanel';
 import { Menu, type SpawnChoice } from '../ui/Menu';
 import { StoresPanel } from '../ui/StoresPanel';
 import { WingmanPanel, takeWingmanCommand, type WingmanCommand } from '../ui/WingmanPanel';
 import { EngagementPanel, selectEngagementContact } from '../ui/EngagementPanel';
 import { BattleReplayPanel } from '../ui/BattleReplayPanel';
+import { GamepadInput } from '../input/Gamepad';
+import { updateUserControls, userControls } from '../input/userControls';
+import { ParachuteView } from '../render/effects/ParachuteView';
+import { stallTable } from '../sim/stallWarning';
 
 type Mode = 'mouseAim' | 'fullReal';
 
@@ -120,7 +125,14 @@ export class App {
   visual: AircraftVisual | null = null;
   effects: AircraftEffects | null = null;
   rig: CameraRig | null = null;
-  mode: Mode = 'mouseAim';
+  mode: Mode = userControls().mode ?? 'mouseAim';
+  /** gamepads, joysticks, throttles (polled each frame) */
+  readonly gamepad = new GamepadInput();
+  private readonly parachuteView: ParachuteView;
+  /** the eject key was pressed once: a second press before this time ejects */
+  private ejectConfirmUntil = 0;
+  /** the uncontrolled jet's command after the player ejected */
+  private ejectCommand: PilotCommand | null = null;
   private lastSpawn: SpawnChoice | null = null;
   private cmd: PilotCommand = neutralCommand();
   private keyRoll = 0;
@@ -193,6 +205,8 @@ export class App {
   private savedRatio = 0;
   private lastT = performance.now();
   private readonly interp = newBodyState();
+  /** the ejected pilot as the camera's subject */
+  private readonly chuteState = newBodyState();
   private readonly aimDir = new Vec3();
   private readonly noseDir = new Vec3();
   private readonly velDir = new Vec3();
@@ -285,11 +299,18 @@ export class App {
       this.notifyFlight(`TN${row.id} SELECTED · ${row.source.toUpperCase()}`);
     };
     this.menu.graphics = { settings: this.graphics, info: () => this.graphicsInfo(), apply: (g) => this.setGraphics(g) };
+    this.menu.controls = {
+      mode: () => this.mode, setMode: (mode) => this.setControlMode(mode),
+      hudUnits: () => this.hud.units, setHudUnits: (units) => { this.hud.units = units; updateUserControls({ hudUnits: units }); },
+      rebind: () => this.input.rebuild(), devices: () => this.gamepad.devices,
+    };
     this.menu.refreshGraphics();
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
     this.battleView.prepare = (root) => this.prepareObject(root);
     this.combatEffects = new CombatEffects(this.scene);
     this.groundView = new GroundCombatView(this.scene);
+    this.parachuteView = new ParachuteView(this.scene);
+    this.parachuteView.prepare = (root) => this.prepareObject(root);
     this.menu.onStart = (c) => {
       // fullscreen needs the click's user gesture: before anything is awaited
       this.enterFullscreen();
@@ -429,6 +450,8 @@ export class App {
     this.starting = true;
     try {
       await this.swapAircraft(data);
+      // the type's stall-warning α (its own maximum-lift α by Mach), once
+      stallTable(data);
     } finally {
       this.starting = false;
     }
@@ -530,6 +553,7 @@ export class App {
   }
 
   private spawn(c: SpawnChoice): void {
+    this.ejectCommand = null; this.ejectConfirmUntil = 0;
     this.input.release();
     this.playerEntity?.service.reset();
     this.missileCamera.reset();
@@ -641,6 +665,7 @@ export class App {
   /** Per-physics-step command (instructor runs at the physics rate). */
   private commandFn = (): PilotCommand => {
     const ac = this.ac!;
+    if (this.ejectCommand) return this.ejectCommand;
     const c = this.cmd;
     c.stovl = this.stovlReq;
     c.climb = this.climb;
@@ -677,6 +702,7 @@ export class App {
 
   private handleInput(dt: number): void {
     const inp = this.input;
+    this.gamepad.poll(inp);
     const ac = this.ac;
     this.combatPanelFrame = this.panelInteractionPending || this.wingmanPanel.visible || this.engagementPanel.visible;
     this.panelInteractionPending = false;
@@ -695,18 +721,7 @@ export class App {
       inp.endFrame();
       return;
     }
-    if (inp.consume('toggleMode')) {
-      this.mode = this.mode === 'mouseAim' ? 'fullReal' : 'mouseAim';
-      if (this.mode === 'mouseAim') {
-        // continue from where the jet points
-        this.sim.interpolated(1, this.interp);
-        const f = this.interp.quat.rotate(new Vec3(1, 0, 0));
-        this.aim.reset(Math.atan2(f.y, f.x), Math.asin(clamp(-f.z, -1, 1)));
-        this.instructor.reset();
-        this.mixer.reset();
-      }
-      this.joy = { x: 0, y: 0 };
-    }
+    if (inp.consume('toggleMode')) this.setControlMode(this.mode === 'mouseAim' ? 'fullReal' : 'mouseAim');
     if (inp.consume('cycleView')) {
       if (this.missileCamera.active) this.missileCamera.exit();
       else this.rig.view = VIEW_MODES[(VIEW_MODES.indexOf(this.rig.view) + 1) % VIEW_MODES.length];
@@ -767,7 +782,12 @@ export class App {
     const hover = ac.fcs.status.hoverMode;
     if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
     if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
-    if (inp.consume('hudUnits')) this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric';
+    if (inp.consume('hudUnits')) { this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric'; updateUserControls({ hudUnits: this.hud.units }); }
+    if (inp.consume('eject') && this.playerEntity?.alive && !this.combatPanelFrame) {
+      // a deliberate act: the second press within 2 s fires the seat
+      if (this.ejectConfirmUntil > this.time) { this.ejectConfirmUntil = 0; this.ejectPlayer(); }
+      else { this.ejectConfirmUntil = this.time + 2; this.notifyFlight(`${actionKey('eject')} AGAIN TO EJECT`, 2); }
+    }
     if (inp.consume('mute')) {
       this.audio.muted = !this.audio.muted;
       try {
@@ -797,6 +817,8 @@ export class App {
       this.climb = 0;
       if (inp.isHeld('throttleUp')) this.cmd.throttle = Math.min(th.max, this.cmd.throttle + rate * dt);
       if (inp.isHeld('throttleDown')) this.cmd.throttle = Math.max(0, this.cmd.throttle - rate * dt);
+      // a throttle lever (gamepad axis) is taken when it moves: its travel spans idle to full afterburner
+      if (this.gamepad.axes.throttle !== null) this.cmd.throttle = this.gamepad.axes.throttle * th.max;
     }
     // the parking brake releases when the throttle is advanced past ~70 % or the brake key is pressed
     if (this.parkingBrake && (this.cmd.throttle > 0.7 * th.abDetent || inp.isHeld('brakes'))) this.parkingBrake = false;
@@ -820,8 +842,9 @@ export class App {
     this.keyRoll = axis(this.keyRoll, inp.isHeld('rollLeft'), inp.isHeld('rollRight'));
     this.keyYaw = axis(this.keyYaw, inp.isHeld('yawLeft'), inp.isHeld('yawRight'));
     this.keyPitch = axis(this.keyPitch, inp.isHeld('pitchDown'), inp.isHeld('pitchUp'));
-    // mouse
-    this.aim.freeLook = inp.isHeld('freeLook');
+    // mouse; a gamepad's head axes look around for as long as they are deflected (the head angle follows the stick)
+    const pad = this.gamepad.axes, padLook = pad.lookX !== null || pad.lookY !== null;
+    this.aim.freeLook = inp.isHeld('freeLook') || padLook;
     if (!this.aim.freeLook && (this.aim.lookYaw !== 0 || this.aim.lookPitch !== 0)) {
       // return the free-look offset smoothly
       const k = 1 - Math.exp(-dt / 0.15);
@@ -829,6 +852,7 @@ export class App {
       this.aim.lookPitch -= this.aim.lookPitch * k;
       if (Math.abs(this.aim.lookYaw) < 1e-3 && Math.abs(this.aim.lookPitch) < 1e-3) this.aim.lookYaw = this.aim.lookPitch = 0;
     }
+    if (padLook) { this.aim.lookYaw = (pad.lookX ?? 0) * 150 * DEG; this.aim.lookPitch = clamp((pad.lookY ?? 0) * 80 * DEG, -1.45, 1.45); }
     const delta = inp.takeMouse();
     // Observing a missile keeps the aircraft's existing mouse aim/stick; keys still fly the aircraft.
     const [dx, dy] = this.missileCamera.active || this.wingmanPanel.visible || this.engagementPanel.visible || inp.isHeld('padlock') ? [0, 0] : delta;
@@ -836,7 +860,8 @@ export class App {
     // held flight keys take over their own stick axis (the ramped key value); the mouse keeps aiming
     const held = (a: Action, b: Action) => inp.isHeld(a) || inp.isHeld(b);
     // leaving the hover law with a pitch key held (W to accelerate out): ignore it until released
-    const pitchHeld = held('pitchUp', 'pitchDown');
+    // a deflected gamepad axis takes over its stick axis as a held key does (the keys first)
+    const pitchHeld = held('pitchUp', 'pitchDown') || pad.pitch !== null;
     if (this.wasHover && !hover && pitchHeld) this.pitchLatch = true;
     if (!pitchHeld) this.pitchLatch = false;
     if (this.wasHover && !hover && this.mode === 'mouseAim') {
@@ -850,9 +875,9 @@ export class App {
       this.mixer.reset();
     }
     this.wasHover = hover;
-    this.keyAxes.pitch = pitchHeld && !this.pitchLatch ? this.keyPitch : null;
-    this.keyAxes.roll = held('rollLeft', 'rollRight') ? this.keyRoll : null;
-    this.keyAxes.yaw = held('yawLeft', 'yawRight') ? this.keyYaw : null;
+    this.keyAxes.pitch = pitchHeld && !this.pitchLatch ? (pitchKeys ? this.keyPitch : pad.pitch) : null;
+    this.keyAxes.roll = rollKeys ? this.keyRoll : pad.roll;
+    this.keyAxes.yaw = yawKeys ? this.keyYaw : pad.yaw;
     if (this.mode === 'mouseAim' || this.aim.freeLook) {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
       if (this.mode === 'mouseAim' && !hover) this.mixer.frame(this.keyAxes, ac, dt);
@@ -872,6 +897,41 @@ export class App {
     }
     this.handleCombatInput();
     inp.endFrame();
+  }
+
+  /** Mouse Aim or Full Real (the key, or the menu): kept as the player's choice for the next session. */
+  private setControlMode(mode: Mode): void {
+    updateUserControls({ mode });
+    if (mode === this.mode) return;
+    this.mode = mode;
+    if (this.mode === 'mouseAim' && this.sim) {
+      // continue from where the jet points
+      this.sim.interpolated(1, this.interp);
+      const f = this.interp.quat.rotate(new Vec3(1, 0, 0));
+      this.aim.reset(Math.atan2(f.y, f.x), Math.asin(clamp(-f.z, -1, 1)));
+      this.instructor.reset();
+      this.mixer.reset();
+    }
+    this.joy = { x: 0, y: 0 };
+  }
+
+  private ejectedPicture(): HudFrame['ejected'] {
+    const p = this.playerEntity, c = p?.ejected ? this.battle.chutes.find((x) => x.ownerId === p.id) : undefined;
+    if (!c) return null;
+    return { altitude_m: -c.pos.z - Math.max(this.world.terrain.heightAt(c.pos.x, c.pos.y), 0), descent_ms: c.vel.z, open: c.open > 0, landed: c.landed };
+  }
+
+  /** The seat fires: the jet flies on uncontrolled (idle, rolling off) and the camera follows the pilot down. */
+  private ejectPlayer(): void {
+    const p = this.playerEntity;
+    if (!p?.alive) return;
+    this.stopCombatActions();
+    this.battle.eject(p);
+    this.ejectCommand = { ...p.ac.cmd };
+    if (this.missileCamera.active) this.missileCamera.exit();
+    if (this.rig?.view === 'cockpit') this.rig.view = 'chase';
+    this.zoomed = false;
+    this.notifyFlight('EJECTED', 4);
   }
 
   private stopCombatActions(): void {
@@ -1018,7 +1078,16 @@ export class App {
       this.stats.physicsMs = sim.lastPhysicsMs;
       const s = sim.interpolated(alpha, this.interp);
       rig.cg.copy(ac.massModel.cg);
-      rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
+      rig.distanceScale = CONTROLS.camera.chaseDistance;
+      // after an ejection the chase camera follows the pilot down (the fly-by view keeps watching the jet)
+      const chute = this.playerEntity?.ejected ? this.battle.chutes.find((c) => c.ownerId === this.playerEntity!.id) : undefined;
+      rig.subjectLength = chute && rig.view !== 'flyby' ? 4 : null;
+      if (chute && rig.view !== 'flyby') {
+        this.chuteState.pos.copy(chute.pos);
+        Quat.fromEuler(this.aim.yaw, 0, 0, this.chuteState.quat);
+        rig.update(dtReal, this.chuteState, this.aim, true);
+      } else rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
+      visual.setPilotAboard(!this.playerEntity?.ejected);
       const observer = this.playerEntity;
       this.padlock.update({ held: this.input.isHeld('padlock'), permitted: !!observer?.alive && !this.menu.visible && !this.wingmanPanel.visible && !this.engagementPanel.visible && !this.missileCamera.active && rig.view !== 'flyby',
         time: observer?.sensors.time ?? this.battle.time, dt: dtReal, selectedId: observer?.sensors.selectedId ?? null,
@@ -1068,6 +1137,7 @@ export class App {
       this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.worldTime, dtWorld);
       this.combatEffects.update(this.battle, alpha, this.origin);
       this.groundView.update(this.battle.ground, alpha, this.origin);
+      this.parachuteView.update(this.battle, this.origin, this.worldTime);
       this.heard.length = 0;
       this.heard.push({ ac, L: { ...this.hearing(s.pos, this.acVelNed, this.noseDir, rig, dtReal) } });
       for (const e of this.battle.aircraft) {
@@ -1176,6 +1246,7 @@ export class App {
         mode: this.mode === 'mouseAim' ? 'MOUSE AIM' : 'FULL REAL',
         view: this.missileCamera.active ? 'missile' : rig.view,
         missile: this.missileCamera.hud,
+        ejected: this.ejectedPicture(),
         fuel: fuelStatus(ac, this.lastSpawn?.bingoFuelFraction),
         notice: this.time < this.flightNoticeUntil ? this.flightNotice : '',
         fps: this.fps,
@@ -1186,7 +1257,7 @@ export class App {
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',
         gMax: this.gMax,
-        message: ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
+        message: this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,

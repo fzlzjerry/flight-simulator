@@ -1,0 +1,36 @@
+/**
+ * Stall warning α by Mach: the α of maximum lift from the type's own aerodynamics (clean, trimmed), less a margin, the
+ * way a stall-warning system is set. Computed once per type (~0.15 s) when it is first flown. The warning used to
+ * sound only past 30° α below 150 m/s — later than the stall itself for most types (maximum lift at 25–38°).
+ */
+import { Aircraft } from './Aircraft';
+import type { AircraftData } from './data/schema';
+import { stallAlpha } from './analysis/performance';
+import { DEG } from './units';
+
+const MACHS = [0.2, 0.4, 0.6, 0.8, 0.95, 1.2];
+/** warning margin below the α of maximum lift */
+export const STALL_MARGIN = 3 * DEG;
+const tables = new Map<string, number[]>();
+
+/** The type's table (computed on the first call): α of maximum lift at MACHS. */
+export function stallTable(data: AircraftData): number[] {
+  let t = tables.get(data.id);
+  if (!t) {
+    const scratch = new Aircraft(data);
+    t = MACHS.map((m) => stallAlpha(scratch, 3000, m).alpha);
+    tables.set(data.id, t);
+  }
+  return t;
+}
+
+/** α (rad) above which the stall warning sounds at this Mach; Infinity until the type's table exists. */
+export function stallWarningAlpha(data: AircraftData, mach: number): number {
+  const t = tables.get(data.id);
+  if (!t) return Infinity;
+  const m = Math.min(Math.max(mach, MACHS[0]), MACHS[MACHS.length - 1]);
+  let i = 0;
+  while (i < MACHS.length - 2 && m > MACHS[i + 1]) i++;
+  const f = (m - MACHS[i]) / (MACHS[i + 1] - MACHS[i]);
+  return t[i] + (t[i + 1] - t[i]) * f - STALL_MARGIN;
+}

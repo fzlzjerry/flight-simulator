@@ -1,5 +1,6 @@
 import './style.css';
 import { App } from './App';
+import { loadUserControls } from '../input/userControls';
 import { parseAircraft } from '../sim/data/load';
 import type { AircraftData } from '../sim/data/schema';
 import { parseWeapon, type WeaponCatalog } from '../sim/data/weaponSchema';
@@ -46,6 +47,8 @@ void (async () => {
     fatal('No aircraft data file could be read (data/aircraft/*.json) — the console has the details.');
     return;
   }
+  // the player's own bindings and settings over config/controls.json, before the input reads them
+  loadUserControls();
   try {
     new App(document.getElementById('app')!, aircraft, weapons);
   } catch (e) {

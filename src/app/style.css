@@ -26,6 +26,14 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .menu table.keys { border-collapse: collapse; width: 100%; }
 .menu table.keys td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
 .menu table.keys td:first-child { white-space: nowrap; color: var(--accent); font-family: ui-monospace, Menlo, monospace; }
+.menu table.keys.bindings td:first-child, .menu table.keys.axes td:first-child { color: var(--ink); font-family: inherit; white-space: normal; }
+.menu table.keys.bindings td, .menu table.keys.axes td { vertical-align: middle; }
+.menu h3 { font-size: 12px; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+.menu button.bind { min-width: 34px; padding: 3px 8px; font: 12px ui-monospace, Menlo, monospace; color: var(--accent); background: #1d2a30; border: 1px solid #3a4d55; border-radius: 4px; cursor: pointer; }
+.menu button.bind:hover:not(:disabled) { border-color: var(--accent); }
+.menu button.bind:disabled { opacity: .35; cursor: default; }
+.menu button.bind.capturing { color: #0b1a08; background: var(--hud); border-color: var(--hud); }
+.menu .controls-body > p > button { padding: 6px 10px; font: inherit; color: var(--ink); background: #1d2a30; border: 1px solid #3a4d55; border-radius: 6px; cursor: pointer; }
 .lil-gui.root { position: fixed; top: 8px; right: 8px; z-index: 10; }
 @media (max-width: 760px) { .menu .cols { grid-template-columns: 1fr; } }
 .scenario-label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }

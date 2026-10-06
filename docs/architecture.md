@@ -224,6 +224,19 @@ flight is left to Full Real); roll acceleration and lead come from the FCS's mea
 roll-rate demand fades near the α limit. On the ground it keeps the wings level and steers the nose wheel toward
 the aim heading.
 
+## Input and player settings
+
+`InputManager` turns keyboard and mouse events into held actions and one-shot presses; `GamepadInput` polls the
+browser Gamepad API once a frame and hands it the actions of held buttons (a newly pressed one is a press) and its
+axes to the app: a deflected roll/pitch/yaw axis becomes that axis's key value (so the Mouse-Aim mixer treats it as a
+held key), the throttle lever is taken only when it moves, the head axes set the free-look angle while deflected.
+`input/userControls` keeps the player's bindings and settings (menu → Controls) in localStorage and writes them into
+`CONTROLS` in place over `config/controls.json`, so everything that reads `CONTROLS` follows a rebind; the input
+rebuilds its key tables after one. The menu remembers the last flight's choices and each type's fit and fuel.
+Ejection (`Battlespace.eject`, the player's on ⌃E twice) leaves the jet uncontrolled and adds a `Parachute`: the seat's
+18 m/s kick, its drag, the canopy opening after 1.6 s below 4.5 km, then ~6 m/s descent drifting with the wind.
+The stall warning α is each type's maximum-lift α by Mach (`sim/stallWarning`, from `analysis/performance`), less 3°.
+
 ## Rendering
 WebGL2, reversed-Z depth (log depth fallback), ACES tone mapping, floating origin (camera = origin each frame).
 Sky: single-scattering (Rayleigh, Mie, ozone) sky-view LUT re-rendered per frame; terrain/ocean/runway use the

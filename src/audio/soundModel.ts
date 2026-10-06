@@ -13,8 +13,9 @@
 import type { Aircraft } from '../sim/Aircraft';
 import type { Engine } from '../sim/propulsion/Engine';
 import { isa, newAtmosphereState } from '../sim/atmosphere';
-import { RAD, smoothstep } from '../sim/units';
+import { smoothstep } from '../sim/units';
 import { aircraftAeroFeedback } from '../sim/feedback/AeroFeedback';
+import { stallWarningAlpha } from '../sim/stallWarning';
 
 export type ListenerView = 'chase' | 'cockpit' | 'flyby';
 
@@ -265,7 +266,7 @@ export function warnings(ac: Aircraft): Warnings {
   const airborne = ac.wow === 0 && o.V > 15 && !ac.crashed;
   const L = ac.data.fcs.limits;
   return {
-    stall: airborne && !ac.fcs.status.hoverMode && o.alpha * RAD > 30 && o.V < 150,
+    stall: airborne && !ac.fcs.status.hoverMode && o.alpha > stallWarningAlpha(ac.data, o.mach),
     overG: airborne && (o.nz > L.nzMax + 0.3 || o.nz < L.nzMin - 0.3),
     // descending toward the ground fast with the gear up: time to impact under ~8 s
     pullUp: airborne && ac.gearPos === 0 && o.vs < -15 && o.agl / -o.vs < 8 && o.agl < 1500,

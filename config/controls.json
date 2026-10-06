@@ -131,6 +131,9 @@
     "extinguish": [
       "KeyI"
     ],
+    "eject": [
+      "Control+KeyE"
+    ],
     "hudUnits": [
       "KeyU"
     ],
@@ -247,5 +250,85 @@
     "fov": 65,
     "aimLag": 0.18,
     "zoomFov": 26
+  },
+  "gamepad": {
+    "deadzone": 0.08,
+    "expo": 0.3,
+    "axes": {
+      "roll": {
+        "axis": 0,
+        "invert": false
+      },
+      "pitch": {
+        "axis": 1,
+        "invert": false
+      },
+      "yaw": {
+        "axis": -1,
+        "invert": false
+      },
+      "throttle": {
+        "axis": -1,
+        "invert": true
+      },
+      "lookX": {
+        "axis": 2,
+        "invert": false
+      },
+      "lookY": {
+        "axis": 3,
+        "invert": true
+      }
+    },
+    "buttons": {
+      "fireGun": [
+        7
+      ],
+      "fireMissile": [
+        6
+      ],
+      "lock": [
+        0
+      ],
+      "countermeasures": [
+        1
+      ],
+      "weapon": [
+        2
+      ],
+      "cycleView": [
+        3
+      ],
+      "seeker": [
+        10
+      ],
+      "padlock": [
+        11
+      ],
+      "yawLeft": [
+        4
+      ],
+      "yawRight": [
+        5
+      ],
+      "throttleUp": [
+        12
+      ],
+      "throttleDown": [
+        13
+      ],
+      "targetPrevious": [
+        14
+      ],
+      "targetNext": [
+        15
+      ],
+      "radarMode": [
+        8
+      ],
+      "pause": [
+        9
+      ]
+    }
   }
 }

@@ -29,19 +29,17 @@ export class InputManager {
   wheel = 0;
   pointerLocked = false;
   private readonly mouseButtons = new Set<number>();
+  /** actions held on a gamepad (setPadActions): as polled (for the presses), and as held (dropped by release() until
+   * the next poll, as the keys are) */
+  private readonly padDown = new Set<Action>();
+  private readonly padHeld = new Set<Action>();
   onCombatRelease: () => void = () => {};
   /** absolute mouse offset from screen centre (px) when not locked */
   mouseX = 0;
   mouseY = 0;
 
   constructor(private readonly target: HTMLElement) {
-    for (const [action, codes] of Object.entries(CONTROLS.keys) as [Action, string[]][]) {
-      const bindings = codes.map(parseBinding);
-      this.actionBindings.set(action, bindings);
-      for (const binding of bindings) this.codeToActions.set(binding.code, [...(this.codeToActions.get(binding.code) ?? []), { action, binding }]);
-    }
-    for (const [action, buttons] of Object.entries(CONTROLS.mouse.buttons) as [Action, number[]][])
-      for (const b of buttons) this.buttonActions.set(b, [...(this.buttonActions.get(b) ?? []), action]);
+    this.rebuild();
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', () => this.release());
@@ -64,11 +62,34 @@ export class InputManager {
     });
   }
 
+  /** (Re)read the bindings from CONTROLS (start-up, and after the player rebinds a key). */
+  rebuild(): void {
+    this.codeToActions.clear(); this.actionBindings.clear(); this.buttonActions.clear();
+    for (const [action, codes] of Object.entries(CONTROLS.keys) as [Action, string[]][]) {
+      const bindings = codes.map(parseBinding);
+      this.actionBindings.set(action, bindings);
+      for (const binding of bindings) this.codeToActions.set(binding.code, [...(this.codeToActions.get(binding.code) ?? []), { action, binding }]);
+    }
+    for (const [action, buttons] of Object.entries(CONTROLS.mouse.buttons) as [Action, number[]][])
+      for (const b of buttons) this.buttonActions.set(b, [...(this.buttonActions.get(b) ?? []), action]);
+    this.release();
+  }
+
+  /**
+   * The actions whose gamepad buttons are down now (polled once a frame, before the actions are read): a newly pressed
+   * one is a press, as a key-down is.
+   */
+  setPadActions(down: ReadonlySet<Action>): void {
+    for (const a of down) if (!this.padDown.has(a)) { this.pressedQueue.add(a); this.repeats.set(a, (this.repeats.get(a) ?? 0) + 1); }
+    this.padDown.clear(); this.padHeld.clear();
+    for (const a of down) { this.padDown.add(a); this.padHeld.add(a); }
+  }
+
   requestPointerLock(): void {
     if (this.pointerLocked || !this.target.isConnected) return;
     try { void this.target.requestPointerLock?.()?.catch(() => { /* A later click can retry with a fresh user gesture. */ }); } catch { /* Unsupported or inactive document. */ }
   }
-  release(): void { this.held.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null; this.mouseButtons.clear(); this.pressedQueue.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
+  release(): void { this.held.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null; this.mouseButtons.clear(); this.padHeld.clear(); this.pressedQueue.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
 
   /** keys typed into form fields (start menu) are not flight controls */
   private static isFormField(t: EventTarget | null): boolean {
@@ -147,6 +168,7 @@ export class InputManager {
   };
 
   isHeld(a: Action): boolean {
+    if (this.padHeld.has(a)) return true;
     if ((CONTROLS.mouse.buttons as Partial<Record<Action, number[]>>)[a]?.some((b) => this.mouseButtons.has(b))) return true;
     for (const b of this.actionBindings.get(a) ?? []) {
       if (!this.held.has(b.code)) continue;

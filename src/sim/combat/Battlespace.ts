@@ -14,6 +14,7 @@ import { neutralCommand, type PilotCommand } from '../control';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
+import { Parachute } from './Parachute';
 import { Missile, boxDistance, sweptBox, type MissileLaunchOptions, type LaunchMode } from './Missile';
 import { WeaponControl } from './Weapons';
 import { CountermeasureDispenser, Decoy, type DecoyKind } from './Countermeasures';
@@ -182,6 +183,8 @@ export class Battlespace {
   readonly aircraft: AircraftEntity[] = [];
   readonly missiles: Missile[] = [];
   readonly decoys: Decoy[] = [];
+  /** ejected pilots coming down (visual; removed a minute after landing) */
+  readonly chutes: Parachute[] = [];
   readonly shells: Shell[] = [];
   private readonly shellPool: Shell[] = [];
   private readonly gunHitTimes = new Map<string, number>();
@@ -224,6 +227,7 @@ export class Battlespace {
     this.aircraft.length = 0;
     this.missiles.length = 0;
     this.decoys.length = 0;
+    this.chutes.length = 0;
     // Pooled rounds may retain their old owner; release them when starting a different encounter.
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
     this.events.length = 0;
@@ -295,6 +299,10 @@ export class Battlespace {
     }
     for (const e of this.aircraft) { e.service.step(dt); e.weapons.step(dt, this); e.gun.step(dt, this); e.countermeasures.step(dt, this); e.defense.step(dt, this); }
     for (const d of this.decoys) d.step(dt);
+    for (let i = this.chutes.length - 1; i >= 0; i--) {
+      const c = this.chutes[i]; c.step(dt);
+      if (c.landedFor > 60) this.chutes.splice(i, 1);
+    }
     for (let i = this.decoys.length - 1; i >= 0; i--) if (!this.decoys[i].alive) this.decoys.splice(i, 1);
     for (const missile of this.missiles) {
       missile.step(dt, this);
@@ -328,11 +336,15 @@ export class Battlespace {
     this.recorder.record(this, this.aircraft.find((e) => e.controller === null));
   }
 
-  /** The pilot leaves; the jet, idle and uncontrolled, rolls off and goes down. */
-  private eject(e: AircraftEntity): void {
+  /** The pilot leaves (a bot's after severe damage, the player's on the eject key); the jet, idle and uncontrolled, rolls
+   * off and goes down, and the pilot comes down under a parachute. */
+  eject(e: AircraftEntity): void {
+    if (e.ejected || !e.alive) return;
     e.ejected = true;
     e.ac.cmd = { ...neutralCommand(), throttle: 0, roll: 0.35, pitch: -0.25, alphaLimiter: true };
-    e.gun.stop(); e.countermeasures.stop(); e.defense.jammerRequested = false;
+    e.gun.stop(); e.countermeasures.stop(); e.defense.jammerRequested = false; e.weapons.cancel('');
+    const up = e.curr.quat.rotate(new Vec3(0, 0, -1));
+    this.chutes.push(new Parachute(e.id, e.curr.pos, e.curr.quat.rotate(e.curr.vel), up, e.ac.world));
   }
 
   /** Called by the shared weapon controller only after all release interlocks pass. */

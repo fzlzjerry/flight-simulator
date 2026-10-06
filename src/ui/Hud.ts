@@ -65,6 +65,8 @@ export interface HudFrame {
   rwr: RwrPicture | null;
   combat?: CombatPicture | null;
   missile?: MissileCameraHud | null;
+  /** the player has ejected: the jet's instruments are gone, the pilot's height and descent shown instead */
+  ejected?: { altitude_m: number; descent_ms: number; open: boolean; landed: boolean } | null;
   fuel?: ReturnType<typeof fuelStatus>;
   notice?: string;
   ground?: GroundPicture | null;
@@ -171,6 +173,7 @@ export class Hud {
     g.shadowColor = 'rgba(0,0,0,0.55)';
     g.shadowBlur = 3;
     if (f.missile) { this.missileView(f, W, H); g.shadowBlur = 0; return; }
+    if (f.ejected) { this.ejectedView(f, W, H); g.shadowBlur = 0; return; }
     const o = f.ac.obs;
     const cx = W / 2,
       cy = H / 2;
@@ -483,6 +486,19 @@ export class Hud {
   }
 
   /** Observer telemetry has its own layout: aircraft tapes would describe the wrong vehicle here. */
+  private ejectedView(f: HudFrame, W: number, H: number): void {
+    const g = this.g, e = f.ejected!, met = this.units === 'metric';
+    g.textAlign = 'center'; this.font(20, 700); g.fillStyle = AMBER;
+    g.fillText(f.message, W / 2, H * 0.1, W - 36);
+    this.font(14); g.fillStyle = GREEN;
+    const alt = met ? `${Math.round(e.altitude_m)} m` : `${Math.round(e.altitude_m / FT)} ft`;
+    const rate = met ? `${e.descent_ms.toFixed(1)} m/s` : `${Math.round((e.descent_ms / FT) * 60)} ft/min`;
+    g.fillText(e.landed ? 'ON THE GROUND' : `${e.open ? 'CANOPY OPEN' : 'SEAT SEPARATING'} · ${alt} · DESCENT ${rate}`, W / 2, H * 0.1 + 30, W - 36);
+    if (f.notice) { g.fillStyle = '#e8edf2'; g.fillText(f.notice, W / 2, H * 0.1 + 56, W - 36); }
+    g.textAlign = 'right'; this.font(12); g.fillStyle = '#e8edf2';
+    g.fillText(`${f.fps.toFixed(0)} FPS${f.paused ? ' · PAUSED' : ''}`, W - 18, 26);
+  }
+
   private missileView(f: HudFrame, W: number, H: number): void {
     const g = this.g, m = f.missile!;
     const panelWidth = Math.min(320, W - 36);

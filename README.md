@@ -232,14 +232,30 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | 0 · ⌥V | flare/chaff/mixed · single/burst/periodic program |
 | 8 · 9 | ECM on/off · deploy/cut towed decoy (fitted equipment only) |
 | I | use a fire extinguisher |
+| ⌃E (twice within 2 s) | eject: the seat fires up the jet's vertical axis, the canopy opens after 1.6 s (below 4.5 km; a high ejection free-falls to that height) and the camera follows the pilot down; the jet flies on uncontrolled. Enter respawns |
 | N | sound on / off (engine, airflow and warnings; volume and local English voice settings in the menu) |
 | (menu) | Training, quick battles or custom encounters with 1–4 opponents; per-station weapon/equipment fits; only sensor observations appear as HUD contacts |
 | Esc / M | menu during a flight (pauses; pick another aircraft or spawn and Fly), again to go back |
 | wheel, + / − | camera distance |
 
-Key bindings, mouse sensitivity, joystick dead zone/expo and HUD units live in `config/controls.json`. The combat
-keys follow a War Thunder layout (radar 1–6, Z, V, B, left ⌘ for missiles, right mouse zoom). In the browser ⌘W and
-⌘Q cannot be held back, so leaving a flight asks first; bindings accept modifiers (`"Meta+KeyX"`).
+**Menu → Controls** sets the control mode, HUD units, mouse sensitivity and Y inversion, field of view and chase
+distance, and rebinds every action: two keys and a gamepad button each (click, then press the new key — chords with
+⌘ / ⌥ / ⌃ / ⇧ work; a key taken from another action moves). Choices are kept between sessions (localStorage) over
+the defaults in `config/controls.json`; the desktop app, which has no editable config, is set up the same way. The
+menu also remembers the last flight's aircraft, encounter, spawn and opponent settings, and each type's loadout and
+fuel. The combat keys follow a War Thunder layout (radar 1–6, Z, V, B, left ⌘ for missiles, right mouse zoom). In the
+browser ⌘W and ⌘Q cannot be held back, so leaving a flight asks first.
+
+**Gamepads, joysticks, throttles and pedals** (browser Gamepad API; a device appears once one of its buttons is
+pressed): assign roll, pitch, yaw, throttle and head (look) axes by moving them in **Controls**, with invert and a dead
+zone; a stick and a separate throttle work together (an axis remembers its device). A deflected stick axis takes over
+its axis as a held key does — in Mouse Aim the aim rides with the nose, in Full Real it is the stick; the throttle lever
+spans idle to full afterburner and is taken when it moves, so R / F keep working; the head axes look around while
+deflected. Defaults suit a standard (Xbox-layout) pad: left stick pitch/roll, right stick look, LB/RB yaw, RT cannon,
+LT missile, A lock, B countermeasures, X weapon, Y view, D-pad throttle and contacts.
+
+The stall warning sounds 3° short of each type's maximum-lift α at the current Mach (from its own aerodynamics: 34–38°
+at low Mach, 25–30° transonic); behind an α limiter it stays quiet.
 
 ## Layout
 * `src/sim/` — flight model (pure TypeScript, float64, no DOM/three): 6-DOF RK4 rigid body, ISA, data-driven
