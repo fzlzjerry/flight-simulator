@@ -1,17 +1,41 @@
-/** Game missile flight: finite motor impulse, atmospheric/turn losses and a rate-limited seeker. */
+/** Fictional game projectile: observation-driven states, bounded steering and shared authored flight curves. */
 import type { MissileData } from '../data/weaponSchema';
 import type { Station } from '../stores/Stores';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
-import { clamp, DEG } from '../units';
-import { isa, newAtmosphereState } from '../atmosphere';
+import { DEG } from '../units';
 import type { AircraftEntity, Battlespace } from './Battlespace';
 import type { Decoy } from './Countermeasures';
 import { lineOfSight } from './Sensors';
 import { COMBAT, missileProfile, type MissileProfile } from './tuning';
-import { heatSignal, radarSignal, seekerRange, slewDirection } from './seeker';
+import { insideIllumination, seekerCandidates, slewDirection, type SeekerCandidate, type SeekerIllumination } from './seeker';
+import { gameLoft, gameMotor, gameRouteScale, gameSpeedChange, gameTurnBudget, type MissileFlightPhase } from './missileFlight';
+import type { LaunchMode } from './missileProfileSchema';
+export type { LaunchMode } from './missileProfileSchema';
 
-export type GuidanceState = 'ejected' | 'midcourse' | 'active' | 'infrared' | 'illuminated' | 'memory' | 'lost' | 'decoy';
+export type LaunchCueSource = 'radar' | 'irst' | 'hmd' | 'nose' | 'datalink' | 'emitter';
+export interface MissileLaunchOptions {
+  /** Set only by WeaponControl after preparation and release interlocks; direct fixtures omit it. */
+  controlled?: boolean;
+  mode?: LaunchMode;
+  designatedId?: number | null;
+  cuePosition?: Vec3 | null;
+  cueVelocity?: Vec3 | null;
+  cueDirection?: Vec3;
+  source?: LaunchCueSource;
+}
+export type GuidanceState = 'ejected' | 'search' | 'midcourse' | 'active' | 'infrared' | 'illuminated' | 'hoj' | 'memory' | 'lost' | 'decoy';
+export interface GuidanceTransition { age: number; from: GuidanceState; to: GuidanceState; reason: string; capturedId?: number | null; }
+export interface MissilePlayerStatus {
+  status: string;
+  positionKnown: boolean;
+  tracking: 'unknown' | 'search' | 'track' | 'memory' | 'lost';
+  timeToActive: number | null;
+  timeToImpact: number | null;
+  estimated: boolean;
+  targetId: number | null;
+  source: LaunchMode;
+}
 
 export class Missile {
   readonly pos = new Vec3();
@@ -21,66 +45,95 @@ export class Missile {
   readonly prevQuat = new Quat();
   readonly targetPos = new Vec3();
   readonly targetVel = new Vec3();
-  /** the target's acceleration, estimated from successive seeker observations (low-passed, bounded) */
   readonly targetAcc = new Vec3();
   readonly seekerDirection = new Vec3();
   readonly steering = new Vec3();
+  readonly initialDirection = new Vec3();
+  readonly designatedId: number | null;
+  readonly launchMode: LaunchMode;
+  readonly cueSource: LaunchCueSource;
+  readonly launchAltitude: number;
+  readonly transitions: GuidanceTransition[] = [];
+  readonly metrics = { minRangeToDesignated_m: null as number | null, targetChanges: 0, decoyCaptures: 0, timeWithoutObservation_s: 0, maxSpeed_ms: 0, terminalSpeed_ms: 0 };
+  /** Current onboard aircraft capture, not the launch designation. Null while searching, cued or following a decoy. */
+  target: AircraftEntity | null;
   age = 0;
+  /** The radar transmitter is on; this does not mean the onboard seeker currently holds a target. */
   active = false;
-  /** A timed-out midcourse link releases its reserved channel permanently. The onboard seeker may still acquire. */
   linkReleased = false;
   guidance: GuidanceState = 'ejected';
+  flightPhase: MissileFlightPhase = 'ejected';
   dead = false;
+  endReason: string | null = null;
   decoy: Decoy | null = null;
-  private memoryAge = 0;
-  private seekerClock = 0;
-  /** what the last observation saw (target id, −decoy id, 0 = a datalink update) and when (missile age) */
-  private observedSource = 0;
-  private observedAt = -1;
-  private readonly accSample = new Vec3();
-  private decoyCandidate = -1;
-  private decoyDwell = 0;
   readonly ignitionDelay: number;
   readonly profile: MissileProfile;
+  private memoryAge = 0;
+  private seekerClock = 0;
+  private observedSource = 0;
+  private observedAt = -1;
+  private lastTrackedId: number | null = null;
+  private candidateId: number | null = null;
+  private candidateDwell = 0;
+  private hasEstimate = false;
+  private bearingOnly = false;
+  private emitterAge = Infinity;
+  private randomSeed = 0;
+  private decoyCandidate = -1;
+  private decoyDwell = 0;
+  private illumination: SeekerIllumination | null = null;
+  private readonly accSample = new Vec3();
   private readonly forward = new Vec3();
   private readonly desired = new Vec3();
   private readonly accel = new Vec3();
-  private readonly atmosphere = newAtmosphereState();
 
-  constructor(readonly id: number, readonly owner: AircraftEntity, readonly target: AircraftEntity, readonly data: MissileData, station: Station) {
+  constructor(readonly id: number, readonly owner: AircraftEntity, target: AircraftEntity | null, readonly data: MissileData, station: Station, options: MissileLaunchOptions = {}) {
     this.profile = missileProfile(data);
+    this.launchMode = options.mode ?? 'normal';
+    this.designatedId = options.designatedId !== undefined ? options.designatedId : target?.id ?? null;
+    this.cueSource = options.source ?? (data.seekerType === 'ir' ? 'nose' : 'radar');
+    this.target = this.launchMode === 'normal' && data.seekerType === 'ir' ? target : null;
+    this.lastTrackedId = this.target?.id ?? null;
     const s = owner.curr;
     s.quat.rotate(Vec3.sub(station.pos, owner.ac.massModel.cg), this.pos).add(s.pos);
+    this.launchAltitude = -this.pos.z;
     s.quat.rotate(s.vel, this.vel);
     this.ignitionDelay = station.launch === 'rail' ? 0 : COMBAT.launch.ejectDelay_s;
     const kick = station.launch === 'rail' ? new Vec3(COMBAT.launch.railSpeed_ms, 0, 0) : new Vec3(0, 0, COMBAT.launch.ejectSpeed_ms);
     this.vel.add(s.quat.rotate(kick));
     this.quat.copy(s.quat); this.prevQuat.copy(this.quat); this.prevPos.copy(this.pos);
-    const support = data.seekerType === 'ir' ? null : owner.sensors.guidanceSupport(target.id);
-    this.targetPos.copy(support?.position ?? target.curr.pos);
-    if (support) { this.targetVel.copy(support.velocity); this.targetPos.addScaled(this.targetVel, support.age); }
-    else target.curr.quat.rotate(target.curr.vel, this.targetVel);
-    owner.curr.quat.rotate(owner.weapons.seekerDirection, this.seekerDirection);
+    if (options.cueDirection) this.seekerDirection.copy(options.cueDirection).normalize();
+    else owner.curr.quat.rotate(owner.weapons.seekerDirection, this.seekerDirection);
+    if (this.seekerDirection.lengthSq() < 0.5) owner.curr.quat.rotate(new Vec3(1, 0, 0), this.seekerDirection);
+    this.initialDirection.copy(this.seekerDirection);
+    const support = this.designatedId === null || data.seekerType === 'ir' ? null : owner.sensors.guidanceSupport(this.designatedId, this.launchMode === 'datalink');
+    if (options.cuePosition) {
+      this.targetPos.copy(options.cuePosition); this.targetVel.copy(options.cueVelocity ?? new Vec3()); this.hasEstimate = true;
+    } else if (support && this.launchMode !== 'boresight' && this.launchMode !== 'hoj') {
+      this.targetPos.copy(support.position).addScaled(support.velocity, support.age); this.targetVel.copy(support.velocity); this.hasEstimate = true;
+    } else if (this.target) {
+      this.targetPos.copy(this.target.curr.pos); this.target.curr.quat.rotate(this.target.curr.vel, this.targetVel); this.hasEstimate = true;
+    } else this.targetPos.copy(this.pos).addScaled(this.initialDirection, this.profile.seekRange_m);
+    this.bearingOnly = this.launchMode === 'hoj';
+    if (this.bearingOnly && options.cueDirection) this.emitterAge = 0;
+    this.metrics.maxSpeed_ms = this.vel.length();
   }
 
-  get motorAcceleration(): number {
-    let t = this.age - this.ignitionDelay;
-    if (t < 0) return 0;
-    for (const [duration, acceleration] of this.profile.motor) {
-      if (t < duration) return acceleration;
-      t -= duration;
-    }
-    return 0;
-  }
+  get motorAcceleration(): number { return gameMotor(this.profile, this.age - this.ignitionDelay); }
   get motorOn(): boolean { return this.motorAcceleration > 0; }
   get armed(): boolean { return this.age >= this.ignitionDelay + this.data.fuze.armTime_s; }
+  get hasObservation(): boolean { return this.observedAt >= 0 && this.memoryAge <= COMBAT.guidance.update_s * 2 && !this.bearingOnly; }
+  /** A reserved channel belongs to the initial designation, never to an accidentally captured object. */
+  get supporting(): boolean { return this.data.seekerType === 'arh' && this.designatedId !== null && ['normal', 'datalink'].includes(this.launchMode) && !this.active && !this.linkReleased && !this.dead; }
 
-  /**
-   * A seeker (or datalink) observation. Successive seeker looks at the same object also give its acceleration: aiming
-   * at the straight-line lead point, a missile trailed a target in a sustained hard turn by 10–15 m — outside the fuze —
-   * so holding a max-g break was the one defence against everything. A turn reversal or a last-moment break still
-   * beats the prediction (it reacts within the seeker and autopilot lag).
-   */
+  private transition(to: GuidanceState, reason: string): void {
+    if (to === this.guidance && reason !== 'capture-changed') return;
+    this.transitions.push({ age: this.age, from: this.guidance, to, reason, capturedId: this.target?.id ?? this.decoy?.id ?? null });
+    if (this.transitions.length > 128) this.transitions.shift();
+    this.guidance = to;
+  }
+
+  /** Bounded game prediction follows successive observations; missing observations cannot read the world's target. */
   private observe(pos: Vec3, velocity: Vec3, source = 0): void {
     const gap = this.age - this.observedAt;
     if (source !== 0 && source === this.observedSource && gap > 0.02 && gap < 0.3) {
@@ -90,83 +143,116 @@ export class Missile {
       if (a > Missile.MAX_TARGET_ACC) this.targetAcc.scale(Missile.MAX_TARGET_ACC / a);
     } else this.targetAcc.set(0, 0, 0);
     this.observedSource = source; this.observedAt = this.age;
-    this.targetPos.copy(pos); this.targetVel.copy(velocity); this.memoryAge = 0;
+    this.targetPos.copy(pos); this.targetVel.copy(velocity); this.memoryAge = 0; this.hasEstimate = true; this.bearingOnly = false;
   }
   static readonly MAX_TARGET_ACC = 12 * 9.81;
 
+  private pickAircraft(candidates: SeekerCandidate[]): SeekerCandidate | null {
+    const best = candidates[0];
+    if (!best) { this.candidateId = null; this.candidateDwell = 0; return null; }
+    const held = candidates.find((c) => c.aircraft.id === this.lastTrackedId);
+    if (held && (best === held || best.score < held.score * this.profile.search.switchMargin)) {
+      this.candidateId = null; this.candidateDwell = 0; return held;
+    }
+    if (this.candidateId === best.aircraft.id) this.candidateDwell += COMBAT.guidance.update_s;
+    else { this.candidateId = best.aircraft.id; this.candidateDwell = COMBAT.guidance.update_s; }
+    const dwell = this.lastTrackedId === null ? this.profile.search.capture_s : this.profile.search.switch_s;
+    return this.candidateDwell + 1e-8 >= dwell ? best : held ?? null;
+  }
+
+  private observeEmitter(world: Battlespace, nose: Vec3): boolean {
+    let best: AircraftEntity | null = null, alignment = Math.cos(this.profile.fov_deg * DEG);
+    for (const e of world.aircraft) {
+      if (e === this.owner || !e.alive || !e.defense.jammerActive) continue;
+      const d = Vec3.sub(e.curr.pos, this.pos), distance = d.length(); d.scale(1 / Math.max(distance, 1));
+      if (distance > COMBAT.defense.jammerRange_m || nose.dot(d) < Math.cos(this.profile.gimbal_deg * DEG) || this.seekerDirection.dot(d) <= alignment || !lineOfSight(this.owner.ac, this.pos, e.curr.pos)) continue;
+      alignment = this.seekerDirection.dot(d); best = e;
+    }
+    if (!best) return false;
+    // Only a direction is an observation: no emitter position, velocity, range or affiliation is retained.
+    const bearing = Vec3.sub(best.curr.pos, this.pos).normalize();
+    slewDirection(this.seekerDirection, bearing, this.profile.trackRate_degs * DEG * COMBAT.guidance.update_s);
+    this.initialDirection.copy(this.seekerDirection);
+    this.targetPos.copy(this.pos).addScaled(this.initialDirection, this.profile.seekRange_m);
+    this.targetVel.set(0, 0, 0); this.targetAcc.set(0, 0, 0); this.target = null;
+    this.emitterAge = 0; this.memoryAge = 0; this.bearingOnly = true; this.hasEstimate = false;
+    this.transition('hoj', 'emitter-bearing'); return true;
+  }
+
+  private searchDirection(): void {
+    const p = this.profile;
+    const centre = this.hasEstimate ? Vec3.sub(this.targetPos, this.pos).normalize() : this.initialDirection;
+    const scanning = !this.hasObservation && this.memoryAge > p.memory_s;
+    if (!scanning) { slewDirection(this.seekerDirection, centre, p.trackRate_degs * DEG * COMBAT.guidance.update_s); return; }
+    const tangent = new Vec3(0, 0, 1).cross(centre).normalize();
+    if (tangent.lengthSq() < 0.1) tangent.set(0, 1, 0);
+    const angle = Math.sin(this.age * 2 * Math.PI / p.search.scanPeriod_s) * p.search.scanWidth_deg * DEG;
+    const look = centre.clone().scale(Math.cos(angle)).addScaled(tangent, Math.sin(angle)).normalize();
+    slewDirection(this.seekerDirection, look, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
+  }
+
   private sense(world: Battlespace): void {
-    const t = this.target, p = this.profile;
-    const boresight = this.quat.rotate(new Vec3(1, 0, 0));
-    const los = Vec3.sub(t.curr.pos, this.pos);
-    const range = los.length(); los.scale(1 / Math.max(range, 1));
-    const tv = t.curr.quat.rotate(t.curr.vel);
-    const support = this.owner.alive && world.aircraft.includes(this.owner) ? this.owner.sensors.guidanceSupport(t.id) : null;
-    const supported = t.alive && world.aircraft.includes(t) && support !== null;
-    const midcourse = this.data.seekerType === 'arh' && !this.active && !this.linkReleased && supported && this.data.guidance.datalink;
-    // Only an actual radar update may cue the seeker to a target outside its current view.
+    const p = this.profile, type = this.data.seekerType;
+    this.randomSeed = world.seed;
+    const nose = this.quat.rotate(new Vec3(1, 0, 0));
+    const support = this.designatedId !== null && this.owner.alive && world.aircraft.includes(this.owner)
+      ? this.owner.sensors.guidanceSupport(this.designatedId, this.launchMode === 'datalink') : null;
+    const midcourse = type === 'arh' && !this.active && !this.linkReleased && !!support && this.data.guidance.datalink && ['normal', 'datalink'].includes(this.launchMode);
     const updatePosition = support ? support.position.clone().addScaled(support.velocity, support.age) : null;
+    this.illumination = type === 'sarh' && support?.kind === 'stt' && updatePosition
+      ? { origin: this.owner.curr.pos, direction: Vec3.sub(updatePosition, this.owner.curr.pos).normalize(), halfAngle_deg: this.owner.sensors.config.radar.beam_deg } : null;
     if (midcourse && updatePosition) slewDirection(this.seekerDirection, Vec3.sub(updatePosition, this.pos).normalize(), p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-    const gimbalOk = boresight.dot(los) >= Math.cos(p.gimbal_deg * DEG);
-    const fovOk = this.seekerDirection.dot(los) >= Math.cos(p.fov_deg * DEG);
-    const clutter = this.data.seekerType !== 'ir' && los.z > 0.04 && Math.abs(tv.dot(los)) < COMBAT.guidance.clutterSpeed_ms;
-    const visible = t.alive && world.aircraft.includes(t) && range <= seekerRange(this.data, p, t, this.pos) * (this.data.seekerType === 'ir' ? 1 : t.defense.radarFactor(range))
-      && gimbalOk && fovOk && !clutter && lineOfSight(this.owner.ac, this.pos, t.curr.pos);
-    const illuminated = supported && support?.kind === 'stt';
-    const sensorLive = this.data.seekerType === 'ir' || this.data.seekerType === 'arh' || illuminated;
+    if (type === 'arh' && !this.active && (this.launchMode === 'boresight' || this.hasEstimate && Vec3.sub(this.targetPos, this.pos).length() <= p.seekRange_m)) this.active = true;
+    const sensorLive = type !== 'sarh' || support?.kind === 'stt';
+    const candidates = sensorLive ? seekerCandidates(this.data, p, this.owner, world.aircraft, this.pos, nose, this.seekerDirection, this.illumination) : [];
+    const candidate = this.pickAircraft(candidates);
 
     if (this.decoy && this.decoy.alive) {
-      const d = Vec3.sub(this.decoy.pos, this.pos), distance = Math.max(d.length(), 1);
-      d.scale(1 / distance);
-      const inView = sensorLive && boresight.dot(d) >= Math.cos(p.gimbal_deg * DEG) && this.seekerDirection.dot(d) >= Math.cos(p.fov_deg * DEG);
-      // a (non-imaging) infrared seeker tracks the brightness centroid: back to a target still in its view once the
-      // flare has burned down below it; a radar seeker goes back once its Doppler filter can tell the target from the
-      // chaff again (the cloud slows to the air mass and fades while the target flies on) — it used to stay on the chaff
-      // until the cloud was gone and the target out of view, a certain miss
-      const recovered = visible && (this.data.seekerType === 'ir'
-        ? this.decoyExcess(this.decoy, heatSignal(t, this.pos), range, distance, d, tv, false) < 1
-        : this.decoyExcess(this.decoy, radarSignal(t, this.pos), range, distance, d, tv, true) < this.decoyThreshold(this.decoy));
+      const d = Vec3.sub(this.decoy.pos, this.pos), distance = Math.max(d.length(), 1); d.scale(1 / distance);
+      const inView = sensorLive && this.decoy.signal > 0 && distance <= p.seekRange_m * 1.25
+        && nose.dot(d) >= Math.cos(p.gimbal_deg * DEG) && this.seekerDirection.dot(d) >= Math.cos(p.fov_deg * DEG)
+        && lineOfSight(this.owner.ac, this.pos, this.decoy.pos)
+        && (type !== 'sarh' || insideIllumination(this.owner, this.decoy.pos, this.illumination));
+      const recovered = !!candidate && this.decoyExcess(this.decoy, candidate.signal, candidate.range, distance, d, candidate.velocity, type !== 'ir') < (type === 'ir' ? 1 : this.decoyThreshold(this.decoy));
       if (inView && !recovered) {
         slewDirection(this.seekerDirection, d, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-        this.observe(this.decoy.pos, this.decoy.vel, -this.decoy.id); this.guidance = 'decoy'; return;
+        this.target = null; this.observe(this.decoy.pos, this.decoy.vel, -this.decoy.id); this.transition('decoy', 'decoy-observation'); return;
       }
       this.decoy = null; this.decoyDwell = 0; this.decoyCandidate = -1;
     } else this.decoy = null;
 
-    const imaging = this.data.seekerType === 'ir' && p.imaging;
-    if (visible && sensorLive && imaging && this.flareOnImage(world, range, los)) {
-      // An imaging seeker does not follow a flare: while a fresh one swamps the target's image it coasts on the
-      // target's predicted track and takes it up again once they separate. Against a target flying on, that costs
-      // nothing; a hard turn during the coast can leave the seeker looking at empty sky.
-      slewDirection(this.seekerDirection, Vec3.sub(this.targetPos, this.pos).normalize(), p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-      this.guidance = this.memoryAge <= p.memory_s ? 'memory' : 'lost';
-    } else if (visible && sensorLive) {
-      if (this.data.seekerType === 'arh') this.active = true;
-      slewDirection(this.seekerDirection, los, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-      this.observe(t.curr.pos, tv, t.id);
-      this.guidance = this.data.seekerType === 'ir' ? 'infrared' : this.data.seekerType === 'arh' ? 'active' : 'illuminated';
-      if (!imaging) this.considerDecoys(world, range);
-    } else if (midcourse && updatePosition && support) {
-      this.observe(updatePosition, support.velocity); this.guidance = 'midcourse';
-    } else {
-      // out of sight (a notch, a decoy gone, a link lost): the seeker looks where the target should be by now — it used
-      // to stay frozen on the last direction, so a target that flew on was never found again
-      slewDirection(this.seekerDirection, Vec3.sub(this.targetPos, this.pos).normalize(), p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-      this.guidance = this.memoryAge <= p.memory_s ? 'memory' : 'lost';
-      if (this.guidance === 'lost') {
-        this.targetAcc.set(0, 0, 0);
-        if (this.data.seekerType === 'arh') this.linkReleased = true;
-      }
+    const imaging = type === 'ir' && p.imaging;
+    if (candidate && imaging && this.flareOnImage(world, candidate)) {
+      this.target = null; this.searchDirection();
+      this.transition(this.memoryAge <= p.memory_s ? 'memory' : 'lost', 'image-obscured'); return;
+    }
+    if (candidate) {
+      const changed = (this.lastTrackedId ?? this.designatedId) !== null && (this.lastTrackedId ?? this.designatedId) !== candidate.aircraft.id;
+      if (changed) this.metrics.targetChanges++;
+      this.target = candidate.aircraft; this.lastTrackedId = candidate.aircraft.id;
+      if (type === 'arh') this.active = true;
+      slewDirection(this.seekerDirection, candidate.direction, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
+      this.observe(candidate.aircraft.curr.pos, candidate.velocity, candidate.aircraft.id);
+      this.transition(type === 'ir' ? 'infrared' : type === 'arh' ? 'active' : 'illuminated', changed ? 'capture-changed' : 'seeker-observation');
+      if (!imaging) this.considerDecoys(world, candidate, nose);
+      return;
+    }
+    this.target = null;
+    if (midcourse && updatePosition && support) {
+      this.observe(updatePosition, support.velocity); this.transition('midcourse', support.kind === 'datalink' ? 'teammate-observation' : 'radar-observation'); return;
+    }
+    if (this.launchMode === 'hoj' && !this.active && this.observeEmitter(world, nose)) return;
+    if (sensorLive && !imaging && this.considerDecoys(world, null, nose)) return;
+    this.searchDirection();
+    const remembered = this.hasEstimate ? this.memoryAge <= p.memory_s : this.bearingOnly && this.emitterAge <= p.search.emitterMemory_s;
+    const state = remembered ? 'memory' : this.observedAt < 0 && !this.hasEstimate && !this.bearingOnly ? 'search' : 'lost';
+    this.transition(state, type === 'sarh' && support?.kind !== 'stt' ? 'illumination-unavailable' : this.bearingOnly ? 'emitter-silent' : 'observation-unavailable');
+    if (state === 'lost') {
+      this.targetAcc.set(0, 0, 0);
+      if (type === 'arh') this.linkReleased = true;
     }
   }
 
-  /**
-   * How far a decoy outshines the target, over the margin the seeker needs to be fooled (above 1 it can take the
-   * seeker). With `discriminate` the margin grows with what the seeker can tell them apart by: a radar seeker by Doppler
-   * (radial speed) — its velocity gate rejects a return outside it by tens of dB (radarRejection_dB at full separation
-   * for the best seeker), so chaff works on a target flying across the line of sight and hardly on one flying along it,
-   * unless the target's own return is tiny; an infrared seeker by motion, so a flare that has slowed away from the
-   * target is easier to reject than a fresh one.
-   */
   private decoyExcess(d: Decoy, signal: number, targetRange: number, distance: number, direction: Vec3, targetVel: Vec3, discriminate: boolean): number {
     const cm = COMBAT.countermeasures, ir = d.kind === 'flare';
     let margin = 1;
@@ -178,113 +264,118 @@ export class Missile {
     return d.signal / Math.max(signal, 1e-6) * (targetRange / distance) ** 2 / margin;
   }
 
-  /**
-   * Whether a flare overlaps the target's image for an imaging seeker: inside its track gate around the target (just
-   * released, not yet resolved from it) and beating the target by the discrimination margin.
-   */
-  private flareOnImage(world: Battlespace, targetRange: number, los: Vec3): boolean {
-    const gate = Math.cos(COMBAT.countermeasures.imagingGate_deg * DEG), signal = heatSignal(this.target, this.pos);
+  private flareOnImage(world: Battlespace, candidate: SeekerCandidate): boolean {
+    const gate = Math.cos(COMBAT.countermeasures.imagingGate_deg * DEG);
     for (const d of world.decoys) {
       if (d.kind !== 'flare' || !d.alive) continue;
-      const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1);
-      v.scale(1 / distance);
-      if (v.dot(los) >= gate && this.decoyExcess(d, signal, targetRange, distance, v, this.targetVel, true) > 1 && lineOfSight(this.owner.ac, this.pos, d.pos)) return true;
+      const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1); v.scale(1 / distance);
+      if (distance <= this.profile.seekRange_m * 1.25 && v.dot(candidate.direction) >= gate && this.decoyExcess(d, candidate.signal, candidate.range, distance, v, candidate.velocity, true) > 1 && lineOfSight(this.owner.ac, this.pos, d.pos)) return true;
     }
     return false;
   }
 
-  /**
-   * How far a chaff cloud must outshine the target (after the seeker's Doppler rejection) to take this seeker: the same
-   * cloud does not always do the same — how it blooms, where it sits in the seeker's range and Doppler cells, the target's
-   * glint — so each cloud gets its own repeatable factor, log-uniform within ±spread/2 decades of 1 (a cloud near the
-   * balance takes some missiles and not others; one far stronger or far weaker always does or never does). Flares and
-   * towed decoys (a repeater) are what their signal says.
-   */
   private decoyThreshold(d: Decoy): number {
     if (d.kind !== 'chaff') return 1;
-    const x = Math.sin(this.id * 12.9898 + d.id * 78.233) * 43758.5453;
+    const x = Math.sin(this.id * 12.9898 + d.id * 78.233 + this.randomSeed * 4.137) * 43758.5453;
     return 10 ** ((x - Math.floor(x) - 0.5) * COMBAT.countermeasures.chaffSpread_log10);
   }
 
-  /**
-   * A decoy in view that beats the target (`decoyExcess` > 1) for the seeker's dwell takes a non-imaging seeker (it
-   * sees everything in its field of view). The dwell runs on while any decoy qualifies (a stream of flares, the two
-   * of a pair), not per decoy.
-   */
-  private considerDecoys(world: Battlespace, targetRange: number): void {
-    const p = this.profile;
-    const kind = this.data.seekerType === 'ir' ? 'flare' : 'chaff';
-    const signal = kind === 'flare' ? heatSignal(this.target, this.pos) : radarSignal(this.target, this.pos);
+  private considerDecoys(world: Battlespace, candidate: SeekerCandidate | null, nose: Vec3): boolean {
+    const p = this.profile, kind = this.data.seekerType === 'ir' ? 'flare' : 'chaff';
     let best: Decoy | null = null, bestExcess = 1;
     for (const d of world.decoys) {
-      if ((d.kind !== kind && !(kind === 'chaff' && d.kind === 'towed')) || !d.alive) continue;
-      const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1);
-      v.scale(1 / distance);
-      if (this.seekerDirection.dot(v) < Math.cos(p.fov_deg * DEG)) continue;
-      const excess = this.decoyExcess(d, signal, targetRange, distance, v, this.targetVel, true) / this.decoyThreshold(d);
-      if (excess > bestExcess && lineOfSight(this.owner.ac, this.pos, d.pos)) { bestExcess = excess; best = d; }
+      if ((d.kind !== kind && !(kind === 'chaff' && d.kind === 'towed')) || !d.alive || d.signal <= 0) continue;
+      const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1); v.scale(1 / distance);
+      if (distance > p.seekRange_m * 1.25 || nose.dot(v) < Math.cos(p.gimbal_deg * DEG) || this.seekerDirection.dot(v) < Math.cos(p.fov_deg * DEG) || !lineOfSight(this.owner.ac, this.pos, d.pos)) continue;
+      if (this.data.seekerType === 'sarh' && !insideIllumination(this.owner, d.pos, this.illumination)) continue;
+      const excess = candidate ? this.decoyExcess(d, candidate.signal, candidate.range, distance, v, candidate.velocity, true) / this.decoyThreshold(d) : d.signal / (1 + distance / p.seekRange_m);
+      if (excess > bestExcess) { bestExcess = excess; best = d; }
     }
-    if (!best) { this.decoyDwell = 0; this.decoyCandidate = -1; return; }
+    if (!best) { this.decoyDwell = 0; this.decoyCandidate = -1; return false; }
     this.decoyDwell = this.decoyCandidate !== -1 ? this.decoyDwell + COMBAT.guidance.update_s : 0;
     this.decoyCandidate = best.id;
-    if (this.decoyDwell >= 0.1 + p.rejection * 0.2) {
-      this.decoy = best; this.observe(best.pos, best.vel, -best.id); this.guidance = 'decoy';
-    }
+    if (this.decoyDwell < 0.1 + p.rejection * 0.2) return false;
+    this.metrics.decoyCaptures++; this.decoy = best; this.target = null;
+    if (this.data.seekerType === 'arh') this.active = true;
+    this.observe(best.pos, best.vel, -best.id); this.transition('decoy', 'decoy-capture'); return true;
   }
 
   step(dt: number, world: Battlespace): void {
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
-    this.age += dt; this.memoryAge += dt; this.targetPos.addScaled(this.targetVel, dt);
+    this.age += dt; this.memoryAge += dt; this.emitterAge += dt;
+    if (this.hasEstimate) this.targetPos.addScaled(this.targetVel, dt);
     this.seekerClock -= dt;
-    if (this.age >= this.ignitionDelay && this.seekerClock <= 0) {
-      this.sense(world); this.seekerClock = COMBAT.guidance.update_s;
-    }
-    const p = this.profile;
-    const atm = isa(-this.pos.z, this.atmosphere);
-    const density = atm.rho / 1.225;
-    const speed = this.vel.length();
+    if (this.age >= this.ignitionDelay && this.seekerClock <= 0) { this.sense(world); this.seekerClock = COMBAT.guidance.update_s; }
+    const p = this.profile, speed = this.vel.length(), altitude = -this.pos.z;
     this.forward.copy(this.vel).scale(1 / Math.max(speed, 1));
     this.accel.set(0, 0, COMBAT.guidance.gravity_ms2);
-    const transonic = 1 + 0.65 * Math.exp(-(((speed / atm.a - 1) / 0.22) ** 2));
-    const drag = p.drag * density * speed * speed * transonic;
-    this.accel.addScaled(this.forward, -drag);
-    if (this.age < this.ignitionDelay) this.guidance = 'ejected';
+    this.desired.set(0, 0, 0);
+    if (this.age < this.ignitionDelay) this.transition('ejected', 'ejection');
     else {
-      const thrustDirection = speed < 80 ? this.quat.rotate(new Vec3(1, 0, 0)) : this.forward;
-      this.accel.addScaled(thrustDirection, this.motorAcceleration);
-      this.desired.set(0, 0, 0);
-      // without the target in sight the missile flies on to where it should be (the estimate run forward, as an inertial
-      // midcourse would) while its seeker searches there; it used to stop steering and fly straight
-      {
-        const range = Vec3.sub(this.targetPos, this.pos, this.desired).length();
-        // time to go at the closing speed (not the missile's own speed: 25 % too much lead head-on, too little from behind)
+      const range = this.hasEstimate ? Vec3.sub(this.targetPos, this.pos, this.desired).length() : 0;
+      const loft = gameLoft(p, range, this.age - this.ignitionDelay, this.hasEstimate && !this.bearingOnly);
+      this.flightPhase = loft.phase;
+      if (this.hasEstimate) {
         const closing = (this.vel.dot(this.desired) - this.targetVel.dot(this.desired)) / Math.max(range, 1);
-        const lead = Math.min(COMBAT.guidance.lead_s, range / Math.max(closing, 150));
+        const lead = Math.min(p.flight.prediction_s, range / Math.max(closing, 150));
         this.desired.addScaled(this.targetVel, lead).addScaled(this.targetAcc, 0.5 * lead * lead);
-        if (this.guidance === 'midcourse') this.desired.z -= p.loft_m * clamp((range - p.seekRange_m) / p.launchRange_m, 0, 1);
-        this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s);
-        this.desired.addScaled(this.forward, -this.desired.dot(this.forward));
-        // Maneuver authority falls at low energy. These are game response curves, not fin/autopilot coefficients.
-        // Fins need airspeed; thrust vectoring (catalogue aero.tvc_deg) keeps the full turn rate off the rail while the motor burns.
-        const lowSpeed = this.data.aero.tvc_deg > 0 && this.motorOn ? 1 : Math.min(1, (speed / 320) ** 2);
-        const authority = lowSpeed * Math.min(1, 650 / Math.max(speed, 1)) * density ** 0.2;
-        const limit = speed * p.turnRate_degs * DEG * authority;
-        const demand = this.desired.length();
-        if (demand > limit) this.desired.scale(limit / Math.max(demand, 1));
-      }
+        if (loft.offset > 0) {
+          // A nearby game waypoint creates an actual elevated route, rather than barely lifting a distant target.
+          const horizontal = Math.hypot(this.desired.x, this.desired.y);
+          const ahead = Math.min(horizontal, gameRouteScale(p) * p.flight.routeLookAhead);
+          const routeAltitude = Math.max(this.launchAltitude, -this.targetPos.z) + loft.offset;
+          this.desired.x *= ahead / Math.max(horizontal, 1); this.desired.y *= ahead / Math.max(horizontal, 1);
+          this.desired.z = -routeAltitude - this.pos.z;
+          if (loft.offset >= p.loft_m * 0.95 && altitude < routeAltitude - p.loft_m * 0.2) this.flightPhase = 'climb';
+        }
+      } else this.desired.copy(this.bearingOnly && this.emitterAge <= p.search.emitterMemory_s ? this.initialDirection : this.seekerDirection);
+      this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s);
+      this.desired.addScaled(this.forward, -this.desired.dot(this.forward));
+      const limit = gameTurnBudget(p, speed, altitude, this.motorOn && this.data.aero.tvc_deg > 0), demand = this.desired.length();
+      if (demand > limit) this.desired.scale(limit / Math.max(demand, 1));
       Vec3.lerp(this.steering, this.desired, 1 - Math.exp(-dt / p.response_s), this.steering);
       this.steering.addScaled(this.forward, -this.steering.dot(this.forward));
       this.accel.add(this.steering);
-      // Pulling bleeds kinetic energy; coasting missiles cannot sustain unlimited hard turns.
-      const turnRate = this.steering.length() / Math.max(speed, 1);
-      this.accel.addScaled(this.forward, -p.turnLoss * speed * turnRate * turnRate);
       if (speed >= 80) Quat.fromTo(new Vec3(1, 0, 0), this.forward, this.quat);
     }
+    const turning = this.steering.length() / Math.max(speed, 1);
+    const motor = this.motorAcceleration;
+    const thrustDirection = speed < 80 ? this.quat.rotate(new Vec3(1, 0, 0)) : this.forward;
+    this.accel.addScaled(thrustDirection, motor).addScaled(this.forward, gameSpeedChange(p, speed, altitude, this.age - this.ignitionDelay, turning) - motor);
     this.vel.addScaled(this.accel, dt); this.pos.addScaled(this.vel, dt);
+    this.metrics.maxSpeed_ms = Math.max(this.metrics.maxSpeed_ms, this.vel.length()); this.metrics.terminalSpeed_ms = this.vel.length();
+    if (!this.hasObservation) this.metrics.timeWithoutObservation_s += dt;
+    // Evaluation only: this metric is never read by guidance, the pilot, the UI or the AI.
+    const designated = this.designatedId === null ? undefined : world.aircraft.find((e) => e.id === this.designatedId);
+    if (designated) this.metrics.minRangeToDesignated_m = Math.min(this.metrics.minRangeToDesignated_m ?? Infinity, Vec3.sub(designated.curr.pos, this.pos).length());
+  }
+
+  /** Player-safe presentation. IR has no return channel, including after an accidental capture. */
+  playerStatus(): MissilePlayerStatus {
+    const common = { positionKnown: false, timeToActive: null as number | null, timeToImpact: null as number | null, estimated: true, targetId: this.designatedId, source: this.launchMode };
+    if (this.data.seekerType === 'ir') return { ...common, status: 'AWAY', tracking: 'unknown' };
+    const support = this.designatedId !== null && this.owner.alive ? this.owner.sensors.guidanceSupport(this.designatedId, this.launchMode === 'datalink') : null;
+    if (this.data.seekerType === 'sarh') return { ...common, status: support?.kind === 'stt' ? 'ILLUMINATING' : 'SUPPORT LOST', tracking: 'unknown' };
+    const telemetry = this.profile.telemetry === 'status' && this.owner.alive;
+    if (!telemetry) return { ...common, status: 'AWAY', tracking: 'unknown' };
+    common.positionKnown = true;
+    const tracking = this.guidance === 'active' ? 'track' : this.guidance === 'memory' ? 'memory' : this.guidance === 'lost' ? 'lost' : 'search';
+    const status = this.guidance === 'midcourse' ? this.launchMode === 'datalink' ? 'TEAM LINK' : 'MIDCOURSE'
+      : this.guidance === 'hoj' ? 'EMITTER CUE' : this.active ? tracking === 'track' ? 'ACTIVE TRACK' : tracking === 'memory' ? 'ACTIVE MEMORY' : tracking === 'lost' ? 'ACTIVE LOST' : 'ACTIVE SEARCH'
+      : this.linkReleased ? 'LINK LOST' : this.guidance === 'memory' ? 'MEMORY' : 'SEARCHING';
+    if (this.hasObservation && this.decoy === null && this.hasEstimate) {
+      const rel = Vec3.sub(this.targetPos, this.pos), distance = rel.length();
+      const closing = Vec3.sub(this.vel, this.targetVel).dot(rel) / Math.max(distance, 1);
+      if (closing > 0) {
+        if (this.guidance === 'active' && this.target?.id === this.designatedId) common.timeToImpact = distance / closing;
+        else if (this.guidance === 'midcourse') common.timeToActive = Math.max(0, (distance - this.profile.seekRange_m) / closing);
+      }
+    }
+    return { ...common, status, tracking };
   }
 
   snapshot() {
-    return { id: this.id, owner: this.owner.id, target: this.target.id, weapon: this.data.id, pos: this.pos.toArray(), vel: this.vel.toArray(), age: this.age, guidance: this.guidance, active: this.active, linkReleased: this.linkReleased, decoy: this.decoy?.id ?? null, motor: this.motorOn };
+    return { id: this.id, owner: this.owner.id, target: this.target?.id ?? null, designatedId: this.designatedId, launchMode: this.launchMode, weapon: this.data.id, pos: this.pos.toArray(), vel: this.vel.toArray(), age: this.age, guidance: this.guidance, active: this.active, linkReleased: this.linkReleased, decoy: this.decoy?.id ?? null, motor: this.motorOn, flightPhase: this.flightPhase, targetEstimate: this.hasEstimate ? this.targetPos.toArray() : null, endReason: this.endReason, metrics: { ...this.metrics }, transitions: this.transitions.map((t) => ({ ...t })) };
   }
 }
 

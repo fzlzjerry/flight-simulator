@@ -148,13 +148,15 @@ describe('air battle seeker support and collision', () => {
     expect(near.burst).toBeLessThan(fuze - 0.5);
     expect(pass(fuze + 2).detonated).toBe(false);
   });
-  it('unarmed rounds do not explode on aircraft, and unsupported high-altitude rounds expire', () => {
+  it('unarmed rounds do not explode on aircraft, and a target-free round respects its lifetime deadline', () => {
     const { b, shooter, target } = engagement('arh', 6000);
     expect(prepare(b, shooter)).toBe(true); shooter.weapons.request(b); b.step(DT);
     const m = b.missiles[0]; m.pos.copy(target.curr.pos); b.step(DT);
     expect(target.ac.damage.hasDamage).toBe(false); b.remove(target); m.pos.z = -100000;
-    run(b, m.profile.life_s + 1);
+    // Keep this a lifetime check: a long downward game route can legitimately meet terrain before the deadline.
+    m.age = m.profile.life_s - 0.2; run(b, 1);
     expect(b.missiles).toHaveLength(0); expect(b.events.some((e) => e.kind === 'expired')).toBe(true);
+    expect(m.endReason).toBe('expired');
   });
   it('terrain blocks a missile before an aircraft beyond the ridge', () => {
     const { b, shooter } = engagement('arh', 5000);
@@ -176,6 +178,7 @@ describe('air battle seeker support and collision', () => {
   it('a combat AI with a semi-active missile holds its lock request until STT and fires', () => {
     // it re-requested every physics step while the request was pending, which cancelled it: no STT, no R-27ER shot ever
     const b = new Battlespace(), shooter = jet(b, 'su27', 0), target = jet(b, 'f16c', 1, 14000, 0, Math.PI);
+    shooter.sensors.missionHostiles.add(target.id);
     target.controller = null;
     const pilot = new AiPilot({ behaviour: 'combat', home: [0, 0], altitude_m: 3000, speed_ms: 220 });
     pilot.reset(shooter.ac.cmd.throttle); shooter.controller = pilot;
@@ -187,6 +190,7 @@ describe('air battle seeker support and collision', () => {
   it('combat AI prepares and fires through the same launch path; patrol remains a non-shooting exercise', () => {
     for (const behaviour of ['combat', 'patrol'] as const) {
       const { b, shooter, target } = engagement('arh', 10000); target.controller = null;
+      shooter.sensors.missionHostiles.add(target.id);
       const pilot = new AiPilot({ behaviour, home: [0, 0], altitude_m: 3000, speed_ms: 220 });
       pilot.reset(shooter.ac.cmd.throttle); shooter.controller = pilot;
       run(b, COMBAT.ai.skill.regular.firstShot_s + 2);

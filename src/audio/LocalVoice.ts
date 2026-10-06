@@ -1,0 +1,58 @@
+import type { CombatVoiceEvent } from './CombatAudioModel';
+
+export type LocalVoiceStatus = 'ready' | 'unavailable';
+
+/** English system voices only: never asks an online TTS service to synthesize cockpit calls. */
+export class LocalVoice {
+  private queue: CombatVoiceEvent[] = [];
+  private current: CombatVoiceEvent | null = null;
+  private generation = 0;
+  private readonly speech: SpeechSynthesis | null;
+  private readonly utterance: typeof SpeechSynthesisUtterance | null;
+  private selectedVoice: SpeechSynthesisVoice | null | undefined;
+
+  constructor(speech = typeof window !== 'undefined' ? window.speechSynthesis : undefined,
+    utterance = typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : undefined) {
+    this.speech = speech ?? null; this.utterance = utterance ?? null;
+    this.speech?.addEventListener?.('voiceschanged', () => { this.selectedVoice = undefined; });
+  }
+
+  private get voice(): SpeechSynthesisVoice | null {
+    if (!this.speech || !this.utterance) return null;
+    if (this.selectedVoice === undefined) this.selectedVoice = this.speech.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang))
+      .sort((a, b) => Number(/^en[-_]US$/i.test(b.lang)) - Number(/^en[-_]US$/i.test(a.lang)) || Number(b.default) - Number(a.default) || a.name.localeCompare(b.name))[0] ?? null;
+    return this.selectedVoice;
+  }
+  get status(): LocalVoiceStatus { return this.voice ? 'ready' : 'unavailable'; }
+
+  clear(): void {
+    this.queue.length = 0; this.generation++;
+    if (this.current) this.speech?.cancel();
+    this.current = null;
+  }
+
+  update(events: readonly CombatVoiceEvent[], time: number, volume: number, enabled: boolean): void {
+    const voice = this.voice;
+    if (!enabled || !voice || volume <= 0) { this.clear(); return; }
+    this.queue = this.queue.filter((e) => e.expiresAt > time);
+    for (const event of events) {
+      if (event.expiresAt <= time || this.current?.key === event.key) continue;
+      this.queue = this.queue.filter((e) => e.key !== event.key && (!event.group || event.group !== e.group));
+      this.queue.push(event);
+    }
+    this.queue.sort((a, b) => b.priority - a.priority || a.expiresAt - b.expiresAt);
+    this.queue.length = Math.min(this.queue.length, 8);
+    if (this.current && this.queue[0] && this.queue[0].priority > this.current.priority) {
+      this.generation++; this.speech!.cancel(); this.current = null;
+    }
+    if (this.current || !this.queue.length) return;
+    const event = this.queue.shift()!;
+    const Utterance = this.utterance!;
+    const u = new Utterance(event.text), generation = ++this.generation;
+    u.voice = voice; u.lang = voice.lang; u.volume = Math.max(0, Math.min(1, volume)); u.rate = 1.05;
+    u.onend = u.onerror = () => { if (this.generation === generation) this.current = null; };
+    this.current = event;
+    try { this.speech!.speak(u); }
+    catch { this.current = null; }
+  }
+}

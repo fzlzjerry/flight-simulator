@@ -1,0 +1,342 @@
+{
+  "title": "Synthetic game missile profiles",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "propertyNames": {
+    "type": "string"
+  },
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "family": {
+        "type": "string",
+        "enum": [
+          "ir",
+          "arh",
+          "sarh"
+        ]
+      },
+      "motor": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "drag": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "turnRate_degs": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "turnLoss": {
+        "type": "number",
+        "minimum": 0
+      },
+      "response_s": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "life_s": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "loft_m": {
+        "type": "number",
+        "minimum": 0
+      },
+      "seekRange_m": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "launchRange_m": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "minRange_m": {
+        "type": "number",
+        "minimum": 0
+      },
+      "gimbal_deg": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 120
+      },
+      "scan_deg": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 120
+      },
+      "fov_deg": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 120
+      },
+      "trackRate_degs": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "warmup_s": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "lock_s": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "memory_s": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "rejection": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "imaging": {
+        "type": "boolean"
+      },
+      "burstRadius_m": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "burstPower": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "modes": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "boresight",
+            "datalink",
+            "loal",
+            "hoj"
+          ]
+        }
+      },
+      "telemetry": {
+        "type": "string",
+        "enum": [
+          "none",
+          "status"
+        ]
+      },
+      "flight": {
+        "type": "object",
+        "properties": {
+          "poweredLoss": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "coastLoss": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "speedReference_ms": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "speedLoss": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "altitudeLoss": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "speedTurn": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "altitudeTurn": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "boostTurnFloor": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "prediction_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "climbTime_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "terminalRangeFraction": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "poweredLoss",
+          "coastLoss",
+          "speedReference_ms",
+          "speedLoss",
+          "altitudeLoss",
+          "speedTurn",
+          "altitudeTurn",
+          "boostTurnFloor",
+          "prediction_s",
+          "climbTime_s",
+          "terminalRangeFraction"
+        ],
+        "additionalProperties": false
+      },
+      "search": {
+        "type": "object",
+        "properties": {
+          "capture_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "switch_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "switchMargin": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "scanPeriod_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "scanWidth_deg": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 90
+          },
+          "emitterMemory_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "capture_s",
+          "switch_s",
+          "switchMargin",
+          "scanPeriod_s",
+          "scanWidth_deg",
+          "emitterMemory_s"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "family",
+      "motor",
+      "drag",
+      "turnRate_degs",
+      "turnLoss",
+      "response_s",
+      "life_s",
+      "loft_m",
+      "seekRange_m",
+      "launchRange_m",
+      "minRange_m",
+      "gimbal_deg",
+      "scan_deg",
+      "fov_deg",
+      "trackRate_degs",
+      "warmup_s",
+      "lock_s",
+      "memory_s",
+      "rejection",
+      "imaging",
+      "burstRadius_m",
+      "burstPower",
+      "modes",
+      "telemetry",
+      "flight",
+      "search"
+    ],
+    "additionalProperties": false
+  }
+}

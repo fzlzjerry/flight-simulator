@@ -14,14 +14,18 @@ import { neutralCommand, type PilotCommand } from '../control';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
-import { Missile, boxDistance, sweptBox } from './Missile';
+import { Missile, boxDistance, sweptBox, type MissileLaunchOptions, type LaunchMode } from './Missile';
 import { WeaponControl } from './Weapons';
 import { CountermeasureDispenser, Decoy, type DecoyKind } from './Countermeasures';
 import { COMBAT } from './tuning';
 import { DefensiveSystems } from './Defense';
 import { GunControl, Shell } from './Guns';
 import { BattleScenario } from './Scenario';
+import { BattleRecorder } from './BattleRecorder';
+import { GroundCombat } from './GroundCombat';
+import { GroundService } from '../service/GroundService';
 import { clamp } from '../units';
+import { cloudTransmission } from '../CloudVisibility';
 
 export interface AircraftController {
   /** stick, throttle and switches for the next physics step */
@@ -41,11 +45,13 @@ export class AircraftEntity {
   readonly countermeasures: CountermeasureDispenser;
   readonly defense: DefensiveSystems;
   readonly gun: GunControl;
+  readonly service: GroundService;
   kills = 0;
   /** a bot's pilot has left the jet (severe damage): out of the fight, the jet flies on uncontrolled until it hits */
   ejected = false;
   severeFor = 0;
   lastDamage: { owner: AircraftEntity; weapon: string; time: number } | null = null;
+  lastGroundDamage: { source: number; team: number; weapon: string; time: number } | null = null;
   damageRank = 0;
   killRecorded = false;
 
@@ -61,6 +67,7 @@ export class AircraftEntity {
     this.countermeasures = new CountermeasureDispenser(this);
     this.defense = new DefensiveSystems(this);
     this.gun = new GunControl(this);
+    this.service = new GroundService(this);
     this.resync();
     this.curr.quat.rotate(new Vec3(1, 0, 0), this.sensors.lookDirection);
   }
@@ -98,19 +105,20 @@ export interface AircraftSnapshot {
   crashed: boolean;
   ejected: boolean;
   damage: DamageSnapshot;
-  stores: { station: string; weapon: string | null }[];
+  stores: ReturnType<Aircraft['stores']['snapshot']>;
   kills: number;
   countermeasures: { flares: number; chaff: number };
   sensors: ReturnType<SensorSuite['snapshot']>;
   defense: ReturnType<DefensiveSystems['snapshot']>;
   gun: ReturnType<GunControl['snapshot']>;
   equipment: { station: string; type: string }[];
+  service: ReturnType<GroundService['snapshot']>;
 }
 
 export interface CombatEvent {
   id: number;
   time: number;
-  kind: 'launch' | 'detonation' | 'hit' | 'critical' | 'severe' | 'kill' | 'expired' | 'collision';
+  kind: 'launch' | 'detonation' | 'hit' | 'critical' | 'severe' | 'kill' | 'expired' | 'collision' | 'ground-fire';
   /** a kill by the pilot ejecting from a severely damaged jet */
   ejected?: boolean;
   source: number;
@@ -119,14 +127,21 @@ export interface CombatEvent {
   pos: [number, number, number];
   strength: number;
   modules: string[];
-  weaponKind?: 'gun' | 'missile';
+  /** Impact offset in the victim's body frame at event time, for local damage feedback. */
+  impactBody?: [number, number, number];
+  weaponKind?: 'gun' | 'missile' | 'bomb';
+  /** Ground combat has a separate projectile namespace. */
+  bomb?: number;
   seekerType?: 'ir' | 'arh' | 'sarh';
   offAxis?: number;
   /** the missile's id (launch, hit, detonation, expiry): which round of a type it was */
   missile?: number;
+  launchMode?: LaunchMode;
+  controlledLaunch?: boolean;
 }
 
 export interface BattleSnapshot {
+  seed: number;
   time: number;
   aircraft: AircraftSnapshot[];
   missiles: ReturnType<Missile['snapshot']>[];
@@ -134,9 +149,35 @@ export interface BattleSnapshot {
   decoys: ReturnType<Decoy['snapshot']>[];
   shells: ReturnType<Shell['snapshot']>[];
   scenario: ReturnType<BattleScenario['snapshot']>;
+  shots: ShotRecord[];
+  ground: ReturnType<GroundCombat['snapshot']>;
+}
+
+/** Session debrief data. Full outcomes are shown only after an encounter, never as live seeker telemetry. */
+export interface ShotRecord {
+  missile: number | null;
+  owner: number;
+  weapon: string;
+  mode: string;
+  controlledLaunch: boolean;
+  designatedId: number | null;
+  started: number;
+  ended: number | null;
+  result: string;
+  impacts: number[];
+  transitions: { age: number; from: string; to: string; reason: string }[];
+  metrics: Missile['metrics'] | null;
 }
 
 export class Battlespace {
+  /** Reproducible game observations; never reseeded by rendering. */
+  seed = 1;
+  /** Identities explicitly supplied by the encounter briefing, not an automatic enemy-team lookup. */
+  readonly knownHostiles = new Set<number>();
+  readonly shots: ShotRecord[] = [];
+  readonly ground = new GroundCombat();
+  readonly recorder = new BattleRecorder();
+  private lastGroundEvent = 0;
   scenario = new BattleScenario();
   readonly aircraft: AircraftEntity[] = [];
   readonly missiles: Missile[] = [];
@@ -176,6 +217,7 @@ export class Battlespace {
 
   clear(): void {
     for (const e of this.aircraft) {
+      e.service.reset();
       e.weapons.reset();
       e.sensors.reset(); e.gun.stop(); e.countermeasures.stop();
     }
@@ -185,7 +227,11 @@ export class Battlespace {
     // Pooled rounds may retain their old owner; release them when starting a different encounter.
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
     this.events.length = 0;
+    this.shots.length = 0;
+    this.recorder.reset();
+    this.ground.reset(); this.lastGroundEvent = 0;
     this.time = 0;
+    this.knownHostiles.clear();
     this.scenario = new BattleScenario();
     this.sensorClock = 0;
     this.nextId = this.nextEventId = 1;
@@ -217,7 +263,8 @@ export class Battlespace {
     return this.missiles.filter((m) => {
       if (m.owner === target || !m.motorOn) return false;
       const v = Vec3.sub(m.pos, target.curr.pos), r = v.length();
-      return r < 3000 && nose.dot(v.scale(1 / Math.max(r, 1))) > 0.5 && lineOfSight(target.ac, target.curr.pos, m.pos);
+      return r < 3000 && nose.dot(v.scale(1 / Math.max(r, 1))) > 0.5 && lineOfSight(target.ac, target.curr.pos, m.pos)
+        && cloudTransmission(target.ac.world.clouds, target.curr.pos, m.pos) >= 0.35;
     });
   }
 
@@ -246,19 +293,39 @@ export class Battlespace {
       this.sensorClock -= Battlespace.SENSOR_DT;
       this.updateSensors();
     }
-    for (const e of this.aircraft) { e.weapons.step(dt, this); e.gun.step(dt, this); e.countermeasures.step(dt, this); e.defense.step(dt, this); }
+    for (const e of this.aircraft) { e.service.step(dt); e.weapons.step(dt, this); e.gun.step(dt, this); e.countermeasures.step(dt, this); e.defense.step(dt, this); }
     for (const d of this.decoys) d.step(dt);
     for (let i = this.decoys.length - 1; i >= 0; i--) if (!this.decoys[i].alive) this.decoys.splice(i, 1);
     for (const missile of this.missiles) {
       missile.step(dt, this);
       this.resolveMissile(missile, dt);
+      if (missile.dead) this.finishShot(missile);
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) if (this.missiles[i].dead) this.missiles.splice(i, 1);
     this.collisions();
     for (const shell of this.shells) shell.step(dt, this);
     for (let i = this.shells.length - 1; i >= 0; i--) if (this.shells[i].dead) { this.shellPool.push(this.shells[i]); this.shells.splice(i, 1); }
+    this.ground.step(dt, this.aircraft, this.seed);
+    for (const event of this.ground.events) {
+      if (event.id <= this.lastGroundEvent) continue;
+      this.lastGroundEvent = event.id;
+      if (event.kind === 'release-rejected') continue;
+      if (event.kind === 'air-hit') {
+        const target = this.aircraft.find((aircraft) => aircraft.id === event.target);
+        const source = this.ground.targets.find((ground) => ground.id === event.source);
+        if (target && source) {
+          const hostileCredit = target.lastDamage && target.lastDamage.owner.team !== target.team && this.time - target.lastDamage.time <= COMBAT.damage.credit_s
+            || target.lastGroundDamage && target.lastGroundDamage.team !== target.team && this.time - target.lastGroundDamage.time <= COMBAT.damage.credit_s;
+          if (source.team !== target.team || !hostileCredit) target.lastGroundDamage = { source: source.id, team: source.team, weapon: event.weapon, time: this.time };
+        }
+      }
+      this.pushEvent({ kind: event.kind === 'release' ? 'launch' : event.kind === 'destroyed' ? 'kill' : event.kind === 'air-hit' ? 'hit' : event.kind,
+        source: event.source, target: event.target, weapon: event.weapon, pos: event.pos,
+        strength: event.kind === 'detonation' ? 1 : event.damage, modules: event.module ? [event.module] : [], weaponKind: event.bomb !== null ? 'bomb' : 'gun', bomb: event.bomb ?? undefined });
+    }
     this.damageEvents();
     this.scenario.step(dt, this, this.aircraft.find((e) => e.controller === null));
+    this.recorder.record(this, this.aircraft.find((e) => e.controller === null));
   }
 
   /** The pilot leaves; the jet, idle and uncontrolled, rolls off and goes down. */
@@ -269,11 +336,32 @@ export class Battlespace {
   }
 
   /** Called by the shared weapon controller only after all release interlocks pass. */
-  launch(owner: AircraftEntity, target: AircraftEntity, data: MissileData, station: Station): Missile {
-    const m = new Missile(this.nextId++, owner, target, data, station);
+  launch(owner: AircraftEntity, target: AircraftEntity | null, data: MissileData, station: Station, options: MissileLaunchOptions = {}): Missile {
+    const m = new Missile(this.nextId++, owner, target, data, station, options);
     this.missiles.push(m);
-    this.pushEvent({ kind: 'launch', source: owner.id, target: target.id, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution.offAxis ?? 0, missile: m.id });
+    this.shots.push({ missile: m.id, owner: owner.id, weapon: data.id, mode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false, designatedId: m.designatedId, started: this.time, ended: null, result: 'in-flight', impacts: [], transitions: [], metrics: null });
+    this.trimShots();
+    this.pushEvent({ kind: 'launch', source: owner.id, target: m.designatedId, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution.offAxis ?? 0, missile: m.id, launchMode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false });
     return m;
+  }
+  recordRejectedLaunch(owner: AircraftEntity, weapon: string, reason: string): void {
+    this.shots.push({ missile: null, owner: owner.id, weapon, mode: owner.weapons.launchMode, controlledLaunch: true, designatedId: owner.sensors.selectedId, started: this.time, ended: this.time, result: `not-launched: ${reason}`, impacts: [], transitions: [], metrics: null });
+    this.trimShots();
+  }
+  private trimShots(): void {
+    if (this.shots.length > 256) {
+      const done = this.shots.findIndex((s) => s.ended !== null);
+      if (done >= 0) this.shots.splice(done, 1);
+    }
+  }
+  private finishShot(m: Missile): void {
+    const shot = this.shots.find((s) => s.missile === m.id);
+    if (!shot || shot.ended !== null) return;
+    shot.ended = this.time;
+    shot.impacts = [...new Set(this.events.filter((e) => e.kind === 'hit' && e.missile === m.id && e.target !== null).map((e) => e.target!))];
+    shot.result = shot.impacts.length ? 'hit' : m.endReason ?? 'unknown';
+    shot.transitions = m.transitions.map((t) => ({ ...t }));
+    shot.metrics = { ...m.metrics };
   }
   fireShell(owner: AircraftEntity, data: GunData, sequence: number): void {
     if (this.shells.length >= COMBAT.guns.maxShells) return;
@@ -292,6 +380,10 @@ export class Battlespace {
   }
 
   private pushEvent(event: Omit<CombatEvent, 'id' | 'time'>): void {
+    if (event.kind === 'hit' && event.target !== null) {
+      const victim = this.aircraft.find((entity) => entity.id === event.target);
+      if (victim) event.impactBody = victim.curr.quat.rotateInverse(Vec3.from(event.pos).sub(victim.curr.pos)).toArray();
+    }
     this.events.push({ ...event, id: this.nextEventId++, time: this.time });
     if (this.events.length > COMBAT.events.max) this.events.splice(0, this.events.length - COMBAT.events.max);
   }
@@ -299,6 +391,7 @@ export class Battlespace {
   private resolveMissile(m: Missile, dt: number): void {
     if (!Number.isFinite(m.pos.lengthSq())) {
       m.dead = true;
+      m.endReason = 'invalid-state';
       this.emit('expired', m, m.prevPos);
       return;
     }
@@ -346,11 +439,13 @@ export class Battlespace {
     if (first !== Infinity) {
       m.pos.copy(Vec3.lerp(m.prevPos, m.pos, first));
       m.dead = true;
+      m.endReason = hit ? 'detonation' : 'terrain';
       const armedAtImpact = m.age - dt + first * dt >= m.ignitionDelay + m.data.fuze.armTime_s;
       this.emit('detonation', m, m.pos, hit?.id ?? null, armedAtImpact ? 1 : 0.2);
       if (armedAtImpact) this.blast(m, first);
     } else if (m.age >= m.profile.life_s) {
       m.dead = true;
+      m.endReason = 'expired';
       this.emit('expired', m, m.prevPos);
     }
   }
@@ -413,20 +508,22 @@ export class Battlespace {
   private recordDamage(target: AircraftEntity, owner: AircraftEntity, weapon: string): void {
     const last = target.lastDamage;
     if (owner.team === target.team && last && last.owner.team !== target.team && this.time - last.time <= COMBAT.damage.credit_s) return;
+    if (owner.team === target.team && target.lastGroundDamage && target.lastGroundDamage.team !== target.team && this.time - target.lastGroundDamage.time <= COMBAT.damage.credit_s) return;
     target.lastDamage = { owner, weapon, time: this.time };
+    target.lastGroundDamage = null;
   }
 
   private damageEvents(): void {
     for (const e of this.aircraft) {
-      const last = e.lastDamage;
-      if (!last || e.killRecorded) continue;
+      const last = e.lastDamage, ground = e.lastGroundDamage;
+      if ((!last && !ground) || e.killRecorded) continue;
       const severity = e.ac.damage.severity;
       const rank = ['intact', 'hit', 'critical', 'severe', 'destroyed'].indexOf(severity);
-      const current = this.time - last.time <= COMBAT.damage.credit_s;
-      const event = { source: last.owner.id, target: e.id, weapon: last.weapon, pos: e.curr.pos.toArray(), strength: 1, modules: e.ac.damage.modules.filter((m) => m.health < 0.45).map((m) => m.id) };
+      const current = this.time - (ground?.time ?? last!.time) <= COMBAT.damage.credit_s;
+      const event = { source: ground?.source ?? last!.owner.id, target: e.id, weapon: ground?.weapon ?? last!.weapon, pos: e.curr.pos.toArray(), strength: 1, modules: e.ac.damage.modules.filter((m) => m.health < 0.45).map((m) => m.id) };
       if ((!e.alive || severity === 'destroyed') && current) {
         e.killRecorded = true; e.sensors.lock = null; e.weapons.cancel('AIRCRAFT DISABLED');
-        if (last.owner.team !== e.team) last.owner.kills++;
+        if (!ground && last && last.owner.team !== e.team) last.owner.kills++;
         this.pushEvent({ ...event, kind: 'kill', ejected: e.ejected && !e.ac.crashed && !e.ac.damage.destroyed });
       } else if (rank > e.damageRank && current && (severity === 'critical' || severity === 'severe')) this.pushEvent({ ...event, kind: severity });
       e.damageRank = Math.max(e.damageRank, rank);
@@ -444,6 +541,7 @@ export class Battlespace {
 
   snapshot(): BattleSnapshot {
     return {
+      seed: this.seed,
       time: this.time,
       aircraft: this.aircraft.map((e) => {
         const s = e.curr;
@@ -460,7 +558,8 @@ export class Battlespace {
           crashed: e.ac.crashed,
           ejected: e.ejected,
           damage: e.ac.damage.snapshot(),
-          stores: e.ac.stores.stations.map((s) => ({ station: s.id, weapon: s.weapon?.id ?? null })),
+          stores: e.ac.stores.snapshot(),
+          service: e.service.snapshot(),
           kills: e.kills,
           countermeasures: { flares: e.countermeasures.flares, chaff: e.countermeasures.chaff },
           sensors: e.sensors.snapshot(), defense: e.defense.snapshot(), gun: e.gun.snapshot(),
@@ -472,6 +571,8 @@ export class Battlespace {
       decoys: this.decoys.map((d) => d.snapshot()),
       shells: this.shells.map((s) => s.snapshot()),
       scenario: this.scenario.snapshot(),
+      ground: this.ground.snapshot(),
+      shots: this.shots.map((s) => ({ ...s, impacts: [...s.impacts], transitions: s.transitions.map((t) => ({ ...t })), metrics: s.metrics ? { ...s.metrics } : null })),
     };
   }
 }

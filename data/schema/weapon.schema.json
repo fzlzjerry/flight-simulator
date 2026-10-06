@@ -541,6 +541,116 @@
         "source",
         "estimated"
       ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "bomb"
+        },
+        "mass_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "length_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "diameter_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "colour": {
+          "default": "#476f8a",
+          "type": "string"
+        },
+        "fall": {
+          "type": "object",
+          "properties": {
+            "drag": {
+              "type": "number",
+              "minimum": 0
+            },
+            "life_s": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "drag",
+            "life_s"
+          ]
+        },
+        "gameplay": {
+          "type": "object",
+          "properties": {
+            "hitRadius_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "damage": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "hitRadius_m",
+            "damage"
+          ]
+        },
+        "carriage": {
+          "type": "object",
+          "properties": {
+            "dragArea_m2": {
+              "type": "number",
+              "minimum": 0
+            },
+            "rcs_m2": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "dragArea_m2",
+            "rcs_m2"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "estimated": {
+          "type": "boolean",
+          "const": true
+        },
+        "fictional": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "mass_kg",
+        "length_m",
+        "diameter_m",
+        "fall",
+        "gameplay",
+        "carriage",
+        "source",
+        "estimated",
+        "fictional"
+      ]
     }
   ]
 }

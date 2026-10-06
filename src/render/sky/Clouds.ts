@@ -544,9 +544,10 @@ export class CloudField {
   }
 
   /** Per frame: drift, camera-relative texture offsets, slab placement around the camera. */
-  update(dt: number, camN: number, camE: number, camAlt: number): void {
+  update(dt: number, camN: number, camE: number, camAlt: number, simulationTime?: number): void {
     const u = this.uniforms;
-    this.drift.addScaledVector(this.wind, dt);
+    if (simulationTime !== undefined) this.drift.copy(this.wind).multiplyScalar(Math.max(0, simulationTime));
+    else this.drift.addScaledVector(this.wind, dt);
     this.camN = camN;
     this.camE = camE;
     this.camAlt = camAlt;
@@ -567,7 +568,14 @@ export class CloudField {
   }
 
   /** Footprint coverage (as `cloudCover` in the shader) at absolute N/E (m). */
-  private cover(n: number, e: number): number {
+  /** Same authored cloud footprint as rendering, evaluated at a fixed simulation time for sensors. */
+  coverageAt(n: number, e: number, simulationTime: number): number {
+    const c = this.cover(n, e, this.wind.x * simulationTime, this.wind.y * simulationTime);
+    const t = Math.max(0, Math.min(1, c / 0.25));
+    return t * t * (3 - 2 * t);
+  }
+
+  private cover(n: number, e: number, driftN = this.drift.x, driftE = this.drift.y): number {
     const sample = (data: Float32Array, size: number, tile: number, x: number, y: number) => {
       const u = ((((x / tile) % 1) + 1) % 1) * size - 0.5,
         v = ((((y / tile) % 1) + 1) % 1) * size - 0.5;
@@ -578,8 +586,8 @@ export class CloudField {
       const at = (a: number, b: number) => data[(((b % size) + size) % size) * size + (((a % size) + size) % size)];
       return (at(i, j) * (1 - fu) + at(i + 1, j) * fu) * (1 - fv) + (at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu) * fv;
     };
-    const x = n - this.drift.x,
-      y = e - this.drift.y;
+    const x = n - driftN,
+      y = e - driftE;
     // data rows are v (E), columns u (N): matches texture2D(uv = (N, E))
     return sample(this.cov, COV_SIZE, COV_TILE, x, y) - (1 - this.uniforms.uCloudCover.value) + (sample(this.det, DET_SIZE, DET_TILE, x, y) - 0.5) * 0.14;
   }

@@ -15,8 +15,24 @@ import { Vec3 } from '../sim/math/vec3';
 import type { Contact } from '../app/BattleView';
 import { actionKey, actionKeys } from '../input/bindings';
 import { TacticalDisplays, type RwrPicture, type TacticalPicture } from './TacticalDisplays';
+import type { ThreatContact } from '../sim/combat/Defense';
+import type { fuelStatus } from '../sim/FuelStatus';
+import type { MissileCameraHud } from '../render/camera/MissileCamera';
+import type { GroundServiceSnapshot } from '../sim/service/GroundService';
+import type { HitCue } from '../sim/feedback/HitFeedback';
+import type { RadioCall } from '../control/WingmanRadio';
 
 export type HudUnits = 'metric' | 'imperial';
+
+export interface GroundPicture {
+  active: boolean; bombCount: number; bombName: string; kills: number;
+  incomingFire?: boolean;
+  targets: { id: number; name: string; direction: Vec3; range: number; destroyed: boolean; health: number; selected: boolean }[];
+  selected: GroundPicture['targets'][number] | null;
+  impact: { direction: Vec3; time_s: number } | null;
+  home: { direction: Vec3; range: number; bearing: number };
+  service: GroundServiceSnapshot;
+}
 
 export interface HudFrame {
   ac: Aircraft;
@@ -48,6 +64,16 @@ export interface HudFrame {
   radar: TacticalPicture | null;
   rwr: RwrPicture | null;
   combat?: CombatPicture | null;
+  missile?: MissileCameraHud | null;
+  fuel?: ReturnType<typeof fuelStatus>;
+  notice?: string;
+  ground?: GroundPicture | null;
+  wingmen?: number;
+  padlock?: string;
+  hit?: HitCue | null;
+  battleTime?: number;
+  radio?: RadioCall | null;
+  missionCue?: { name: string; range: number; bearing: number } | null;
 }
 
 export interface CombatPicture {
@@ -65,7 +91,9 @@ export interface CombatPicture {
   countermeasureMode: string; countermeasureProgram: string;
   defense: string; warningSource: string;
   defenseAdvice: string;
-  warnings: readonly { az: number; source: string }[];
+  launchMode: string; weaponWarning: string;
+  primaryThreat: ThreatContact | null;
+  warnings: readonly ThreatContact[];
   scenario: { title: string; goal: string; state: string; progress: string } | null;
 }
 
@@ -81,6 +109,13 @@ const TAPE_X = 280;
 /** half height of the tapes (CSS px) and spacing of their major marks */
 const TAPE_H = 140;
 const TAPE_PX = 36;
+const RUNWAY_SERVICE_DISPLAY_RANGE = 2000;
+
+function fuelTime(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) return '—';
+  const s = Math.max(0, Math.floor(seconds));
+  return s >= 3600 ? `${(s / 3600).toFixed(1)}h` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 export class Hud {
   readonly canvas: HTMLCanvasElement;
@@ -107,6 +142,7 @@ export class Hud {
     this.canvas.width = Math.floor(window.innerWidth * this.dpr);
     this.canvas.height = Math.floor(window.innerHeight * this.dpr);
   }
+  cycleTacticalPage(): void { this.displays.cyclePage(); }
 
   /** Screen position (CSS px) of a world direction, or null if behind the camera. */
   private project(dir: Vec3, cam: THREE.PerspectiveCamera): [number, number] | null {
@@ -134,6 +170,7 @@ export class Hud {
     g.textBaseline = 'middle';
     g.shadowColor = 'rgba(0,0,0,0.55)';
     g.shadowBlur = 3;
+    if (f.missile) { this.missileView(f, W, H); g.shadowBlur = 0; return; }
     const o = f.ac.obs;
     const cx = W / 2,
       cy = H / 2;
@@ -169,7 +206,7 @@ export class Hud {
       const a = this.project(f.aim, f.camera);
       if (a) this.circle(a[0], a[1], 14, '#ffffff');
     }
-    const seeker = f.combat;
+    const seeker = f.ground?.active ? null : f.combat;
     // helmet sight: a small box where the pilot looks. In Mouse Aim it sits on the aim circle until the head is turned
     // (free look), so it is drawn only once it leaves it; past the helmet's limit it turns amber
     if (seeker?.hmdDir && !(f.aim && f.aim.dot(seeker.hmdDir) > Math.cos(1.5 * DEG))) {
@@ -272,15 +309,20 @@ export class Hud {
     g.fillStyle = GREEN;
     const pw = f.ac.engines[0].power;
     g.fillText(`N ${Math.round(pw <= 50 ? 70 + 0.6 * pw : 100)}%  T ${(o.thrust / 1000).toFixed(0)} kN`, xa, yb + 20);
-    g.fillStyle = o.fuelFraction < 0.1 ? RED : o.fuelFraction < 0.2 ? AMBER : GREEN;
+    g.fillStyle = f.fuel?.level === 'empty' || f.fuel?.level === 'critical' ? RED : f.fuel?.level === 'bingo' ? AMBER : GREEN;
     this.font(14);
     g.fillText(`FUEL ${Math.round(met ? o.fuel : o.fuel / 0.45359237)} ${met ? 'kg' : 'lb'}`, xa, yb + 46);
     this.font(13);
-    g.fillText(`${Math.round(o.fuelFraction * 100)}%`, xa, yb + 66);
+    g.fillText(`${Math.round(o.fuelFraction * 100)}%${f.fuel ? ` · ${(f.fuel.totalFlowKgS * 60 / (met ? 1 : 0.45359237)).toFixed(0)} ${met ? 'kg' : 'lb'}/min` : ''}`, xa, yb + 66);
+    if (f.fuel) {
+      this.font(11);
+      g.fillText(`ENDUR ≈${fuelTime(f.fuel.remainingSeconds)}`, xa, yb + 85);
+    }
 
     // ---- status ----
     const flags: [string, string][] = [];
     flags.push([f.mode, GREEN]);
+    if (f.fuel && f.fuel.level !== 'normal') flags.push([f.fuel.level === 'empty' ? 'FUEL EMPTY · FLAMEOUT' : f.fuel.level === 'critical' ? 'FUEL CRITICAL' : 'BINGO FUEL · RETURN TO BASE', f.fuel.level === 'bingo' ? AMBER : RED]);
     if (!f.limiterOn) flags.push(['AOA LIM OFF', AMBER]);
     const ls = f.ac.lift;
     if (ls && ls.conv > 0) {
@@ -332,7 +374,149 @@ export class Hud {
     g.fillStyle = 'rgba(255,255,255,0.75)';
     g.fillText(`${f.fps.toFixed(0)} FPS  ${f.view.toUpperCase()}`, W - 14, 18);
     this.combatStatus(f, W, H);
+    this.groundStatus(f, W, H);
+    if (f.wingmen) { this.font(11); g.textAlign = 'left'; g.fillStyle = FRIEND; g.fillText(`${actionKey('wingmanMenu')} WINGMEN · ${f.wingmen} AVAILABLE`, 18, 235); }
+    this.font(10); g.textAlign = 'left'; g.fillStyle = GREEN;
+    g.fillText(`${actionKey('engagementPage')} AIR CONTACTS · HOLD ${actionKey('padlock')} TARGET VIEW`, 18, 253, Math.max(180, W / 2 - 35));
+    if (f.padlock) { g.textAlign = 'center'; g.fillStyle = f.padlock.includes('TN') ? FRIEND : AMBER; g.fillText(f.padlock, W / 2, 82, W * 0.6); }
+    if (f.radio) {
+      const top = H - Math.round(Math.min(Math.max(H * 0.3, 220), 420)) - 14;
+      const maxWidth = Math.min(355, Math.max(220, W / 2 - 305));
+      g.textAlign = 'left'; g.fillStyle = FRIEND; this.font(10);
+      const words = `${f.radio.name}: ${f.radio.text}`.split(' '), lines: string[] = [''];
+      for (const word of words) {
+        const current = lines.length - 1, next = `${lines[current]}${lines[current] ? ' ' : ''}${word}`;
+        if (g.measureText(next).width > maxWidth && current === 0) lines.push(word);
+        else lines[current] = next;
+      }
+      lines.forEach((line, i) => g.fillText(line, 18, top - 57 + i * 14, maxWidth));
+    }
+    if (f.missionCue) {
+      const cue = f.missionCue;
+      g.textAlign = 'center'; g.fillStyle = AMBER; this.font(10);
+      g.fillText(`${cue.name} · ${Math.round(cue.bearing).toString().padStart(3, '0')}° · ${(cue.range / 1000).toFixed(1)} km · ${actionKey('tacticalPage')} MAP`, W / 2, H - 110, Math.min(W - 48, 650));
+    }
+    this.impactFeedback(f, W, H);
+    this.flightNotice(f, W, H);
     g.shadowBlur = 0;
+  }
+
+  private flightNotice(f: HudFrame, W: number, H: number): void {
+    if (!f.notice) return;
+    const g = this.g;
+    this.font(13, 700); g.textAlign = 'center'; g.fillStyle = AMBER;
+    g.fillText(f.notice, W / 2, H - 185, Math.min(760, W - 36));
+  }
+
+  private impactFeedback(f: HudFrame, W: number, H: number): void {
+    const hit = f.hit;
+    if (!hit) return;
+    const g = this.g, age = Math.max(0, (f.battleTime ?? hit.time) - hit.time), opacity = Math.max(0, 1 - age / 2.5);
+    g.save(); g.globalAlpha = opacity; g.fillStyle = RED;
+    this.font(11, 700); g.textAlign = 'right';
+    g.fillText(`${hit.side.toUpperCase()} AIRFRAME HIT`, W - 18, 290, Math.min(310, W / 2 - 30));
+    this.font(10); g.fillStyle = AMBER;
+    g.fillText(hit.labels.join(' · ').toUpperCase(), W - 18, 307, Math.min(310, W / 2 - 30));
+    // This is a body-side impact cue, labelled as such; it does not point at an attacker.
+    g.strokeStyle = `rgba(255,100,65,${0.45 * opacity})`; g.lineWidth = 5;
+    g.beginPath();
+    if (hit.side === 'left') { g.moveTo(4, H * 0.25); g.lineTo(4, H * 0.75); }
+    else if (hit.side === 'right') { g.moveTo(W - 4, H * 0.25); g.lineTo(W - 4, H * 0.75); }
+    else if (hit.side === 'front') { g.moveTo(W * 0.3, 4); g.lineTo(W * 0.7, 4); }
+    else if (hit.side === 'rear') { g.moveTo(W * 0.3, H - 4); g.lineTo(W * 0.7, H - 4); }
+    g.stroke(); g.restore();
+  }
+
+  private groundStatus(f: HudFrame, W: number, H: number): void {
+    const picture = f.ground;
+    if (!picture) return;
+    const g = this.g;
+    if (picture.incomingFire) {
+      this.font(15, 700); g.fillStyle = AMBER; g.textAlign = 'center';
+      g.fillText('GROUND FIRE · VISIBLE TRACERS', W / 2, f.combat?.incoming ? 219 : 105, W * 0.6);
+    }
+    if (picture.active) {
+      for (const target of picture.targets) {
+        const point = this.project(target.direction, f.camera);
+        if (!point || point[0] < 28 || point[0] > W - 28 || point[1] < 70 || point[1] > H - 80) continue;
+        const size = target.selected ? 13 : 8;
+        g.strokeStyle = g.fillStyle = target.destroyed ? '#96a49b' : AMBER;
+        g.lineWidth = target.selected ? 2 : 1;
+        g.strokeRect(point[0] - size, point[1] - size, size * 2, size * 2);
+        if (target.destroyed) { g.beginPath(); g.moveTo(point[0] - size, point[1] - size); g.lineTo(point[0] + size, point[1] + size); g.stroke(); }
+        this.font(10, 600); g.textAlign = 'center';
+        if (target.selected) g.fillText(`${target.name} · ${(target.range / 1000).toFixed(1)} km${target.destroyed ? ' · DESTROYED' : ''}`, point[0], point[1] - size - 10);
+      }
+      if (picture.impact) {
+        const point = this.project(picture.impact.direction, f.camera);
+        if (point && point[0] > 24 && point[0] < W - 24 && point[1] > 70 && point[1] < H - 50) {
+          this.circle(point[0], point[1], 15, GREEN); this.cross(point[0], point[1], 5, GREEN);
+          this.font(10, 700); g.textAlign = 'center'; g.fillStyle = GREEN;
+          g.fillText(`IMPACT ≈${picture.impact.time_s.toFixed(1)}s`, point[0], point[1] + 28);
+        } else {
+          this.font(11); g.textAlign = 'center'; g.fillStyle = AMBER;
+          g.fillText('BOMB IMPACT CUE OUTSIDE VIEW', W / 2, H - 209);
+        }
+      }
+    }
+    // The airfield is a known map coordinate; this marker does not claim a radar detection.
+    if (picture.active || f.ac.wow > 0 || (f.fuel && f.fuel.level !== 'normal')) {
+      const home = picture.home, point = this.project(home.direction, f.camera);
+      if (point && home.range > 500 && point[0] > 26 && point[0] < W - 26 && point[1] > 80 && point[1] < H - 120) {
+        g.strokeStyle = FRIEND; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(point[0], point[1] - 8); g.lineTo(point[0] + 8, point[1]);
+        g.lineTo(point[0], point[1] + 8); g.lineTo(point[0] - 8, point[1]); g.closePath(); g.stroke();
+      }
+      g.fillStyle = FRIEND; this.font(11); g.textAlign = 'center';
+      g.fillText(`BASE ${(home.range / 1000).toFixed(1)} km · HDG ${String(Math.round(home.bearing)).padStart(3, '0')} · ${actionKey('tacticalPage')} MAP`, W / 2, picture.active && f.ac.wow === 0 ? 196 : H - 166);
+    }
+    const service = picture.service;
+    if (service.active || f.ac.wow > 0 && picture.home.range < RUNWAY_SERVICE_DISPLAY_RANGE) {
+      const width = Math.min(520, W - 36), x = (W - width) / 2;
+      g.fillStyle = 'rgba(7,17,22,.85)'; g.fillRect(x, 146, width, 67);
+      this.font(13, 700); g.textAlign = 'center'; g.fillStyle = service.active ? AMBER : GREEN;
+      g.fillText(service.active ? `GROUND SERVICE ${Math.round(service.progress * 100)}% · ${Math.ceil(service.remaining_s)}s${f.paused ? ' · PAUSED' : ''}` : `${actionKey('groundService')} GROUND SERVICE`, W / 2, 164, width - 16);
+      this.font(11, 500); g.fillStyle = '#c4d1d7';
+      g.fillText(service.active ? `${actionKey('groundService')} CANCEL · IDLE AND STAY STOPPED` : service.state === 'complete' || service.state === 'cancelled' ? service.message : service.availability.reason, W / 2, 186, width - 16);
+      if (service.active) { g.fillStyle = 'rgba(134,255,106,.2)'; g.fillRect(x + 8, 204, width - 16, 3); g.fillStyle = GREEN; g.fillRect(x + 8, 204, (width - 16) * service.progress, 3); }
+    }
+  }
+
+  /** Observer telemetry has its own layout: aircraft tapes would describe the wrong vehicle here. */
+  private missileView(f: HudFrame, W: number, H: number): void {
+    const g = this.g, m = f.missile!;
+    const panelWidth = Math.min(320, W - 36);
+    g.fillStyle = 'rgba(7,17,22,.82)'; g.fillRect(18, 18, panelWidth, 139);
+    g.textAlign = 'left'; this.font(16, 700); g.fillStyle = GREEN;
+    g.fillText(`${m.weapon.toUpperCase()} · ${m.index}/${m.count}`, 32, 41, panelWidth - 28);
+    this.font(11); g.fillStyle = '#c2d0d8';
+    g.fillText('MISSILE FOLLOW · OBSERVER CAMERA', 32, 64, panelWidth - 28);
+    g.fillText(`M ${m.mach.toFixed(2)} · ${Math.round(m.speed_ms * 3.6)} km/h · ${m.age_s.toFixed(1)}s`, 32, 87, panelWidth - 28);
+    g.fillStyle = AMBER;
+    g.fillText(m.ending ? 'FLIGHT ENDED · RETURNING TO AIRCRAFT' : m.status, 32, 110, panelWidth - 28);
+    g.fillStyle = '#c2d0d8';
+    g.fillText(m.targetRange_m === null ? 'TARGET RANGE UNAVAILABLE' : `TARGET ≈${(m.targetRange_m / 1000).toFixed(1)} km`, 32, 133, panelWidth - 28);
+    g.textAlign = 'right'; this.font(12); g.fillStyle = '#e8edf2';
+    g.fillText(`${f.fps.toFixed(0)} FPS · MISSILE${f.paused ? ' · PAUSED' : ''}`, W - 18, 26);
+    g.textAlign = 'left'; this.font(12); g.fillStyle = '#e8edf2';
+    g.fillText(`YOUR AIRCRAFT · ${f.paused ? 'PAUSED' : 'CONTINUES FLYING'}`, 18, H - 102);
+    g.fillText(`${Math.round(f.ac.obs.alt)} m · ${Math.round(f.ac.obs.tas * 3.6)} km/h · FUEL ${Math.round(f.ac.obs.fuel)} kg`, 18, H - 81);
+    if (f.fuel && f.fuel.level !== 'normal') {
+      g.fillStyle = f.fuel.level === 'bingo' ? AMBER : RED;
+      g.fillText(`FUEL ${f.fuel.level.toUpperCase()}`, 18, H - 60);
+    }
+    const combat = f.combat;
+    if (combat?.incoming) {
+      const eta = combat.primaryThreat?.state === 'fresh' ? combat.primaryThreat.estimatedTime : null;
+      g.textAlign = 'center'; this.font(15, 700); g.fillStyle = RED;
+      g.fillText(`YOUR AIRCRAFT — ${combat.primaryThreat?.state === 'stale' ? 'LAST CONTACT' : 'MISSILE'} ×${combat.incoming}${eta != null ? ` · ≈${Math.ceil(eta)}s` : ''}`, W / 2, 183, W - 36);
+      this.font(11); g.fillStyle = AMBER;
+      g.fillText(`${actionKey('missileView')} RETURN · ${actionKey('countermeasures')} COUNTERMEASURES`, W / 2, 204, W - 36);
+    }
+    if (f.message) { g.textAlign = 'center'; this.font(16, 700); g.fillStyle = RED; g.fillText(f.message, W / 2, H / 2 - 100, W - 36); }
+    g.textAlign = 'center'; this.font(12); g.fillStyle = '#e8edf2';
+    g.fillText(`${actionKey('missileView')} / ${actionKey('cycleView')} RETURN · ${actionKey('nextMissileView')} NEXT MISSILE · ${actionKey('pause')} PAUSE`, W / 2, H - 28, W - 36);
+    this.flightNotice(f, W, H);
   }
 
   private combatStatus(f: HudFrame, W: number, H: number): void {
@@ -343,18 +527,22 @@ export class Hud {
     g.textAlign = 'left';
     this.font(14);
     g.fillStyle = GREEN;
-    g.fillText(`${c.name} ×${c.count}  ${c.guidance}${c.hmd === 'none' ? '' : `  HMD ${c.hmd.toUpperCase()}`}`, 18, 28, maxWidth);
+    const ground = f.ground?.active ? f.ground : null;
+    g.fillText(ground ? `${ground.bombName} ×${ground.bombCount} · A/G` : `${c.name} ×${c.count}  ${c.guidance} · ${c.launchMode}${c.hmd === 'none' ? '' : ` · HMD ${c.hmd.toUpperCase()}`}`, 18, 28, maxWidth);
     this.font(12);
-    g.fillStyle = c.ready ? GREEN : AMBER;
-    g.fillText(`${c.status}${c.ready && c.target ? ` · ${c.target}` : ''}`, 18, 49, maxWidth);
+    g.fillStyle = c.weaponWarning ? RED : c.ready ? GREEN : AMBER;
+    g.fillText(ground ? ground.bombCount ? 'UNGUIDED · IMPACT ESTIMATE' : 'BOMBS EMPTY · USE CANNON OR RETURN TO BASE' : `${c.weaponWarning || c.status}${c.ready && c.target ? ` · ${c.target}` : ''}`, 18, 49, maxWidth);
     g.fillStyle = 'rgba(255,255,255,0.8)';
-    g.fillText(this.seekerHint(c), 18, 69, maxWidth);
+    g.fillText(ground ? `${actionKey('dropBomb')} BOMB · ${actionKey('groundMode')} A/A · ${actionKey('targetNext')} GROUND TARGET` : this.seekerHint(c), 18, 69, maxWidth);
     g.fillStyle = AMBER;
-    if (c.range > 0 && c.rMax > 0) {
+    if (ground) {
+      const target = ground.selected;
+      g.fillText(target ? `BRIEF ${target.name} · ${(target.range / 1000).toFixed(1)} km${target.destroyed ? ' · DESTROYED' : ''}` : 'NO BRIEFED GROUND TARGET', 18, 89, maxWidth);
+    } else if (c.range > 0 && c.rMax > 0) {
       // launch zone: inside Rne the target cannot outrun the missile; between Rne and Rmax only if it holds course
       const km = (m: number) => (m / 1000).toFixed(m < 10000 ? 1 : 0);
       g.fillStyle = c.marginal ? AMBER : c.range <= c.rNe ? HOSTILE : GREEN;
-      g.fillText(`${km(c.range)} km · RNE ${km(c.rNe)} · RMAX ${km(c.rMax)}${c.marginal ? ' — OUT OF RANGE' : c.range <= c.rNe ? ' — NO ESCAPE' : ''}`, 18, 89, maxWidth);
+      g.fillText(`≈ ${km(c.range)} km · RNE ${km(c.rNe)} · RMAX ${km(c.rMax)}${c.marginal ? ' — MARGINAL' : ''}`, 18, 89, maxWidth);
     }
     g.fillStyle = 'rgba(255,255,255,0.8)';
     g.fillText(`${actionKey('countermeasures')}  FLR ${c.flares} · CHAFF ${c.chaff}`, 18, 109, maxWidth);
@@ -362,14 +550,14 @@ export class Hud {
     g.fillStyle = c.gunFiring ? AMBER : GREEN;
     g.fillText(c.gunRounds === null ? 'NO CANNON' : `GUN ${c.gunRounds} · ${actionKeys('fireGun')}`, 18, 146, maxWidth);
     this.font(10); g.fillStyle = '#d0d8df'; g.fillText(c.defense, 18, 164, maxWidth);
-    if (c.flight) { g.fillStyle = AMBER; g.fillText(c.flight, 18, 184, maxWidth); }
+    if (c.flight) { g.fillStyle = AMBER; g.fillText(`${c.flight} · ${actionKey('missileView')} VIEW`, 18, 184, maxWidth); }
     if (c.notice) { this.font(17, 700); g.fillStyle = c.notice === 'TARGET DESTROYED' || c.notice.startsWith('KILL') ? HOSTILE : AMBER; g.fillText(c.notice, 18, 211, maxWidth); }
     this.font(12);
     g.textAlign = 'right';
     const d = f.ac.damage;
     g.fillStyle = GREEN;
-    g.fillText(`KILLS ${c.kills}`, W - 18, 43, maxWidth);
-    this.damageDiagram(f.ac, W - 86, 118);
+    g.fillText(ground ? `AIR ${c.kills} · GROUND ${ground.kills}` : `KILLS ${c.kills}`, W - 18, 43, maxWidth);
+    this.damageDiagram(f.ac, W - 86, 118, f.hit ?? null);
     g.textAlign = 'right'; this.font(11);
     const alerts = d.modules.filter((m) => m.detached || m.fire > 0 || m.health < 0.35).map((m) => `${m.label.toUpperCase()} ${m.detached ? 'LOST' : m.fire > 0 ? 'FIRE' : m.health <= 0 ? 'OUT' : 'DAMAGED'}`);
     if (d.leakRate > 0.1) alerts.push('FUEL LEAK');
@@ -378,7 +566,9 @@ export class Hud {
     if (d.modules.some((m) => m.fire > 0)) g.fillText(`${actionKey('extinguish')} EXTINGUISH · ${d.extinguishers}`, W - 18, 266, maxWidth);
     if (c.incoming) {
       g.textAlign = 'center'; g.fillStyle = RED; this.font(18, 700);
-      g.fillText(`${c.warningSource} — MISSILE ×${c.incoming}`, W / 2, 105, W * 0.5);
+      const primary = c.primaryThreat;
+      const eta = primary?.estimatedTime != null && primary.state === 'fresh' ? ` · ≈${Math.ceil(primary.estimatedTime)}s` : ' · TIME UNKNOWN';
+      g.fillText(`${c.warningSource} — ${primary?.state === 'stale' ? 'LAST CONTACT' : 'MISSILE'} ×${c.incoming}${eta}`, W / 2, 105, W * 0.5);
       if (c.defenseAdvice) { this.font(11); g.fillStyle = AMBER; g.fillText(`${actionKey('countermeasures')} · ${c.defenseAdvice}`, W / 2, 124, W * 0.5); }
     }
     // incoming missiles around the screen centre, at their bearing off the nose (ahead = up): a chevron pointing out
@@ -387,19 +577,24 @@ export class Hud {
     for (const warning of c.warnings) {
       const a = warning.az, x = W / 2 + Math.sin(a) * rr, y = H / 2 - Math.cos(a) * rr;
       const color = warning.source === 'visual' ? AMBER : RED;
+      g.globalAlpha = warning.state === 'stale' ? 0.4 : 1;
       g.strokeStyle = g.fillStyle = color; g.lineWidth = 2.5;
       const ca = Math.cos(a), sa = Math.sin(a);
       const pt = (fx: number, fy: number): [number, number] => [x + fx * ca - fy * sa, y + fx * sa + fy * ca];
       g.beginPath(); g.moveTo(...pt(-9, 4)); g.lineTo(...pt(0, -7)); g.lineTo(...pt(9, 4)); g.stroke();
       g.lineWidth = 1.5; g.textAlign = 'center'; this.font(10, 700);
-      g.fillText(warning.source === 'rwr' ? 'M' : warning.source === 'maws' ? 'IR' : 'V', x - Math.sin(a) * 14, y + Math.cos(a) * 14 + 4);
+      const label = warning.kind === 'radar' ? 'M' : warning.source === 'visual' ? 'V' : 'MSL';
+      const height = Math.abs(warning.el) > 0.2 ? warning.el > 0 ? ' ↑' : ' ↓' : '';
+      g.fillText(`${label}${height}${warning.state === 'stale' ? ' ?' : ''}`, x - Math.sin(a) * 14, y + Math.cos(a) * 14 + 4);
+      g.globalAlpha = 1;
     }
     if (c.scenario) {
       const mission = c.scenario;
       g.textAlign = 'center'; this.font(11, 600); g.fillStyle = mission.state === 'failed' ? RED : mission.state === 'complete' ? GREEN : '#e8edf2';
       const title = mission.state === 'running' ? mission.title : `${mission.state.toUpperCase()} · ${actionKey('respawn')} retry · ${actionKey('menu')} setup`;
-      g.fillText(title, W / 2, H - 146, Math.min(650, W - 460));
-      this.font(10, 500); g.fillText(mission.progress || mission.goal, W / 2, H - 127, Math.min(760, W - 460));
+      const missionY = f.ground?.active && f.ac.wow === 0 ? 154 : H - 146;
+      g.fillText(title, W / 2, missionY, Math.min(650, W - 460));
+      this.font(10, 500); g.fillText(mission.progress || mission.goal, W / 2, missionY + 19, Math.min(760, W - 460));
     }
     // A brief hit flash, with opacity capped so the flight scene stays readable.
     if (c.notice === 'AIRCRAFT HIT' && !f.ac.damage.destroyed) {
@@ -411,6 +606,10 @@ export class Hud {
   /** What to press next for the selected missile (the helmet sight steps spelled out, as they are the least obvious). */
   private seekerHint(c: CombatPicture): string {
     const k = actionKey;
+    if (c.launchMode === 'DATALINK' && /TEAM TRACK|SEEKER OFF/.test(c.status)) return `${k('sensorSource')} DL · ${k('targetNext')} select shared track · ${k('seeker')} prepare`;
+    if (c.launchMode === 'HOJ' && /EMITTER|SEEKER OFF/.test(c.status)) return `${k('sensorSource')} emitter · ${k('targetNext')} select bearing · ${k('seeker')} prepare`;
+    if (c.launchMode === 'BORESIGHT') return c.ready ? `${k('fireMissile')} launch searching ahead · ${k('launchMode')} mode` : `${k('seeker')} prepare · searches ahead after launch`;
+    if (c.launchMode === 'LOAL') return c.ready ? `${k('fireMissile')} release, then capture · ${k('launchMode')} mode` : `${k('seeker')} prepare · cue with helmet or observed track`;
     const helmet = c.guidance === 'IR' && c.hmd === 'on';
     // radar-guided rounds need a radar track first (STT, or a TWS pick for ARH), which the circle alone does not give
     const radar = c.guidance !== 'IR' && /RADAR LOCK|STT/.test(c.status);
@@ -420,19 +619,21 @@ export class Hud {
       return `${k('seeker')} seeker · ${k('fireMissile')} launch · ${k('weapon')} select`;
     }
     if (c.seekerState === 'locked') return `${k('fireMissile')} launch${helmet ? ` (${k('freeLook')} may be released)` : ''} · ${k('seeker')} seeker off`;
+    if (c.ready && c.launchMode !== 'NORMAL') return `${k('fireMissile')} launch · ${k('launchMode')} mode`;
     if (radar) return `${k('lock')} radar lock (or TWS + [ / ] for ARH) · ${k('weapon')} select`;
     if (helmet) return `look at the target (hold ${k('freeLook')} + mouse): the circle follows`;
     return `put the target in the circle · ${k('seeker')} seeker off`;
   }
 
   /** A module silhouette replaces the old whole-aircraft health percentage. */
-  private damageDiagram(ac: Aircraft, x: number, y: number): void {
+  private damageDiagram(ac: Aircraft, x: number, y: number, hit: HitCue | null = null): void {
     const g = this.g, d = ac.damage;
     const part = (id: string, points: number[][]) => {
       const m = d.module(id);
       g.fillStyle = m.detached || m.health <= 0 ? '#151915' : m.fire > 0 ? '#ff783e' : m.health < 0.35 ? '#e95543' : m.health < 0.75 ? '#edbf52' : 'rgba(120,220,150,0.15)';
       g.strokeStyle = m.health < 0.75 ? '#ffc888' : 'rgba(165,220,180,0.8)';
       g.lineWidth = 1;
+      if (hit?.modules.includes(id)) { g.strokeStyle = '#fff2c2'; g.fillStyle = 'rgba(255,175,75,.7)'; g.lineWidth = 2; }
       g.beginPath(); points.forEach(([px, py], i) => i ? g.lineTo(x + px, y + py) : g.moveTo(x + px, y + py));
       g.closePath(); g.fill(); g.stroke();
     };
@@ -462,7 +663,7 @@ export class Hud {
     this.font(11, 600);
     g.textAlign = 'center';
     for (const c of f.contacts) {
-      const col = c.hostile ? HOSTILE : FRIEND;
+      const col = c.affiliation === 'unknown' ? AMBER : c.hostile ? HOSTILE : FRIEND;
       g.setLineDash(c.coasting ? [4, 4] : []);
       g.strokeStyle = col;
       g.fillStyle = col;

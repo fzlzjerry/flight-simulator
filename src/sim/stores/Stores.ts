@@ -4,7 +4,7 @@
  * aircraft starts clean — the game loads a loadout, the tests fly clean.
  */
 import type { AircraftData } from '../data/schema';
-import type { EquipmentData, GunData, MissileData, WeaponCatalog } from '../data/weaponSchema';
+import type { BombData, EquipmentData, GunData, MissileData, WeaponCatalog } from '../data/weaponSchema';
 import { BASIC_COMBAT_SYSTEMS, type CombatSystems } from '../data/combatSchema';
 import { COMBAT } from '../combat/tuning';
 import { Vec3 } from '../math/vec3';
@@ -19,10 +19,19 @@ export interface Station {
   readonly launch: 'rail' | 'eject' | 'trapeze';
   readonly types: readonly string[];
   weapon: MissileData | null;
+  bomb: BombData | null;
   equipment: EquipmentData | null;
-  readonly store: MissileData | EquipmentData | null;
+  readonly store: MissileData | BombData | EquipmentData | null;
 }
 export interface EquipmentFit { hmd: boolean; towed: boolean; }
+export interface JettisonedWeapon {
+  stationId: string;
+  weaponId: string;
+  name: string;
+  mass_kg: number;
+  kind: 'missile' | 'bomb';
+}
+export interface StationSnapshot { station: string; weapon: string | null; bomb: string | null; equipment: string | null; }
 
 export interface Bay {
   readonly id: string;
@@ -54,7 +63,7 @@ export class Stores {
 
   /** `tail`: where a towed-decoy kit sits (body frame, m): the aft fuselage, not the datum — the F-35's datum is its nose */
   constructor(readonly data: StoresData | undefined, readonly avionics: CombatSystems = BASIC_COMBAT_SYSTEMS, private readonly tail = new Vec3()) {
-    this.stations = (data?.stations ?? []).map((s) => ({ id: s.id, pos: Vec3.from(s.pos_m), bay: s.bay ?? null, launch: s.launch, types: s.types, weapon: null, equipment: null, get store() { return this.weapon ?? this.equipment; } }));
+    this.stations = (data?.stations ?? []).map((s) => ({ id: s.id, pos: Vec3.from(s.pos_m), bay: s.bay ?? null, launch: s.launch, types: s.types, weapon: null, bomb: null, equipment: null, get store() { return this.weapon ?? this.bomb ?? this.equipment; } }));
     this.bays = (data?.bays ?? []).map((b) => ({ id: b.id, open_s: b.open_s, dragArea: b.dragArea_m2, rcsOpen: b.rcsOpen_m2, open: 0, want: 0 }));
     // a bay's drag acts at the middle of its stations
     for (const b of this.bays) {
@@ -85,6 +94,7 @@ export class Stores {
       const s = this.stations.find((x) => x.id === sid), w = catalog[wid];
       if (!s) throw new Error(`No station '${sid}'`);
       if (!w || w.kind === 'gun' || !s.types.includes(wid)) throw new Error(`Station '${sid}' cannot carry '${wid}'`);
+      if (w.kind === 'bomb' && s.bay !== null) throw new Error(`Game bombs require an external station ('${sid}' is internal)`);
     }
     if (this.gun && catalog[this.gun.type]?.kind !== 'gun') throw new Error(`Gun '${this.gun.type}' is not in the catalogue`);
     return { ...map };
@@ -93,10 +103,11 @@ export class Stores {
   load(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog, upgrades: EquipmentFit = { hmd: false, towed: false }): void {
     // Validate the entire proposal before touching ammunition, bays or installed stores.
     const map = this.validate(loadout, catalog, upgrades);
-    for (const s of this.stations) { s.weapon = null; s.equipment = null; }
+    for (const s of this.stations) { s.weapon = null; s.bomb = null; s.equipment = null; }
     for (const [sid, wid] of Object.entries(map)) {
       const s = this.stations.find((x) => x.id === sid)!, w = catalog[wid];
       if (w.kind === 'missile') s.weapon = w;
+      else if (w.kind === 'bomb') s.bomb = w;
       else if (w.kind === 'equipment') s.equipment = w;
     }
     if (this.gun) {
@@ -111,7 +122,7 @@ export class Stores {
   }
 
   clear(): void {
-    for (const s of this.stations) { s.weapon = null; s.equipment = null; }
+    for (const s of this.stations) { s.weapon = null; s.bomb = null; s.equipment = null; }
     if (this.gun) this.gun.rounds = 0;
     this.rebuild();
   }
@@ -126,9 +137,34 @@ export class Stores {
     return w;
   }
 
+  /** Bomb release is separate from missile launch and never arms a seeker. The aircraft owner updates its mass model. */
+  releaseBomb(stationId: string): BombData | null {
+    const s = this.stations.find((station) => station.id === stationId);
+    if (!s?.bomb || s.bay !== null) return null;
+    const bomb = s.bomb;
+    s.bomb = null; this.rebuild(); return bomb;
+  }
+
+  /** Emergency removal of external missiles and bombs. Internal stores, equipment and gun ammunition stay fitted. */
+  jettisonExternalWeapons(): JettisonedWeapon[] {
+    const removed: JettisonedWeapon[] = [];
+    for (const station of this.stations) {
+      const weapon = station.weapon ?? station.bomb;
+      if (station.bay !== null || !weapon) continue;
+      removed.push({ stationId: station.id, weaponId: weapon.id, name: weapon.name, mass_kg: weapon.mass_kg, kind: weapon.kind });
+      station.weapon = null; station.bomb = null;
+    }
+    if (removed.length) this.rebuild();
+    return removed;
+  }
+
   drop(stationId: string): void {
     const s = this.stations.find((x) => x.id === stationId);
-    if (s) { s.weapon = null; s.equipment = null; this.rebuild(); }
+    if (s) { s.weapon = null; s.bomb = null; s.equipment = null; this.rebuild(); }
+  }
+
+  snapshot(): StationSnapshot[] {
+    return this.stations.map((s) => ({ station: s.id, weapon: s.weapon?.id ?? null, bomb: s.bomb?.id ?? null, equipment: s.equipment?.id ?? null }));
   }
 
   consumeGunRound(): boolean {

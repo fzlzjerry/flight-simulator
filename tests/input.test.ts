@@ -1,9 +1,10 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { InputManager as InputManagerType } from '../src/input/InputManager';
+import { takeWingmanCommand } from '../src/ui/WingmanPanel';
 
 // a minimal DOM: event targets for window, document and the canvas
 let InputManager: typeof InputManagerType;
-const win = new EventTarget(), doc = new EventTarget();
+let win = new EventTarget(), doc = new EventTarget();
 beforeAll(async () => {
   Object.assign(globalThis, {
     window: Object.assign(win, { innerWidth: 1600, innerHeight: 900 }),
@@ -11,6 +12,10 @@ beforeAll(async () => {
     HTMLInputElement: class {}, HTMLSelectElement: class {}, HTMLTextAreaElement: class {},
   });
   ({ InputManager } = await import('../src/input/InputManager'));
+});
+beforeEach(() => {
+  win = new EventTarget(); doc = new EventTarget();
+  Object.assign(globalThis, { window: Object.assign(win, { innerWidth: 1600, innerHeight: 900 }), document: Object.assign(doc, { hidden: false, pointerLockElement: null }) });
 });
 
 function setup() {
@@ -27,6 +32,48 @@ function setup() {
 }
 
 describe('War Thunder style bindings', () => {
+  it('target view can be held together with flight keys and contact management has its own chord', () => {
+    const { input, key } = setup();
+    key('keydown', 'Comma'); key('keydown', 'KeyS');
+    expect(input.isHeld('padlock')).toBe(true); expect(input.isHeld('pitchUp')).toBe(true);
+    key('keyup', 'Comma'); expect(input.isHeld('padlock')).toBe(false);
+    key('keydown', 'KeyE', { alt: true }); expect(input.consume('engagementPage')).toBe(true); expect(input.isHeld('yawRight')).toBe(false);
+    key('keydown', 'ArrowRight'); expect(input.consume('panelNext')).toBe(true);
+  });
+  it('consumes all same-frame wingman command keys before returning to radar controls', () => {
+    const { input, key } = setup(); key('keydown', 'Digit1'); key('keydown', 'Digit2'); key('keydown', 'Digit5');
+    expect(takeWingmanCommand((action) => input.consume(action))).toBe('rejoin');
+    expect(input.consume('radarMode')).toBe(false); expect(input.consume('targetNext')).toBe(false);
+    expect(takeWingmanCommand((action) => input.consume(action))).toBeNull();
+  });
+  it('missile camera and inventory chords do not also fly the aircraft or open bays', () => {
+    const { input, key } = setup();
+    key('keydown', 'KeyT'); expect(input.consume('missileView')).toBe(true); key('keyup', 'KeyT');
+    key('keydown', 'KeyT', { alt: true });
+    expect(input.consume('nextMissileView')).toBe(true); expect(input.consume('missileView')).toBe(false); key('keyup', 'KeyT');
+    key('keydown', 'KeyW', { alt: true });
+    expect(input.consume('storesPage')).toBe(true); expect(input.isHeld('pitchDown')).toBe(false); key('keyup', 'KeyW');
+    key('keydown', 'KeyJ', { alt: true });
+    expect(input.consume('jettison')).toBe(true); expect(input.consume('bays')).toBe(false);
+    key('keydown', 'KeyJ', { alt: true }, true); expect(input.consume('jettison')).toBe(false);
+    key('keyup', 'KeyJ');
+    key('keydown', 'KeyG', { alt: true }); expect(input.consume('groundMode')).toBe(true); expect(input.consume('gear')).toBe(false); key('keyup', 'KeyG');
+    key('keydown', 'KeyR', { alt: true }); expect(input.consume('groundService')).toBe(true); expect(input.isHeld('throttleUp')).toBe(false); key('keyup', 'KeyR');
+    key('keydown', 'Space'); expect(input.consume('dropBomb')).toBe(true);
+    key('keydown', 'Space', {}, true); expect(input.consume('dropBomb')).toBe(false);
+    key('keyup', 'Space'); key('keydown', 'KeyC', { alt: true });
+    expect(input.consume('wingmanMenu')).toBe(true); expect(input.consume('autoDefense')).toBe(false); expect(input.isHeld('freeLook')).toBe(false);
+  });
+  it('Tab opens the tactical view without pointer lock and holding it does not toggle repeatedly', () => {
+    const { input, key } = setup(); input.pointerLocked = false;
+    expect(key('keydown', 'Tab').defaultPrevented).toBe(true);
+    expect(input.consume('tacticalPage')).toBe(true);
+    expect(input.consume('tacticalPage')).toBe(false);
+    key('keydown', 'Tab', {}, true);
+    expect(input.consume('tacticalPage')).toBe(false);
+    key('keyup', 'Tab'); key('keydown', 'Tab');
+    expect(input.consume('tacticalPage')).toBe(true);
+  });
   it('a tap of left ⌘ launches; ⌘X and ⌘C are their own actions and launch nothing', () => {
     const { input, key } = setup();
     key('keydown', 'MetaLeft', { meta: true });

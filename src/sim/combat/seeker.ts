@@ -5,6 +5,57 @@ import type { MissileProfile } from './tuning';
 import { clamp } from '../units';
 import { irToward, rcsToward } from './signature';
 import { COMBAT } from './tuning';
+import { lineOfSight } from './Sensors';
+import { DEG } from '../units';
+
+export interface SeekerCandidate {
+  aircraft: AircraftEntity;
+  direction: Vec3;
+  velocity: Vec3;
+  range: number;
+  signal: number;
+  score: number;
+}
+export interface SeekerIllumination { origin: Vec3; direction: Vec3; halfAngle_deg: number; }
+
+/** The game's illuminator footprint, tested independently of the projectile's own view. */
+export function insideIllumination(owner: AircraftEntity, position: Vec3, illumination: SeekerIllumination | null): boolean {
+  if (!illumination) return false;
+  const ray = Vec3.sub(position, illumination.origin), length = ray.length();
+  return length > 0 && ray.dot(illumination.direction) / length >= Math.cos(illumination.halfAngle_deg * DEG)
+    && lineOfSight(owner.ac, illumination.origin, position);
+}
+
+/** Detected game objects only. Team membership and the launcher's intended target never enter selection. */
+export function seekerCandidates(w: MissileData, p: MissileProfile, owner: AircraftEntity, aircraft: readonly AircraftEntity[], from: Vec3, nose: Vec3, view: Vec3, illumination: SeekerIllumination | null = null): SeekerCandidate[] {
+  const result: SeekerCandidate[] = [];
+  if (w.seekerType === 'sarh' && !illumination) return result;
+  const maxRange = p.seekRange_m * (w.seekerType === 'ir' ? Math.sqrt(2.5) : 1.25);
+  const gimbalCos = Math.cos(p.gimbal_deg * DEG), viewCos = Math.cos(p.fov_deg * DEG);
+  for (const e of aircraft) {
+    if (e === owner || !e.alive) continue;
+    // Cheap scalar rejection keeps off-screen and distant objects allocation-free at the seeker cadence.
+    const dx = e.curr.pos.x - from.x, dy = e.curr.pos.y - from.y, dz = e.curr.pos.z - from.z;
+    const rangeSq = dx * dx + dy * dy + dz * dz;
+    if (rangeSq > maxRange * maxRange) continue;
+    const range = Math.sqrt(rangeSq), inverse = 1 / Math.max(range, 1);
+    const dot = (view.x * dx + view.y * dy + view.z * dz) * inverse;
+    if ((nose.x * dx + nose.y * dy + nose.z * dz) * inverse < gimbalCos || dot < viewCos) continue;
+    if (w.seekerType === 'sarh' && !insideIllumination(owner, e.curr.pos, illumination)) continue;
+    const direction = new Vec3(dx * inverse, dy * inverse, dz * inverse);
+    if (range > seekerRange(w, p, e, from) * (w.seekerType === 'ir' ? 1 : e.defense.radarFactor(range))) continue;
+    const velocity = e.curr.quat.rotate(e.curr.vel);
+    if (w.seekerType !== 'ir' && direction.z > 0.04 && Math.abs(velocity.dot(direction)) < COMBAT.guidance.clutterSpeed_ms) continue;
+    if (!lineOfSight(owner.ac, from, e.curr.pos)) continue;
+    const signal = w.seekerType === 'ir' ? heatSignal(e, from) : radarSignal(e, from);
+    // Bounded salience and screen alignment, intentionally a game choice rather than a receiver model.
+    const alignment = clamp((dot - viewCos) / Math.max(1 - viewCos, 1e-6), 0, 1);
+    const salience = 1 + clamp(Math.log2(1 + signal), 0, 3) * 0.25;
+    const score = (0.6 + alignment) * salience / (1 + range / p.seekRange_m);
+    result.push({ aircraft: e, direction, velocity, range, signal, score });
+  }
+  return result.sort((a, b) => b.score - a.score || a.aircraft.id - b.aircraft.id);
+}
 
 /** A game sensor signal, shared by acquisition and decoy competition. */
 export function heatSignal(target: AircraftEntity, from: Vec3): number {

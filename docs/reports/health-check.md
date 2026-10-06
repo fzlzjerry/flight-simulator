@@ -195,6 +195,10 @@ The headless shell reads 12–20 % slower than current Chrome or Electron (`docs
 
 ## Follow-up (2026-10-06): radar missile hit rate
 
+> Historical results for the previous game model. The old test file covered only a subset of this table.
+> See [the combat overhaul verification](combat-overhaul.md) for reproducible baseline/current runs and the
+> updated rules. These percentages are not current acceptance targets or real weapon performance figures.
+
 The radar-profile alignment above made it worse. Lowering the AIM-120C's rejection from 0.65 to 0.54 turned its hits
 on a defending F-16 bot into misses. The cause, though, was in the chaff model, measured by a sweep of hundreds of shots
 (4 missiles × 7 targets × 4 behaviours × 15–55 km):

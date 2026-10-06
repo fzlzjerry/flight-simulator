@@ -1,0 +1,13 @@
+.battle-replay { position: fixed; z-index: 100; top: 5vh; left: 50%; transform: translateX(-50%); width: min(980px, calc(100vw - 28px)); max-height: 90vh; overflow: auto; box-sizing: border-box; padding: 18px; border: 1px solid #48606d; border-radius: 8px; background: #101b22; color: #d9e5e9; box-shadow: 0 16px 80px #000a; font: 13px/1.45 ui-monospace, monospace; pointer-events: auto; }
+.battle-replay[hidden] { display: none; }
+.battle-replay header, .battle-replay .replay-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.battle-replay header { justify-content: space-between; margin-bottom: 14px; }
+.battle-replay h2 { margin: 0; color: #a4dcbe; font: 600 16px/1.3 ui-monospace, monospace; }
+.battle-replay button, .battle-replay select { min-height: 34px; padding: 5px 10px; color: #e5f0f2; background: #233640; border: 1px solid #48606d; border-radius: 4px; font: inherit; }
+.battle-replay button { cursor: pointer; }
+.battle-replay input[type="range"] { width: 100%; margin: 14px 0 6px; accent-color: #a4dcbe; }
+.battle-replay canvas { display: block; width: 100%; border: 1px solid #304550; box-sizing: border-box; }
+.battle-replay .replay-note { color: #bcccd3; margin: 8px 0 12px; font-size: 12px; }
+.battle-replay .replay-events { padding-left: 22px; margin: 12px 0 0; font-size: 11px; color: #bdcdd3; }
+.battle-replay .replay-events:empty::after { content: 'No recorded events at this time.'; }
+.battle-replay :focus-visible { outline: 2px solid #b5e6c6; outline-offset: 3px; }

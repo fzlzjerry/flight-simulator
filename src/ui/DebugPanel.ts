@@ -98,6 +98,7 @@ export class DebugPanel {
     if (effects) {
       const fx = this.gui.addFolder('Effects');
       fx.add(effects, 'humidity', 0, 1, 0.01).name('humidity (sea level)');
+      fx.add(effects, 'contrailHumidity', 0, 1, 0.01).name('humidity (cold upper air)');
       for (const k of Object.keys(effects.level)) fx.add(effects.level, k as keyof typeof effects.level).listen().disable();
       this.acFolders.push(fx);
     }

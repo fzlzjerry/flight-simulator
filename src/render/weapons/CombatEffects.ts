@@ -10,6 +10,7 @@ import { Quat } from '../../sim/math/quat';
 import { bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { missileMesh } from './MissileMesh';
+import { missileVisibility, type SmokeClass } from '../../sim/combat/missileVisibility';
 
 const MAX_POINTS = 160;
 class SmokeTrail {
@@ -19,7 +20,7 @@ class SmokeTrail {
   private readonly tangent = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, private readonly dark = false) {
+  constructor(scene: THREE.Scene, private readonly dark = false, private readonly smoke: SmokeClass = 'high') {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_POINTS * 6), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aFade', new THREE.BufferAttribute(new Float32Array(MAX_POINTS * 2), 1).setUsage(THREE.DynamicDrawUsage));
@@ -68,12 +69,13 @@ class SmokeTrail {
   }
 
   update(pos: Vec3 | null, time: number, origin: FloatingOrigin): boolean {
+    const style = missileVisibility(this.smoke), lifetime = COMBAT.effects.trail_s * (this.dark ? 1 : style.lifetimeScale);
     const last = this.points.at(-1);
     if (pos && (!last || time - last.time >= 0.04)) {
       this.points.push({ pos: pos.clone(), time });
       if (this.points.length > MAX_POINTS) this.points.shift();
     }
-    while (this.points.length && time - this.points[0].time > COMBAT.effects.trail_s) this.points.shift();
+    while (this.points.length && time - this.points[0].time > lifetime) this.points.shift();
     const points = this.points;
     this.mesh.visible = points.length > 1;
     if (!this.mesh.visible) return points.length > 0;
@@ -87,10 +89,10 @@ class SmokeTrail {
       this.tangent.set(b.y - a.y, -(b.z - a.z), -(b.x - a.x));
       this.side.crossVectors(this.tangent, this.p).normalize();
       if (this.side.lengthSq() < 0.01) this.side.set(1, 0, 0);
-      this.side.multiplyScalar((this.dark ? 1.5 : 0.35) + age * (this.dark ? 4 : 1.6));
+      this.side.multiplyScalar((this.dark ? 1.5 : style.width) + age * (this.dark ? 4 : style.spread));
       position.setXYZ(i * 2, this.p.x - this.side.x, this.p.y - this.side.y, this.p.z - this.side.z);
       position.setXYZ(i * 2 + 1, this.p.x + this.side.x, this.p.y + this.side.y, this.p.z + this.side.z);
-      const f = (this.dark ? 0.85 : 0.65) * Math.pow(1 - age / COMBAT.effects.trail_s, 1.5);
+      const f = (this.dark ? 0.85 : style.opacity) * Math.pow(1 - age / lifetime, 1.5);
       fade.setX(i * 2, f); fade.setX(i * 2 + 1, f);
     }
     position.needsUpdate = fade.needsUpdate = true;
@@ -156,7 +158,7 @@ export class CombatEffects {
       glow.position.x = -m.data.length_m / 2;
       glow.scale.setScalar(4);
       root.add(glow); this.scene.add(root);
-      this.views.set(m, { root, glow, trail: new SmokeTrail(this.scene) });
+      this.views.set(m, { root, glow, trail: new SmokeTrail(this.scene, false, m.data.motor.smoke) });
     }
     for (const [m, v] of this.views) {
       const live = world.missiles.includes(m);

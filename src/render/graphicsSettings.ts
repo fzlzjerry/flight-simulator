@@ -15,6 +15,8 @@ export interface GraphicsSettings {
   msaa: boolean;
   bloom: boolean;
   fullscreen: boolean;
+  trails: 'off' | 'low' | 'high';
+  cameraBuffet: boolean;
 }
 
 const KEY = 'flightsim.graphics';
@@ -24,13 +26,16 @@ export const DESKTOP = typeof navigator !== 'undefined' && /Electron\//.test(nav
 const AUTO_KEY = 'flightsim.autoRatio.';
 
 export function loadGraphics(): GraphicsSettings {
-  const g: GraphicsSettings = { resolution: 'auto', msaa: true, bloom: false, fullscreen: !DESKTOP };
+  const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const g: GraphicsSettings = { resolution: 'auto', msaa: true, bloom: false, fullscreen: !DESKTOP, trails: 'high', cameraBuffet: !reducedMotion };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<GraphicsSettings>;
     if (typeof s.resolution === 'number' && s.resolution > 0) g.resolution = s.resolution;
     if (typeof s.msaa === 'boolean') g.msaa = s.msaa;
     if (typeof s.bloom === 'boolean') g.bloom = s.bloom;
     if (typeof s.fullscreen === 'boolean') g.fullscreen = s.fullscreen;
+    if (s.trails === 'off' || s.trails === 'low' || s.trails === 'high') g.trails = s.trails;
+    if (typeof s.cameraBuffet === 'boolean') g.cameraBuffet = s.cameraBuffet;
   } catch {
     /* storage unavailable or corrupt: defaults */
   }

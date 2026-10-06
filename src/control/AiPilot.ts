@@ -17,6 +17,14 @@ import { Vec3 } from '../sim/math/vec3';
 import { DEG, clamp } from '../sim/units';
 import { Instructor } from './Instructor';
 import { COMBAT } from '../sim/combat/tuning';
+import { seededSample } from '../sim/combat/random';
+import type { Missile } from '../sim/combat/Missile';
+import type { Track } from '../sim/combat/Sensors';
+import { WingmanOrders, type WingmanOrderKind, type WingmanOrderReply } from './WingmanOrders';
+import { AirRecovery, type RecoverySnapshot } from './AirRecovery';
+import type { GroundServiceChoice } from '../sim/service/GroundService';
+import type { WeaponCatalog } from '../sim/data/weaponSchema';
+import { CloseCombat, type CloseCombatPhase } from './CloseCombat';
 
 export type AiBehaviour = 'patrol' | 'chase' | 'combat' | 'target';
 export type AiSkill = keyof typeof COMBAT.ai.skill;
@@ -32,6 +40,10 @@ export interface AiPilotOptions {
   speed_ms: number;
   heading?: number;
   skill?: AiSkill;
+  /** Friendly recovery is opt-in through configureRecovery; mission objectives can prohibit it entirely. */
+  allowRecovery?: boolean;
+  /** An identity only: mission attackers still need their own valid, identified observation. */
+  assignedMissionTargetId?: number;
 }
 
 export class AiPilot implements AircraftController {
@@ -40,7 +52,13 @@ export class AiPilot implements AircraftController {
   readonly aim = new Vec3(1, 0, 0);
   speedWanted = 0;
   target: AircraftEntity | null = null;
-  combatState: 'search' | 'intercept' | 'support' | 'defend' | 'disengage' = 'search';
+  combatState: 'search' | 'intercept' | 'support' | 'caution' | 'defend' | 'disengage' | 'reengage' = 'search';
+  supportingMissileId: number | null = null;
+  decisionReason = 'SEARCHING';
+  readonly orders = new WingmanOrders();
+  readonly recovery = new AirRecovery();
+  closeCombatPhase: CloseCombatPhase = 'none';
+  private readonly closeCombat = new CloseCombat();
   private readonly cmd: PilotCommand = neutralCommand();
   private thrInt = 0;
   private readonly tmp = new Vec3();
@@ -54,6 +72,16 @@ export class AiPilot implements AircraftController {
   private defendFor = 0;
   private awarenessClock = 0;
   private decoyClock = 0;
+  private committedTargetId: number | null = null;
+  private committedUntil = 0;
+  private lockExposure = 0;
+  private retreatUntil = 0;
+  private reengageUntil = 0;
+  private battleSeed = 1;
+  private readonly lockDirection = new Vec3();
+  private readonly retreatDirection = new Vec3(1, 0, 0);
+  private leaderCue: { position: Vec3; velocity: Vec3 } | null = null;
+  private resourceReason = '';
   /**
    * The missile being defended against: `beam` while there is time (turn it onto the beam and descend — a radar
    * seeker loses the target in the clutter and chaff blooms beside it), `break` when it is about to arrive (a max-g
@@ -77,22 +105,52 @@ export class AiPilot implements AircraftController {
     this.defendFor = this.awarenessClock = this.decoyClock = 0;
     this.evade.missile = -1;
     this.lastSeen = null;
+    this.target = null; this.supportingMissileId = this.committedTargetId = null;
+    this.committedUntil = this.lockExposure = this.retreatUntil = this.reengageUntil = 0;
+    this.combatState = 'search'; this.decisionReason = 'SEARCHING'; this.lockDirection.set(0, 0, 0);
+    this.orders.reset(); this.leaderCue = null; this.resourceReason = '';
+    this.recovery.reset(); this.closeCombat.reset(); this.closeCombatPhase = 'none';
+  }
+
+  configureRecovery(self: AircraftEntity, choice: GroundServiceChoice, catalog: WeaponCatalog): boolean {
+    return this.opts.behaviour === 'combat' && this.opts.allowRecovery !== false && self.controller === this && this.recovery.configure(self, choice, catalog);
+  }
+  requestReturn(self: AircraftEntity, reason = 'RETURN ORDER'): WingmanOrderReply {
+    if (this.opts.behaviour !== 'combat' || this.opts.allowRecovery === false || self.controller !== this) return { accepted: false, message: 'RECOVERY UNAVAILABLE FOR THIS ROLE' };
+    return this.recovery.request(self, reason);
+  }
+  recoverySnapshot(): RecoverySnapshot { return this.recovery.snapshot(); }
+
+  issueOrder(self: AircraftEntity, leader: AircraftEntity, kind: WingmanOrderKind, targetId: number | null = null, issuedAt = 0): WingmanOrderReply {
+    if (this.opts.behaviour !== 'combat' || self.controller !== this || self === leader || self.team !== leader.team || !self.alive || !leader.alive)
+      return { accepted: false, message: 'WINGMAN UNAVAILABLE' };
+    if (kind === 'attack' && (targetId === self.id || targetId === leader.id || self.sensors.track(targetId ?? -1)?.identity.affiliation === 'friendly'))
+      return { accepted: false, message: 'FRIENDLY CONTACT — ATTACK REFUSED' };
+    const reply = this.orders.issue(leader.id, kind, targetId, issuedAt);
+    if (reply.accepted) {
+      self.weapons.cancel('ORDER UPDATED'); self.gun.stop();
+      this.committedUntil = 0;
+      if (kind === 'rejoin' || kind === 'holdFire' || kind === 'cover') this.lastSeen = null;
+    }
+    return reply;
   }
 
   command(self: AircraftEntity, world: Battlespace, dt: number): PilotCommand {
     const ac = self.ac;
     const o = ac.obs;
     const p = self.curr.pos;
+    this.battleSeed = world.seed;
+    this.leaderCue = this.observeLeader(self);
     self.curr.quat.rotate(self.curr.vel, this.vel); // NED velocity
     let speed = this.opts.speed_ms;
     this.target = null;
-    if (this.opts.behaviour !== 'patrol' && this.opts.behaviour !== 'target') {
+    if (this.opts.behaviour === 'combat') this.target = this.chooseTarget(self, world);
+    else if (this.opts.behaviour === 'chase') {
       let best: AircraftEntity | null = null,
         bestD = Infinity;
-      const candidates = this.opts.behaviour === 'combat' ? self.sensors.tracks.filter((t) => t.target.team !== self.team).map((t) => t.target) : world.hostiles(self.team);
+      const candidates = world.hostiles(self.team);
       for (const h of candidates) {
-        const track = self.sensors.track(h.id);
-        const d = this.opts.behaviour === 'combat' ? track!.range : Math.hypot(h.curr.pos.x - p.x, h.curr.pos.y - p.y, h.curr.pos.z - p.z);
+        const d = Math.hypot(h.curr.pos.x - p.x, h.curr.pos.y - p.y, h.curr.pos.z - p.z);
         if (d < bestD) {
           bestD = d;
           best = h;
@@ -102,7 +160,16 @@ export class AiPilot implements AircraftController {
     }
     const t = this.target;
     if (this.opts.behaviour === 'combat') this.fight(self, world, dt);
-    const memory = !t && this.opts.behaviour === 'combat' && this.lastSeen && this.lastSeen.target.alive && world.time - this.lastSeen.time < AiPilot.MEMORY_S ? this.lastSeen : null;
+    if (this.recovery.mayRequestAutomatically(world.time) && this.resourceReason) this.recovery.request(self, this.resourceReason);
+    const recovering = this.recovery.command(self, world, dt, this.defendFor > 0 || this.supportingMissileId !== null);
+    if (recovering) {
+      this.target = null; this.aim.copy(this.recovery.aim); this.speedWanted = this.recovery.speedWanted;
+      this.combatState = 'disengage'; this.decisionReason = this.recovery.reason;
+      this.closeCombat.reset(); this.closeCombatPhase = 'none'; this.orders.report('RETURNING', this.recovery.reason);
+      return recovering;
+    }
+    const followingOrder = this.orders.hasLeader && ['rejoin', 'holdFire', 'cover'].includes(this.orders.kind);
+    const memory = !t && !followingOrder && this.opts.behaviour === 'combat' && this.lastSeen && world.time - this.lastSeen.time < AiPilot.MEMORY_S ? this.lastSeen : null;
     if (t) {
       const observation = this.opts.behaviour === 'combat' ? self.sensors.track(t.id) : null;
       if (observation) { this.tVel.copy(observation.velocity); self.sensors.observationPosition(observation, this.tmp); }
@@ -122,19 +189,22 @@ export class AiPilot implements AircraftController {
       // speed: close fast from afar, match the target (plus a little) inside 2 km, never slower than a turning speed
       const tSpeed = this.tVel.length();
       speed = range > 4000 ? Math.max(this.opts.speed_ms, tSpeed + 80) : Math.max(tSpeed + 0.02 * (range - 600), 150);
-      if (this.combatState === 'support' && range > 10000) {
-        const side = new Vec3(-this.aim.y, this.aim.x, 0).normalize(); this.aim.addScaled(side, self.id % 2 ? 0.35 : -0.35).normalize();
-      }
-      if (this.combatState === 'disengage') { this.aim.scale(-1); this.aim.z = -0.08; this.aim.normalize(); }
+      if (this.supportingMissileId !== null && ['support', 'caution'].includes(this.combatState) && observation) this.supportRoute(self, observation);
+      if (this.combatState === 'disengage') { this.aim.scale(-1); this.aim.z = -0.08; this.aim.normalize(); this.retreatDirection.copy(this.aim); }
+    } else if (followingOrder && this.leaderCue && this.supportingMissileId === null && !['defend', 'disengage', 'caution'].includes(this.combatState)) {
+      speed = this.followLeader(self, this.leaderCue);
     } else if (memory && this.combatState === 'disengage') {
       // nothing left to fight with: keep running from where the opponent was last seen (turning back toward it, the
       // bot found it again, disengaged again, and so on for the rest of the fight)
       this.aim.copy(p).sub(memory.pos); this.aim.z = 0; this.aim.normalize(); this.aim.z = -0.08; this.aim.normalize();
+      this.retreatDirection.copy(this.aim);
       speed = Math.max(this.opts.speed_ms, 250);
     } else if (memory) {
       // lost sight (typically past the merge): turn toward where it was, dead-reckoned a few seconds, to find it again
       this.aim.copy(memory.pos).addScaled(memory.vel, Math.min(world.time - memory.time, 6)).sub(p).normalize();
       speed = Math.max(this.opts.speed_ms, 200);
+    } else if (this.combatState === 'disengage') {
+      this.aim.copy(this.retreatDirection); speed = Math.max(this.opts.speed_ms, 250);
     } else if (this.opts.behaviour === 'target') {
       const heading = this.opts.heading ?? 0, elevation = clamp((this.opts.altitude_m - o.alt) / 3000, -0.15, 0.15);
       this.aim.set(Math.cos(heading) * Math.cos(elevation), Math.sin(heading) * Math.cos(elevation), -Math.sin(elevation));
@@ -150,8 +220,20 @@ export class AiPilot implements AircraftController {
       const el = clamp((this.opts.altitude_m - o.alt) / 2500, -0.25, 0.25);
       this.aim.set(Math.cos(hdg) * Math.cos(el), Math.sin(hdg) * Math.cos(el), -Math.sin(el));
     }
+    if (this.combatState === 'disengage' && this.resourceReason && this.resourceReason !== 'WEAPONS EMPTY') {
+      const dn = this.opts.home[0] - p.x, de = this.opts.home[1] - p.y;
+      if (Math.hypot(dn, de) > 1500) this.aim.set(dn, de, -this.opts.altitude_m - p.z).normalize();
+      speed = this.opts.speed_ms;
+    }
+    if (this.combatState === 'caution' && this.supportingMissileId === null) {
+      // A visible game response to sustained lock pressure, before a missile has been observed.
+      const d = this.lockDirection;
+      this.tmp.set(-d.y, d.x, 0).normalize();
+      if (this.tmp.dot(this.vel) < 0) this.tmp.scale(-1);
+      this.aim.scale(0.6).addScaled(this.tmp, 0.4).normalize();
+    }
     // throttle ceiling: no afterburner while breaking a missile that may be heat-seeking, full burner against radar
-    let afterburner: boolean | null = null;
+    let afterburner: boolean | null = this.resourceReason ? false : null;
     if (this.defendFor > 0) {
       // Defence against a reported threat only (no knowledge of hidden IR locks): the beam on the side the jet is
       // already turning toward, descending when there is height for it; the break also turns into the missile.
@@ -169,6 +251,19 @@ export class AiPilot implements AircraftController {
       this.aim.copy(this.tmp).normalize();
       speed = Math.max(speed, 250);
     }
+    const closeAllowed = this.opts.behaviour === 'combat' && this.orders.permitsNewAttack && !this.resourceReason && !this.recovery.active
+      && this.supportingMissileId === null && ['intercept', 'reengage', 'search'].includes(this.combatState)
+      && (!followingOrder || t !== null);
+    if (closeAllowed) {
+      const track = t ? self.sensors.track(t.id) : null;
+      const close = this.closeCombat.update({ time: world.time, selfId: self.id, position: self.curr.pos, velocity: this.vel,
+        forward: self.curr.quat.rotate(new Vec3(1, 0, 0)), observation: track ? { id: track.targetId, position: self.sensors.observationPosition(track), velocity: track.velocity, fresh: track.state === 'tracking' && track.quality >= 0.3 } : null });
+      this.closeCombatPhase = this.closeCombat.phase;
+      if (close) {
+        this.aim.copy(close.aim); speed = close.speed; this.decisionReason = close.reason;
+        if (!close.allowFire) { self.gun.stop(); self.weapons.cancel(close.reason); }
+      }
+    } else { this.closeCombat.reset(); this.closeCombatPhase = 'none'; }
     this.avoidTraffic(self, world, p);
     this.avoidTerrain(ac, p, this.aim);
     this.speedWanted = speed;
@@ -188,11 +283,134 @@ export class AiPilot implements AircraftController {
     c.alphaLimiter = true;
     // too fast close behind the target: speedbrake
     c.speedbrake = t && e < -60 ? 1 : 0;
+    this.reportOrder(self);
     return c;
+  }
+
+  private needsSupport(missile: Missile): boolean {
+    return missile.supporting || missile.data.seekerType === 'sarh' && ['ILLUMINATING', 'SUPPORT LOST'].includes(missile.playerStatus().status);
+  }
+
+  /** Formation references come from this receiver's own picture, not the leader entity's current motion. */
+  private observeLeader(self: AircraftEntity): { position: Vec3; velocity: Vec3 } | null {
+    const id = this.orders.leaderId;
+    if (id === null) return null;
+    const own = self.sensors.track(id);
+    if (own?.identity.affiliation === 'friendly' && own.quality > 0.15 && self.sensors.time - own.lastSeen <= 3)
+      return { position: self.sensors.observationPosition(own), velocity: own.velocity.clone() };
+    const report = self.sensors.teammates.find((t) => t.entity.id === id && self.sensors.time - t.time <= 3);
+    return report ? { position: report.position.clone().addScaled(report.velocity, Math.max(0, self.sensors.time - report.time)), velocity: report.velocity.clone() } : null;
+  }
+
+  /** Generous game formation slots, stable per entity; every order keeps terrain/traffic avoidance enabled. */
+  private followLeader(self: AircraftEntity, leader: { position: Vec3; velocity: Vec3 }): number {
+    const forward = new Vec3(leader.velocity.x, leader.velocity.y, 0);
+    if (forward.lengthSq() < 1) self.curr.quat.rotate(new Vec3(1, 0, 0), forward);
+    forward.z = 0; forward.normalize();
+    const slot = self.id % 6, side = slot % 2 === 0 ? -1 : 1, row = Math.floor(slot / 2);
+    const desired = leader.position.clone().addScaled(forward, -(650 + row * 350));
+    desired.add(new Vec3(-forward.y, forward.x, 0).scale(side * (650 + row * 300)));
+    desired.z -= 60 + row * 40;
+    const correction = desired.sub(self.curr.pos);
+    const along = correction.dot(forward);
+    this.aim.copy(leader.velocity).addScaled(correction, 0.2);
+    if (this.aim.lengthSq() < 1) this.aim.copy(forward);
+    this.aim.normalize();
+    return clamp(leader.velocity.length() + along * 0.04, 170, Math.max(250, this.opts.speed_ms + 100));
+  }
+
+  private reportOrder(self: AircraftEntity): void {
+    if (!self.alive) { this.orders.report('UNAVAILABLE', 'AIRCRAFT DISABLED'); return; }
+    if (this.combatState === 'defend' || this.combatState === 'caution') { this.orders.report('DEFENDING', this.decisionReason); return; }
+    if (this.combatState === 'disengage') { this.orders.report('RETURNING', this.decisionReason); return; }
+    if (this.supportingMissileId !== null) {
+      this.orders.report('SUPPORTING', this.target ? `${this.resourceReason || 'EXISTING SHOT'} · FINISHING SUPPORT` : 'REACQUIRING EXISTING SHOT'); return;
+    }
+    if (this.orders.kind === 'attack') {
+      this.orders.report(this.target ? 'ATTACKING' : 'WAITING', this.target ? this.decisionReason : 'DESIGNATED CONTACT NOT IDENTIFIED OR NOT OBSERVED'); return;
+    }
+    if (this.orders.hasLeader && ['rejoin', 'holdFire', 'cover'].includes(this.orders.kind)) {
+      if (!this.leaderCue) { this.orders.report('WAITING', 'LEADER CONTACT LOST · HOLDING LOCAL ROUTE'); return; }
+      if (this.orders.kind === 'cover') this.orders.report('COVERING', this.target ? this.decisionReason : 'FOLLOWING LEADER · NO IDENTIFIED THREAT NEARBY');
+      else this.orders.report(this.orders.kind === 'holdFire' ? 'HOLDING FIRE' : 'FOLLOWING', 'FOLLOWING OBSERVED LEADER · NO NEW ATTACKS');
+      return;
+    }
+    const leaderMissing = this.orders.hasLeader && !this.leaderCue;
+    this.orders.report(this.target ? 'ATTACKING' : leaderMissing ? 'WAITING' : 'READY', `${this.decisionReason}${leaderMissing ? ' · LEADER CONTACT LOST' : ''}`);
+  }
+
+  /** Shared friendly intentions, not hidden seeker captures, spread ordinary free engagements across contacts. */
+  private allocationLoads(self: AircraftEntity, world: Battlespace): Map<number, number> {
+    const loads = new Map<number, number>();
+    const add = (id: number, count: number) => loads.set(id, (loads.get(id) ?? 0) + count);
+    for (const friend of world.aircraft) if (friend !== self && friend.team === self.team && friend.alive
+      && friend.controller instanceof AiPilot && friend.controller.target) add(friend.controller.target.id, 1);
+    for (const missile of world.missiles) if (missile.owner !== self && missile.owner.team === self.team && !missile.dead
+      && missile.designatedId !== null && missile.playerStatus().tracking !== 'lost') add(missile.designatedId, 2);
+    return loads;
+  }
+
+  /** A conservative observed-friendly obstruction check, shared by gun and new missile release decisions. */
+  private friendlyInShotPath(self: AircraftEntity, track: Track): boolean {
+    const line = self.sensors.observationPosition(track).sub(self.curr.pos), range = line.length();
+    if (range <= 1) return true;
+    line.scale(1 / range);
+    const positions = self.sensors.tracks.filter((t) => t.targetId !== track.targetId && t.identity.affiliation === 'friendly').map((t) => self.sensors.observationPosition(t));
+    positions.push(...self.sensors.teammates.filter((t) => self.sensors.time - t.time <= 3).map((t) => t.position.clone().addScaled(t.velocity, Math.max(0, self.sensors.time - t.time))));
+    return positions.some((position) => {
+      const rel = position.sub(self.curr.pos), along = rel.dot(line);
+      return along > 0 && along < range && rel.addScaled(line, -along).length() < AiPilot.TRAFFIC_M;
+    });
+  }
+
+  /** Keep an observed, identified assignment instead of changing targets on every nearest-range crossing. */
+  private chooseTarget(self: AircraftEntity, world: Battlespace): AircraftEntity | null {
+    const candidates = self.sensors.tracks.filter((t) => t.identity.affiliation === 'hostile' && t.quality > 0.15)
+      .sort((a, b) => a.range - b.range || a.targetId - b.targetId);
+    const tasks = world.missiles.filter((m) => m.owner === self && !m.dead && m.designatedId !== null && this.needsSupport(m));
+    const task = tasks.find((m) => m.id === this.supportingMissileId) ?? tasks.find((m) => candidates.some((t) => t.targetId === m.designatedId)) ?? tasks[0] ?? null;
+    this.supportingMissileId = task?.id ?? null;
+    const assigned = task ? candidates.find((t) => t.targetId === task.designatedId) : undefined;
+    if (task && !assigned) return null;
+    if (assigned) return assigned.target;
+    if (!this.orders.permitsNewAttack) return null;
+    if (this.orders.kind === 'attack') return candidates.find((t) => t.targetId === this.orders.targetId)?.target ?? null;
+    if (this.orders.kind === 'engage' && this.opts.assignedMissionTargetId !== undefined) {
+      const mission = candidates.find((t) => t.targetId === this.opts.assignedMissionTargetId);
+      if (mission) return mission.target;
+    }
+    let available = candidates;
+    if (this.orders.kind === 'cover') {
+      if (!this.leaderCue) return null;
+      available = candidates.filter((t) => self.sensors.observationPosition(t).sub(this.leaderCue!.position).length() <= 20000);
+    }
+    const loads = this.allocationLoads(self, world), load = (t: Track) => loads.get(t.targetId) ?? 0;
+    const distance = (t: Track) => this.orders.kind === 'cover' && this.leaderCue ? self.sensors.observationPosition(t).sub(this.leaderCue.position).length() : t.range;
+    available.sort((a, b) => load(a) - load(b) || distance(a) - distance(b) || a.targetId - b.targetId);
+    const current = available.find((t) => t.targetId === this.committedTargetId), nearest = available[0];
+    const keep = current && (world.time < this.committedUntil || !nearest || load(current) <= load(nearest) && distance(nearest) > distance(current) * 0.7);
+    const choice = keep ? current : nearest;
+    if (!choice) return null;
+    if (choice.targetId !== this.committedTargetId) { this.committedTargetId = choice.targetId; this.committedUntil = world.time + 4; }
+    return choice.target;
+  }
+
+  /** Abstract lateral support route stays inside this sensor's current scan with a beam-sized display margin. */
+  private supportRoute(self: AircraftEntity, track: Track): void {
+    const bounds = self.sensors.scanBounds;
+    const limit = (self.ac.data.sensors?.radar?.az_deg ?? 0) * DEG;
+    const lo = Math.max(-limit, bounds.azMin), hi = Math.min(limit, bounds.azMax), span = Math.max(0, hi - lo);
+    const margin = Math.min(Math.max(self.sensors.config.radar.beam_deg * DEG, span * 0.1), span * 0.45);
+    const preferred = seededSample(this.battleSeed, 'ai-support-side', self.id, track.targetId, 0) < 0.5 ? 0.25 : 0.75;
+    const offset = -(lo + margin + Math.max(0, span - margin * 2) * preferred);
+    self.sensors.observationPosition(track, this.tmp).sub(self.curr.pos).normalize();
+    const c = Math.cos(offset), s = Math.sin(offset);
+    this.aim.set(this.tmp.x * c - this.tmp.y * s, this.tmp.x * s + this.tmp.y * c, this.tmp.z).normalize();
   }
 
   /** Deliberate, paced shots through exactly the player's launch path; patrol/chase stay unarmed exercises. */
   private fight(self: AircraftEntity, world: Battlespace, dt: number): void {
+    const previousState = this.combatState;
     this.nextShot = Math.max(0, this.nextShot - dt);
     this.defendFor = Math.max(0, this.defendFor - dt);
     this.awarenessClock -= dt; this.decoyClock -= dt;
@@ -200,6 +418,11 @@ export class AiPilot implements AircraftController {
       this.awarenessClock = 0.2;
       this.assessThreats(self);
     }
+    if (!self.defense.threats.some((t) => t.state === 'fresh')) this.defendFor = 0;
+    const locking = self.sensors.rwr.filter((r) => r.state === 'fresh' && (r.level === 'track' || r.level === 'illumination'))
+      .sort((a, b) => Number(b.level === 'illumination') - Number(a.level === 'illumination') || a.from.id - b.from.id)[0];
+    this.lockExposure = locking ? this.lockExposure + dt : 0;
+    if (locking) this.lockDirection.copy(locking.direction);
     if (this.defendFor > 0 && this.decoyClock <= 0) {
       // the break: a countermeasure pair every dispenser cycle; on the beam, chaff now and then against a radar seeker
       if (this.evade.phase === 'break') { if (self.countermeasures.release(world, this.evade.radar ? 'chaff' : 'mixed')) this.decoyClock = COMBAT.countermeasures.cooldown_s; }
@@ -208,13 +431,44 @@ export class AiPilot implements AircraftController {
     }
     const target = this.target;
     self.gun.trigger = false;
-    self.defense.jammerRequested = this.defendFor > 0;
     // out of missiles and rounds: it disengages, also once the opponent is out of sight
     const unarmed = !self.ac.stores.stations.some((s) => s.weapon) && !(self.ac.stores.gun?.rounds ?? 0);
-    this.combatState = this.defendFor > 0 ? 'defend' : unarmed ? 'disengage' : target ? 'intercept' : 'search';
+    const fuel = self.ac.massModel.fuelMass / Math.max(1, self.ac.massModel.fuelCapacity);
+    const damaged = self.ac.damage.severity === 'critical' || self.ac.damage.severity === 'severe' || self.ac.damage.destroyed;
+    const lowFuel = this.recovery.configured ? this.recovery.lowFuelThreshold : 0.2;
+    this.resourceReason = damaged ? 'DAMAGED AIRCRAFT' : fuel <= Math.min(0.05, lowFuel) ? 'FUEL CRITICAL' : fuel <= lowFuel ? 'LOW FUEL' : unarmed ? 'WEAPONS EMPTY' : '';
+    const mustLeave = damaged || fuel <= 0.05 || this.resourceReason !== '' && this.supportingMissileId === null;
+    const caution = this.lockExposure >= 1 + this.skill.reaction_s;
+    const pressure = this.lockExposure >= 6 + this.skill.reaction_s;
+    if (this.defendFor > 0) {
+      this.combatState = 'defend'; this.decisionReason = 'OBSERVED MISSILE'; this.retreatUntil = world.time + 4 + this.skill.reaction_s;
+    } else if (mustLeave) { this.combatState = 'disengage'; this.decisionReason = this.resourceReason; }
+    else if (pressure) {
+      this.combatState = 'disengage'; this.decisionReason = 'SUSTAINED LOCK'; this.retreatUntil = world.time + 4 + this.skill.reaction_s;
+    } else if (world.time < this.retreatUntil) { this.combatState = 'disengage'; this.decisionReason = 'LEAVING THREAT'; }
+    else if (caution) { this.combatState = 'caution'; this.decisionReason = 'RADAR LOCK'; }
+    else if (previousState === 'caution') {
+      this.combatState = 'disengage'; this.decisionReason = 'LEAVING THREAT'; this.retreatUntil = world.time + 4 + this.skill.reaction_s;
+    } else {
+      if (previousState === 'disengage') this.reengageUntil = world.time + 3;
+      this.combatState = target ? world.time < this.reengageUntil ? 'reengage' : this.supportingMissileId !== null ? 'support' : 'intercept' : 'search';
+      this.decisionReason = this.combatState === 'reengage' ? 'REASSESSING CONTACT' : this.combatState === 'support' ? 'SUPPORTING ASSIGNED SHOT' : target ? 'IDENTIFIED CONTACT' : this.supportingMissileId !== null ? 'REACQUIRING ASSIGNED CONTACT' : 'SEARCHING';
+    }
+    if (this.combatState === 'disengage' && previousState !== 'disengage') {
+      const track = target ? self.sensors.track(target.id) : null;
+      if (track) this.retreatDirection.copy(self.curr.pos).sub(self.sensors.observationPosition(track));
+      else if (this.lockDirection.lengthSq() > 0) this.retreatDirection.copy(this.lockDirection).scale(-1);
+      else this.retreatDirection.copy(this.vel);
+      this.retreatDirection.z = 0; this.retreatDirection.normalize(); this.retreatDirection.z = -0.08; this.retreatDirection.normalize();
+    }
+    self.defense.jammerRequested = this.defendFor > 0 || caution;
+    const supporting = this.combatState === 'support' || this.combatState === 'caution' && this.supportingMissileId !== null;
+    const engaging = (this.combatState === 'intercept' || this.combatState === 'support') && this.orders.permitsNewAttack && !this.resourceReason && !this.recovery.active;
+    if (self.weapons.pending && (!engaging || self.weapons.pending.designatedId !== target?.id)) self.weapons.cancel('ATTACK CANCELLED');
     if (!target) { self.sensors.lock = null; return; }
     const track = self.sensors.track(target.id);
     if (!track) return;
+    if (!engaging && !supporting) return;
     self.sensors.selectedId = target.id;
     const weapons = self.ac.stores.stations.flatMap((s) => s.weapon ? [s.weapon] : []);
     const weapon = (track.range < 5000 ? weapons.find((w) => w.seekerType === 'ir') : null) ?? weapons.find((w) => w.seekerType === 'arh') ?? weapons.find((w) => w.seekerType === 'sarh') ?? weapons[0];
@@ -230,50 +484,51 @@ export class AiPilot implements AircraftController {
         self.sensors.observationPosition(track, self.sensors.lookDirection).sub(self.curr.pos).normalize();
       }
     }
-    const supporting = world.missiles.some((m) => m.owner === self && !m.active && !m.linkReleased && m.guidance !== 'lost' && m.data.seekerType !== 'ir');
-    if (this.defendFor <= 0 && supporting) this.combatState = 'support';
-    if (!weapon && !(self.ac.stores.gun?.rounds ?? 0)) this.combatState = 'disengage';
+    const friendlyObstruction = this.friendlyInShotPath(self, track);
+    if (friendlyObstruction && engaging) this.decisionReason = 'FRIENDLY IN FIRE PATH';
     // no head-on snapshots (closure above ~300 m/s): a merge pass killed the player in a second, before any fight
-    if (this.defendFor <= 0 && track.range < 1000 && track.closure < 300 && track.state === 'tracking') {
+    if (engaging && !friendlyObstruction && track.range < 1000 && track.closure < 300 && track.state === 'tracking') {
       const nose = self.curr.quat.rotate(new Vec3(1, 0, 0));
       const direction = self.gun.leadValid ? self.gun.leadDirection : self.sensors.observationPosition(track).sub(self.curr.pos).normalize();
       self.gun.trigger = nose.dot(direction) > Math.cos(this.skill.gunCone_deg * DEG);
     }
-    if (self.weapons.pending || this.defendFor > 0 || world.missiles.some((m) => m.owner === self && m.target === target && m.guidance !== 'lost')) return;
+    const friendlyShot = world.missiles.some((m) => m.owner.team === self.team && !m.dead && m.designatedId === target.id && m.playerStatus().tracking !== 'lost');
+    if (self.weapons.pending && (friendlyObstruction || friendlyShot)) self.weapons.cancel(friendlyObstruction ? 'FRIENDLY IN FIRE PATH' : 'FRIENDLY SHOT IN FLIGHT');
+    if (friendlyShot && engaging) this.decisionReason = 'FRIENDLY SHOT IN FLIGHT';
+    if (self.weapons.pending || !engaging || friendlyObstruction || friendlyShot) return;
     if (!self.weapons.seekerOn && weapon) self.weapons.toggleSeeker();
     const solution = self.weapons.solution(world);
     // where in the launch zone it shoots: 0 = waits for the no-escape range, 1 = fires at maximum range
     const inZone = solution.range <= solution.rNe + (solution.rMax - solution.rNe) * this.skill.shotZone;
-    if (this.nextShot <= 0 && solution.ready && inZone && solution.target?.team !== self.team && self.weapons.request(world)) this.nextShot = this.skill.shotInterval_s;
+    const identified = solution.target && solution.target.team !== self.team && self.sensors.track(solution.target.id)?.identity.affiliation === 'hostile';
+    if (this.nextShot <= 0 && solution.ready && inZone && identified && self.weapons.request(world)) this.nextShot = this.skill.shotInterval_s;
   }
 
   /**
-   * The most urgent reported missile and the defence phase for it. Time to go comes from range for a MAWS or visual
-   * contact, from how long the warning has been on for an RWR one (an active seeker is typically ~7 s out). The
-   * reaction delay and a per-missile error in the break timing come from the pilot's skill; once breaking it keeps
-   * breaking until that missile is gone.
+   * Only current reported threats drive defence. A bearing-only missile warning is an urgent game category,
+   * not a fabricated countdown. Ranged observations may select the less urgent route while there is time.
    */
   private assessThreats(self: AircraftEntity): void {
-    let urgent: ThreatContact | null = null, tgo = Infinity;
+    let urgent: ThreatContact | null = null, priority = Infinity;
     for (const t of self.defense.threats) {
-      if (t.age < this.skill.reaction_s) continue;
-      const time = Number.isFinite(t.range) ? t.range / Math.max(t.closing, 100) : Math.max(0.5, COMBAT.ai.rwrTimeToGo_s - t.age);
-      if (time < tgo) { tgo = time; urgent = t; }
+      const reaction = this.skill.reaction_s * (1 + this.timingError(self.id, t.id) * 0.15);
+      if (t.state !== 'fresh' || t.age < reaction) continue;
+      const rank = t.estimatedTime ?? -1; // unknown arrival time is an urgent category, not an elapsed-time estimate
+      if (rank < priority) { priority = rank; urgent = t; }
     }
     if (!urgent) return;
     const e = this.evade;
     const breakAt = COMBAT.ai.breakTimeToGo_s + this.timingError(self.id, urgent.id) * this.skill.breakTiming_s;
     const breaking = e.phase === 'break' && e.missile === urgent.id && this.defendFor > 0;
-    e.phase = breaking || tgo <= breakAt ? 'break' : 'beam';
+    e.phase = breaking || urgent.estimatedTime === null || urgent.estimatedTime <= breakAt ? 'break' : 'beam';
     e.missile = urgent.id; e.direction.copy(urgent.direction);
-    e.radar = self.defense.threats.every((t) => t.source === 'rwr');
+    e.radar = self.defense.threats.filter((t) => t.state === 'fresh').every((t) => t.kind === 'radar');
     this.defendFor = 1;
   }
 
   /** a repeatable error in −1…1 per (pilot, missile): the same encounter replays the same way */
   private timingError(self: number, missile: number): number {
-    const x = Math.sin(self * 127.1 + missile * 311.7) * 43758.5453;
-    return 2 * (x - Math.floor(x)) - 1;
+    return 2 * seededSample(this.battleSeed, 'ai-reaction', self, missile, 0) - 1;
   }
 
   /**
@@ -285,9 +540,13 @@ export class AiPilot implements AircraftController {
     let urgency = 0;
     for (const e of world.aircraft) {
       if (e === self || e.ac.crashed) continue;
-      const r = Vec3.sub(e.curr.pos, p, this.rel);
+      const observed = this.opts.behaviour === 'combat' ? self.sensors.track(e.id) : null;
+      const friend = this.opts.behaviour === 'combat' ? self.sensors.teammates.find((t) => t.entity === e) : null;
+      if (this.opts.behaviour === 'combat' && !observed && !friend) continue;
+      const position = observed ? self.sensors.observationPosition(observed, this.tmp) : friend?.position ?? e.curr.pos;
+      const r = Vec3.sub(position, p, this.rel);
       if (r.lengthSq() > 2500 * 2500) continue;
-      const w = e.curr.quat.rotate(e.curr.vel, this.relVel).sub(this.vel);
+      const w = (observed ? this.relVel.copy(observed.velocity) : friend ? this.relVel.copy(friend.velocity) : e.curr.quat.rotate(e.curr.vel, this.relVel)).sub(this.vel);
       const t = clamp(-r.dot(w) / Math.max(w.lengthSq(), 1), 0, 4);
       const vertical = r.z;
       const d = r.addScaled(w, t), miss = d.length();

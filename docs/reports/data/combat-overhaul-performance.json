@@ -1,0 +1,222 @@
+[
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.3267561100000005,
+    "p95Ms": 1.630125000000021,
+    "peakShells": 0,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 0,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.3781888933333308,
+    "p95Ms": 1.7538339999999835,
+    "peakShells": 0,
+    "finite": true,
+    "version": "current",
+    "iteration": 0,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.3940030233333325,
+    "p95Ms": 1.7101659999999583,
+    "peakShells": 0,
+    "finite": true,
+    "version": "current",
+    "iteration": 1,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.4165394466666659,
+    "p95Ms": 1.8449590000000171,
+    "peakShells": 0,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 1,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.415307353333334,
+    "p95Ms": 1.6965830000000324,
+    "peakShells": 0,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 2,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.4118106833333322,
+    "p95Ms": 1.7730829999999855,
+    "peakShells": 0,
+    "finite": true,
+    "version": "current",
+    "iteration": 2,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.397580856666669,
+    "p95Ms": 1.7312500000000455,
+    "peakShells": 0,
+    "finite": true,
+    "version": "current",
+    "iteration": 3,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.3814718099999983,
+    "p95Ms": 1.6417920000000095,
+    "peakShells": 0,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 3,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.3925516833333362,
+    "p95Ms": 1.6322910000000093,
+    "peakShells": 0,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 4,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, chase, 4 physics ticks/frame",
+    "frames": 300,
+    "avgMs": 1.3753259866666718,
+    "p95Ms": 1.6902919999999995,
+    "peakShells": 0,
+    "finite": true,
+    "version": "current",
+    "iteration": 4,
+    "stress": false
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.358569473333332,
+    "p95Ms": 2.9661670000000413,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 0,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.399342913333333,
+    "p95Ms": 3.124082999999928,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "current",
+    "iteration": 0,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.386191149999999,
+    "p95Ms": 3.043374999999969,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "current",
+    "iteration": 1,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.451797046666665,
+    "p95Ms": 3.1074579999999514,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 1,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.3773736399999983,
+    "p95Ms": 2.9499170000000277,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 2,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.416889443333335,
+    "p95Ms": 3.081291999999962,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "current",
+    "iteration": 2,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.406896446666665,
+    "p95Ms": 3.0648330000000215,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "current",
+    "iteration": 3,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.3917558566666695,
+    "p95Ms": 3.0197500000000446,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 3,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.429723880000003,
+    "p95Ms": 3.0493750000000546,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "baseline",
+    "iteration": 4,
+    "stress": true
+  },
+  {
+    "scenario": "5 aircraft, sustained cannon fire",
+    "frames": 300,
+    "avgMs": 2.4403346933333308,
+    "p95Ms": 3.182542000000012,
+    "peakShells": 1833,
+    "finite": true,
+    "version": "current",
+    "iteration": 4,
+    "stress": true
+  }
+]

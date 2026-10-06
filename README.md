@@ -18,43 +18,143 @@ RWR displays, a stick and throttle that move with the controls); from outside, a
 like the real one, and the paint has the real finish's reflectance and wear. Position lights (red, green, white) show
 at dusk and night, and go out when there is a fight.
 
-Air combat uses swept radar observations, helmet cueing, individual missile energy profiles, cannons and spatial
-aircraft damage. **5** (or **[ / ]**) selects a contact, **⌘F** requests/releases a lock, **Z** selects a missile,
-**Shift** prepares/cages the seeker, and a tap of **left ⌘** launches after a stable lock.
-The first tap also prepares an inactive seeker, but never queues an automatic shot. Internal bays open
-before release; internal IR missiles also need the bay open to acquire. **7** enables the helmet sight;
-hold **C** and look toward a target to cue an off-axis IR shot. Radar search, PD search, TWS, STT and three close-combat
-acquisition patterns have different behavior. TWS supports multiple active-radar missiles within the aircraft's
-datalink capacity; SARH needs STT illumination until impact. IR acquisition depends on aspect and engine heat.
-Coasting and hard turns lose energy, and an advisory range estimate
-changes with the engagement: acquiring a lock does not guarantee an intercept.
+Working engines can leave long condensation trails in cold, moist high air. The trails stay in world space,
+drift and fade, freeze while paused and reset on respawn. Each engine and wing is handled independently:
+an engine shutdown or lost wing stops its own new trail. **Graphics → Persistent trails** selects High, Low or
+Off for engine contrails and wingtip ribbons. High-angle-of-attack, transonic and extended-surface airflow
+drive coordinated rumble and subtle camera buffet. **Graphics → Camera buffet** disables the visual vibration;
+its initial default respects Reduced Motion. These are sensory effects driven by flight state.
 
-**Left mouse** fires the fitted cannon with finite ammunition and moving-part collision; a fresh designated
-track provides a lead cue. **V** dispenses limited countermeasures, **⌘X** toggles periodic release, **⌘C** automatic
-release, and **I** uses a fire extinguisher. **8 / 9** control fitted ECM and towed decoys. Countermeasures compete
-with seeker signals. RWR detects radar emissions; only equipped MAWS sensors or visual observation reveal IR threats.
-Choose **Opponents → armed combat** for bots that prepare weapons, fire and react to observed threats, and
-**Wingmen** (1–3) for AI teammates of your type. Chase/patrol remain flight exercises.
+Air combat combines noisy, swept sensor observations, helmet cueing, nine game missile profiles, cannons and
+spatial aircraft damage. Contacts can be **unknown**, friendly or hostile: the display uses identification evidence
+and mission briefings, not an automatic enemy-team colour. Search returns are probabilistic near the game detection
+edge; observations and random outcomes repeat with the same seed and inputs.
 
-Bottom left: the fire-control radar page (B-scope with track files, target data block, launch zone, own missiles'
-time to active / impact) and, on wide screens, a situation page (plan view of own and datalink tracks, teammates,
-missiles in flight, incoming missiles). Aircraft with a network datalink (Link 16, IFDL, MADL, JIDS …) share
-teammates' positions and the hostiles their radar/IRST hold — awareness only, no missile support. Bottom right: the
-RWR (platform codes by lethality: search, track, launch; incoming active radar missiles; status lamps).
+**5 / ]** selects a contact, **[** selects the previous one, **⌘F** requests/releases a radar lock, **Z** selects a
+missile and **⌥Z / Alt+Z** cycles its available launch modes. **Shift** prepares the seeker; a tap of **left ⌘**
+launches when the current mode is ready. The first tap on an inactive seeker only prepares it. NORMAL uses the
+usual onboard acquisition/support requirements; compatible fits also offer **BORESIGHT**, **DATALINK**, **LOAL**
+and **HOJ**. Bay opening and release checks still apply. A launch designation does not guarantee what the onboard
+seeker later captures, and friendly aircraft can be damaged.
 
-Damage is applied to body-space part volumes: cockpit, fuselage, each wing/stabilizer/engine, controls and fuel.
-There is no overall aircraft HP pool. The HUD shows a part silhouette, hit/critical/severe/destruction feedback,
-fires and leaks. One failed engine or a lost wing can leave the aircraft airborne; destruction is credited separately,
-including a later crash after a damaging hit. Severed wings disappear from the model, shed their stores and leave
-falling debris. Friendly aircraft can also be damaged. Enter restarts the encounter with fresh modules, ammunition
-and countermeasures. Gameplay parameters are in `data/combat/missiles.json` and `config/combat.json`; they are
-simulation estimates, not measured weapon performance. Equipment differences and optional game retrofits are in
-`data/combat/aircraft.json`; aircraft generation preserves them. F-35B and J-20 have no cannon in the current catalogue.
+Radar supports SRC/PD/TWS/STT, close-combat acquisition and **VS** direction/speed contacts. **⌥4 / Alt+4** selects
+1/3/5 scan bars. **6** cycles fitted radar/IRST/network/emitter designation sources. A network contact retains its
+donor's uncertainty and age; DATALINK mode can use continuing cooperative updates, with local radar taking over
+when available. Losing the donor ends support. Direction-only VS or jammer cues do not fabricate range or launch
+zones. SARH still requires local STT illumination. **7** toggles the helmet sight; hold **C** to look without steering.
+Cloud cover can interrupt visual and IRST observations; clouds do not block radar in this game. Terrain still
+obstructs each sensor's line of sight.
 
-The start menu offers **radar, helmet, radar-missile, cannon and defense training**, **Dogfight**, **Beyond visual
-range** and seeded custom encounters. Choose a preset or edit every compatible station, including empty/asymmetric
-fits and ECM pods; payload mass, drag and radar reflection follow the fit. Invalid fits do not partially apply.
-**Enter** restarts the chosen encounter and restores its equipment and ammunition.
+The flight and advisory range models share authored game energy curves, with powered/coasting losses, bounded
+turn response and a climbing cue where configured. Range displays and available A/T times are estimates; lock,
+seeker activation and a successful intercept are different states. IR rounds show **AWAY**, without secret onboard
+tracking readouts. The nine profiles cover AIM-9X, R-73, R-74M2, PL-10, AIM-120C, R-77, R-77M, PL-15 and R-27ER.
+These are **synthetic game estimates**, not measured real-weapon performance or a real guidance-design model.
+
+**Left mouse** fires the fitted cannon with finite ammunition and moving-part collision. **V** releases limited
+countermeasures, **⌘X** toggles periodic release, **⌘C** automatic release and **8 / 9** fitted ECM/towed decoys.
+**I** uses a fire extinguisher. Radar/MAWS/visual reports of the same incoming missile merge into one observation.
+The HUD shows an approximate remaining time only when a fresh ranged observation supports it; a bearing-only
+warning says **TIME UNKNOWN**. RWR search follows actual scan illumination and has measurement error and short
+memory. Missile smoke classes affect both rendering and visual spotting.
+
+Bottom left: FCR radar and SA situation pages. Wide windows show both; **Tab** opens a larger situation map on any screen, and closes it on the next press.
+Hold **Comma (,)** to follow a fresh visual contact with the camera, preferring the selected contact and otherwise
+the one nearest the current view. Mouse steering stays at its previous aim; flight keys remain available. This
+does not acquire a radar lock. Losing visual contact ends the view; release and press again to reacquire.
+**⌥E / Alt+E** opens **AIR CONTACTS**, with observed contacts, own missile status, wingman assignments and radar
+support-channel use. Filter the list, click a contact or use **← / →** to select it and its observation source.
+Selection cancels unfinished acquisition; an established STT stays on its **LOCKED** contact until released with
+**⌘F**. Bearing-only contacts retain **RANGE UNKNOWN**. Weapons are inhibited while either combat panel is open.
+
+**T** follows your latest missile in flight; **⌥T / Alt+T** cycles your live missiles. **T** or **B** returns to the
+previous aircraft view, and the camera returns automatically after a missile disappears. This is an observer camera:
+the aircraft keeps flying, mouse steering stays at its previous aim, and keyboard flight controls and defensive
+countermeasures remain available. Firing is inhibited while watching. The observer telemetry retains the same
+information limits as the aircraft displays, including no hidden IR seeker status.
+
+Choose **Internal fuel** (10–100%) and **Bingo reserve** before flying. Fuel contributes to mass, balance and inertia;
+the HUD shows consumption, estimated endurance at the **current** consumption and low/critical/empty warnings,
+with local voice calls. Leaks and fire shorten the estimate, and empty tanks cause engine flameout. These are
+internal tanks; external drop tanks and aerial refuelling are not implemented. **⌥W / Alt+W** opens the live
+weapons/fuel inventory. **⌥J / Alt+J**, pressed twice within three seconds while airborne, jettisons external
+ordnance (missiles and bombs) and removes its weight and drag; internal stores, equipment and cannon ammunition stay aboard.
+
+**Ground service:** land and stop on the base runway, reduce throttle to idle, then press **⌥R / Alt+R**.
+The crew stops the engines, holds the brakes and spends 30 simulation seconds refuelling toward the departure
+quantity, suppressing fire, restoring the departure loadout/countermeasures and repairing serviceable damage.
+Movement, throttle, firing or new damage cancels the service; **⌥R / Alt+R** also cancels it. Pause freezes progress.
+The aircraft stays in place and the encounter, opponents and scores continue. Destroyed aircraft or detached
+structures cannot be restored through ground service. The engines restart at idle when service completes.
+
+**Ground attack:** F-16C and Su-27S offer a `ground-attack` fit with two fictional **GB-250** bombs and defensive
+missiles. **⌥G / Alt+G** switches A/A and A/G mode; **Space** drops one bomb in A/G, and **5 / ] / [** selects
+briefed ground targets. The green impact cue estimates the current unguided fall over terrain; it is not a lock or
+guidance system. The cannon can also damage ground props. Warehouses and vehicles show damage and become ruins
+when destroyed; ground kills are separate from air kills. These bombs use deliberately simple game rules.
+**Training · ground attack** automatically configures a bombing run; **Ground strike · return to base** adds
+an air patrol and a destructible air-defence truck. The truck observes nearby aircraft and fires short bursts of
+visible, avoidable tracers, with terrain obstruction and a protected base/service area. Destroying it stops new
+fire; rounds already airborne continue to their impact or expiry. A near-tracer warning is based on visible
+approaching projectiles. The beginner ground range remains unarmed. The strike requires destroying the ground objectives,
+then landing and stopping at base. The HUD and
+expanded situation map mark the known base and mission coordinates. Ground events are retained in the battle
+snapshot; the existing shot-by-shot debrief remains for missiles.
+
+The cockpit MFDs use the same picture. Bottom right: RWR emitters and threat directions. **Sound & voice** in the
+menu controls volume and local English voice calls, including urgent threats and low/empty countermeasures.
+Warning tones and HUD messages remain available when no local English voice is installed. IR preparation,
+search, tracking and lock have distinct sounds.
+
+Damage affects individual aircraft parts rather than one health pool. A failed engine or lost wing need not end
+a flight; fires, later crashes and pilot ejection are separate events. Recent hits show the affected side of your
+airframe and damaged part names, with a brief screen-edge cue and an available local voice call. These describe
+the impact on your aircraft, not a hidden attacker's bearing. F-35B and J-20 have no cannon in the current catalogue.
+Combat bots use identified observations, retain supported assignments and move through caution, defence,
+disengagement and reassessment states. Close combat adds approach, merge, extension and search phases; a lost
+contact requires reacquisition. Chase/patrol remain flight exercises.
+
+**Wingman combat** starts a cooperative encounter with one wingman. **⌥C / Alt+C** opens its command card:
+**1** rejoin, **2** attack the selected identified air contact, **3** cover me, **4** hold fire, **5** free engagement.
+Use **← / →** or the recipient buttons to choose one pilot; **0** selects all wingmen. **6** requests return,
+ground service and another take-off. Orders go to the selected available friendly combat pilots. Each pilot
+reports its accepted order, assigned contact and actual status; unavailable observations mean waiting. A
+**RADIO UNAVAILABLE** row does not reveal live fuel, ammunition or activity. Immediate defence and already
+launched missile support take priority. Bots distribute assignments, avoid firing through observed teammates,
+and conserve ammunition when a friendly missile is already committed. Formation and cover use their own
+observations of the leader. Short, rate-limited radio calls acknowledge orders and report contacts, defence,
+lost contact and return status; urgent threat warnings take priority over routine wingman chatter.
+
+Only friendly combat wingmen receive automatic recovery plans. Low fuel, exhausted ammunition or significant damage
+can request a return; accepted returns wait for current defence/support, then fly an approach, land, stop for
+the existing ground service and attempt another take-off. On successful departure they resume their previous
+orders. This uses normal flight and damage physics throughout: an approach may go around or fail, fuel may run
+out and detached structures cannot be repaired. It does not respawn the aircraft, and successful recovery is
+not guaranteed for every aircraft, position or damage state.
+
+Three air missions add scheduled reinforcements and explicit objectives. **Escort · protect the mission aircraft**
+requires the unarmed friendly aircraft to reach its 30 km exit within 200 seconds; its observed marker is labelled
+**ESCORT**. **Airspace defense · two waves** requires clearing both waves within 180 seconds while staying in
+the 25 km defence area; 12 continuous seconds outside fails the mission. **Border intercept · stop the raiders**
+requires destroying both incoming mission aircraft before either crosses the boundary, within 120 seconds;
+destroying their fighter escort alone is insufficient. **Tab** shows the briefed exit, area or border. HUD notices
+announce reinforcements and results; clearing the first wave alone does not finish a multi-wave objective.
+These briefed markers do not reveal unobserved aircraft positions.
+
+The menu offers radar, helmet, missile, cannon and defence training, plus **datalink**, **alternative launch mode**
+and **contact identity** exercises. Loadout checks enforce each exercise's equipment requirements. Dogfight,
+Beyond visual range and seeded custom encounters support AI wingmen. **Enter** restores the chosen fit and restarts.
+After an encounter completes or the player is lost, **Encounter debrief** shows recent releases, rejected launches
+and outcomes; full outcomes are withheld during the encounter.
+
+Once the encounter completes, fails or the player is lost, **Open tactical replay** below the debrief opens
+**ENCOUNTER REPLAY**, even if no missiles were fired. Use **Play / Pause** or drag the time slider through a
+north-up 2D map. **Full battle · retrospective** shows recorded post-encounter truth; **Player observations**
+recreates your recorded contacts and warning bearings without filling in missing contacts or hidden weapon
+outcomes. **Close** or **Esc** returns to the paused menu. Replay is unavailable while an encounter is running.
+
+Change game missile behaviour in `data/combat/missiles.json`, equipment/observation settings in
+`data/combat/aircraft.json`, general rules in `config/combat.json`, and controls in `config/controls.json`.
 See [the combat controls and training guide (中文)](docs/combat-guide.md).
 
 ### Desktop app
@@ -94,6 +194,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 ```
 
 ## Controls
+
 | key | action |
 |---|---|
 | Mouse | Mouse Aim: aim direction · Full Real: virtual stick (offset from centre) |
@@ -102,7 +203,14 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | A / D · Q / E | roll · yaw (override the instructor in Mouse Aim) |
 | W / S (or ↑ / ↓) | stick forward / back: nose down / up. In Mouse Aim the keys and the mouse work together: a held flight key takes over its own axis (W/S pitch, A/D roll, Q/E yaw) and the instructor flies the others toward the mouse aim; with W/S or Q/E the aim point travels with the nose (the mouse can still move it), so nothing snaps back on release; after A/D the jet rolls back to the mouse aim |
 | C (hold) · right mouse | free look (aim stays frozen) · zoom in / out |
+| Comma (,) (hold) | follow a fresh visual contact with the camera; release after contact loss to reacquire |
 | B | cycle view: chase / cockpit / fly-by |
+| T · ⌥T / Alt+T | missile follow / return · next own missile in flight (B also returns) |
+| ⌥W / Alt+W · ⌥J / Alt+J | weapons and fuel inventory · press twice within 3 seconds to jettison external ordnance |
+| ⌥G / Alt+G · Space | air / ground weapon mode · drop one bomb in A/G |
+| ⌥R / Alt+R | start / cancel 30-second ground service while stopped on the base runway at idle |
+| ⌥C / Alt+C | wingman command card; ← / → selects a recipient, 0 selects all, 1–5 issues combat orders, 6 requests return/service/take-off |
+| ⌥E / Alt+E | air-contact management; filter, click or use ← / → to select an observed contact |
 | G · Y · H | gear · flaps · speedbrake |
 | K | STOVL mode (F-35B, below ≈ 460 km/h): doors open, lift fan engages and the nozzle swivels down over 8 s. Slow, it hovers: W/S A/D move (ground speed), R/F climb / descend, mouse or Q/E turn, let go = hold position; descend with F to touch down softly. Vertical take-off: runway start, K, wait for the conversion, hold R. Hold W (or push the throttle) to accelerate out; K again above ≈ 300 km/h returns to conventional flight (refused while hovering — the jet would drop) |
 | L | AoA limiter on/off (Su-27, Su-57, F-22; F-16, F-35A/B as a game override — their real FCS has no such switch): with it off, the aft half of the stick pulls through the limit — Cobra: full aft stick (Full Real stick, or hold S / ↓ in Mouse Aim) below the entry speed the HUD shows (≈ 450–560 km/h at low level; faster, the G limit still caps the pull); centring the stick recovers (add afterburner; with the limiter on, the F-22's and F-35's α above 30° also needs the aft half of the stick, so a centred stick brings the nose down); the HUD suggests L after a full aft pull against the limit |
@@ -110,19 +218,21 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
-| 5 or ] · [ · ⌘F | next / previous radar or IRST contact · request/release lock (TWS selection is separate from STT). Each flight starts with the radar in TWS and the helmet sight on where one is fitted (`config/combat.json` `player`) |
-| O | radar on / off (off: no radar tracks, and nobody's RWR hears you) |
+| 5 or ] · [ · ⌘F | next / previous contact in the selected source · request/release lock (TWS selection is separate from STT). Normal starts use TWS and enable a fitted helmet sight (`config/combat.json` `player`); some training scenarios override this |
+| O | radar on / off (off: no own radar updates; a fitted active jammer can still reveal its direction) |
 | J | weapon bays open / close (F-22, F-35, Su-57, J-20; automatic during launch; closing a queued bay cancels launch) |
-| Z · Shift · left ⌘ | select missile · prepare/cage seeker · launch after LOCK with a tap of ⌘ (the first also prepares; internal bays open automatically) |
+| Z · Shift · left ⌘ | select missile · prepare/cage seeker · launch when this mode is ready with a tap of ⌘ (the first also prepares; internal bays open automatically) |
+| ⌥Z / Alt+Z | cycle available launch modes: NORMAL / BORESIGHT / DATALINK / LOAL / HOJ |
 | left mouse | hold to fire the fitted cannon; the click that captures the mouse does not fire |
 | 1 · 2 · 3 · 4 | radar display range · mode · ACM in / out · wide/narrow scan |
-| 6 · 7 · C (hold) | radar/IRST designation source · helmet sight · look to cue it without steering the aircraft |
+| ⌥4 / Alt+4 · Tab | 1/3/5 radar scan bars · expand / close the situation map |
+| 6 · 7 · C (hold) | fitted radar/IRST/datalink/emitter designation source · helmet sight · look to cue it without steering the aircraft |
 | left ⌘ + W / S / A / D · Home | radar scan centre up / down / left / right (a step per press, held = repeat; stops it following the picked target) · recentre and follow again (PageUp / PageDown also move it up / down). The scan is horizon-stabilised and follows a picked or locked target (TGT on the radar page). In fullscreen (on Fly; Graphics setting) the keyboard is locked so ⌘W reaches the game — hold Esc to leave fullscreen |
 | V · ⌘X · ⌘C | dispense flares and chaff (hold for single bursts) · periodic release on/off · automatic release on detected threats on/off |
 | 0 · ⌥V | flare/chaff/mixed · single/burst/periodic program |
 | 8 · 9 | ECM on/off · deploy/cut towed decoy (fitted equipment only) |
 | I | use a fire extinguisher |
-| N | sound on / off (procedural engine, airflow, buffet, wheels, warnings; volume in `config/controls.json`) |
+| N | sound on / off (engine, airflow and warnings; volume and local English voice settings in the menu) |
 | (menu) | Training, quick battles or custom encounters with 1–4 opponents; per-station weapon/equipment fits; only sensor observations appear as HUD contacts |
 | Esc / M | menu during a flight (pauses; pick another aircraft or spawn and Fly), again to go back |
 | wheel, + / − | camera distance |

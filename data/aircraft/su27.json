@@ -27,7 +27,7 @@
       "url": "https://en.wikipedia.org/wiki/Sukhoi_Su-27"
     },
     { "id": "wiki-al31", "title": "Wikipedia: Saturn AL-31", "url": "https://en.wikipedia.org/wiki/Saturn_AL-31" },
-    { "id": "est-geom", "title": "Estimated from three-view drawings (positions,     chords,     stations)" },
+    { "id": "est-geom", "title": "Estimated from three-view drawings (positions,      chords,      stations)" },
     {
       "id": "est-aero",
       "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
@@ -2102,7 +2102,11 @@
     "license": "GPL-3.0 (FlightGear Su-27 by xcvb85, based on the FGUK Su-27 prototype and Yanes Bechir's Su-27SK)",
     "source": "https://github.com/xcvb85/Su-27 @ 30f1cb45c87d4f2443de198d7577a3a9b6b0455a",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [0.006, -0.001, -0.112] },
-    "paint": { "albedoScale": 1, "roughness": 0.5, "source": "the Russian Knights display livery texture (white, blue, red) averages 0.33 — kept" },
+    "paint": {
+      "albedoScale": 1,
+      "roughness": 0.5,
+      "source": "the Russian Knights display livery texture (white, blue, red) averages 0.33 — kept"
+    },
     "canopy": { "tint": [0.86, 0.93, 0.95], "source": "Su-27S: clear canopy" },
     "nodes": {
       "stab_L": { "node": ["ELV_Elevon_Left"], "hinge": [[17.56, -0.165, 2], [17.56, -0.165, 1]], "drive": "stab_L", "gain": 1 },
@@ -2285,7 +2289,13 @@
       }
     }
   },
-  "cockpit": { "stick": "center", "windscreenFrame": true, "panel": [0.06, 0.16, 0.15], "helmet": [0.62, 0.62, 0.6], "source": "Su-27S: windscreen with a frame, centre stick, the turquoise-blue panels of Soviet cockpits; ZSh-7 helmet (white)" },
+  "cockpit": {
+    "stick": "center",
+    "windscreenFrame": true,
+    "panel": [0.06, 0.16, 0.15],
+    "helmet": [0.62, 0.62, 0.6],
+    "source": "Su-27S: windscreen with a frame, centre stick, the turquoise-blue panels of Soviet cockpits; ZSh-7 helmet (white)"
+  },
   "effects": { "wingtips_m": [[-16.937, -7.343, -0.1794], [-16.937, 7.343, -0.1794]] },
   "hud": { "units": "metric" },
   "stores": {
@@ -2293,10 +2303,10 @@
       { "id": "tipL", "pos_m": [-15.394, -7.556, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] },
       { "id": "outerL", "pos_m": [-15.564, -6.471, -0.127], "launch": "rail", "types": ["r73", "r77"] },
       { "id": "midL", "pos_m": [-14.35, -4.85, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"] },
-      { "id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er"] },
+      { "id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250"] },
       { "id": "nacelleL", "pos_m": [-13.794, -1.221, 1.188], "launch": "eject", "types": ["r77", "r27er"] },
       { "id": "nacelleR", "pos_m": [-13.794, 1.219, 1.188], "launch": "eject", "types": ["r77", "r27er"] },
-      { "id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er"] },
+      { "id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250"] },
       { "id": "midR", "pos_m": [-14.35, 4.848, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"] },
       { "id": "outerR", "pos_m": [-15.564, 6.469, -0.127], "launch": "rail", "types": ["r73", "r77"] },
       { "id": "tipR", "pos_m": [-15.394, 7.554, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] }
@@ -2326,11 +2336,23 @@
         "midR": "r77",
         "outerR": "r73",
         "tipR": "r73"
+      },
+      "ground-attack": {
+        "tipL": "r73",
+        "outerL": "r73",
+        "midL": "r27er",
+        "innerL": "game-bomb-250",
+        "nacelleL": "r27er",
+        "nacelleR": "r27er",
+        "innerR": "game-bomb-250",
+        "midR": "r27er",
+        "outerR": "r73",
+        "tipR": "r73"
       }
     },
     "defaultLoadout": "standard",
     "gun": { "type": "gsh301", "pos_m": [-8.3, 1.15, -0.35], "rounds": 150 },
-    "source": "su27sk-manual (ten air-to-air stations: wingtip and outer R-73, wing and nacelle R-27; GSh-30-1 with 150 rounds in the right wing root); station positions from the FG Su-27 stores placement (missile centres) through the model transform; the Su-27SM's R-77 loadout as an alternative",
+    "source": "su27sk-manual (ten air-to-air stations: wingtip and outer R-73, wing and nacelle R-27; GSh-30-1 with 150 rounds in the right wing root); station positions from the FG Su-27 stores placement (missile centres) through the model transform; the Su-27SM's R-77 loadout as an alternative; the ground-attack option mounts a fictional game bomb on the existing external stations, not a production-aircraft capability claim",
     "estimated": true
   },
   "signature": {

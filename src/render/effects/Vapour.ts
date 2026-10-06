@@ -166,6 +166,7 @@ export class VapourEffect {
         });
         const m = new THREE.Mesh(upperSheet(s, side), mat);
         m.name = `vapour:${s.id}_${side > 0 ? 'R' : 'L'}`;
+        m.userData.side = side;
         m.visible = false;
         m.renderOrder = 11;
         parent.add(m);
@@ -217,10 +218,11 @@ export class VapourEffect {
     }
   }
 
-  update(wing: number, cone: number, time: number): void {
+  update(wing: number, cone: number, time: number, leftHealth = 1, rightHealth = 1): void {
     for (const m of this.sheets) {
-      m.visible = wing > 0.01;
-      m.material.uniforms.uIntensity.value = wing;
+      const intensity = wing * (m.userData.side < 0 ? leftHealth : rightHealth);
+      m.visible = intensity > 0.01;
+      m.material.uniforms.uIntensity.value = intensity;
       m.material.uniforms.uTime.value = time;
     }
     if (this.cone) {

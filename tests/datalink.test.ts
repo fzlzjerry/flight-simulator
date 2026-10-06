@@ -27,13 +27,65 @@ describe('network datalink', () => {
     expect(silent.sensors.teammates.map((t) => t.entity)).toEqual([mate]);
   });
 
-  it('gives awareness only: no missile support, no lock', () => {
+  it('normal local-radar support remains unavailable; a cooperative launch explicitly opts into donor observations', () => {
     const { b, silent, bandit } = flight();
     run(b, 4 + DATALINK_S);
     expect(silent.sensors.datalink.some((d) => d.target === bandit)).toBe(true);
     expect(silent.sensors.guidanceSupport(bandit.id)).toBeNull();
+    expect(silent.sensors.guidanceSupport(bandit.id, true)).toMatchObject({ kind: 'datalink' });
     silent.weapons.select('aim120c');
     expect(silent.weapons.candidate(b, silent.weapons.station, bandit).reason).toBe('RADAR LOCK REQUIRED');
+  });
+
+  it('selects a network cue, preserves donor uncertainty and lets a local radar observation take over', () => {
+    const { b, silent, mate, bandit } = flight();
+    run(b, 4 + DATALINK_S);
+    silent.sensors.source = 'datalink'; silent.sensors.selectNext();
+    expect(silent.sensors.selectedId).toBe(bandit.id);
+    expect(silent.sensors.selectedDatalink?.donor).toBe(mate);
+    expect(silent.sensors.selectedObservation?.source).toBe('datalink');
+    expect(silent.sensors.identity(bandit.id).affiliation).toBe('unknown');
+    const support = silent.sensors.guidanceSupport(bandit.id, true)!;
+    expect(support.position.toArray()).toEqual(silent.sensors.selectedDatalink!.position.toArray());
+    expect(support.position.toArray()).not.toEqual(bandit.curr.pos.toArray());
+    silent.sensors.mode = 'tws'; silent.sensors.setRadar(true); run(b, 4);
+    expect(silent.sensors.source).toBe('radar');
+    expect(silent.sensors.guidanceSupport(bandit.id, true)?.kind).toBe('tws');
+    expect(silent.sensors.datalink.some((t) => t.targetId === bandit.id)).toBe(false);
+  });
+
+  it('keeps a cooperative cue selectable when own IRST removes its duplicate display symbol', () => {
+    const b = new Battlespace(), silent = jet(b, 'su57', 0), mate = jet(b, 'su57', 0, 0, 2000);
+    const bandit = jet(b, 'su27', 1, 18000, 1000, Math.PI);
+    silent.sensors.setRadar(false);
+    for (let i = 0; i < 50; i++) b.updateSensors();
+    expect(silent.sensors.track(bandit.id)?.irst).toBe(true);
+    expect(silent.sensors.datalink.some((t) => t.targetId === bandit.id)).toBe(false);
+    expect(silent.sensors.cooperativeTracks.find((t) => t.targetId === bandit.id)?.donor).toBe(mate);
+    silent.sensors.source = 'datalink'; silent.sensors.selectNext();
+    expect(silent.sensors.selectedId).toBe(bandit.id);
+    expect(silent.sensors.selectedDatalink?.targetId).toBe(bandit.id);
+    expect(silent.sensors.selectedObservation?.source).toBe('datalink');
+    expect(silent.sensors.guidanceSupport(bandit.id, true)?.kind).toBe('datalink');
+  });
+
+  it('stops support after a lost donor, retains only a finite old picture and never reads the hidden target', () => {
+    const { b, silent, mate, bandit } = flight();
+    run(b, 4 + DATALINK_S);
+    const before = silent.sensors.datalink.find((t) => t.targetId === bandit.id)!;
+    const position = before.position.toArray(), sampleTime = before.time;
+    // Move the cooperative participant out of the link, and the unobserved target elsewhere.
+    mate.curr.pos.x = 1e7; bandit.curr.pos.set(-80000, -20000, -9000);
+    silent.sensors.updateDatalink(b, DATALINK_S + 0.01);
+    expect(silent.sensors.guidanceSupport(bandit.id, true)).toBeNull();
+    expect(silent.sensors.cooperativeTracks).toHaveLength(0);
+    silent.sensors.selectedId = bandit.id;
+    expect(silent.sensors.selectedDatalink).toBeNull();
+    const remembered = silent.sensors.datalink.find((t) => t.targetId === bandit.id)!;
+    expect(remembered.position.toArray()).toEqual(position);
+    expect(remembered.time).toBe(sampleTime);
+    for (let i = 0; i < 45; i++) { silent.sensors.update(b); silent.sensors.updateDatalink(b); }
+    expect(silent.sensors.datalink.find((t) => t.targetId === bandit.id)).toBeUndefined();
   });
 
   it('a target the own radar holds is not repeated from the datalink', () => {

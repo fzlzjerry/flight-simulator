@@ -16,6 +16,7 @@ import type { FloatingOrigin } from '../render/FloatingOrigin';
 import type { Sky } from '../render/sky/Sky';
 import { Vec3 } from '../sim/math/vec3';
 import { seededRandom } from '../sim/combat/Scenario';
+import type { AirMissionStart } from '../sim/combat/AirMission';
 
 export interface OpponentChoice {
   count: number;
@@ -46,6 +47,7 @@ export interface Contact {
   range: number;
   label: string;
   hostile: boolean;
+  affiliation: 'unknown' | 'friendly' | 'hostile';
   /** the player's radar lock */
   locked: boolean;
   /** closure rate (m/s, + closing) */
@@ -58,9 +60,11 @@ export interface Contact {
 
 export class BattleView {
   private readonly views = new Map<AircraftEntity, BotView>();
+  private protectedMissionId: number | null = null;
   readonly contacts: Contact[] = [];
   /** the bots' position lights (the player's rule: off in a fight) */
   navLights = true;
+  contrailQuality: 'off' | 'low' | 'high' = 'high';
   /** compiles a new bot's shaders and uploads its textures before it is first drawn (set by the app, which has the renderer) */
   prepare: ((root: THREE.Object3D) => Promise<void>) | null = null;
 
@@ -144,6 +148,37 @@ export class BattleView {
     }
   }
 
+  /** Scripted mission roles and waves reuse ordinary aircraft/controllers and the existing model registration. */
+  setupAirMission(
+    battle: Battlespace, player: AircraftEntity, aircraft: AircraftData[], world: World, start: AirMissionStart,
+    arm: (ac: Aircraft) => void, opponentType = 'su27', skill: AiSkill = 'regular',
+  ): boolean {
+    const mission = battle.scenario.airMission;
+    if (!mission) return false;
+    const random = seededRandom(battle.scenario.seed);
+    const opponentId = opponentType === 'same' ? player.ac.data.id : opponentType === 'random' ? aircraft[Math.floor(random() * aircraft.length)]?.id : opponentType;
+    const opponent = aircraft.find((data) => data.id === opponentId) ?? aircraft.find((data) => data.id === 'su27') ?? player.ac.data;
+    // Every wave uses this same chosen opponent type: its assets are loaded by the first wave and reused later.
+    mission.start(battle, player, start, (request) => {
+      const data = request.role === 'escort' ? player.ac.data : opponent;
+      const ac = new Aircraft(data, world);
+      if (request.armed) arm(ac); // target-role mission aircraft remain clean, including an empty cannon.
+      const [north, east, down] = request.position;
+      const altitude = Math.max(-down, world.terrain.heightAt(north, east) + 800);
+      const trim = trimLevel(ac, { alt: altitude, V: request.speed_ms, north, east, heading: request.heading });
+      ac.spawn({ pos: [north, east, -altitude], V: request.speed_ms, heading: request.heading, alpha: trim.alpha, beta: trim.beta, power: trim.power, u: trim.u });
+      const pilot = new AiPilot({ behaviour: request.role === 'fighter' ? 'combat' : 'target', home: [north, east], altitude_m: altitude,
+        speed_ms: request.speed_ms, heading: request.heading, skill, assignedMissionTargetId: request.assignedMissionTargetId,
+        allowRecovery: request.role === 'fighter' });
+      pilot.reset(trim.lever);
+      const entity = battle.add(ac, request.team, request.name, pilot);
+      this.sync(battle, player);
+      return entity;
+    });
+    this.protectedMissionId = mission.snapshot().protectedId;
+    return true;
+  }
+
   /** models for new bots, cleanup of removed ones */
   sync(battle: Battlespace, player: AircraftEntity | null): void {
     for (const [e, v] of this.views)
@@ -183,7 +218,7 @@ export class BattleView {
       if (v.visual) {
         v.visual.update(e.ac, v.state, origin, dt);
         v.visual.setPilotAboard(!e.ejected);
-        if (v.effects) v.effects.navLights.on = this.navLights && e.alive;
+        if (v.effects) { v.effects.navLights.on = this.navLights && e.alive; v.effects.contrailQuality = this.contrailQuality; }
         v.effects?.update(e.ac, camera, origin, time);
       }
       if (!e.alive || !player) continue;
@@ -198,7 +233,7 @@ export class BattleView {
         const ownVel = player.curr.quat.rotate(player.curr.vel);
         this.contacts.push({
           dir: new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z).normalize(),
-          range, label: dl ? 'DL' : e.name.replace(/^Wingman /, 'W'), hostile: e.team !== player.team, locked: false, selected: false, coasting: false,
+          range, label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : dl ? 'DL' : e.name.replace(/^Wingman /, 'W'), hostile: dl?.identity.affiliation === 'hostile', affiliation: dl?.identity.affiliation ?? 'friendly', locked: false, selected: player.sensors.source === 'datalink' && player.sensors.selectedId === e.id, coasting: dl ? player.sensors.time - dl.time > 1.5 : false,
           closure: -Vec3.sub(dl ? dl.velocity : mate!.velocity, ownVel).dot(rel) / Math.max(range, 1), via: 'D',
         });
         continue;
@@ -208,8 +243,8 @@ export class BattleView {
       this.contacts.push({
         dir: d.normalize(),
         range: t.range,
-        label: t.visual ? e.ac.data.id.toUpperCase() : e.team === player.team ? 'FRIEND' : 'CONTACT',
-        hostile: e.team !== player.team,
+        label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : t.visual ? e.ac.data.id.toUpperCase() : t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN',
+        hostile: t.identity.affiliation === 'hostile', affiliation: t.identity.affiliation,
         locked: player.sensors.lock === e || player.sensors.irstLockId === e.id,
         selected: player.sensors.selectedId === e.id,
         coasting: t.state === 'coasting',
@@ -225,6 +260,7 @@ export class BattleView {
   }
 
   clear(): void {
+    this.protectedMissionId = null;
     for (const v of this.views.values()) {
       v.visual?.dispose();
       v.effects?.dispose();

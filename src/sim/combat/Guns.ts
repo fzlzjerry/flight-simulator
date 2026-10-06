@@ -51,12 +51,17 @@ export class Shell {
         if (t !== null && t < entry) { entry = t; hit = target; partId = part.id; }
       }
     }
+    // Ground collision competes with terrain and aircraft for the first intersection on this segment.
+    const groundHit = world.ground.sweptHit(this.prevPos, this.pos, Math.min(entry, 1));
+    if (groundHit && groundHit.fraction < entry) { entry = groundHit.fraction; hit = null; partId = null; }
     if (entry < Infinity) {
       this.pos.copy(Vec3.lerp(this.prevPos, this.pos, entry)); this.dead = true;
       if (hit && partId) {
         const part = hit.ac.damage.module(partId);
         const damage = this.data.damage * COMBAT.guns.damageScale / part.resistance;
         if (hit.ac.damage.hitModule(partId, damage)) world.recordGunHit(this.owner, hit, this.data.id, this.pos, partId);
+      } else if (groundHit && groundHit.fraction === entry) {
+        world.ground.resolveDamage(groundHit, this.owner, this.data.id, this.data.damage * 12);
       }
     }
     if (this.age >= COMBAT.guns.life_s || !Number.isFinite(this.pos.lengthSq())) this.dead = true;

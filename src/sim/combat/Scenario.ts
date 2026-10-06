@@ -1,6 +1,8 @@
 import type { AircraftEntity, Battlespace, CombatEvent } from './Battlespace';
+import { RUNWAY } from '../../world/runway';
+import { AirMission, isAirMissionId } from './AirMission';
 
-export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training';
+export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept';
 /** `goal` names keys as `{action}` placeholders; the UI writes them with the keys actually bound. */
 export interface ScenarioDefinition { id: ScenarioId; name: string; goal: string; distance: number; altitude: number; bearing: number; aspect: 'headon' | 'tail' | 'crossing'; count: number; training: boolean; }
 export const SCENARIOS: readonly ScenarioDefinition[] = [
@@ -8,11 +10,20 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
   { id: 'dogfight', name: 'Dogfight', goal: 'Defeat the opposing aircraft.', distance: 6000, altitude: 3000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'intercept', name: 'Beyond visual range', goal: 'Find, intercept and defeat the opposing aircraft.', distance: 36000, altitude: 6000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'custom', name: 'Custom encounter', goal: 'Defeat the opposing aircraft with your chosen fit.', distance: 16000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: false },
+  { id: 'wingman-combat', name: 'Wingman combat', goal: 'Defeat the opposing flight together. {wingmanMenu} opens wingman orders; select an identified air contact before ordering an attack.', distance: 24000, altitude: 6000, bearing: 0, aspect: 'headon', count: 2, training: false },
+  { id: 'escort', name: 'Escort · protect the mission aircraft', goal: 'Keep the unarmed mission aircraft alive until it passes the marked exit. Expect a reinforcement wave. Finish within 200 seconds.', distance: 15000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: false },
+  { id: 'airspace-defense', name: 'Airspace defense · two waves', goal: 'Repel both scheduled attack waves within 180 seconds. Stay in the marked defense area; leaving it for 12 seconds fails the mission.', distance: 16000, altitude: 5000, bearing: 0, aspect: 'headon', count: 2, training: false },
+  { id: 'border-intercept', name: 'Border intercept · stop the raiders', goal: 'Stop both incoming mission aircraft before either crosses the marked boundary. A second group arrives later; the overall limit is 120 seconds.', distance: 17000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: false },
+  { id: 'ground-training', name: 'Training · ground attack', goal: 'A/G mode: put the impact circle on a marked target, then {dropBomb} releases one bomb. {fireGun} fires the cannon. Destroy both targets.', distance: 3500, altitude: 1000, bearing: 0, aspect: 'tail', count: 0, training: true },
+  { id: 'ground-strike', name: 'Ground strike · return to base', goal: 'Destroy the marked ground targets, then land and stop on the base runway. {groundMode} switches air/ground weapons; {groundService} requests ground service.', distance: 20000, altitude: 1200, bearing: 30, aspect: 'crossing', count: 1, training: false },
   { id: 'radar-training', name: 'Training · radar', goal: '{targetNext} selects a contact, {lock} locks it. Maintain STT for 3 seconds.', distance: 14000, altitude: 5000, bearing: 10, aspect: 'headon', count: 1, training: true },
   { id: 'hmd-training', name: 'Training · helmet sight', goal: '{seeker}: seeker on. Hold {freeLook}, look at the target until the circle locks, then tap {fireMissile}. Hit 25°+ off the nose.', distance: 2500, altitude: 3000, bearing: 50, aspect: 'tail', count: 1, training: true },
   { id: 'missile-training', name: 'Training · radar missile', goal: 'Acquire with TWS or STT, prepare with {seeker}, then tap {fireMissile} to launch. Support the missile until it hits or goes active.', distance: 14000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: true },
   { id: 'gun-training', name: 'Training · cannon', goal: '{lock} locks for a lead cue. Hold {fireGun} to hit the target.', distance: 700, altitude: 3000, bearing: 0, aspect: 'tail', count: 1, training: true },
   { id: 'defense-training', name: 'Training · missile defense', goal: 'React to a detected threat with countermeasures or defensive equipment, then survive 20 seconds.', distance: 12000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: true },
+  { id: 'datalink-training', name: 'Training · datalink', goal: 'Keep your radar silent. Select a wingman contact, choose DATALINK with {launchMode}, prepare and launch. Receive a later cooperative update.', distance: 18000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: true },
+  { id: 'launch-modes-training', name: 'Training · launch modes', goal: 'Use {launchMode} to choose an available alternative launch mode. Prepare with {seeker}, satisfy its displayed cue requirements, then launch with {fireMissile}.', distance: 8000, altitude: 3000, bearing: 0, aspect: 'tail', count: 1, training: true },
+  { id: 'awareness-training', name: 'Training · contact identity', goal: 'Select an UNKNOWN contact. Keep observing until it is identified, and receive a fresh emitter warning on your RWR.', distance: 20000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: true },
 ];
 export function scenarioDefinition(id: ScenarioId): ScenarioDefinition { return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0]; }
 export function seededRandom(seed: number): () => number {
@@ -30,16 +41,44 @@ export class BattleScenario {
   private warnedAt: number | null = null;
   private initialCM: number | null = null;
   private usedDefense = false;
-  constructor(readonly id: ScenarioId = 'free', readonly seed = 1) {}
+  private datalinkLaunch: { missile: number; targetId: number; sampleTime: number } | null = null;
+  private awarenessTarget: number | null = null;
+  readonly airMission: AirMission | null;
+  constructor(readonly id: ScenarioId = 'free', readonly seed = 1) { this.airMission = isAirMissionId(id) ? new AirMission(id, seed) : null; }
   get definition(): ScenarioDefinition { return scenarioDefinition(this.id); }
   step(dt: number, world: Battlespace, player: AircraftEntity | undefined): void {
     if (!player || this.state !== 'running' || this.id === 'free') return;
+    if (this.airMission) { this.airMission.step(dt, world, player); this.state = this.airMission.state; this.progress = this.airMission.progress; return; }
     if (!player.alive) { this.state = 'failed'; this.progress = 'AIRCRAFT LOST'; return; }
+    if (this.id === 'ground-training' || this.id === 'ground-strike') {
+      const targets = world.ground.targets.filter((target) => target.team !== player.team);
+      const destroyed = targets.filter((target) => target.destroyed).length;
+      if (!targets.length) { this.progress = 'NO GROUND OBJECTIVES'; return; }
+      this.progress = `GROUND TARGETS ${destroyed} / ${targets.length}`;
+      if (destroyed === targets.length) {
+        if (this.id === 'ground-training') { this.state = 'complete'; this.progress = 'RANGE COMPLETE'; }
+        else if (RUNWAY.contains(player.curr.pos.x, player.curr.pos.y) && player.ac.wow >= 2 && player.curr.vel.length() < 1) {
+          this.state = 'complete'; this.progress = 'STRIKE COMPLETE · RECOVERED AT BASE';
+        } else this.progress = 'TARGETS DESTROYED · RETURN TO BASE AND STOP';
+      }
+      return;
+    }
     if (this.id === 'radar-training') {
-      this.lockFor = player.sensors.lock && player.sensors.guidanceSupport(player.sensors.lock.id)?.age === 0 ? this.lockFor + dt : 0;
+      const support = player.sensors.lock ? player.sensors.guidanceSupport(player.sensors.lock.id) : null;
+      this.lockFor = support?.kind === 'stt' && support.quality > 0 ? this.lockFor + dt : 0;
       this.progress = `STT ${Math.min(3, this.lockFor).toFixed(1)} / 3 s`;
       if (this.lockFor >= 3) this.state = 'complete';
     }
+    if (this.id === 'awareness-training') {
+      const selected = player.sensors.selectedId;
+      if (this.awarenessTarget === null && selected !== null && (player.sensors.selected || player.sensors.selectedDatalink) && player.sensors.identity(selected).affiliation === 'unknown') this.awarenessTarget = selected;
+      const identified = this.awarenessTarget !== null && player.sensors.identity(this.awarenessTarget).affiliation !== 'unknown';
+      const received = player.sensors.rwr.some((r) => r.state === 'fresh');
+      this.progress = this.awarenessTarget === null ? 'SELECT AN UNKNOWN CONTACT' : !identified ? `TN${this.awarenessTarget} UNKNOWN · KEEP OBSERVING` : !received ? 'IDENTIFIED · WAIT FOR A FRESH RWR CONTACT' : 'CONTACT IDENTIFIED · EMITTER RECEIVED';
+      if (identified && received) this.state = 'complete';
+    }
+    if (this.id === 'datalink-training') this.progress = this.datalinkLaunch ? 'LAUNCHED · WAIT FOR A NEW DONOR OBSERVATION' : 'RADAR SILENT · SELECT DL CONTACT · LAUNCH IN DATALINK MODE';
+    if (this.id === 'launch-modes-training') this.progress = 'SELECT AN AVAILABLE ALTERNATIVE MODE · PREPARE · LAUNCH';
     if (this.id === 'defense-training') {
       // countermeasures count from the warning on (a flare dispensed before it is no reaction to the threat)
       if (player.defense.threats.length && this.warnedAt === null) { this.warnedAt = world.time; this.initialCM = player.countermeasures.flares + player.countermeasures.chaff; }
@@ -54,6 +93,15 @@ export class BattleScenario {
       if (event.id <= this.lastEvent) continue;
       this.lastEvent = event.id;
       if (event.source !== player.id) continue;
+      if (event.kind === 'launch' && (this.id === 'datalink-training' || this.id === 'launch-modes-training')) {
+        const shot = world.shots.find((s) => s.missile === event.missile && s.owner === player.id && s.controlledLaunch);
+        const controlled = event.controlledLaunch && shot && shot.mode === event.launchMode;
+        if (controlled && this.id === 'launch-modes-training' && shot.mode !== 'normal') { this.state = 'complete'; this.progress = `${shot.mode.toUpperCase()} RELEASE CONFIRMED`; }
+        if (controlled && this.id === 'datalink-training' && shot.mode === 'datalink' && !player.sensors.radarOn && shot.designatedId !== null && event.missile !== undefined) {
+          const support = player.sensors.guidanceSupport(shot.designatedId, true);
+          if (support?.kind === 'datalink') this.datalinkLaunch = { missile: event.missile, targetId: shot.designatedId, sampleTime: player.sensors.time - support.age };
+        }
+      }
       // keyed by the round itself: a second missile of the same type fired straight ahead does not inherit the first's
       if (event.kind === 'launch' && (this.id === 'hmd-training' ? event.seekerType === 'ir' && (event.offAxis ?? 0) >= 25 : event.seekerType !== 'ir')) this.qualified.add(qualifyKey(event));
       if (event.kind === 'launch' && this.id === 'hmd-training') {
@@ -64,7 +112,14 @@ export class BattleScenario {
       const valid = this.id === 'gun-training' ? event.weaponKind === 'gun' : ['hmd-training', 'missile-training'].includes(this.id) && this.qualified.has(qualifyKey(event));
       if (valid) { this.state = 'complete'; this.progress = 'TARGET HIT'; }
     }
-    if (['dogfight', 'intercept', 'custom'].includes(this.id) && !world.aircraft.some((e) => e.team !== player.team && e.alive)) { this.state = 'complete'; this.progress = 'ENCOUNTER WON'; }
+    if (this.id === 'datalink-training' && this.datalinkLaunch) {
+      const launch = this.datalinkLaunch, m = world.missiles.find((m) => m.id === launch.missile);
+      const support = player.sensors.guidanceSupport(launch.targetId, true);
+      if (m?.guidance === 'midcourse' && support?.kind === 'datalink' && player.sensors.time - support.age > launch.sampleTime + 0.001) {
+        this.state = 'complete'; this.progress = 'DATALINK LAUNCH · COOPERATIVE UPDATE RECEIVED';
+      } else if (!m) { this.datalinkLaunch = null; this.progress = 'ROUND ENDED BEFORE A COOPERATIVE UPDATE · TRY AGAIN'; }
+    }
+    if (['dogfight', 'intercept', 'custom', 'wingman-combat'].includes(this.id) && !world.aircraft.some((e) => e.team !== player.team && e.alive)) { this.state = 'complete'; this.progress = 'ENCOUNTER WON'; }
   }
-  snapshot() { return { id: this.id, seed: this.seed, state: this.state, progress: this.progress }; }
+  snapshot() { return { id: this.id, seed: this.seed, state: this.state, progress: this.progress, airMission: this.airMission?.snapshot() ?? null }; }
 }

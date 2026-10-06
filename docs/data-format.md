@@ -182,6 +182,17 @@ view, acquisition range, track rate, counter-countermeasures), guidance (PN cons
 warhead, carriage drag and RCS, launch envelope; guns — calibre, rate, muzzle velocity, projectile mass and drag,
 dispersion, damage, tracer interval.
 
+The missile catalogue also contains estimated reference fields; it is not the runtime flight model.
+`data/combat/missiles.json` is the authoritative set of synthetic game flight curves, acquisition settings,
+launch-mode capabilities and return-channel availability. It is validated by `MissileProfileS`; the editor
+schema is `data/schema/combat-missiles.schema.json`. Actual flight and advisory launch-zone estimates share
+these curves. Their values and report outcomes are not measured real weapon performance.
+
+`avionics.observation` optionally adjusts game observation uncertainty, receiver bearing error, contact memory
+and interference. `avionics.radar.scanBars` limits selectable scan rows, and `velocitySearch` can disable the VS
+page. Defaults apply to existing aircraft files. Sensor snapshots include identity evidence and source timestamps;
+rendering and AI consume these observations rather than treating an entity's true state as a sensor reading.
+
 ## Spec files (`data/specs/<id>.json`, estimated aircraft)
 | block | content |
 |---|---|

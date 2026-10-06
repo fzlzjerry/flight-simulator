@@ -19,6 +19,8 @@
     "import:f16": "tsx tools/import-f16-nasa.ts",
     "schema": "tsx tools/gen-schema.ts",
     "perf-report": "tsx tools/perf-report.ts",
+    "combat-report": "tsx tools/combat-report.ts",
+    "combat-summary": "tsx tools/combat-summary.ts",
     "calibrate": "tsx tools/calibrate.ts",
     "fetch:fg": "tsx tools/fetch-fg.ts",
     "convert:fg": "tsx tools/convert-fg.ts"

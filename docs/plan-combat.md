@@ -1,5 +1,9 @@
 # Combat plan (Phase 5): weapons, sensors, stealth — single-player now, multiplayer-ready
 
+> Historical design notes. Controls, model proposals and unfinished items below describe the original phase,
+> not the current backlog. Use [the combat guide](combat-guide.md), [architecture](architecture.md), and
+> [the combat overhaul verification](reports/combat-overhaul.md) for the current game implementation.
+
 Goal: air combat against AI now, with friends later. Same rules as the flight model: every motion (aircraft,
 missiles, shells) comes from integrating forces and moments; every aircraft / weapon / sensor parameter lives in
 data (`data/aircraft/*.json`, `data/weapons/*.json`), estimated values marked `estimated` with their method.

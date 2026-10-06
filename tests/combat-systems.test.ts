@@ -55,7 +55,7 @@ describe('observed radar tracks and support', () => {
       own.sensors.selectedId = target.id; expect(prepare(b, own)).toBe(true);
       expect(own.sensors.lock).toBeNull(); expect(own.weapons.request(b)).toBe(true); run(b, 0.05);
     }
-    expect(b.missiles.map((m) => m.target.id)).toEqual(targets.slice(0, 2).map((t) => t.id));
+    expect(b.missiles.map((m) => m.designatedId)).toEqual(targets.slice(0, 2).map((t) => t.id));
     expect(b.missiles.every((m) => m.guidance === 'midcourse')).toBe(true);
     own.sensors.selectedId = targets[2].id;
     expect(own.weapons.candidate(b).reason).toBe('DATALINK CHANNELS FULL');
@@ -163,6 +163,8 @@ describe('gun sight', () => {
   // a shell fired exactly along the lead cue, against a target held on a level 6 g circle (or straight)
   const miss = (shooterId: string, gLoad: number, range: number) => {
     const b = new Battlespace(), shooter = jet(b, shooterId, 0), target = jet(b, 'f16c', 1, range);
+    // This fixture isolates the shell/lead geometry; sensor uncertainty has its own regression scenarios.
+    if (shooter.ac.data.avionics) shooter.ac.data.avionics.observation = { ...shooter.ac.data.avionics.observation, noiseScale: 0 };
     const V = 220, R = gLoad ? V * V / (gLoad * 9.81) : 0;
     let th = 0;
     const place = () => {

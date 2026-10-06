@@ -245,177 +245,70 @@ between the tapes (crossed out there), the tapes end at zero. M opens the start 
 phases, post-stall manoeuvres) is shown briefly (`ui/CoachLine.ts`): 6 s, then a 1 s fade; a message read in the
 last minute stays hidden when it comes back, the key it is about (K, L) shows it again.
 
-## Combat (Phase 5, see `docs/plan-combat.md`)
-* `Sensors` owns SRC/PD/TWS/ACM/vertical/HMD search, STT acquisition dwell, sweep geometry and finite track memory.
-  `Track` stores observed position, velocity, source times, quality and state. Its separate radar observation feeds
-  `guidanceSupport`: visual/IRST updates cannot refresh a radar missile's data. STT maintains a dedicated track
-  independently of search range/capacity and stops background scanning. TWS has a per-aircraft datalink channel
-  budget. A timed-out ARH link releases its channel; its onboard seeker can still independently observe a target.
-* `control/LookCue` supplies a renderer-free pilot view direction shared by both playable cameras. HMD is a cue:
-  the seeker still needs range, gimbal, slew, visibility and dwell. Internal IR seekers need an open bay; fly-by
-  cannot supply a helmet cue. HUD consumers read cached weapon solutions and observed tracks.
-* `Guns` owns finite-ammunition firing and pooled point projectiles. Rounds inherit aircraft velocity, integrate
-  game drag/gravity and sweep moving part boxes. Hit events are rate-limited while damage is applied per round.
-  Cannon ammunition contributes to mass through `Stores`. The lead cue takes the sensors' 10 Hz samples of a fresh
-  nearby track (and the target's acceleration from their change) and is extrapolated every step: from the muzzle,
-  at the shells' drag-slowed time of flight, through the target's turn, above the gravity drop. Rendering uses
-  one tracer buffer, muzzle sprites and a tether buffer; pools release old aircraft references on encounter reset.
-* `Defense` owns jammer duty/cooldown, observable approach warnings, towed decoys and opt-in automatic dispensing.
-  MAWS uses range, coverage, terrain, closing motion and motor visibility; launches by the aircraft's own side are not
-  reported (they are known from radio calls and the datalink). Countermeasure type and single/burst/
-  periodic programs are separate controls. `data/combat/aircraft.json` contains estimated game equipment profiles;
-  both aircraft generation paths apply them through `tools/combat-data.ts`. ECM pods occupy compatible stations.
-* `Scenario` owns seeded scenario definitions and running/complete/failed objectives. The menu validates an entire
-  fit before applying it; respawn restores the chosen fit and scenario. Snapshots include sensor, defense, gun,
-  shell, equipment and scenario state, with no render objects.
-* `sim/combat/Weapons` owns selection, seeker preparation, acquisition dwell and queued bay release for player
-  and AI. The seeker slews at a bounded rate. Changing target/type, losing support or closing a queued bay cancels
-  acquisition/release. A stable lock is necessary; the launch zone is advisory rather than a hard firing gate.
-  The first Space on an inactive seeker only prepares it. Only the later explicit launch spends a store.
-* `sim/combat/LaunchZone`: Rmax (target holding course) and Rne (target turning away at 6 g and running in
-  afterburner) from a straight-line fly-out of the round's own motor phases and drag law at the mean altitude
-  (lofted rounds a little higher), cached per missile/altitude/launch speed; the chase against the target's motion is
-  closed form (~2 µs). Margins of 0.92/0.90 put it at or inside full fly-outs (AIM-120, PL-15, R-27ER, 3 and 8 km,
-  head-on and tail). Off-boresight launches scale it down. The HUD shows `RNE · RMAX`; bots fire inside a skill-set
-  fraction of the zone.
-* `sim/combat/Missile` integrates a point projectile in NED. Each round has its own finite motor impulse,
-  atmospheric drag, transonic penalty, steering lag, turn-energy loss and sensor profile in
-  `data/combat/missiles.json`. There is no target-speed controller. This is a game flight model, not the originally
-  proposed six-axis fin/autopilot model. Existing real-world reference PN/aero figures are not used as a guidance
-  controller. Turn authority is the profile's turn rate, reduced at low airspeed for fins; rounds with thrust
-  vectoring in the catalogue (`aero.tvc_deg`) keep the full rate off the rail while the motor burns. The
-  WeaponControl seeker, before launch, follows its cue (helmet line, designated track or boresight) until it acquires.
-  Guidance aims at the predicted intercept — target position + velocity·t + ½·acceleration·t², t the time to go at
-  the closing speed — with the acceleration estimated from successive seeker looks at the same object (low-passed over
-  0.25 s, at most 12 g). Without it a sustained max-g turn kept every round 10–15 m behind, outside the fuze; a
-  reversal or a break in the last ~2 s still beats the prediction.
-  Sensor FOV, gimbal rate, target signature, terrain and look-down clutter constrain observations.
-  ARH needs radar updates until autonomous acquisition; SARH needs continuous launcher support. Without an
-  observation (a datalink lost, a notch, a decoy gone) the missile flies on toward the estimate run forward — an
-  inertial midcourse — and its seeker searches there, so a target that flew on is found again (it used to stop
-  steering after `memory_s`, freeze its seeker and fly straight).
-* `Countermeasures` creates bounded, finite-life flare/chaff/towed entities with limited inventories. A seeker has to
-  observe a sufficiently strong competing signal for a dwell time before it follows a decoy. Flares compete with
-  aspect/engine/fire heat, including afterburner; chaff competes with radar acquisition. Decoys confer no immunity.
-  An IR seeker's margin is `1 + irRejection·rejection·min(1, separation/discrimination_ms)`, the separation by motion,
-  so a flare that has slowed away from the target is easier to reject. A radar seeker separates chaff by Doppler: the
-  margin is `radarRejection_dB·rejection·min(1, Δv_radial/radarDiscrimination_ms)` dB (45 dB × 0.54 = 24 dB for the
-  AIM-120C at 60 m/s of radial-speed difference), so chaff works on a target holding the beam — the cloud, slowing to
-  the air mass across the line of sight, stays in the target's Doppler cell — and hardly on one flying along the line
-  of sight, unless the target is stealthy (the cloud's ~100 m² against a J-20's ~0.5 m² abeam is 23 dB). Each cloud
-  gets its own repeatable factor on the margin, log-uniform within ±`chaffSpread_log10`/2 decades, so a cloud near the
-  balance takes some rounds and not others; a radar seeker taken by chaff goes back to the target once it can tell
-  them apart again. The bots hold the beam with a repeatable per-missile error by skill (`ai.skill.beamError_deg`:
-  30° / 18° / 9°). Against a jet without a missile warner (F-16, Su-27) the first warning is the seeker going active a
-  few seconds out — too late to reach the beam — while the fifth-generation jets see the launch and notch. Before,
-  with 30 dB at 100 m/s, chaff took every seeker off any fighter under ~10 m² at any aspect: a radar missile at a
-  defending F-16 or Su-57 missed every time, 15 to 55 km (`config/combat.json` countermeasures). The dwell runs on while any decoy qualifies (it used to restart whenever
-  the best one changed, so the two flares of a pair, or a stream, often never completed it). Infrared seekers come in
-  two kinds (`imaging` in the profile): a non-imaging one (the original R-73: a cooled single-band seeker without
-  dedicated IRCCM, ±45°) tracks the brightness centroid of its field of view, so a flare that wins the dwell takes it, and it goes back to a target still in view only once the flare
-  has burned down below it; an imaging one (AIM-9X Block II and PL-10 focal-plane arrays, the R-74M2's Karfagen-760)
-  never follows a flare — while a fresh flare inside its 2°
-  track gate around the target's image outshines the target by the margin it coasts on the predicted track, and
-  takes the target up again once they separate. Flares alone therefore do not beat it against a jet flying on; a
-  hard turn during the coast can leave its view empty. For every missile, IR and radar, profile `rejection` is
-  0.9 × the catalogue's `seeker.ccm` and the gimbal is the catalogue's (a test holds them to it); the IR profiles' wider
-  fields of view (5–7° against the catalogue's 3–4°) allow for the seekers' 20 Hz update. IR missiles are silent to RWR. Active radar seekers warn a suitable
-  receiver, and so does a semi-active round while its launcher holds STT on the receiver; MAWS and visual contacts
-  also give a rough range and closing speed, the RWR a bearing only. Visual AI awareness is limited by range, line
-  of sight, viewing direction and motor visibility; a bot pilot's eyes cover all round but a 30° cone aft for
-  aircraft and 120° either side of the nose for missiles (the player's follow the view).
-* `Battlespace` steps aircraft, sensors, acquisition/launch queues, defense, decoys, missiles and shells. Swept local-space part boxes
-  include target motion and fuze arming time; a contact fuze fires on entering a part box, the proximity fuze at the
-  closest approach within the catalogue `fuze.proximity_m` of one (firing on entering that radius burst every round
-  at it, where the blast dose is a fraction); terrain intercepts the flight segment. Blast falloff is evaluated
-  separately at each module. Friendlies use the same collision/damage rules. The bounded event stream distinguishes
-  hits, critical damage, severe damage and destruction. A subsequent crash/fire can award the last damaging attacker
-  one kill. A bot's pilot ejects 1.5 s into severe damage (a wing or stabilizer gone, every engine or the controls
-  dead): the jet is out of the fight (`alive` false), the kill is credited, and it flies on idle and uncontrolled
-  until it hits the ground (a crippled jet used to fly on for a minute or more uncredited). The player is never
-  ejected. Mid-air collisions sweep each part box of one jet against the other's and wreck both (one event: the wrecks
-  fly on through each other). Friendly fire never adds a kill, and a friendly's hit does not take the credit from a
-  hostile's recent one.
-* `sim/combat/Damage` holds spatial modules, not a whole-aircraft health pool. Different engines and control
-  surfaces lose effectiveness independently, and damaged controls, wings and stabilizers narrow the roll-rate and
-  g envelope the FCS delivers (its spare authority used to trim the loss away). Damaged wings reduce lift and add
-  roll imbalance; skin adds drag;
-  leaks/fires consume fuel. Fires progress in simulation time and finite extinguishers suppress them without
-  repairing parts. One lost engine or wing need not prevent continued flight. Cockpit/central-fuselage destruction,
-  both wings lost, or a crash end the aircraft. Respawn resets modules, fire and consumables.
-* `DamageVisual` applies body-space wing cuts to the visible and shadow materials, including fused GLB meshes;
-  detached stabilizer nodes are hidden. Wing stores disappear through the same authoritative stores/mass path.
-  `CombatEffects` renders interpolated missiles, decoys, localized engine/fuel fire and smoke, brief blast flashes,
-  and falling debris. Simulation time freezes all combat effects during pause. Respawn clears their owned resources.
-* `App`, `Hud` and `AudioEngine` connect the configurable combat actions (see `docs/combat-guide.md`); display the seeker
-  acquisition ring, advisory range, inventories and a coloured module silhouette; and distinguish hit severity and
-  radar threats. In-flight IR seeker state is not telemetered back to the player as an omniscient status readout.
-* `sim/combat/Battlespace`: every aircraft in one world, stepped in lockstep at the physics rate in id order (the
-  Simulation steps the player's aircraft, then the battlespace the rest), each with a team and a controller that
-  produces its `PilotCommand`; serialisable snapshots for a later network layer.
-* `control/AiPilot`: bots fly with the same Mouse-Aim instructor and FCS as the player — patrol (an orbit at their
-  altitude and cruise speed) or chase (nearest hostile: lead pursuit, closing fast from afar, matching speed and
-  easing to lag pursuit when close and overtaking), never aiming below a climb that clears the terrain under the next
-  6 s of flight path and 2 km ahead by 300 m. Throttle by a PI loop on airspeed, afterburner only far below it.
-  Combat bots remember where their opponent was last seen for 25 s and turn back toward it after a merge (they used
-  to resume their patrol orbit); the gun stays cold on head-on passes (closure above ~300 m/s). Missile defence has
-  two phases for the most urgent reported missile: with time in hand it turns the threat onto the beam and descends
-  (chaff now and then against a radar seeker), and at ~2.4 s to go it breaks hard across the missile's path with a
-  countermeasure pair every dispenser cycle (afterburner only against radar). Time to go comes from range for a MAWS
-  or visual contact, from the warning's age for an RWR one. Being locked alone no longer sends it defensive. Skill
-  (`config/combat.json` `ai.skill`: rookie/regular/ace) sets reaction time, a repeatable per-missile break-timing
-  error, shot pacing, how deep into the launch zone it waits, gun discipline and chaff rate. Traffic within 150 m of
-  its path in the next 4 s overrides attack and defence (it turns away, vertically when head-on). A bot with no missiles
-  or rounds left disengages, and keeps running from the last sighting once the opponent is out of view (it used to turn
-  back toward it, see it, and disengage again). A lock request on a contact that is gone is dropped (left pending, it
-  blocked every later lock).
-* `sim/stores/Stores`: what an aircraft carries (weapons on stations, bay doors moving at their own rate, gun
-  rounds); store masses in the mass model, external-store and open-bay drag applied where they are (the asymmetric
-  launch of a wingtip missile rolls the jet until the FCS trims it). Missiles are drawn procedurally from their data
-  (`render/weapons/MissileMesh`); internal ones only while their bay is open.
-* Signatures and sensors (`sim/combat/signature`, `Sensors`): radar cross-section interpolated in log space between
-  six aspects (+ stores and open bays), IR intensity from engine power (idle … military … afterburner) and each engine's
-  health (a twin with one engine destroyed shows half its plume) brightest from behind; a running engine is a source even at idle, where its net thrust is negative at speed. Each aircraft's radar sees a target out to R_ref·(σ/σ_ref)^¼ inside its search volume, loses it looking down
-  when the target's ground-relative radial speed is under the clutter notch, holds a limited number of tracks and one
-  lock; IRST range ∝ √I; eyes 6 km; terrain masks the line of sight. RWRs hear a radar painting them out to their
-  emission range scaled by sensitivity (searching LPI radars: reduced range), with terrain masking. 10 Hz. The HUD boxes only
-  what the player's sensors hold (lock: a diamond with range and closure), datalink tracks and teammates included,
-  and rings incoming missiles round the screen centre by bearing; RWR tones (new emitter: three beeps, lock:
-  warble). Brackets select contacts, ⌘F requests/releases a lock, O switches radar emission off. The player starts each
-  flight with the radar in TWS and the helmet sight on where fitted (`config/combat.json` `player`).
-* Radar scan (`Sensors.update`): the search scan is stabilised — bars referenced to the horizon, azimuth to the
-  heading (`stabilised()`), so a bank or a climb does not tilt it; gimbal limits stay in body axes and the ACM modes
-  stay boresighted. The scan centre (cue: `cueAz`, `elevation`) moves by hand (`slewCue`, ⌘W/A/S/D a step per key-down
-  and auto-repeat — macOS sends no keyup under ⌘, so a ⌘ chord cannot be held) and the scan band, cue ± width, is
-  clipped to the azimuth limit. With `follow` the cue slews (≤ 90°/s) onto the lock, else the bugged track; slewing by
-  hand stops it, a new pick or recentring (Home) resumes it.
-* Network datalink (`Sensors.updateDatalink`, avionics `datalink` in `data/combat/aircraft.json`: Link 16, IFDL,
-  MADL, JIDS …; the Su-27S has none): every second, teammates fitted with one and within both sets' range report
-  their own position and the hostiles their radar or IRST hold; hostiles this aircraft's own radar/IRST hold are
-  left out (correlated). Awareness only — a datalink track gives no lock and no missile support.
-* Tactical displays (`ui/TacticalDisplays.ts`, fed by `App.tacticalPicture` / `rwrPicture`): the fire-control
-  radar page (mode, range, azimuth and bars; antenna azimuth and elevation carets with the scanned band; altitude
-  coverage at half range; search bricks, track files with velocity vector and altitude, the bugged target ringed, the
-  STT lock in a diamond, IRST triangles, datalink half-domes; a two-line target data block — track number, aspect,
-  heading, Mach, closure, altitude, range; the launch zone Rmin–Rne–Rmax with the target's range caret; own missiles
-  as crosses with time to active / to impact, from each missile's own target estimate, and datalink channels); the
-  situation page (heading-up plan view on its own range: own and datalink tracks, teammates, own missiles with a line
-  to their target, incoming missiles plotted or as bearing spokes, the radar's coverage) beside it when the screen
-  is wide enough; the RWR (platform codes with the airborne hat, placed by lethality — search, track, missile
-  guidance; lock circled, launch flashing, the most lethal in a diamond, new emitters flashing; active radar missiles
-  as M at the centre, MAWS plumes as chevrons on the rim, jammer strobes; symbol separation; status lamps; a threat
-  list with relative bearings).
-* `app/BattleView`: the bots' models (each model file loaded and prepared once, cloned per aircraft with its own
-  materials), effects and sound voices; HUD contacts (box and range on screen, an arrow on a circle off screen).
-  Opponents are chosen in the menu (number, aircraft, geometry, seed and behavior) and start over with the player;
-  up to three AI wingmen (team 0, the player's type, armed combat) fly in line abreast 2 km out.
-  Combat AI prepares and acquires through the same sensor/bay interlocks, dispenses finite countermeasures and
-  defends against detected threats. Its combat navigation uses its own observed tracks, never a global
-  hostile-position query. Search/intercept/support/defend/disengage states share the player's equipment constraints.
-  It cannot react to an unseen IR lock. Chase/patrol/straight training targets do not shoot.
+## Combat
+
+Combat behaviour uses synthetic game estimates. `data/combat/missiles.json` is the runtime source for all nine
+missile profiles; the reference catalogue is not a second flight controller. `missileProfileSchema` validates game
+curves, mode compatibility, timings and optional return telemetry. Equipment lives in `data/combat/aircraft.json`.
+Functional invariants and seeded scenarios are acceptance criteria, not published real-weapon performance.
+
+* **Observations:** `Sensors` samples the world at the fixed sensor cadence. Radar, IRST and visual observations
+  retain separate positions, velocities, times and confidence. Probability and measurement noise use stateless
+  `seededSample(seed, domain, receiver, contact, sample)` values; render frames do not consume randomness. Track
+  consumers use observations, not `target.curr`. The retained entity reference is an internal association.
+* **Identity:** contacts carry `unknown/friendly/hostile` plus an evidence source. Cooperative identification,
+  visual observation, observed attacks, an explicit mission briefing or a donor report can establish identity.
+  HUD and combat AI consume that result. `Battlespace.knownHostiles` is briefing information, not a global hostile
+  query; free flight and contact-identity training start without that briefing.
+* **Scan and receivers:** one horizon-stabilised scan defines detection opportunities, transmitted-beam events
+  and displayed coverage. Width, cue and 1/3/5 bars control that scan; `scanBounds` also supplies COV. Body limits
+  and close-combat acquisition remain separate. VS and jammer contacts contain direction and optional coarse
+  closure, never fabricated position/range. RWR uses beam events, noisy bearings and short observation memory.
+  `lockStatus` exposes acquisition progress and loss reasons without asking the UI to inspect simulation internals.
+* **Network:** `updateDatalink` sends the donor's existing radar/IRST sample, original age, confidence and identity.
+  Compatible teammates report periodically. Display correlation removes duplicate own tracks, while a separate
+  support cache retains eligible donors. `guidanceSupport(id, true)` explicitly permits cooperative support;
+  default calls retain local TWS/STT requirements. Lost donors end support, although an old display contact may
+  coast briefly. Local observations can take over a network designation.
+* **Preparation and release:** `Weapons` owns selection, mode availability, warmup, acquisition and bay queues
+  for both player and AI. NORMAL, BORESIGHT, DATALINK, LOAL and HOJ have separate cue requirements. A request never
+  bypasses store, bay or equipment checks. `designatedId` records the intended contact; a direction-only request
+  need not have a target entity. The first launch input on an inactive seeker only prepares it.
+* **Flight and capture:** `Missile` uses the shared authored curves in `missileFlight` for speed loss, steering
+  budget and climbing cue. `LaunchZone` uses the same speed-loss function for its advisory estimates; it is not an
+  outcome guarantee. Onboard candidate capture can change independently of the launch designation. Search,
+  supported flight, capture, memory, loss and decoy states are distinct. `playerStatus()` is the presentation
+  boundary: IR has no return channel, SARH reports launcher support, and compatible ARH profiles can report
+  limited status and observation-based estimated times. Seeker activation alone is not a confirmed capture.
+* **Warnings and countermeasures:** `Defense` fuses RWR, MAWS and visual evidence by missile ID, with source lists,
+  known/unknown type, fresh/stale state and an optional estimated time. Pure bearing observations have no range or
+  countdown; stale observations cannot drive automatic dispensing. Harmless friendly traffic is filtered, but an
+  observed dangerous friendly approach is not categorically ignored. Countermeasures have finite inventories and
+  lifetimes; game interference can interrupt a radar sample. `missileVisibility` is shared by trail rendering and
+  visual spotting so a smoke-class change cannot update only one side.
+* **AI and training:** combat AI selects identified observations, keeps a supported assignment, and transitions
+  through search/intercept/support/caution/defend/disengage/reengage. It uses reported threat freshness and never
+  invents a time from a bearing. `Scenario` keeps exercise state; radar training counts valid STT through short
+  memory, and the new datalink/launch-mode exercises require actual controller releases. Datalink training also
+  requires a later donor update; identity training requires an unknown selection before identification and a
+  fresh receiver report. The menu validates equipment before a scenario starts.
+* **Display and sound:** `App` builds observation-only FCR/SA/RWR pictures for `TacticalDisplays` and cockpit MFDs.
+  Tab selects FCR/SA when two pages do not fit. `CombatAudioModel` converts observed state transitions into bounded
+  sound/voice events; `LocalVoice` uses a local English system voice or reports unavailable. Urgent events have
+  priority; pause, hidden pages and new sessions clear old events. IR search and lock sounds are independent of
+  whether the current shot passes every launch check.
+* **World, damage and debrief:** `Battlespace` steps sensors, launch queues, defence, finite-life decoys,
+  projectiles and collision/damage. Part volumes determine hits; the same damage rules apply to friendly aircraft.
+  `Guns` owns finite-ammunition projectiles and an observation-driven lead cue. `Damage` tracks independent parts,
+  fires and leaks; `Stores` owns inventory, bay movement, mass and drag. Player releases and rejected requests enter
+  bounded shot records. Full outcomes appear only in post-encounter debrief; evaluation metrics never feed live
+  guidance, AI or HUD. Snapshots contain plain simulation state and seed, not render objects; they are not a
+  complete save/restore or multiplayer implementation.
+
+For controls and the meaning of the visible cues, see [the combat guide](combat-guide.md).
 
 ## Sound
-`src/audio`: procedural Web Audio, no recordings. `soundModel.ts` (pure, tested headless) turns the physics state
+`src/audio`: procedural Web Audio plus optional local English speech. `soundModel.ts` (pure, tested headless) turns the physics state
 and where the camera is into numbers. Per engine: **jet mixing noise**, the roar — jet velocity from the momentum
 thrust over the scheduled exit area, V_j ≈ √(T / (ρ_j·A)) (ρ_j 0.55 dry, 0.25 lit), a spectrum peaking at Strouhal 0.2
 (f = 0.2·V_j / D_j: ~180 Hz at military power, ~200 Hz in afterburner for an F100-class engine), level ∝ V_j³·√A

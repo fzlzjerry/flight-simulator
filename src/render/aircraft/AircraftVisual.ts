@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { equipmentMesh, missileMesh } from '../weapons/MissileMesh';
+import { bombMesh } from '../weapons/BombMesh';
 import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
 import type { BodyState } from '../../sim/body/RigidBody6DOF';
@@ -368,7 +369,8 @@ export class AircraftVisual {
     const st = ac.data.stores?.stations ?? [];
     for (const s of ac.stores.stations) {
       if (!s.store) continue;
-      const m = s.weapon ? missileMesh(s.weapon, st.find((x) => x.id === s.id)?.pylon_m) : equipmentMesh(s.equipment!);
+      const pylon = st.find((x) => x.id === s.id)?.pylon_m;
+      const m = s.weapon ? missileMesh(s.weapon, pylon) : s.bomb ? bombMesh(s.bomb, pylon) : equipmentMesh(s.equipment!);
       m.position.set(s.pos.x, s.pos.y, s.pos.z);
       this.storesGroup.add(m);
       if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });

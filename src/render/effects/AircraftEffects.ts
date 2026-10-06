@@ -14,15 +14,23 @@ import { VapourEffect } from './Vapour';
 import { WingtipVortexEffect } from './WingtipVortex';
 import { NavLights } from './NavLights';
 import { humidityAt, tipVortex, vapourCone, wingVapour } from './laws';
+import { ContrailEffect, type ContrailQuality } from './Contrail';
 
 export class AircraftEffects {
   /** sea-level relative humidity 0..1 for condensation effects (decreases with altitude) */
   humidity = 0.7;
+  /** Upper-air moisture is independent of humidityAt's drying model for low-level wing condensation. */
+  contrailHumidity = 0.65;
+  contrailQuality: ContrailQuality = 'high';
   /** current strengths (debug panel) */
-  readonly level = { humidity: 0, wingVapour: 0, vapourCone: 0, tipVortex: 0 };
+  readonly level = { humidity: 0, wingVapour: 0, vapourCone: 0, tipVortex: 0, contrail: 0 };
   private readonly afterburner: AfterburnerEffect;
   private readonly vapour: VapourEffect;
   private readonly vortex: WingtipVortexEffect;
+  private readonly contrail: ContrailEffect;
+  private readonly tips: THREE.Object3D[];
+  private readonly tipStrengths: number[];
+  private lastAircraftTime = -Infinity;
   /** position lights (on unless the owner switches them off for a fight) */
   readonly navLights: NavLights;
   private readonly root: THREE.Object3D;
@@ -35,7 +43,9 @@ export class AircraftEffects {
     const tips = Object.keys(visual.anchors)
       .filter((k) => k.startsWith('wingtip'))
       .map((k) => visual.anchors[k]);
+    this.tips = tips; this.tipStrengths = tips.map(() => 0);
     this.vortex = new WingtipVortexEffect(tips, scene, sky);
+    this.contrail = new ContrailEffect(ac, visual.root, scene, sky);
     // the white tail light: the data's position, else just behind the nozzles on the centre line
     const eng = ac.data.propulsion.engines;
     const tail = ac.data.effects?.tailLight_m
@@ -50,7 +60,14 @@ export class AircraftEffects {
     this.afterburner.dispose();
     this.vapour.dispose();
     this.vortex.dispose();
+    this.contrail.dispose();
     this.navLights.dispose();
+  }
+
+  /** A spawn can reuse the same aircraft visual; old world-space trails must not survive that lifecycle. */
+  reset(): void {
+    this.vortex.reset(); this.contrail.reset(); this.lastAircraftTime = -Infinity;
+    this.level.wingVapour = this.level.vapourCone = this.level.tipVortex = this.level.contrail = 0;
   }
 
   /**
@@ -60,7 +77,7 @@ export class AircraftEffects {
   precompile(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, root: THREE.Object3D): void {
     const hidden: THREE.Object3D[] = [];
     const show = (o: THREE.Object3D) => {
-      if (/^(afterburner|vapour|vortex)/.test(o.name) && !o.visible) {
+      if (/^(afterburner|vapour|vortex|contrail)/.test(o.name) && !o.visible) {
         o.visible = true;
         hidden.push(o);
       }
@@ -73,17 +90,24 @@ export class AircraftEffects {
 
   update(ac: Aircraft, camera: THREE.Camera, origin: FloatingOrigin, time: number): void {
     const o = ac.obs;
+    if (o.time < this.lastAircraftTime) this.reset();
+    this.lastAircraftTime = o.time;
     const rh = humidityAt(this.humidity, o.alt);
     const L = this.level;
     L.humidity = rh;
     // condensation needs flight: nothing on the ground roll below rotation speeds
-    const flying = ac.crashed ? 0 : Math.min(1, Math.max(0, (o.V - 40) / 30)) * Math.min(ac.damage.leftWing, ac.damage.rightWing);
-    L.wingVapour = flying * wingVapour(o.alpha * RAD, o.qbar, rh, o.mach);
+    const flying = ac.crashed ? 0 : Math.min(1, Math.max(0, (o.V - 40) / 30));
+    const wing = flying * wingVapour(o.alpha * RAD, o.qbar, rh, o.mach);
+    const vortex = flying * tipVortex(o.nz, o.qbar, rh);
+    const left = ac.damage.leftWing, right = ac.damage.rightWing;
+    L.wingVapour = wing * Math.max(left, right);
     L.vapourCone = flying * vapourCone(o.mach, rh, o.qbar);
-    L.tipVortex = flying * tipVortex(o.nz, o.qbar, rh);
+    L.tipVortex = this.contrailQuality === 'off' ? 0 : vortex * Math.max(left, right);
+    for (let i = 0; i < this.tips.length; i++) this.tipStrengths[i] = vortex * (this.tips[i].position.y < 0 ? left : right);
     this.afterburner.update(ac, camera, time);
-    this.vapour.update(L.wingVapour, L.vapourCone, time);
-    this.vortex.update(L.tipVortex, time, origin, camera, this.span);
+    this.vapour.update(wing, L.vapourCone, time, left, right);
+    this.vortex.update(this.tipStrengths, time, origin, camera, this.span, ac.world.windNED, o.V, this.contrailQuality);
+    L.contrail = this.contrail.update(ac, time, origin, camera, this.contrailHumidity, this.contrailQuality);
     this.navLights.update(camera as THREE.PerspectiveCamera, this.root);
   }
 }

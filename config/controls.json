@@ -32,6 +32,42 @@
     "cycleView": [
       "KeyB"
     ],
+    "missileView": [
+      "KeyT"
+    ],
+    "nextMissileView": [
+      "Alt+KeyT"
+    ],
+    "storesPage": [
+      "Alt+KeyW"
+    ],
+    "jettison": [
+      "Alt+KeyJ"
+    ],
+    "groundMode": [
+      "Alt+KeyG"
+    ],
+    "dropBomb": [
+      "Space"
+    ],
+    "groundService": [
+      "Alt+KeyR"
+    ],
+    "wingmanMenu": [
+      "Alt+KeyC"
+    ],
+    "engagementPage": [
+      "Alt+KeyE"
+    ],
+    "padlock": [
+      "Comma"
+    ],
+    "panelPrevious": [
+      "ArrowLeft"
+    ],
+    "panelNext": [
+      "ArrowRight"
+    ],
     "toggleMode": [
       "Backslash"
     ],
@@ -165,6 +201,15 @@
     ],
     "radarElevationReset": [
       "Home"
+    ],
+    "launchMode": [
+      "Alt+KeyZ"
+    ],
+    "radarBars": [
+      "Alt+Digit4"
+    ],
+    "tacticalPage": [
+      "Tab"
     ]
   },
   "mouse": {
@@ -193,7 +238,9 @@
     "units": "metric"
   },
   "audio": {
-    "volume": 0.7
+    "volume": 0.7,
+    "voiceEnabled": true,
+    "voiceVolume": 0.8
   },
   "camera": {
     "chaseDistance": 1.0,

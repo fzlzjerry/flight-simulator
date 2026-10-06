@@ -1,14 +1,15 @@
 /**
- * Launch zone from a fly-out of the missile's own energy model (the motor phases and the drag law of `Missile`, along a
- * straight line at one altitude):
+ * Advisory launch zone from a one-dimensional fly-out of the same authored game curves as `Missile`.
+ * Its elevation estimate follows the common climb/terminal cue over a representative game route; it does not
+ * reproduce target manoeuvres, steering lag or the actual three-dimensional trajectory.
  *  - Rmax: the farthest launch that still reaches a target holding its course, with energy left to manoeuvre;
  *  - Rne (no-escape): the farthest launch that still catches the target if it turns away at once (6 g) and runs.
  * The fly-out depends only on the missile, the altitude and the launch speed, so it is cached on a coarse grid; the
  * target's motion enters only in the closed-form chase that follows.
  */
-import { isa, newAtmosphereState } from '../atmosphere';
 import type { MissileData } from '../data/weaponSchema';
 import { COMBAT, missileProfile } from './tuning';
+import { gameLoft, gameSpeedChange } from './missileFlight';
 
 export interface LaunchZone { rMax: number; rNe: number }
 
@@ -18,26 +19,22 @@ const G = 9.81;
 const END_SPEED = 260, OVERTAKE = 80;
 /** a fleeing fighter's acceleration in afterburner and the speed it gains (m/s², m/s) */
 const RUN_ACCEL = 4, RUN_GAIN = 120;
-const atmosphere = newAtmosphereState();
 const cache = new Map<string, { s: Float64Array; v: Float64Array }>();
 
 function flyOut(w: MissileData, altitude: number, launchSpeed: number, ejected: boolean) {
   const p = missileProfile(w);
-  // a lofted round flies its midcourse higher, in thinner air
-  const alt = Math.round((altitude + 0.6 * p.loft_m) / 250) * 250, v0 = Math.round(launchSpeed / 10) * 10;
+  const alt = Math.round(altitude / 250) * 250, v0 = Math.round(launchSpeed / 10) * 10;
   const key = `${w.id}:${alt}:${v0}:${ejected ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const atm = isa(Math.max(alt, 0), atmosphere), density = atm.rho / 1.225;
   const n = Math.ceil(p.life_s / DT) + 1, s = new Float64Array(n), v = new Float64Array(n);
   const delay = ejected ? COMBAT.launch.ejectDelay_s : 0;
   let x = 0, speed = v0 + (ejected ? 0 : COMBAT.launch.railSpeed_ms);
   for (let i = 0; i < n; i++) {
     s[i] = x; v[i] = speed;
-    let t = i * DT - delay, thrust = 0;
-    if (t >= 0) for (const [duration, acceleration] of p.motor) { if (t < duration) { thrust = acceleration; break; } t -= duration; }
-    const transonic = 1 + 0.65 * Math.exp(-(((speed / atm.a - 1) / 0.22) ** 2));
-    speed = Math.max(speed + (thrust - p.drag * density * speed * speed * transonic) * DT, 0);
+    const age = i * DT - delay;
+    const elevation = gameLoft(p, Math.max(p.launchRange_m - x, 0), age, true).offset;
+    speed = Math.max(speed + gameSpeedChange(p, speed, alt + elevation, age) * DT, 0);
     x += speed * DT;
   }
   const out = { s, v };
@@ -65,7 +62,6 @@ export function launchZone(w: MissileData, altitude: number, launchSpeed: number
     const fled = V / omega * (Math.sin(aspect) - Math.sin(aspect - omega * Math.min(t, turn))) + V * run + RUN_ACCEL * accel * (run - 0.5 * accel);
     if (v[i] >= Math.max(END_SPEED, V + RUN_ACCEL * accel + OVERTAKE)) rNe = Math.max(rNe, s[i] - fled);
   }
-  // the straight-line fly-out leaves out guidance and gravity losses: these margins put it at or a little inside
-  // full fly-outs (AIM-120, PL-15, R-27ER at 3 and 8 km altitude, head-on and tail)
+  // Fixed game advisory margins account loosely for the omitted steering/gravity costs; no guaranteed hit claim.
   return { rMax: rMax * 0.92, rNe: Math.min(rNe * 0.9, rMax * 0.92) };
 }

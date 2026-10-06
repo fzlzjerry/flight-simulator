@@ -5,27 +5,43 @@ import { clamp, DEG } from '../units';
 import { BASIC_COMBAT_SYSTEMS, type RadarMode } from '../data/combatSchema';
 import type { AircraftEntity, Battlespace } from './Battlespace';
 import { irToward, rcsToward } from './signature';
+import { GAME_OBSERVATION_DEFAULTS, measureBearing } from './observations';
+import { seededSample } from './random';
+import { cloudTransmission } from '../CloudVisibility';
 
 export const VISUAL_RANGE = 6000;
-export type SensorSource = 'radar' | 'irst';
-export interface Observation { position: Vec3; velocity: Vec3; time: number; }
+export type SensorSource = 'radar' | 'irst' | 'datalink' | 'emitter';
+export type ObservationSource = 'radar' | 'irst' | 'visual' | 'datalink';
+export interface ContactIdentity {
+  affiliation: 'unknown' | 'friendly' | 'hostile';
+  source: 'none' | 'iff' | 'visual' | 'mission' | 'attack' | 'datalink';
+  time: number;
+}
+export interface Observation { position: Vec3; velocity: Vec3; time: number; source: ObservationSource; quality: number; }
+/** A direction-only observation. Absence of position/range is intentional and must survive every consumer. */
+export interface BearingContact {
+  targetId: number; kind: 'jammer' | 'velocity'; direction: Vec3; az: number; el: number;
+  closure: number | null; time: number; quality: number; identity: ContactIdentity;
+}
 export interface Track {
   /** Identity only; navigation consumers use the observation, not target.curr. */
   target: AircraftEntity; targetId: number;
   position: Vec3; velocity: Vec3; radarObservation: Observation | null;
+  irstObservation: Observation | null; visualObservation: Observation | null; identity: ContactIdentity;
   lastSeen: number; radarAt: number; irstAt: number; visualAt: number;
   radar: boolean; irst: boolean; visual: boolean;
   quality: number; state: 'tracking' | 'coasting';
   range: number; az: number; el: number; closure: number;
 }
 export interface GuidanceSupport {
-  targetId: number; kind: 'tws' | 'stt'; position: Vec3; velocity: Vec3; age: number; quality: number;
+  targetId: number; kind: 'tws' | 'stt' | 'datalink'; position: Vec3; velocity: Vec3; age: number; quality: number; donorId?: number;
 }
 export interface RwrThreat {
   from: AircraftEntity; az: number; locked: boolean; name: string;
   level: 'search' | 'track' | 'illumination' | 'jammer';
   /** seconds since this receiver first heard the emitter (a new threat is flagged) */
   age: number;
+  direction: Vec3; lastSeen: number; quality: number; state: 'fresh' | 'memory';
 }
 /** A hostile a teammate's radar or IRST holds, received over the network datalink (as the donor last saw it). */
 export interface DatalinkTrack {
@@ -33,6 +49,7 @@ export interface DatalinkTrack {
   position: Vec3; velocity: Vec3;
   /** sensor clock of the donor's observation, on this suite's clock */
   time: number;
+  quality: number; identity: ContactIdentity; receivedAt: number;
 }
 /** A teammate on the network: its own reported position (precise participant location) */
 export interface Teammate { entity: AircraftEntity; position: Vec3; velocity: Vec3; time: number }
@@ -64,6 +81,7 @@ export class SensorSuite {
   selectedId: number | null = null;
   irstLockId: number | null = null;
   narrow = false;
+  bars: 1 | 3 | 5 = 3;
   elevation = 0;
   rangeScale = 80000;
   hmdOn = false;
@@ -71,12 +89,23 @@ export class SensorSuite {
   readonly lookDirection = new Vec3(1, 0, 0);
   readonly tracks: Track[] = [];
   readonly rwr: RwrThreat[] = [];
+  readonly bearingContacts: BearingContact[] = [];
   /** network datalink picture: hostiles held by teammates (not by this aircraft's own radar/IRST), and the teammates */
   readonly datalink: DatalinkTrack[] = [];
   readonly teammates: Teammate[] = [];
   private datalinkTimer = 0;
   private readonly heard = new Map<number, number>();
   private readonly rwrLast = new Map<number, number>();
+  private readonly rwrMemory = new Map<number, RwrThreat>();
+  private readonly identities = new Map<number, ContactIdentity>();
+  private readonly emittedAt = new Set<number>();
+  private readonly linkSupport = new Map<number, DatalinkTrack>();
+  private sampleIndex = 0;
+  private dropReason = '';
+  private dropAt = -Infinity;
+  private droppedId: number | null = null;
+  /** Explicit mission briefings may identify contacts; an absent briefing never makes all other teams hostile. */
+  readonly missionHostiles = new Set<number>();
   scanAz = 0;
   scanEl = 0;
   /**
@@ -105,23 +134,75 @@ export class SensorSuite {
   private readonly fwd = new Vec3();
   private readonly stab = { az: 0, el: 0 };
 
-  constructor(readonly self: AircraftEntity) {}
+  constructor(readonly self: AircraftEntity) { this.bars = this.config.radar.scanBars?.includes(3) === false ? this.config.radar.scanBars[0] : 3; }
   get config() { return this.self.ac.data.avionics ?? BASIC_COMBAT_SYSTEMS; }
+  get observationConfig() { return { ...GAME_OBSERVATION_DEFAULTS, ...this.config.observation }; }
   get hmdAvailable(): boolean { return this.config.hmd === 'standard' || (this.config.hmd === 'optional' && this.self.ac.stores.upgrades.hmd); }
-  get modes(): RadarMode[] { return this.config.radar.modes.filter((m) => m !== 'hmd' || this.hmdAvailable); }
-  get modeLabel(): string { return this.locked ? `STT ${this.mode === 'src' ? 'SRC' : 'PD'}` : { src: 'SRC', pd: 'SRC PD', tws: 'TWS', acm: 'ACM', vertical: 'ACM V', hmd: 'HMD ACQ' }[this.mode]; }
+  get modes(): RadarMode[] {
+    const modes = this.config.radar.modes.filter((m) => m !== 'hmd' || this.hmdAvailable);
+    if (this.config.radar.velocitySearch !== false && !modes.includes('vs')) modes.push('vs');
+    return modes;
+  }
+  get modeLabel(): string { return this.locked ? `STT ${this.mode === 'src' ? 'SRC' : 'PD'}` : { src: 'SRC', pd: 'SRC PD', tws: 'TWS', acm: 'ACM', vertical: 'ACM V', hmd: 'HMD ACQ', vs: 'VS' }[this.mode]; }
   get scanWidth(): number { return Math.min(this.self.ac.data.sensors?.radar?.az_deg ?? 60, this.narrow ? 20 : 60) * DEG; }
   get selected(): Track | null { return this.tracks.find((t) => t.targetId === this.selectedId) ?? null; }
+  /** Selectable cooperative observations, including contacts correlated with an own sensor for display. */
+  get cooperativeTracks(): readonly DatalinkTrack[] { return [...this.linkSupport.values()].filter((t) => this.cooperativeEligible(t)); }
+  get selectedDatalink(): DatalinkTrack | null {
+    const t = this.linkSupport.get(this.selectedId ?? -1);
+    return t && this.cooperativeEligible(t) ? t : null;
+  }
+  private cooperativeEligible(t: DatalinkTrack): boolean {
+    return this.self.alive && !!this.config.datalink && this.clock - t.time <= this.observationConfig.datalinkMemory_s
+      && this.clock - t.receivedAt <= DATALINK_S * 1.5;
+  }
+  get selectedBearing(): BearingContact | null {
+    const kind = this.source === 'emitter' ? 'jammer' : this.source === 'radar' && this.mode === 'vs' ? 'velocity' : undefined;
+    return this.bearingContact(this.selectedId ?? -1, kind) ?? null;
+  }
+  get selectedObservation(): Observation | null {
+    if (this.source === 'emitter' || this.mode === 'vs' && this.source === 'radar') return null;
+    if (this.source === 'datalink') {
+      const t = this.selectedDatalink;
+      return t ? { position: t.position, velocity: t.velocity, time: t.time, source: 'datalink', quality: t.quality } : null;
+    }
+    const t = this.selected;
+    return this.source === 'irst' ? t?.irst ? t.irstObservation : null : t?.radar ? t.radarObservation : null;
+  }
+  bearingContact(id: number, kind?: BearingContact['kind']): BearingContact | undefined {
+    return this.bearingContacts.find((c) => c.targetId === id && c.kind === (kind ?? 'jammer'))
+      ?? (kind ? undefined : this.bearingContacts.find((c) => c.targetId === id));
+  }
+  identity(targetId: number): ContactIdentity { return this.identities.get(targetId) ?? { affiliation: 'unknown', source: 'none', time: this.clock }; }
+  /** Shared by FCR altitude coverage and the sensor's scan. Elevation is horizon-relative. */
+  get scanBounds() {
+    const half = this.config.radar.searchElevation_deg / 6 * DEG * this.bars + this.config.radar.beam_deg * DEG;
+    return { azMin: this.scanLo, azMax: this.scanHi, elMin: this.elevation - half, elMax: this.elevation + half };
+  }
+  get lockStatus(): { state: 'idle' | 'searching' | 'acquiring' | 'locked' | 'lost'; targetId: number | null; progress: number; reason: string } {
+    if (this.locked) return { state: 'locked', targetId: this.locked.id, progress: 1, reason: '' };
+    if (this.acquiringId !== null) return { state: 'acquiring', targetId: this.acquiringId, progress: this.acquisition, reason: '' };
+    if (this.requestedId !== null) return { state: 'searching', targetId: this.requestedId >= 0 ? this.requestedId : null, progress: 0, reason: 'WAITING FOR CONTACT' };
+    if (this.clock - this.dropAt <= 3) return { state: 'lost', targetId: this.droppedId, progress: 0, reason: this.dropReason };
+    return { state: 'idle', targetId: null, progress: 0, reason: '' };
+  }
+  /** This receiver was inside the emitted search/acquisition/track beam during the last sensor sample. */
+  illuminated(id: number): boolean { return this.radarOn && this.emittedAt.has(id); }
   get lock(): AircraftEntity | null { return this.locked; }
   /** a lock request is waiting for detection or acquisition (requestLock again would cancel it) */
   get lockPending(): boolean { return this.requestedId !== null || this.acquiringId !== null; }
   /** Scenario/test setup hook; player and AI use requestLock and acquisition dwell. */
-  set lock(value: AircraftEntity | null) { this.locked = value; this.lockMiss = 0; this.requestedId = this.acquiringId = null; this.acquisition = 0; if (value) this.selectedId = value.id; }
+  set lock(value: AircraftEntity | null) { this.locked = value; this.lockMiss = 0; this.requestedId = this.acquiringId = null; this.acquisition = 0; if (value) { this.selectedId = value.id; this.dropAt = -Infinity; } }
+  private loseLock(reason: string): void {
+    this.droppedId = this.locked?.id ?? this.requestedId; this.dropReason = reason; this.dropAt = this.clock; this.lock = null;
+  }
   reset(): void {
     this.lock = null; this.radarOn = true; this.mode = this.searchMode; this.source = 'radar'; this.selectedId = this.irstLockId = null;
     this.hmdOn = false; this.tracks.length = this.rwr.length = 0; this.clock = this.sweep = this.elevation = 0; this.rangeScale = 80000; this.narrow = false;
-    this.cueAz = 0; this.follow = true;
-    this.datalink.length = this.teammates.length = 0; this.datalinkTimer = 0; this.heard.clear();
+    this.cueAz = 0; this.follow = true; this.bars = this.config.radar.scanBars?.includes(3) === false ? this.config.radar.scanBars[0] : 3; this.sampleIndex = 0;
+    this.datalink.length = this.teammates.length = this.bearingContacts.length = 0; this.datalinkTimer = 0; this.heard.clear();
+    this.rwrLast.clear(); this.rwrMemory.clear(); this.identities.clear(); this.emittedAt.clear(); this.linkSupport.clear(); this.missionHostiles.clear();
+    this.dropAt = -Infinity; this.dropReason = ''; this.droppedId = null;
   }
   /** start in (and return to) this search mode, if the radar has it */
   setSearchMode(mode: RadarMode): void {
@@ -130,7 +211,7 @@ export class SensorSuite {
   }
   setRadar(on: boolean): void {
     this.radarOn = on;
-    if (!on) { this.lock = null; for (const t of this.tracks) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; } }
+    if (!on) { if (this.locked || this.lockPending) this.loseLock('RADAR OFF'); this.emittedAt.clear(); for (const t of this.tracks) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; } }
   }
   cycleMode(): void { const modes = this.modes; this.mode = modes[(modes.indexOf(this.mode) + 1) % modes.length]; this.lock = null; this.sweep = 0; if (this.mode === 'hmd') this.hmdOn = true; }
   /** the ACM switch (as in War Thunder): straight into close-combat search, and back to the search mode it left */
@@ -141,7 +222,29 @@ export class SensorSuite {
     else return;
     this.lock = null; this.sweep = 0;
   }
-  cycleSource(): void { if (this.self.ac.data.sensors?.irst) { this.source = this.source === 'radar' ? 'irst' : 'radar'; this.requestedId = null; this.acquisition = 0; } }
+  get availableSources(): SensorSource[] {
+    const sources: SensorSource[] = [];
+    if (this.self.ac.data.sensors?.radar) sources.push('radar');
+    if (this.self.ac.data.sensors?.irst) sources.push('irst');
+    if (this.config.datalink) sources.push('datalink');
+    if (this.self.ac.data.sensors?.rwr) sources.push('emitter');
+    return sources;
+  }
+  /** Source/list selection cancels unfinished acquisition, without discarding an established radar or IRST lock. */
+  setSource(source: SensorSource): boolean {
+    if (!this.availableSources.includes(source)) return false;
+    this.source = source;
+    this.requestedId = this.acquiringId = null; this.acquisition = 0;
+    return true;
+  }
+  cycleSource(): void {
+    const sources = this.availableSources;
+    if (sources.length) this.setSource(sources[(sources.indexOf(this.source) + 1) % sources.length]);
+  }
+  cycleBars(): void {
+    const bars = this.config.radar.scanBars ?? [1, 3, 5];
+    this.bars = bars[(bars.indexOf(this.bars) + 1) % bars.length]; this.sweep = 0;
+  }
   cycleRange(): void { const ranges = [10000, 20000, 40000, 80000, 160000, 320000]; this.rangeScale = ranges[(ranges.indexOf(this.rangeScale) + 1) % ranges.length]; }
   toggleHmd(): void {
     if (!this.hmdAvailable) return;
@@ -163,12 +266,17 @@ export class SensorSuite {
   /** Scan centre back ahead on the horizon; the follow resumes. */
   centerCue(): void { this.cueAz = 0; this.elevation = 0; this.follow = true; }
   selectNext(direction = 1): Track | null {
-    const candidates = this.tracks.filter((t) => t[this.source]).sort((a, b) => Math.abs(a.az) - Math.abs(b.az) || a.targetId - b.targetId);
+    const directional = this.source === 'emitter' || this.source === 'radar' && this.mode === 'vs';
+    const candidates = directional
+      ? this.bearingContacts.filter((t) => t.kind === (this.source === 'emitter' ? 'jammer' : 'velocity'))
+      : this.source === 'datalink' ? [...this.cooperativeTracks]
+        : this.tracks.filter((t) => this.source === 'irst' ? t.irst : t.radar);
+    candidates.sort((a, b) => a.targetId - b.targetId);
     if (!candidates.length) { this.selectedId = null; return null; }
     const i = candidates.findIndex((t) => t.targetId === this.selectedId);
-    const next = candidates[(i + direction + candidates.length) % candidates.length]; this.selectedId = next.targetId;
+    const next = candidates[(i < 0 ? direction < 0 ? candidates.length - 1 : 0 : (i + direction + candidates.length) % candidates.length)]; this.selectedId = next.targetId;
     this.follow = true;
-    return next;
+    return this.track(next.targetId) ?? null;
   }
   /**
    * Bearing off the aircraft's heading and elevation above the horizon of a world direction (unit, NED): the
@@ -189,14 +297,20 @@ export class SensorSuite {
   requestLock(): void {
     if (this.source === 'irst') {
       if (this.irstLockId !== null) { this.irstLockId = null; return; }
-      const t = this.selected ?? this.selectNext(); if (t?.irst) this.irstLockId = t.targetId; return;
+      const t = this.selected?.irst ? this.selected : this.selectNext(); if (t?.irst) this.irstLockId = t.targetId; return;
     }
     if (this.locked || this.requestedId !== null || this.acquiringId !== null) {
       this.lock = null;
       if (['acm', 'vertical', 'hmd'].includes(this.mode)) this.mode = this.searchMode;
       return;
     }
-    if (!this.radarOn) return;
+    if (!this.radarOn) { this.dropReason = 'RADAR OFF'; this.dropAt = this.clock; this.droppedId = this.selectedId; return; }
+    if (this.source === 'datalink' || this.source === 'emitter' || this.mode === 'vs') {
+      if (!this.selectedDatalink && !this.selectedBearing) this.selectNext();
+      if (this.selectedId === null) return;
+      this.source = 'radar'; this.mode = this.searchMode === 'vs' ? 'pd' : this.searchMode;
+      this.requestedId = this.selectedId; this.follow = true; this.acquisition = 0; return;
+    }
     // a contact picked with [ / ] is locked as such; with none picked, the helmet sight slaves the radar to the pilot's view
     if (this.hmdOn && this.hmdAvailable && this.viewAvailable && !this.selected?.radar) { if (this.mode !== 'hmd') this.beforeHmd = this.mode; this.mode = 'hmd'; this.requestedId = -1; }
     else this.requestedId = (this.selected ?? this.selectNext())?.targetId ?? -1;
@@ -207,28 +321,67 @@ export class SensorSuite {
     const i = c.findIndex((t) => t.target === this.locked); this.lock = c[i + 1]?.target ?? null; return this.locked;
   }
   track(id: number): Track | undefined { return this.tracks.find((t) => t.targetId === id); }
-  guidanceSupport(targetId: number): GuidanceSupport | null {
-    if (!this.radarOn || !this.self.alive || (this.locked?.id !== targetId && (this.locked || this.mode !== 'tws'))) return null;
+  guidanceSupport(targetId: number, allowDatalink = false): GuidanceSupport | null {
+    if (!this.self.alive) return null;
     const t = this.track(targetId), o = t?.radarObservation;
-    if (!t?.radar || !o) return null;
-    const age = this.clock - o.time;
-    if (age > this.config.radar.memory_s) return null;
-    return { targetId, kind: this.locked?.id === targetId ? 'stt' : 'tws', position: o.position, velocity: o.velocity, age, quality: t.quality };
+    if (this.radarOn && t?.radar && o && (this.locked?.id === targetId || !this.locked && this.mode === 'tws')) {
+      const age = Math.max(0, this.clock - o.time);
+      if (age <= this.config.radar.memory_s) return { targetId, kind: this.locked?.id === targetId ? 'stt' : 'tws', position: o.position, velocity: o.velocity, age, quality: o.quality * clamp(1 - age / this.config.radar.memory_s, 0, 1) };
+    }
+    if (allowDatalink && this.config.datalink) {
+      const d = this.linkSupport.get(targetId);
+      if (d) {
+        const age = Math.max(0, this.clock - d.time);
+        if (this.cooperativeEligible(d))
+          return { targetId, kind: 'datalink', donorId: d.donor.id, position: d.position, velocity: d.velocity, age, quality: d.quality * clamp(1 - age / Math.max(this.observationConfig.datalinkMemory_s, 0.01), 0, 1) };
+      }
+    }
+    return null;
   }
   observationPosition(t: Track, out = new Vec3()): Vec3 {
     return out.copy(t.position).addScaled(t.velocity, t.state === 'coasting' || this.mode === 'tws' || t.target === this.locked ? Math.min(this.clock - t.lastSeen, this.config.radar.memory_s) : 0);
   }
+  private identify(world: Battlespace, target: AircraftEntity, radar: boolean, visual: boolean): ContactIdentity {
+    const old = this.identity(target.id);
+    const mission = this.missionHostiles.has(target.id) || (world as Battlespace & { knownHostiles?: Set<number> }).knownHostiles?.has(target.id);
+    let next: ContactIdentity = old;
+    if (target.team === this.self.team && (radar || visual)) next = { affiliation: 'friendly', source: radar ? 'iff' : 'visual', time: this.clock };
+    else if (target.team !== this.self.team && mission) next = { affiliation: 'hostile', source: 'mission', time: this.clock };
+    else if (visual) next = { affiliation: target.team === this.self.team ? 'friendly' : 'hostile', source: 'visual', time: this.clock };
+    else if (world.events.some((e) => e.source === target.id && e.target === this.self.id && world.time - e.time <= 3 && ['launch', 'hit'].includes(e.kind))) next = { affiliation: 'hostile', source: 'attack', time: this.clock };
+    this.identities.set(target.id, next); return next;
+  }
+  private observe(world: Battlespace, target: AircraftEntity, velocity: Vec3, source: Exclude<ObservationSource, 'datalink'>, range: number): Observation {
+    const seed = (world as Battlespace & { seed?: number }).seed ?? 1, noise = this.observationConfig.noiseScale;
+    const weight = source === 'visual' ? 0.08 : source === 'irst' ? 0.5 : this.locked === target ? 0.2 : 1;
+    const spread = (8 + range * 0.001) * noise * weight;
+    const n = (axis: string) => (seededSample(seed, `${source}:${axis}`, this.self.id, target.id, this.sampleIndex) * 2 - 1);
+    return { position: target.curr.pos.clone().add(new Vec3(n('px'), n('py'), n('pz')).scale(spread)),
+      velocity: velocity.clone().add(new Vec3(n('vx'), n('vy'), n('vz')).scale(1.5 * noise * weight)),
+      time: this.clock, source, quality: clamp(1 - 0.1 * noise * weight, 0.2, 1) };
+  }
+  private bearing(world: Battlespace, target: AircraftEntity, kind: BearingContact['kind'], direction: Vec3, closure: number | null, identity: ContactIdentity): void {
+    const seed = (world as Battlespace & { seed?: number }).seed ?? 1;
+    const observed = measureBearing(direction, seed, this.self.id, target.id, this.sampleIndex, this.observationConfig.rwrError_deg, kind);
+    const body = this.self.curr.quat.rotateInverse(observed);
+    const c = this.bearingContact(target.id, kind) ?? { targetId: target.id, kind, direction: new Vec3(), az: 0, el: 0, closure, time: this.clock, quality: 1, identity };
+    c.direction.copy(observed); c.az = Math.atan2(body.y, body.x); c.el = Math.atan2(-body.z, Math.hypot(body.x, body.y));
+    c.closure = closure; c.time = this.clock; c.quality = 0.8; c.identity = identity;
+    if (!this.bearingContacts.includes(c)) this.bearingContacts.push(c);
+  }
   update(world: Battlespace, dt = 0.1): void {
-    this.clock += dt;
-    if (!this.self.alive) { this.lock = null; this.tracks.length = 0; return; }
+    this.clock += dt; this.sampleIndex++; this.emittedAt.clear();
+    if (!this.self.alive) { this.lock = null; this.tracks.length = 0; this.bearingContacts.length = 0; return; }
     const me = this.self, cfg = this.config.radar, radar = this.radarOn ? me.ac.data.sensors?.radar : undefined, irst = me.ac.data.sensors?.irst;
+    const seed = (world as Battlespace & { seed?: number }).seed ?? 1;
     me.curr.quat.rotate(me.curr.vel, this.ownVelocity);
-    const width = this.scanWidth, previous = this.sweep;
+    const width = this.scanWidth, previous = this.sweep, beam = cfg.beam_deg * DEG;
     const acmMode = ['acm', 'vertical', 'hmd'].includes(this.mode);
-    // follow: the scan centre slews (≤ 90°/s) onto the lock, else the bugged track, where it is now
     const followed = this.locked ? this.track(this.locked.id) : this.selected;
-    if (this.follow && radar && !acmMode && followed) {
-      const d = this.observationPosition(followed, this.observed).sub(me.curr.pos);
+    const linkCue = this.selectedDatalink, bearingCue = this.selectedBearing;
+    if (this.follow && radar && !acmMode && (followed || linkCue || bearingCue)) {
+      const d = followed ? this.observationPosition(followed, this.observed).sub(me.curr.pos)
+        : linkCue ? this.datalinkPosition(linkCue, this.observed).sub(me.curr.pos) : this.observed.copy(bearingCue!.direction);
       const st = this.stabilised(d.scale(1 / Math.max(d.length(), 1)), this.stab), step = 90 * DEG * dt;
       this.cueAz = clamp(this.cueAz + clamp(st.az - this.cueAz, -step, step), -this.cueAzLimit, this.cueAzLimit);
       this.elevation = clamp(this.elevation + clamp(st.el - this.elevation, -step, step), -45 * DEG, 45 * DEG);
@@ -238,12 +391,19 @@ export class SensorSuite {
     const lo = Math.max(-this.cueAzLimit, centre - width), hi = Math.min(this.cueAzLimit, centre + width);
     this.scanLo = lo; this.scanHi = hi;
     const along = (u: number) => lo + u * (hi - lo);
-    // sweep_s is the complete three-bar revisit period, not the duration of each bar.
+    const barElevation = (bar: number) => this.elevation + (bar % this.bars - (this.bars - 1) / 2) * cfg.searchElevation_deg / 3 * DEG;
+    // A bar takes the same time at every setting; more bars trade revisit time for vertical coverage.
     this.sweep += dt * 3 / (cfg.sweep_s * (this.narrow ? 0.45 : 1));
-    const phase = this.sweep % 1, bar = Math.floor(this.sweep) % 3;
-    this.scanAz = along(Math.floor(this.sweep) % 2 ? 1 - phase : phase);
-    this.scanEl = this.elevation + (bar - 1) * cfg.searchElevation_deg / 3 * DEG;
-    let bestAcquire: AircraftEntity | null = null, bestAngle = Infinity, lockObserved = false;
+    const phase = this.sweep % 1, bar = Math.floor(this.sweep);
+    this.scanAz = along(bar % 2 ? 1 - phase : phase); this.scanEl = barElevation(bar);
+    const slices: { lo: number; hi: number; el: number }[] = [];
+    for (let k = Math.floor(previous); k <= bar && slices.length < 64; k++) {
+      const f0 = Math.max(previous, k) - k, f1 = Math.min(this.sweep, k + 1) - k;
+      if (f1 <= f0) continue;
+      const a0 = along(k % 2 ? 1 - f0 : f0), a1 = along(k % 2 ? 1 - f1 : f1);
+      slices.push({ lo: Math.min(a0, a1) - beam, hi: Math.max(a0, a1) + beam, el: barElevation(k) });
+    }
+    let bestAcquire: AircraftEntity | null = null, bestAngle = Infinity, lockObserved = false, lockFailure = 'CONTACT LOST';
     for (const target of world.aircraft) {
       if (target === me || !target.alive) continue;
       this.los.copy(target.curr.pos).sub(me.curr.pos); const range = this.los.length(); if (range < 1) continue;
@@ -253,50 +413,66 @@ export class SensorSuite {
       const had = this.track(target.id), bodyAngle = Math.acos(clamp(this.body.x, -1, 1)), cueAngle = this.los.dot(this.lookDirection);
       const inHmd = this.hmdAvailable && this.hmdOn && this.viewAvailable && bodyAngle < this.config.hmdLimit_deg * DEG && cueAngle > Math.cos(6 * DEG);
       const inAcq = this.mode === 'hmd' ? inHmd : this.mode === 'vertical' ? Math.abs(az) < 5 * DEG && el > -8 * DEG && el < 50 * DEG : Math.hypot(az, el) < 8 * DEG;
-      const acm = acmMode, beam = cfg.beam_deg * DEG;
-      // the search scan works in the stabilised frame (bearing off the heading, elevation above the horizon)
       const st = this.stabilised(this.los, this.stab), saz = st.az, sel = st.el;
-      const oldAz = along(Math.floor(previous) % 2 ? 1 - previous % 1 : previous % 1);
-      const edge = Math.floor(previous) % 2 === 0 ? hi : lo;
-      const sweptAz = Math.floor(previous) === Math.floor(this.sweep) ? saz >= Math.min(oldAz, this.scanAz) - beam && saz <= Math.max(oldAz, this.scanAz) + beam : saz >= Math.min(oldAz, this.scanAz, edge) - beam && saz <= Math.max(oldAz, this.scanAz, edge) + beam;
-      const scanHit = sweptAz && Math.abs(sel - this.scanEl) <= cfg.searchElevation_deg / 6 * DEG + beam;
+      const scanHit = slices.some((s) => saz >= s.lo && saz <= s.hi && Math.abs(sel - s.el) <= cfg.searchElevation_deg / 6 * DEG + beam);
       const isLock = target === this.locked;
+      const inLimits = !!radar && Math.abs(az) <= radar.az_deg * DEG && Math.abs(el) <= radar.el_deg * DEG;
+      const cueAcquire = this.requestedId === target.id && Math.hypot(saz - this.cueAz, sel - this.elevation) < 12 * DEG;
+      const interrogated = inLimits && (isLock || !this.locked && (acmMode ? range <= 12000 && inAcq : scanHit || cueAcquire || this.requestedId === -1 && inAcq));
+      if (interrogated) this.emittedAt.add(target.id);
+      if (isLock && !inLimits) lockFailure = 'OUTSIDE SCAN LIMIT';
       let onRadar = false;
-      if (radar && range >= cfg.minRange_m && Math.abs(az) <= radar.az_deg * DEG && Math.abs(el) <= radar.el_deg * DEG) {
-        const interrogated = isLock || (!this.locked && (acm ? range <= 12000 && inAcq : scanHit || this.requestedId === target.id || this.requestedId === -1 && inAcq));
-        if (interrogated) {
-          const clutter = this.mode === 'src' ? this.los.z > 0.08 && target.ac.obs.agl < 1800 : this.los.z > Math.sin(2 * DEG) && Math.abs(this.velocity.dot(this.los)) < radar.notch_ms;
-          const detectionRange = radarRange(me.ac, target, me.curr.pos) * (isLock ? 1.25 : had?.radar ? 1.15 : 1) * (target.defense?.radarFactor(range) ?? 1);
-          onRadar = !clutter && range <= detectionRange;
+      if (radar && interrogated && range >= cfg.minRange_m) {
+        const clutter = this.mode === 'src' ? this.los.z > 0.08 && target.ac.obs.agl < 1800 : this.los.z > Math.sin(2 * DEG) && Math.abs(this.velocity.dot(this.los)) < radar.notch_ms;
+        const detectionRange = radarRange(me.ac, target, me.curr.pos) * (isLock ? 1.25 : had?.radar ? 1.15 : 1) * (target.defense?.radarFactor(range) ?? 1);
+        const band = this.observationConfig.detectionUncertainty, ratio = range / Math.max(detectionRange, 1);
+        const chance = band === 0 ? Number(ratio <= 1) : clamp((1 + band - ratio) / (2 * band), 0, 1);
+        const look = isLock || this.requestedId !== null ? this.sampleIndex : bar;
+        onRadar = !clutter && seededSample(seed, 'radar:detect', me.id, target.id, look) < chance;
+        // Abstract interference event: a live cloud can interrupt a game observation; it never grants target truth.
+        const cloud = world.decoys.find((d) => d.alive && d.kind === 'chaff' && d.owner.id === target.id);
+        if (onRadar && cloud && seededSample(seed, 'radar:interference', me.id, cloud.id, this.sampleIndex) < this.observationConfig.interferenceChance) {
+          onRadar = false; if (isLock) lockFailure = 'INTERFERENCE';
         }
+        if (isLock && clutter) lockFailure = 'OBSERVATION INTERRUPTED';
       }
       let onIrst = false;
       if (irst && Math.abs(az) <= irst.az_deg * DEG && Math.abs(el) <= irst.el_deg * DEG) {
         const toward = target.curr.quat.rotateInverse(this.los.clone().scale(-1));
         onIrst = range <= irst.range_km * 1000 * Math.sqrt(Math.max(irToward(target.ac, toward), 0));
       }
-      // the player's eyes follow the view; a bot pilot also checks over the shoulder (all round but a blind cone aft) —
-      // with only the 80° ahead it lost its opponent at every merge
       const visualDirection = me.controller ? me.curr.quat.rotate(new Vec3(1, 0, 0)) : this.lookDirection;
-      const visual = range <= VISUAL_RANGE && this.los.dot(visualDirection) > Math.cos((me.controller ? 150 : 80) * DEG);
-      if (!(onRadar || onIrst || visual) || !lineOfSight(me.ac, me.curr.pos, target.curr.pos)) continue;
-      const t = had ?? this.newTrack(target);
-      t.position.copy(target.curr.pos); t.velocity.copy(this.velocity); t.lastSeen = this.clock;
+      let visual = range <= VISUAL_RANGE && this.los.dot(visualDirection) > Math.cos((me.controller ? 150 : 80) * DEG);
+      if (onIrst || visual) {
+        const transmission = cloudTransmission(me.ac.world.clouds, me.curr.pos, target.curr.pos);
+        onIrst &&= transmission >= 0.2;
+        visual &&= transmission >= 0.35;
+      }
+      const visible = lineOfSight(me.ac, me.curr.pos, target.curr.pos);
+      if (isLock && !visible) lockFailure = 'TERRAIN MASKED';
+      if (!(onRadar || onIrst || visual) || !visible) continue;
+      const identity = this.identify(world, target, onRadar, visual);
+      if (onRadar && this.mode === 'vs' && !isLock) {
+        const closing = -Vec3.sub(this.velocity, this.ownVelocity).dot(this.los);
+        this.bearing(world, target, 'velocity', this.los, Math.round(closing / 10) * 10, identity);
+        onRadar = false;
+      }
+      if (!(onRadar || onIrst || visual)) continue;
+      const t = had ?? this.newTrack(target); t.identity = identity;
       if (onRadar) {
-        t.radarAt = this.clock;
-        const o = t.radarObservation ?? { position: new Vec3(), velocity: new Vec3(), time: 0 };
-        o.position.copy(target.curr.pos); o.velocity.copy(this.velocity); o.time = this.clock; t.radarObservation = o;
+        t.radarAt = this.clock; t.radarObservation = this.observe(world, target, this.velocity, 'radar', range);
         if (isLock) lockObserved = true;
-        const want = this.requestedId === target.id || (!this.locked && (acm || this.requestedId === -1) && inAcq);
+        const want = this.requestedId === target.id || (!this.locked && (acmMode || this.requestedId === -1) && inAcq);
         const angle = this.mode === 'hmd' ? 1 - cueAngle : Math.hypot(az, el);
         if (want && angle < bestAngle) { bestAcquire = target; bestAngle = angle; }
+        if (this.source === 'datalink' && this.selectedId === target.id) this.source = 'radar';
       }
-      if (onIrst) t.irstAt = this.clock;
-      if (visual) t.visualAt = this.clock;
+      if (onIrst) { t.irstAt = this.clock; t.irstObservation = this.observe(world, target, this.velocity, 'irst', range); }
+      if (visual) { t.visualAt = this.clock; t.visualObservation = this.observe(world, target, this.velocity, 'visual', range); }
     }
     if (this.locked) {
       this.lockMiss = lockObserved ? 0 : this.lockMiss + dt;
-      if (!radar || !this.locked.alive || !world.aircraft.includes(this.locked) || this.lockMiss > 0.7) this.lock = null;
+      if (!radar || this.lockMiss > 0.7) this.loseLock(!radar ? 'RADAR OFF' : lockFailure);
     } else if (bestAcquire) {
       if (this.acquiringId !== bestAcquire.id) { this.acquiringId = bestAcquire.id; this.acquisition = 0; }
       this.acquisition += dt / cfg.acquire_s;
@@ -304,24 +480,36 @@ export class SensorSuite {
     } else { this.acquiringId = null; this.acquisition = 0; }
     for (let i = this.tracks.length - 1; i >= 0; i--) {
       const t = this.tracks[i];
-      t.radar = !!radar && this.clock - t.radarAt <= cfg.memory_s; t.irst = this.clock - t.irstAt <= 0.4; t.visual = this.clock - t.visualAt <= 0.3;
-      if ((!t.radar && !t.irst && !t.visual) || !t.target.alive || !world.aircraft.includes(t.target)) { this.tracks.splice(i, 1); continue; }
-      const age = this.clock - t.lastSeen;
-      t.quality = clamp(1 - age / cfg.memory_s, 0, 1); t.state = age > 0.25 ? 'coasting' : 'tracking';
+      t.radar = !!radar && this.mode !== 'vs' && this.clock - t.radarAt <= cfg.memory_s;
+      t.irst = this.clock - t.irstAt <= 0.4; t.visual = this.clock - t.visualAt <= 0.3;
+      if ((!t.radar && !t.irst && !t.visual) || !world.aircraft.includes(t.target)) { this.tracks.splice(i, 1); continue; }
+      const observations = [t.radar ? t.radarObservation : null, t.irst ? t.irstObservation : null, t.visual ? t.visualObservation : null].filter((o): o is Observation => o !== null);
+      const o = observations.sort((a, b) => b.time - a.time || b.quality - a.quality)[0];
+      if (!o) { this.tracks.splice(i, 1); continue; }
+      t.position.copy(o.position); t.velocity.copy(o.velocity); t.lastSeen = o.time;
+      const age = this.clock - o.time;
+      t.quality = o.quality * clamp(1 - age / cfg.memory_s, 0, 1); t.state = age > 0.25 ? 'coasting' : 'tracking';
       this.observationPosition(t, this.observed).sub(me.curr.pos); t.range = this.observed.length(); this.observed.scale(1 / Math.max(t.range, 1));
       me.curr.quat.rotateInverse(this.observed, this.body); t.az = Math.atan2(this.body.y, this.body.x); t.el = Math.atan2(-this.body.z, Math.hypot(this.body.x, this.body.y));
-      t.closure = -(t.velocity.x - this.ownVelocity.x) * this.observed.x - (t.velocity.y - this.ownVelocity.y) * this.observed.y - (t.velocity.z - this.ownVelocity.z) * this.observed.z;
+      t.closure = -Vec3.sub(t.velocity, this.ownVelocity).dot(this.observed);
     }
     const tracked = this.tracks.filter((t) => t.radar).sort((a, b) => a.target === this.locked ? -1 : b.target === this.locked ? 1 : a.range - b.range);
     for (const t of tracked.slice(radar?.tracks ?? 0)) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; }
+    for (let i = this.bearingContacts.length - 1; i >= 0; i--) {
+      const c = this.bearingContacts[i], age = this.clock - c.time;
+      if (age > (c.kind === 'jammer' ? this.observationConfig.rwrMemory_s : cfg.memory_s)) this.bearingContacts.splice(i, 1);
+      else {
+        const body = me.curr.quat.rotateInverse(c.direction); c.az = Math.atan2(body.y, body.x); c.el = Math.atan2(-body.z, Math.hypot(body.x, body.y));
+        c.quality = 0.8 * clamp(1 - age / Math.max(c.kind === 'jammer' ? this.observationConfig.rwrMemory_s : cfg.memory_s, 0.01), 0, 1);
+      }
+    }
     if (this.irstLockId !== null && !this.track(this.irstLockId)?.irst) this.irstLockId = null;
-    if (this.selectedId !== null && !this.track(this.selectedId)) this.selectedId = null;
-    // a lock requested on a contact that is gone (shot down, out of memory) is no longer pending: kept, it blocked every
-    // later request (a bot's lockPending stayed true for the rest of the fight)
-    if (this.requestedId !== null && this.requestedId >= 0 && !this.track(this.requestedId)) this.requestedId = null;
+    const selectedExists = this.selected || this.selectedDatalink || this.selectedBearing;
+    if (this.selectedId !== null && !selectedExists) this.selectedId = null;
+    if (this.requestedId !== null && this.requestedId >= 0 && !this.track(this.requestedId) && !this.datalink.some((t) => t.targetId === this.requestedId) && !this.bearingContact(this.requestedId)) this.loseLock('CONTACT EXPIRED');
   }
   private newTrack(target: AircraftEntity): Track {
-    const t: Track = { target, targetId: target.id, position: new Vec3(), velocity: new Vec3(), radarObservation: null, lastSeen: this.clock,
+    const t: Track = { target, targetId: target.id, position: new Vec3(), velocity: new Vec3(), radarObservation: null, irstObservation: null, visualObservation: null, identity: this.identity(target.id), lastSeen: this.clock,
       radarAt: -Infinity, irstAt: -Infinity, visualAt: -Infinity, radar: false, irst: false, visual: false, quality: 1, state: 'tracking', range: 0, az: 0, el: 0, closure: 0 };
     this.tracks.push(t); return t;
   }
@@ -330,20 +518,17 @@ export class SensorSuite {
 
   /** A datalink track's position now: the donor's observation run on with its velocity. */
   datalinkPosition(t: DatalinkTrack, out = new Vec3()): Vec3 {
-    return out.copy(t.position).addScaled(t.velocity, Math.max(0, this.clock - t.time));
+    return out.copy(t.position).addScaled(t.velocity, Math.min(this.observationConfig.datalinkMemory_s, Math.max(0, this.clock - t.time)));
   }
 
-  /**
-   * Network datalink (every DATALINK_S): teammates fitted with a datalink, within both sets' range, report their
-   * own position and the hostiles their radar or IRST holds; those this aircraft's own radar/IRST already hold are
-   * left out (correlated). The picture is for awareness only — it gives no missile support.
-   */
+  /** The network transmits the donor's observations, including their original age and identity evidence. */
   updateDatalink(world: Battlespace, dt = 0.1): void {
     this.datalinkTimer -= dt;
     if (this.datalinkTimer > 0) return;
-    this.datalinkTimer += DATALINK_S;
-    this.datalink.length = this.teammates.length = 0;
-    const me = this.self, link = this.config.datalink;
+    this.datalinkTimer = DATALINK_S;
+    const previous = [...this.datalink];
+    this.datalink.length = this.teammates.length = 0; this.linkSupport.clear();
+    const me = this.self, link = this.config.datalink, memory = this.observationConfig.datalinkMemory_s;
     if (!me.alive || !link) return;
     const own = new Set(this.tracks.filter((t) => t.radar || t.irst).map((t) => t.targetId));
     for (const mate of world.aircraft) {
@@ -351,45 +536,67 @@ export class SensorSuite {
       if (mate === me || mate.team !== me.team || !mate.alive || !ml) continue;
       if (Vec3.sub(mate.curr.pos, me.curr.pos).length() > Math.min(link.range_km, ml.range_km) * 1000) continue;
       this.teammates.push({ entity: mate, position: mate.curr.pos.clone(), velocity: mate.curr.quat.rotate(mate.curr.vel), time: this.clock });
+      if (this.identity(mate.id).source === 'none' || this.identity(mate.id).source === 'datalink')
+        this.identities.set(mate.id, { affiliation: 'friendly', source: 'datalink', time: this.clock });
       for (const t of mate.sensors.tracks) {
-        if (!(t.radar || t.irst) || t.target.team === me.team || !t.target.alive || own.has(t.targetId)) continue;
-        const time = this.clock - (mate.sensors.clock - t.lastSeen);
-        const have = this.datalink.find((d) => d.targetId === t.targetId);
+        if (!(t.radar || t.irst) || t.identity.affiliation === 'friendly') continue;
+        const candidates = [t.radar ? t.radarObservation : null, t.irst ? t.irstObservation : null].filter((o): o is Observation => o !== null);
+        const o = candidates.sort((a, b) => b.time - a.time || b.quality - a.quality)[0];
+        if (!o) continue;
+        const time = this.clock - (mate.sensors.clock - o.time);
+        if (this.clock - time > memory) continue;
+        const have = this.linkSupport.get(t.targetId);
         if (have && have.time >= time) continue;
-        const entry = have ?? { target: t.target, targetId: t.targetId, donor: mate, position: new Vec3(), velocity: new Vec3(), time };
-        entry.donor = mate; entry.time = time; entry.position.copy(t.position); entry.velocity.copy(t.velocity);
-        if (!have) this.datalink.push(entry);
+        const localIdentity = this.identity(t.targetId);
+        const identity: ContactIdentity = localIdentity.source !== 'none' && localIdentity.source !== 'datalink' ? localIdentity
+          : { affiliation: t.identity.affiliation, source: t.identity.affiliation === 'unknown' ? 'none' : 'datalink', time: this.clock };
+        this.identities.set(t.targetId, identity);
+        const local = this.track(t.targetId); if (local) local.identity = identity;
+        const entry: DatalinkTrack = { target: t.target, targetId: t.targetId, donor: mate, position: o.position.clone(), velocity: o.velocity.clone(), time, quality: o.quality, identity, receivedAt: this.clock };
+        this.linkSupport.set(t.targetId, entry);
       }
     }
+    for (const t of this.linkSupport.values()) if (!own.has(t.targetId)) this.datalink.push(t);
+    // A dropped network contact remains a visibly ageing observation, but cannot keep supporting a launch.
+    for (const t of previous) if (!own.has(t.targetId) && !this.linkSupport.has(t.targetId) && this.clock - t.time <= memory) this.datalink.push(t);
   }
 
   updateRwr(world: Battlespace): void {
     this.rwr.length = 0;
     const me = this.self, sensitivity = me.ac.data.sensors?.rwr?.sensitivity;
-    if (!me.alive || !sensitivity) { this.heard.clear(); return; }
+    if (!me.alive || !sensitivity) { this.heard.clear(); this.rwrMemory.clear(); return; }
+    const seed = (world as Battlespace & { seed?: number }).seed ?? 1;
     for (const e of world.aircraft) {
       if (e === me || !e.alive) continue;
       const radar = e.ac.data.sensors?.radar;
-      this.los.copy(me.curr.pos).sub(e.curr.pos); const range = this.los.length(); this.los.scale(1 / Math.max(range, 1));
-      e.curr.quat.rotateInverse(this.los, this.body);
-      const az = Math.atan2(this.body.y, this.body.x), el = Math.atan2(-this.body.z, Math.hypot(this.body.x, this.body.y));
+      this.los.copy(e.curr.pos).sub(me.curr.pos); const range = this.los.length(); this.los.scale(1 / Math.max(range, 1));
       const locked = e.sensors.radarOn && e.sensors.lock === me;
-      const emitting = !!radar && e.sensors.radarOn && (locked || (!e.sensors.lock && Math.abs(az) <= radar.az_deg * DEG && Math.abs(el) <= radar.el_deg * DEG));
-      const heard = emitting && range <= radar!.range_km * 1000 * sensitivity * (radar!.lpi && !locked ? 0.3 : 1.5);
-      const jammer = e.defense?.jammerActive && range < 60000;
-      if (!heard && !jammer) continue;
-      if (!lineOfSight(me.ac, me.curr.pos, e.curr.pos)) continue;
-      me.curr.quat.rotateInverse(this.los.scale(-1), this.body);
-      const illuminating = locked && world.missiles.some((m) => m.owner === e && m.target === me && m.data.seekerType === 'sarh');
+      const heard = !!radar && e.sensors.illuminated(me.id) && range <= radar.range_km * 1000 * sensitivity * (radar.lpi && !locked ? 0.3 : 1.5);
+      const jammer = !!e.defense?.jammerActive && range < 60000;
+      if ((!heard && !jammer) || !lineOfSight(me.ac, me.curr.pos, e.curr.pos)) continue;
+      const direction = measureBearing(this.los, seed, me.id, e.id, this.sampleIndex, this.observationConfig.rwrError_deg, 'rwr');
+      const body = me.curr.quat.rotateInverse(direction);
+      const illuminating = heard && locked && world.missiles.some((m) => m.owner === e && m.target === me && m.data.seekerType === 'sarh');
       if (!this.heard.has(e.id)) this.heard.set(e.id, this.clock);
-      this.rwr.push({ from: e, az: Math.atan2(this.body.y, this.body.x), locked, name: radar?.name ?? 'JAMMER', level: illuminating ? 'illumination' : locked ? 'track' : jammer ? 'jammer' : 'search', age: this.clock - this.heard.get(e.id)! });
+      const entry: RwrThreat = { from: e, az: Math.atan2(body.y, body.x), locked: heard && locked, name: radar?.name ?? 'JAMMER',
+        level: illuminating ? 'illumination' : heard && locked ? 'track' : jammer ? 'jammer' : 'search', age: this.clock - this.heard.get(e.id)!,
+        direction, lastSeen: this.clock, quality: 0.85, state: 'fresh' };
+      this.rwrMemory.set(e.id, entry); this.rwrLast.set(e.id, this.clock);
+      if (jammer) this.bearing(world, e, 'jammer', this.los, null, this.identify(world, e, false, false));
     }
-    // an emitter silent for 10 s is new again when it comes back
-    for (const r of this.rwr) this.rwrLast.set(r.from.id, this.clock);
+    for (const [id, entry] of this.rwrMemory) {
+      const age = this.clock - entry.lastSeen;
+      if (age > this.observationConfig.rwrMemory_s) { this.rwrMemory.delete(id); continue; }
+      const body = me.curr.quat.rotateInverse(entry.direction);
+      entry.az = Math.atan2(body.y, body.x); entry.age = this.clock - (this.heard.get(id) ?? this.clock);
+      entry.state = age > 0.001 ? 'memory' : 'fresh'; entry.quality = 0.85 * clamp(1 - age / Math.max(this.observationConfig.rwrMemory_s, 0.01), 0, 1);
+      this.rwr.push(entry);
+    }
     for (const id of [...this.heard.keys()]) if (this.clock - (this.rwrLast.get(id) ?? this.clock) > 10) { this.heard.delete(id); this.rwrLast.delete(id); }
   }
   snapshot() {
-    return { radarOn: this.radarOn, mode: this.mode, source: this.source, lock: this.lock?.id ?? null, selectedId: this.selectedId, hmdOn: this.hmdOn, scanAz: this.scanAz, scanEl: this.scanEl, rangeScale: this.rangeScale,
-      tracks: this.tracks.map((t) => ({ targetId: t.targetId, position: t.position.toArray(), velocity: t.velocity.toArray(), lastSeen: t.lastSeen, radar: t.radar, irst: t.irst, visual: t.visual, quality: t.quality, state: t.state })) };
+    return { radarOn: this.radarOn, mode: this.mode, source: this.source, lock: this.lock?.id ?? null, selectedId: this.selectedId, hmdOn: this.hmdOn, scanAz: this.scanAz, scanEl: this.scanEl, rangeScale: this.rangeScale, bars: this.bars, sampleIndex: this.sampleIndex, lockStatus: this.lockStatus,
+      bearings: this.bearingContacts.map((c) => ({ targetId: c.targetId, kind: c.kind, direction: c.direction.toArray(), closure: c.closure, time: c.time, identity: c.identity })),
+      tracks: this.tracks.map((t) => ({ targetId: t.targetId, position: t.position.toArray(), velocity: t.velocity.toArray(), lastSeen: t.lastSeen, radar: t.radar, irst: t.irst, visual: t.visual, quality: t.quality, state: t.state, identity: t.identity, radarAt: Number.isFinite(t.radarAt) ? t.radarAt : null, irstAt: Number.isFinite(t.irstAt) ? t.irstAt : null, visualAt: Number.isFinite(t.visualAt) ? t.visualAt : null })) };
   }
 }

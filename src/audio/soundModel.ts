@@ -14,6 +14,7 @@ import type { Aircraft } from '../sim/Aircraft';
 import type { Engine } from '../sim/propulsion/Engine';
 import { isa, newAtmosphereState } from '../sim/atmosphere';
 import { RAD, smoothstep } from '../sim/units';
+import { aircraftAeroFeedback } from '../sim/feedback/AeroFeedback';
 
 export type ListenerView = 'chase' | 'cockpit' | 'flyby';
 
@@ -178,10 +179,8 @@ export function soundParams(ac: Aircraft, L: ListenerGeometry): SoundParams {
   // airflow: rises with dynamic pressure — the boundary layer on the canopy, heard through it as a low-mid rush in the
   // cockpit (the canopy passes the lows), rushing air outside; the speed brake adds its own
   const wind = 0.35 * smoothstep(0, 1, Math.sqrt(Math.max(qbar, 0) / 60e3)) + 0.25 * ac.cmd.speedbrake * smoothstep(2e3, 30e3, qbar);
-  // buffet: past ~60 % of the α limit, scaled by dynamic pressure (none at a crawl)
-  const aLim = ac.data.fcs.limits.alphaMax_deg;
-  const a = Math.abs(o.alpha * RAD);
-  const buffet = o.V > 30 && !ac.crashed ? smoothstep(0.6 * aLim, 0.6 * aLim + 12, a) * smoothstep(1e3, 15e3, qbar) : 0;
+  // The camera and rumble use the same separated-flow, transonic and extended-surface cue.
+  const feedback = aircraftAeroFeedback(ac);
   // wheels: rolling contacts
   let roll = 0,
     rollV = 0;
@@ -199,8 +198,8 @@ export function soundParams(ac: Aircraft, L: ListenerGeometry): SoundParams {
     engines,
     wind,
     windHz: cockpit ? 220 + 1.6 * o.V : 250 + 6 * o.V,
-    buffet,
-    buffetRate: 6 + 8 * smoothstep(0, 1, a / Math.max(aLim, 1)),
+    buffet: feedback.buffet,
+    buffetRate: feedback.rateHz,
     roll: ac.wow > 0 ? roll : 0,
     rollHz: 120 + 6 * rollV,
     gearMotor: moving ? 0.35 : 0,

@@ -43,7 +43,7 @@ describe('missile endgame', () => {
 });
 
 describe('pilots', () => {
-  it('a bot beams an incoming radar missile, then breaks with countermeasures shortly before it arrives', () => {
+  it('a bearing-only missile warning makes a bot react urgently without an invented arrival timer', () => {
     const b = new Battlespace(), shooter = jet(b, 'f16c', 0);
     const pilot = new AiPilot({ behaviour: 'combat', home: [14000, 0], altitude_m: 3000, speed_ms: 220, heading: Math.PI });
     const bot = jet(b, 'f16c', 1, 14000, 0, Math.PI); bot.controller = pilot; pilot.reset(bot.ac.cmd.throttle);
@@ -51,18 +51,14 @@ describe('pilots', () => {
     const m = b.launch(shooter, bot, catalog.aim120c as MissileData, shooter.weapons.station!);
     const chaff = bot.countermeasures.chaff;
     const phases: string[] = [];
-    let breakAt = NaN;
+    let firstEstimate: number | null | undefined;
     for (let i = 0; i < 30 / DT && !m.dead; i++) {
       b.step(DT);
       if (pilot.combatState !== 'defend') continue;
+      if (firstEstimate === undefined) firstEstimate = bot.defense.primaryThreat?.estimatedTime;
       if (phases.at(-1) !== pilot.evade.phase) phases.push(pilot.evade.phase);
-      if (pilot.evade.phase === 'break' && Number.isNaN(breakAt)) {
-        const rel = Vec3.sub(m.pos, bot.curr.pos), closing = -Vec3.sub(m.vel, bot.curr.quat.rotate(bot.curr.vel)).dot(rel) / rel.length();
-        breakAt = rel.length() / closing;
-      }
     }
-    expect(phases).toEqual(['beam', 'break']);
-    expect(breakAt).toBeGreaterThan(0.5); expect(breakAt).toBeLessThan(4.5);
+    expect(phases[0]).toBe('break'); expect(firstEstimate).toBeNull();
     expect(bot.countermeasures.chaff).toBeLessThan(chaff - 4);
   });
   it('a bot pilot ejects from a severely damaged jet: a kill for the attacker, the jet goes down uncontrolled', () => {
@@ -136,6 +132,8 @@ describe('pilots', () => {
     expect(prepare(b, shooter)).toBe(true); shooter.weapons.request(b); run(b, 1);
     expect(target.defense.threats.some((t) => t.source === 'rwr' && Number.isNaN(t.range))).toBe(true);
     shooter.sensors.lock = null; b.updateSensors();
+    expect(target.defense.threats.some((t) => t.source === 'rwr' && t.state === 'fresh')).toBe(false);
+    for (let i = 0; i < 10; i++) b.updateSensors();
     expect(target.defense.threats.some((t) => t.source === 'rwr')).toBe(false);
   });
 });

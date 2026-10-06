@@ -1,5 +1,5 @@
 /**
- * Weapon data files (`data/weapons/<id>.json`): air-to-air missiles and guns. Everything the stores, the missile
+ * Weapon data files (`data/weapons/<id>.json`): missiles, guns, equipment and explicitly fictional game bombs. Everything the stores, the missile
  * physics, the seekers and the HUD need; nothing about a weapon type is written in code.
  */
 import { z } from 'zod';
@@ -119,11 +119,25 @@ export const EquipmentS = z.object({
   carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
   source: z.string(), estimated: z.literal(true),
 });
-export const WeaponS = z.discriminatedUnion('kind', [MissileS, GunS, EquipmentS]);
+
+/** A simple falling game projectile; no seeker, real bomb performance or explosive composition is represented. */
+export const BombS = z.object({
+  $schema: z.string().optional(), id: z.string(), name: z.string(), kind: z.literal('bomb'),
+  mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
+  colour: z.string().default('#476f8a'),
+  /** Synthetic velocity damping per second and maximum simulated lifetime. */
+  fall: z.object({ drag: z.number().nonnegative(), life_s: z.number().positive() }),
+  /** Game hit-test radius and health points, not physical blast parameters. */
+  gameplay: z.object({ hitRadius_m: z.number().positive(), damage: z.number().positive() }),
+  carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
+  source: z.string(), estimated: z.literal(true), fictional: z.literal(true),
+});
+export const WeaponS = z.discriminatedUnion('kind', [MissileS, GunS, EquipmentS, BombS]);
 
 export type MissileData = z.output<typeof MissileS>;
 export type GunData = z.output<typeof GunS>;
 export type EquipmentData = z.output<typeof EquipmentS>;
+export type BombData = z.output<typeof BombS>;
 export type WeaponData = z.output<typeof WeaponS>;
 export type WeaponCatalog = Record<string, WeaponData>;
 

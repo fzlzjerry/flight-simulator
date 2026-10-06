@@ -11,7 +11,8 @@ function projectile(id = 'aim120c', alt = 3000, side = 0) {
   const target = jet(b, 'f16c', 1, Math.sqrt(18000 ** 2 - side ** 2), side, 0, alt);
   b.updateSensors(); owner.sensors.lock = target;
   const data = catalog[id] as MissileData;
-  const missile = b.launch(owner, target, data, owner.weapons.station!);
+  // A flight-only fixture supplies an initial game observation explicitly; no hidden target position fallback.
+  const missile = b.launch(owner, target, data, owner.weapons.station!, { cuePosition: target.curr.pos.clone(), cueVelocity: target.curr.quat.rotate(target.curr.vel) });
   return { b, owner, target, missile };
 }
 function fly(m: ReturnType<typeof projectile>, seconds: number) {
@@ -99,3 +100,72 @@ describe('missile profiles follow the weapon catalogue', () => {
   });
 });
 
+
+import profiles from '../data/combat/missiles.json';
+import { MissileProfileS, parseMissileProfiles } from '../src/sim/combat/missileProfileSchema';
+import { gameCurve, gameLoft, gameMotor, gameSpeedChange, gameTurnBudget } from '../src/sim/combat/missileFlight';
+
+describe('authored game flight profiles', () => {
+  it('validates every supported round and rejects ambiguous modes and malformed curves', () => {
+    const parsed = parseMissileProfiles(profiles);
+    expect(Object.keys(parsed).sort()).toEqual(Object.values(catalog).filter((w) => w.kind === 'missile').map((w) => w.id).sort());
+    const p = parsed.aim120c;
+    expect(MissileProfileS.safeParse({ ...p, modes: ['normal', 'normal'] }).success).toBe(false);
+    expect(MissileProfileS.safeParse({ ...p, flight: { ...p.flight, speedTurn: [[1, 1], [0, 0]] } }).success).toBe(false);
+    expect(MissileProfileS.safeParse({ ...p, flight: { ...p.flight, coastLoss: -1 } }).success).toBe(false);
+    expect(MissileProfileS.safeParse({ ...p, telemetry: 'omniscient' }).success).toBe(false);
+    expect(MissileProfileS.safeParse({ ...parsed.r73, modes: ['normal', 'hoj'] }).success).toBe(false);
+  });
+  it('shares bounded game curves for powered/coasting losses and available steering', () => {
+    const p = missileProfile(catalog.aim120c as MissileData), speed = p.flight.speedReference_ms;
+    const poweredLoss = gameSpeedChange(p, speed, 3000, 1) - gameMotor(p, 1);
+    expect(gameSpeedChange(p, speed, 3000, p.life_s)).toBeLessThan(poweredLoss);
+    expect(gameTurnBudget(p, speed * 0.1, 3000, false)).toBeLessThan(gameTurnBudget(p, speed, 3000, false));
+    expect(gameTurnBudget(p, speed, 18000, false)).toBeLessThan(gameTurnBudget(p, speed, 3000, false));
+    expect(gameCurve([[0, 0.2], [1, 1]], -1)).toBe(0.2);
+    expect(gameCurve([[0, 0.2], [1, 1]], 3)).toBe(1);
+  });
+  it('has distinct climb, cruise and terminal cues without a jump at release', () => {
+    const p = missileProfile(catalog.aim120c as MissileData);
+    const start = gameLoft(p, p.launchRange_m, 0, true);
+    expect(start.phase).toBe('climb'); expect(start.offset).toBe(0);
+    const cruise = gameLoft(p, p.launchRange_m, p.flight.climbTime_s, true);
+    expect(cruise.phase).toBe('cruise'); expect(cruise.offset).toBe(p.loft_m);
+    const terminal = gameLoft(p, p.seekRange_m * p.flight.terminalRangeFraction, 8, true);
+    expect(terminal).toEqual({ offset: 0, phase: 'terminal' });
+  });
+  it('flies an elevated game route and returns toward the estimate, with a slower unpowered arrival', () => {
+    const data = catalog.aim120c as MissileData, p = missileProfile(data), b = new Battlespace();
+    const owner = jet(b, 'f16c', 0), target = jet(b, 'f16c', 1, p.launchRange_m * 1.15);
+    owner.sensors.setRadar(false); target.curr.vel.set(0, 0, 0);
+    const m = b.launch(owner, target, data, owner.weapons.station!, { cuePosition: target.curr.pos.clone(), cueVelocity: new Vec3(), cueDirection: new Vec3(1, 0, 0) });
+    const phases: string[] = [];
+    let highest = m.launchAltitude, cruiseHeight = 0, closest = Infinity;
+    for (let i = 0; i < p.life_s / DT; i++) {
+      m.step(DT, b); highest = Math.max(highest, -m.pos.z);
+      if (phases.at(-1) !== m.flightPhase) phases.push(m.flightPhase);
+      if (m.flightPhase === 'cruise') cruiseHeight = Math.max(cruiseHeight, -m.pos.z);
+      closest = Vec3.sub(m.pos, target.curr.pos).length();
+      if (closest < p.minRange_m * 0.5) break;
+    }
+    expect(phases).toEqual(['climb', 'cruise', 'terminal']);
+    expect(highest - m.launchAltitude).toBeGreaterThan(p.loft_m * 0.65);
+    expect(cruiseHeight - m.launchAltitude).toBeGreaterThan(p.loft_m * 0.6);
+    expect(closest).toBeLessThan(p.minRange_m * 0.5);
+    expect(-m.pos.z - m.launchAltitude).toBeLessThan(p.loft_m * 0.15);
+    expect(m.motorOn).toBe(false);
+    expect(m.vel.length()).toBeLessThan(m.metrics.maxSpeed_ms * 0.9);
+  });
+  it('the actual high-altitude game projectile turns less in an equally commanded short coast', () => {
+    const turn = (altitude: number) => {
+      const b = new Battlespace(), owner = jet(b, 'f16c', 0, 0, 0, 0, altitude), target = jet(b, 'f16c', 1, 2000, 2000, 0, altitude);
+      owner.sensors.setRadar(false);
+      const m = b.launch(owner, target, catalog.aim120c as MissileData, owner.weapons.station!, { cuePosition: target.curr.pos.clone(), cueVelocity: new Vec3(), cueDirection: new Vec3(1, 0, 0) });
+      m.age = 20; m.vel.set(900, 0, 0);
+      for (let i = 0; i < 0.5 / DT; i++) m.step(DT, b);
+      return Math.atan2(m.vel.y, m.vel.x);
+    };
+    const low = turn(3000), high = turn(18000);
+    expect(low).toBeGreaterThan(0); expect(high).toBeGreaterThan(0); expect(high).toBeLessThan(low * 0.9);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { humidityAt, plumeParams, tipVortex, vapourCone, wingVapour } from '../src/render/effects/laws';
+import { contrailStrength, humidityAt, plumeParams, tipVortex, tipVortexLifetime, vapourCone, wingVapour } from '../src/render/effects/laws';
 
 /** The visual-effect laws must follow the physical trends (they are approximations, but never backwards). */
 describe('visual effect laws', () => {
@@ -36,5 +36,19 @@ describe('visual effect laws', () => {
     expect(tipVortex(7, 20000, 0.8)).toBeGreaterThan(tipVortex(7, 8000, 0.8));
     expect(tipVortex(7, 20000, 0.8)).toBeGreaterThan(tipVortex(7, 20000, 0.4));
     expect(tipVortex(1, 20000, 0.8)).toBe(0);
+  });
+  it('engine contrails require cold high air, moisture and a running engine above low power', () => {
+    const high = contrailStrength(11000, 216.65, 60, 0.7, true);
+    expect(high).toBeGreaterThan(0.8);
+    expect(contrailStrength(1000, 281, 100, 1, true)).toBe(0);
+    expect(contrailStrength(11000, 250, 100, 1, true)).toBe(0);
+    expect(contrailStrength(11000, 216, 20, 1, true)).toBe(0);
+    expect(contrailStrength(11000, 216, 100, 0, true)).toBe(0);
+    expect(contrailStrength(11000, 216, 100, 1, false)).toBe(0);
+    expect(contrailStrength(11000, 216, 40, 0.7, true)).toBeLessThan(high);
+  });
+  it('dense wingtip condensation has a longer but bounded visual lifetime', () => {
+    expect(tipVortexLifetime(1)).toBeGreaterThan(tipVortexLifetime(0.1));
+    expect(tipVortexLifetime(100)).toBe(tipVortexLifetime(1));
   });
 });

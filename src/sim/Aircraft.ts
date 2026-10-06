@@ -645,7 +645,10 @@ export class Aircraft implements FcsPlant {
     this.body.spawn(st);
     if (ic.fuelFraction !== undefined) this.massModel.setFuelFraction(ic.fuelFraction);
     this.massModel.update();
-    for (const e of this.engines) e.reset(ic.power ?? 50);
+    for (const e of this.engines) {
+      e.reset(ic.power ?? 50);
+      if (this.massModel.fuelMass <= 0) { e.running = false; e.abFraction = 0; }
+    }
     if (this.lift) this.lift.conv = Math.max(0, Math.min(1, ic.stovl ?? 0));
     this.gearPos = ic.gearDown ? 1 : 0;
     this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(ic.power ?? 50, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
@@ -752,6 +755,11 @@ export class Aircraft implements FcsPlant {
       this.massModel.burn(ff * dt);
       this.massModel.update();
       this.mp.mass = this.massModel.mass;
+      // Fuel can run out within this step. The resulting observation must already show stopped engines.
+      if (this.massModel.fuelMass <= 0) {
+        for (const e of this.engines) e.step(powerCmd, atm, this.obs.mach, 0, false);
+        this.updateMassProps();
+      }
     }
     this.body.read(this.state);
     const wasOnGround = this.gear.wheels.map((w) => w.contact);

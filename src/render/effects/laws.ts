@@ -77,3 +77,11 @@ export function vapourCone(mach: number, rh: number, qbar: number): number {
 export function tipVortex(nz: number, qbar: number, rh: number): number {
   return clamp(smooth(2.5, 7, nz) * smooth(4000, 20000, qbar) * smooth(0.3, 0.9, rh), 0, 1);
 }
+
+/** High-altitude exhaust condensation: a visual approximation, not a weather forecast. */
+export function contrailStrength(altitude: number, temperatureK: number, power: number, moisture: number, running: boolean): number {
+  if (!running || ![altitude, temperatureK, power, moisture].every(Number.isFinite)) return 0;
+  return smooth(6500, 9500, altitude) * (1 - smooth(223, 239, temperatureK)) * smooth(25, 55, power) * smooth(0.15, 0.75, moisture);
+}
+/** Dense high-load condensation survives slightly longer than a faint ribbon after the manoeuvre ends. */
+export function tipVortexLifetime(strength: number): number { return 2.2 + 1.8 * clamp(strength, 0, 1); }

@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "game-bomb-250",
+  "name": "GB-250 Game Bomb",
+  "kind": "bomb",
+  "mass_kg": 250,
+  "length_m": 2.2,
+  "diameter_m": 0.36,
+  "colour": "#476f8a",
+  "fall": { "drag": 0.015, "life_s": 90 },
+  "gameplay": { "hitRadius_m": 18, "damage": 100 },
+  "carriage": { "dragArea_m2": 0.045, "rcs_m2": 0.3 },
+  "source": "Entirely fictional gameplay store. Size, mass, falling motion and hit effects are arbitrary game balancing values, not real weapon or explosive performance.",
+  "estimated": true,
+  "fictional": true
+}

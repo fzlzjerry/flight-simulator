@@ -40,6 +40,7 @@ const NAMED: Record<string, string> = {
   NumpadEnter: 'Num Enter',
   Escape: 'Esc',
   Space: 'Space',
+  Comma: ',',
   ShiftLeft: 'Shift',
   ShiftRight: 'Shift',
   ControlLeft: 'Ctrl', ControlRight: 'Ctrl', BracketLeft: '[', BracketRight: ']', PageUp: 'PgUp', PageDown: 'PgDn', Home: 'Home',

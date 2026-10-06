@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Gameplay equipment, deliberately separate from measured airframe/aerodynamic data. */
-export const RadarModeS = z.enum(['src', 'pd', 'tws', 'acm', 'vertical', 'hmd']);
+export const RadarModeS = z.enum(['src', 'pd', 'tws', 'acm', 'vertical', 'hmd', 'vs']);
 export type RadarMode = z.infer<typeof RadarModeS>;
 export const CombatSystemsS = z.object({
   radar: z.object({
@@ -13,7 +13,18 @@ export const CombatSystemsS = z.object({
     acquire_s: z.number().positive(),
     supportChannels: z.number().int().positive(),
     minRange_m: z.number().nonnegative(),
+    scanBars: z.array(z.union([z.literal(1), z.literal(3), z.literal(5)])).min(1).optional(),
+    velocitySearch: z.boolean().optional(),
   }),
+  /** Abstract observation difficulty, not measured equipment performance. Omitted values use game defaults. */
+  observation: z.object({
+    noiseScale: z.number().min(0).max(5).optional(),
+    detectionUncertainty: z.number().min(0).max(0.5).optional(),
+    rwrError_deg: z.number().min(0).max(15).optional(),
+    rwrMemory_s: z.number().min(0).max(5).optional(),
+    datalinkMemory_s: z.number().min(0).max(10).optional(),
+    interferenceChance: z.number().min(0).max(1).optional(),
+  }).optional(),
   hmd: z.enum(['standard', 'optional', 'none']),
   hmdLimit_deg: z.number().min(0).max(120),
   maws: z.object({ range_m: z.number().nonnegative(), coverage_deg: z.number().min(0).max(180), dwell_s: z.number().positive() }),

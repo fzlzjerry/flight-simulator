@@ -13,6 +13,9 @@
  */
 import type { Aircraft } from '../sim/Aircraft';
 import { soundParams, SoundEventDetector, warnings, MAX_DELAY, type ListenerGeometry, type SoundEvent, type Warnings } from './soundModel';
+import { CombatAudioModel, irSeekerTone, type CombatAudioFrame } from './CombatAudioModel';
+import { LocalVoice } from './LocalVoice';
+export type { CombatAudioFrame } from './CombatAudioModel';
 
 /** smoothing time constant of the parameter changes (s) */
 const TAU = 0.06;
@@ -226,7 +229,17 @@ class AircraftVoice {
 export class AudioEngine {
   /** master volume 0..1 and mute (config/controls.json: `audio.volume`, key `mute`) */
   volume = 0.7;
-  muted = false;
+  private mutedValue = false;
+  private voiceEnabledValue = true;
+  voiceVolume = 0.8;
+  private readonly combatAudio = new CombatAudioModel();
+  private readonly voice = new LocalVoice();
+  private pageHidden = false;
+  get muted(): boolean { return this.mutedValue; }
+  set muted(value: boolean) { this.mutedValue = value; if (value) this.silenceCombatAudio(); }
+  get voiceEnabled(): boolean { return this.voiceEnabledValue; }
+  set voiceEnabled(value: boolean) { this.voiceEnabledValue = value; if (!value) this.voice.clear(); }
+  get voiceStatus(): 'ready' | 'unavailable' | 'disabled' { return this.voiceEnabled ? this.voice.status : 'disabled'; }
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private warnBus!: GainNode;
@@ -251,6 +264,8 @@ export class AudioEngine {
    * tone switched on in the last frame would sound until the page came back. The context stops meanwhile.
    */
   setPageHidden(hidden: boolean): void {
+    this.pageHidden = hidden;
+    if (hidden) this.suspendCombatAudio();
     if (!this.ctx) return;
     void (hidden ? this.ctx.suspend() : this.ctx.resume());
   }
@@ -351,6 +366,7 @@ export class AudioEngine {
    * flight) fades everything out. Aircraft no longer listed lose their voice.
    */
   update(heard: readonly { ac: Aircraft; L: ListenerGeometry }[], player: Aircraft | null, active: boolean, time: number): void {
+    if (!active) this.suspendCombatAudio();
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime;
@@ -403,7 +419,48 @@ export class AudioEngine {
   private rwrHeard = new Set<unknown>();
   private missileOsc: OscillatorNode | null = null;
   private missileGain: GainNode | null = null;
+  private seekerOsc: OscillatorNode | null = null;
+  private seekerGain: GainNode | null = null;
+  private rwrPulseUntil = 0;
   private lastGunSound = -Infinity;
+
+  /** New flight / respawn: discard old event identities, pending speech and scheduled alert beeps together. */
+  resetCombatAudio(sessionId = 0): void {
+    this.combatAudio.reset(sessionId); this.rwrHeard.clear(); this.silenceCombatAudio();
+  }
+
+  private suspendCombatAudio(): void {
+    this.combatAudio.suspend(); this.rwrHeard.clear(); this.silenceCombatAudio();
+  }
+
+  private silenceCombatAudio(): void {
+    this.voice.clear(); this.rwrPulseUntil = 0;
+    if (!this.ctx) return;
+    for (const gain of [this.rwrGain, this.missileGain, this.seekerGain]) if (gain) {
+      gain.gain.cancelScheduledValues(this.ctx.currentTime); gain.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+  }
+
+  /** Receives observable cockpit state only. Search, lock and incoming sounds have independent voices. */
+  updateCombatAudio(frame: CombatAudioFrame, radio: readonly import('./CombatAudioModel').CombatVoiceEvent[] = []): void {
+    const active = frame.active && !this.pageHidden;
+    const state = this.combatAudio.update({ ...frame, active });
+    if (!active || this.muted) { this.silenceCombatAudio(); return; }
+    this.rwrSignal(!state.incoming && state.rwrLocked, !state.incoming && state.rwrNew, frame.time);
+    this.missileTone(state.incoming, false, frame.time);
+    const c = this.ctx;
+    if (c) {
+      if (!this.seekerOsc) {
+        this.seekerOsc = c.createOscillator(); this.seekerOsc.type = 'sine';
+        this.seekerGain = c.createGain(); this.seekerGain.gain.value = 0;
+        this.seekerOsc.connect(this.seekerGain).connect(this.warnBus); this.seekerOsc.start();
+      }
+      const tone = irSeekerTone(state.irState, state.irProgress, frame.time);
+      this.seekerOsc.frequency.setTargetAtTime(tone.frequency, c.currentTime, 0.01);
+      this.seekerGain!.gain.setTargetAtTime(tone.gain * (state.incoming ? 0.15 : 1), c.currentTime, 0.025);
+    }
+    this.voice.update([...state.voice, ...radio], frame.time, this.volume * this.voiceVolume, this.voiceEnabled && c?.state === 'running');
+  }
 
   gunSound(firing: boolean, distance: number, time: number): void {
     const c = this.ctx;
@@ -451,6 +508,12 @@ export class AudioEngine {
    * Radar warning receiver tones: a new emitter painting us — three short beeps; a lock — a fast warble while it lasts.
    */
   rwr(threats: readonly { from: unknown; locked: boolean }[], time: number): void {
+    const fresh = threats.some((x) => !this.rwrHeard.has(x.from));
+    this.rwrHeard = new Set(threats.map((x) => x.from));
+    this.rwrSignal(threats.some((x) => x.locked), fresh, time);
+  }
+
+  private rwrSignal(locked: boolean, fresh: boolean, time: number): void {
     const c = this.ctx;
     if (!c) return;
     if (!this.rwrOsc) {
@@ -463,20 +526,19 @@ export class AudioEngine {
     }
     const t = c.currentTime;
     const g = this.rwrGain!.gain;
-    const locked = threats.some((x) => x.locked);
-    const fresh = threats.some((x) => !this.rwrHeard.has(x.from));
-    this.rwrHeard = new Set(threats.map((x) => x.from));
     if (locked) {
+      g.cancelScheduledValues(t);
       this.rwrOsc.frequency.setTargetAtTime(time % 0.25 < 0.125 ? 1400 : 1100, t, 0.003);
       g.setTargetAtTime(0.3, t, 0.01);
     } else if (fresh) {
+      this.rwrPulseUntil = t + 0.36;
       g.cancelScheduledValues(t);
       this.rwrOsc.frequency.setValueAtTime(1000, t);
       for (let k = 0; k < 3; k++) {
         g.setValueAtTime(0.28, t + k * 0.12);
         g.setValueAtTime(0, t + k * 0.12 + 0.07);
       }
-    } else if (!threats.length || !locked) g.setTargetAtTime(0, t + 0.36, 0.01);
+    } else g.setTargetAtTime(0, Math.max(t, this.rwrPulseUntil), 0.01);
   }
 
   /** Cockpit warning tones: stall (slow beeps), over-G (warble), pull up (fast beeps). */
