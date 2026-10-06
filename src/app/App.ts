@@ -15,11 +15,11 @@ import { defaultWorld, type World } from '../sim/World';
 import type { AircraftData } from '../sim/data/schema';
 import type { RadarMode } from '../sim/data/combatSchema';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
-import { newBodyState } from '../sim/body/RigidBody6DOF';
+import { newBodyState, type BodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
 import { Quat } from '../sim/math/quat';
 import { DEG, KMH, clamp } from '../sim/units';
-import { RUNWAY } from '../world/runway';
+import { AIRFIELDS, RUNWAY, airfieldAt } from '../world/runway';
 import { surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, withKeys, type Action } from '../input/bindings';
@@ -78,6 +78,10 @@ import { updateUserControls, userControls } from '../input/userControls';
 import { TankerView } from '../render/aircraft/TankerView';
 import { SonicBoomDetector } from '../audio/SonicBoom';
 import { PhotoCamera } from '../render/camera/PhotoCamera';
+import { Carrier, CarrierTerrain } from '../sim/Carrier';
+import { CarrierView } from '../render/CarrierView';
+import { ReplayMissiles } from '../render/weapons/ReplayMissiles';
+import { CAMPAIGN, Sortie, emptyCareer, loadCareer, saveCareer } from './career';
 import { isa } from '../sim/atmosphere';
 import { ParachuteView } from '../render/effects/ParachuteView';
 import { stallTable } from '../sim/stallWarning';
@@ -104,8 +108,11 @@ export class App {
   readonly clouds = new CloudField(this.sky);
   readonly terrain: TerrainLOD;
   readonly ocean: Ocean;
-  readonly runway: RunwayMesh;
+  /** every airfield's runway (the home base's first) and its lights */
+  readonly runways: RunwayMesh[];
+  get runway(): RunwayMesh { return this.runways[0]; }
   readonly world: World;
+  private readonly seaTerrain: CarrierTerrain;
   readonly input: InputManager;
   readonly aim = new AimState();
   readonly instructor = new Instructor();
@@ -149,6 +156,14 @@ export class App {
   private photoWasPaused = false;
   private captureNext = false;
   private photoHint: HTMLElement | null = null;
+  /** the career record and the sortie being flown (its tally joins the record when the next one starts) */
+  private career = loadCareer();
+  private sortie: Sortie | null = null;
+  private careerEventId = 0;
+  /** the 3D replay: playing the flight recorder back through the models, with the photo camera */
+  private replay3d: { time: number; speed: number; playing: boolean; wasPaused: boolean } | null = null;
+  private replayMissiles!: ReplayMissiles;
+  private carrierView!: CarrierView;
   /** the eject key was pressed once: a second press before this time ejects */
   private ejectConfirmUntil = 0;
   /** the weather chosen in the menu */
@@ -157,7 +172,7 @@ export class App {
   readonly physiology = new PilotPhysiology();
   private visionOverlay!: VisionOverlay;
   /** runway, threshold, approach and PAPI lights */
-  private readonly runwayLights = new RunwayLights();
+  private readonly runwayLights = AIRFIELDS.map((f) => new RunwayLights(f));
   /** the eye's exposure gain over daylight (adaptExposure) */
   private adaptedGain = 0;
   /** the uncontrolled jet's command after the player ejected */
@@ -300,11 +315,13 @@ export class App {
     this.scene.add(this.terrain.group);
     this.ocean = new Ocean(this.sky, this.clouds);
     this.scene.add(this.ocean.mesh);
-    this.runway = new RunwayMesh(this.sky, this.clouds, renderer);
-    this.scene.add(this.runwayLights.points);
+    this.runways = AIRFIELDS.map((f) => new RunwayMesh(this.sky, this.clouds, renderer, f));
+    for (const lights of this.runwayLights) this.scene.add(lights.points);
     this.scene.add(this.clouds.mesh);
-    this.scene.add(this.runway.group);
-    this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
+    for (const r of this.runways) this.scene.add(r.group);
+    // the land and sea, with a carrier's deck on it when a mission has one
+    this.seaTerrain = new CarrierTerrain({ heightAt: surfaceHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
+    this.world = defaultWorld(this.seaTerrain);
     const cloudSettings = this.clouds.uniforms;
     this.world.clouds = { get base_m() { return cloudSettings.uCloudBase.value; }, get thickness_m() { return cloudSettings.uCloudThick.value; },
       get coverage() { return cloudSettings.uCloudCover.value; }, sampleCoverage: (n, e) => this.clouds.coverageAt(n, e, this.battle.time) };
@@ -353,6 +370,8 @@ export class App {
     this.parachuteView = new ParachuteView(this.scene);
     this.parachuteView.prepare = (root) => this.prepareObject(root);
     this.tankerView = new TankerView(this.scene);
+    this.replayMissiles = new ReplayMissiles(this.scene);
+    this.carrierView = new CarrierView(this.scene, this.sky);
     this.tankerView.prepare = (root) => this.prepareObject(root);
     this.menu.onStart = (c) => {
       // fullscreen needs the click's user gesture: before anything is awaited
@@ -378,6 +397,8 @@ export class App {
     this.audio.volume = CONTROLS.audio.volume;
     this.audio.voiceEnabled = CONTROLS.audio.voiceEnabled;
     this.audio.voiceVolume = CONTROLS.audio.voiceVolume;
+    this.menu.career = { record: () => this.career, reset: () => { this.career = emptyCareer(); saveCareer(this.career); } };
+    window.addEventListener('pagehide', () => this.closeSortie());
     this.menu.audio = {
       info: () => ({ volume: this.audio.volume, voiceEnabled: this.audio.voiceEnabled, voiceVolume: this.audio.voiceVolume, voiceStatus: this.audio.voiceStatus,
         engineVolume: this.audio.engineVolume, effectsVolume: this.audio.effectsVolume, warningVolume: this.audio.warningVolume, musicVolume: this.audio.musicVolume }),
@@ -597,11 +618,43 @@ export class App {
       this.menu.setDebrief(this.battle.shots.filter((s) => s.owner === this.playerEntity?.id), this.battle.scenario.state !== 'running' || !this.playerEntity?.alive);
       this.menu.setReplayAvailable(this.battle.recorder.getRecording(this.battle.scenario.state !== 'running' || !this.playerEntity?.alive) !== null);
       this.menu.show();
+      this.menu.renderCareer();
       document.exitPointerLock?.();
     }
   }
 
+  /** the sortie flown ends: its tally joins the career record */
+  private closeSortie(): void {
+    if (!this.sortie) return;
+    this.sortie.close(this.career); saveCareer(this.career);
+    this.sortie = null;
+  }
+
+  /** per frame while flying: airborne time, landings, the player's kills, the outcome, a completed mission */
+  private updateSortie(dt: number): void {
+    const sortie = this.sortie, p = this.playerEntity, ac = this.ac;
+    if (!sortie || !p || !ac) return;
+    const stopped = !!airfieldAt(p.curr.pos.x, p.curr.pos.y) && ac.wow >= 2 && ac.obs.V < 1;
+    sortie.fly(dt, ac.wow === 0 && !ac.crashed && p.alive, stopped);
+    for (const e of this.battle.events) {
+      if (e.id <= this.careerEventId) continue;
+      this.careerEventId = e.id;
+      if (e.kind === 'kill' && e.source === p.id && e.target !== null) sortie.kill(e.id, this.battle.ground.targets.some((t) => t.id === e.target));
+    }
+    if (sortie.outcome === 'flying') sortie.outcome = p.ejected ? 'ejected' : ac.ditched ? 'ditched' : ac.crashed || ac.damage.destroyed ? 'lost' : 'flying';
+    if (this.battle.scenario.state === 'complete' && !sortie.completed) {
+      sortie.complete(this.career, this.battle.time); saveCareer(this.career);
+      if (sortie.campaignStage !== null) {
+        const next = CAMPAIGN[sortie.campaignStage + 1];
+        this.notifyFlight(next ? `CAMPAIGN STAGE ${sortie.campaignStage + 1} COMPLETE · NEXT: ${next.title.toUpperCase()}` : 'CAMPAIGN COMPLETE · OPERATION NORTHERN SHIELD', 8);
+      }
+    }
+  }
+
   private spawn(c: SpawnChoice): void {
+    this.closeSortie();
+    this.sortie = new Sortie(c.id, c.scenario ?? 'free', c.campaignStage ?? null);
+    this.careerEventId = Number.MAX_SAFE_INTEGER; // events of the previous battle are not this sortie's
     this.ejectCommand = null; this.ejectConfirmUntil = 0; this.physiology.reset();
     this.input.release();
     this.playerEntity?.service.reset();
@@ -629,11 +682,25 @@ export class App {
     let aimEl = 0;
     // where the opponents gather around: the player's start (a runway start: 3 km up over the field)
     let start: { n: number; e: number; alt: number; hdg: number; V: number };
-    if (c.start === 'runway' || c.start === 'cold') {
-      // lined up on the runway centre line, 150 m past the threshold, at rest on the gear, idle, parking brake
-      hdg = RUNWAY.heading;
-      const n = 150 * Math.cos(hdg),
-        e = 150 * Math.sin(hdg);
+    // the carrier qualification: a carrier steaming north 20 km off the coast, the F-35B on its deck
+    const carrier = c.scenario === 'carrier-ops' ? new Carrier(-3000, -20000, 0) : null;
+    this.seaTerrain.carrier = carrier;
+    if (carrier) {
+      // 240 m from the bow: the take-off run to the ski-jump
+      const spot = carrier.spot(240);
+      hdg = spot.heading;
+      const r = trimGround(ac, { north: spot.north, east: spot.east, heading: hdg, fuelFraction, power: 0 });
+      // moving with the deck
+      ac.spawn({ pos: [spot.north, spot.east, -r.alt], V: carrier.speed, heading: hdg, pitch: r.pitch, alpha: r.pitch, gamma: 0, power: 0, gearDown: true, fuelFraction });
+      start = { n: spot.north, e: spot.east, alt: 3000, hdg, V: 220 };
+      this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
+      this.parkingBrake = true;
+    } else if (c.start === 'runway' || c.start === 'cold') {
+      // lined up on the chosen airfield's runway centre line, 150 m past the threshold, at rest on the gear, idle,
+      // parking brake
+      const field = AIRFIELDS.find((f) => f.id === c.airfield) ?? RUNWAY;
+      hdg = field.heading;
+      const [n, e] = field.point(150);
       trimGround(ac, { north: n, east: e, heading: hdg, fuelFraction, power: 0 });
       start = { n, e, alt: 3000, hdg, V: 220 };
       this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
@@ -670,6 +737,8 @@ export class App {
     this.rig!.reset(sim.curr);
     // the opponents start over with the player
     this.battle.clear();
+    this.careerEventId = 0;
+    this.battle.carrier = this.seaTerrain.carrier;
     this.padlock.reset(); this.hitFeedback.reset(); this.wingmanRadio.reset(); this.lastHitCall = this.lastMissionNotice = 0; this.panelInteractionPending = false;
     this.wingmanPanel.reset(); this.engagementPanel.reset();
     this.replay.setRecording(null); this.menu.setReplayAvailable(false);
@@ -775,6 +844,7 @@ export class App {
       return;
     }
     if (inp.consume('debugPanel')) this.debug.setVisible(!this.debug.visible);
+    if (this.replay3d) { this.replayInput(); return; }
     if (this.photo.active) { this.photoInput(); return; }
     if (inp.consume('menu')) this.toggleMenu();
     if (!ac || !this.sim || !this.rig || this.menu.visible) {
@@ -842,6 +912,7 @@ export class App {
     const hover = ac.fcs.status.hoverMode;
     if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
     if (inp.consume('photoMode')) { this.setPhotoMode(true); inp.endFrame(); return; }
+    if (inp.consume('replay3d')) { this.startReplay3d(); inp.endFrame(); return; }
     if (inp.consume('screenshot')) this.captureNext = true;
     if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) { this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric'; updateUserControls({ hudUnits: this.hud.units }); }
@@ -1264,8 +1335,12 @@ export class App {
       if (wasServicing && this.playerEntity?.service.state === 'complete') { this.parkingBrake = true; this.notifyFlight(this.playerEntity.service.message); }
       // what the landing did: hard landing, gear collapse, a strike, a ditching
       if (ac.landingEvents.length) { this.notifyFlight(ac.landingEvents.join(' · '), 5); ac.landingEvents.length = 0; }
+      if (!sim.paused && !this.menu.visible) this.updateSortie(dtReal * sim.timeScale);
       this.stats.physicsMs = sim.lastPhysicsMs;
-      const s = sim.interpolated(alpha, this.interp);
+      // the 3D replay plays the recorded states (the live world stays paused under it)
+      const replayStates = this.replay3d ? this.advanceReplay(dtReal) : null;
+      const replayMe = replayStates && this.playerEntity ? replayStates.get(this.playerEntity.id) : undefined;
+      const s = replayMe ? replayMe.state : sim.interpolated(alpha, this.interp);
       rig.cg.copy(ac.massModel.cg);
       rig.distanceScale = CONTROLS.camera.chaseDistance;
       // after an ejection the chase camera follows the pilot down (the fly-by view keeps watching the jet)
@@ -1296,7 +1371,7 @@ export class App {
         rig.pos.copy(this.missileCamera.pos); rig.fwd.copy(this.missileCamera.fwd); rig.up.copy(this.missileCamera.up);
       }
       if (this.photo.active) {
-        const subjects = this.photoSubjects(s.pos);
+        const subjects = replayStates ? [...replayStates.values()].map((r) => r.state.pos.clone()) : this.photoSubjects(s.pos);
         const i = this.photo.subject % Math.max(1, subjects.length);
         const held = (a: Action) => (this.input.isHeld(a) ? 1 : 0);
         this.photo.update(dtReal, subjects[i] ?? null, { forward: held('pitchDown') - held('pitchUp'), right: held('rollRight') - held('rollLeft'), up: held('yawRight') - held('yawLeft'), fast: this.input.isHeld('throttleUp') });
@@ -1308,7 +1383,11 @@ export class App {
       if (!this.missileCamera.active) this.cameraBuffet.applyTo(this.camera, rig.view);
       // spinning parts (a lift fan) stop with the world
       const dtWorld = sim.paused ? 0 : dtReal;
+      const liveGear = ac.gearPos;
+      if (replayMe) ac.gearPos = replayMe.gear;
+      visual.root.visible = !replayStates || !!replayMe;
       visual.update(ac, s, this.origin, dtWorld);
+      ac.gearPos = liveGear;
       const inCockpit = rig.view === 'cockpit' && !this.missileCamera.active && !this.photo.active;
       visual.setCockpitView(inCockpit);
       const near = inCockpit ? 0.05 : 0.3;
@@ -1335,11 +1414,14 @@ export class App {
       // (an abandoned or shot-up jet still in the air is kept until it hits the ground, at most 45 s)
       for (const e of [...this.battle.aircraft]) if (e.controller && e.crashedFor > COMBAT.effects.wreck_s && (e.ac.crashed || e.crashedFor > 45)) this.battle.remove(e);
       this.battleView.sync(this.battle, this.playerEntity);
-      this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.worldTime, dtWorld);
+      this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.worldTime, dtWorld, replayStates ?? undefined);
+      this.combatEffects.setVisible(!replayStates);
       this.combatEffects.update(this.battle, alpha, this.origin);
+      this.replayMissiles.update(this.replay3d ? this.battle.flight.missileTrails(this.replay3d.time) : null, this.origin);
       this.groundView.update(this.battle.ground, alpha, this.origin);
       this.parachuteView.update(this.battle, this.origin, this.worldTime);
       this.tankerView.update(this.battle.tankers, alpha, this.origin);
+      this.carrierView.update(this.battle.carrier, this.origin);
       this.heard.length = 0;
       this.heard.push({ ac, L: { ...this.hearing(s.pos, this.acVelNed, this.noseDir, rig, dtReal) } });
       for (const e of this.battle.aircraft) {
@@ -1426,8 +1508,8 @@ export class App {
     }
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
     this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
-    this.runway.update(this.origin.n, this.origin.e, this.origin.d);
-    this.runwayLights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
+    for (const r of this.runways) r.update(this.origin.n, this.origin.e, this.origin.d);
+    for (const lights of this.runwayLights) lights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
     this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.battle.time : this.time);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
     const g = this.ac?.data.geometry;
@@ -1654,6 +1736,65 @@ export class App {
     if (!this.photoHint) return;
     const k = actionKey;
     this.photoHint.textContent = `PHOTO MODE · ${this.photo.mode === 'orbit' ? 'ORBIT' : 'FREE CAMERA'} · mouse: look · ${this.photo.mode === 'orbit' ? `wheel: distance · ${k('targetNext')} next aircraft` : `${k('pitchDown')}/${k('pitchUp')} ${k('rollLeft')}/${k('rollRight')} move · ${k('yawLeft')}/${k('yawRight')} down/up · hold ${k('throttleUp')} fast`} · ${k('cycleView')} orbit/free · ${k('screenshot')} save picture · ${k('photoMode')} or Esc exit`;
+  }
+
+  /** the 3D replay: from 60 s before the end of the recording (or its start), the world paused, the photo camera */
+  private startReplay3d(): void {
+    const sim = this.sim, rig = this.rig, rec = this.battle.flight;
+    if (!sim || !rig) return;
+    if (rec.frames.length < 10) { this.notifyFlight('NOTHING RECORDED YET'); return; }
+    this.replay3d = { time: Math.max(rec.start, rec.end - 60), speed: 1, playing: true, wasPaused: sim.paused };
+    sim.paused = true; this.stopCombatActions();
+    this.storesPanel.hide(); this.wingmanPanel.hide(); this.engagementPanel.hide();
+    // world-space trails belong to the live moment, not the replayed one
+    this.effects?.reset(); this.battleView.resetEffects();
+    const me = this.playerEntity ? rec.aircraftAt(this.replay3d.time).get(this.playerEntity.id) : undefined;
+    this.photo.enter(rig.pos, rig.fwd, me?.state.pos ?? rig.pos);
+    this.photo.distance = 40;
+    this.hud.canvas.style.visibility = 'hidden';
+    if (!this.photoHint) {
+      this.photoHint = document.createElement('div'); this.photoHint.className = 'photo-hint';
+      this.hud.canvas.parentElement?.appendChild(this.photoHint);
+    }
+    this.photoHint.hidden = false;
+  }
+
+  private stopReplay3d(): void {
+    if (!this.replay3d || !this.sim) return;
+    this.sim.paused = this.replay3d.wasPaused; this.replay3d = null;
+    this.photo.exit(); this.hud.canvas.style.visibility = '';
+    if (this.photoHint) this.photoHint.hidden = true;
+  }
+
+  /** the replay clock: playing at its speed, held at the ends; the hint shows where it is */
+  private advanceReplay(dt: number): Map<number, { state: BodyState; gear: number; alive: boolean }> {
+    const r = this.replay3d!, rec = this.battle.flight;
+    if (r.playing) r.time += dt * r.speed;
+    if (r.time >= rec.end) { r.time = rec.end; r.playing = false; }
+    r.time = Math.max(rec.start, r.time);
+    if (this.photoHint) {
+      const k = actionKey, mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      this.photoHint.textContent = `3D REPLAY · ${mmss(r.time - rec.start)} / ${mmss(rec.end - rec.start)} · ×${r.speed} · ${r.playing ? 'PLAYING' : 'HELD'} · ${k('pause')} play/hold · ← / → seek 5 s · ${k('zoomOut')} / ${k('zoomIn')} speed · ${k('targetNext')} next aircraft · ${k('cycleView')} orbit/free · ${k('screenshot')} save picture · ${k('replay3d')} or Esc exit`;
+    }
+    return rec.aircraftAt(r.time);
+  }
+
+  private replayInput(): void {
+    const inp = this.input, r = this.replay3d!, rec = this.battle.flight;
+    if (inp.consume('menu') || inp.consume('replay3d')) { this.stopReplay3d(); inp.endFrame(); return; }
+    if (inp.consume('pause')) { if (r.time >= rec.end) r.time = rec.start; r.playing = !r.playing; }
+    if (inp.consume('panelPrevious')) r.time = Math.max(rec.start, r.time - 5);
+    if (inp.consume('panelNext')) r.time = Math.min(rec.end, r.time + 5);
+    const speeds = [0.25, 0.5, 1, 2, 4];
+    if (inp.consume('zoomIn')) r.speed = speeds[Math.min(speeds.length - 1, speeds.indexOf(r.speed) + 1)];
+    if (inp.consume('zoomOut')) r.speed = speeds[Math.max(0, speeds.indexOf(r.speed) - 1)];
+    if (inp.consume('cycleView')) this.photo.toggleMode();
+    if (inp.consume('targetNext')) this.photo.subject++;
+    if (inp.consume('screenshot')) this.captureNext = true;
+    const [dx, dy] = inp.takeMouse();
+    this.photo.look(dx, dy);
+    this.photo.zoom(inp.takeWheel());
+    inp.endFrame();
   }
 
   /** photo-mode keys and mouse (the flight keys are the free camera's then) */

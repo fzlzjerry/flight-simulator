@@ -121,6 +121,9 @@ export class LandingGear {
       // contact-point velocity (body → world)
       const vb = this.vc.copy(s.omega).cross(r).add(s.vel);
       const vw = q.rotate(vb, this.vc);
+      // relative to the surface (a carrier's deck moves under the wheels)
+      const sv = terrain.surfaceVelocity?.(pw.x, pw.y);
+      if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
       const xDot = vw.z / cosT;
       let N = u.k * x + u.c * xDot * Math.min(1, x / DAMP_RAMP);
       if (x > u.stroke) N += BUMP * u.k * (x - u.stroke);

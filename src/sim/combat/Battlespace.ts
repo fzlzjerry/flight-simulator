@@ -17,6 +17,8 @@ import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
 import { Parachute } from './Parachute';
 import { Tanker } from './Tanker';
+import { FlightRecorder } from './FlightRecorder';
+import type { Carrier } from '../Carrier';
 import { SamSite, SAM_SYSTEMS, type SamSystemId } from './SamSite';
 import { Missile, boxDistance, sweptBox, type MissileLaunchOptions, type LaunchMode, type MissileOwner } from './Missile';
 import { WeaponControl } from './Weapons';
@@ -199,6 +201,10 @@ export class Battlespace {
   readonly sams: SamSite[] = [];
   /** air-to-air refuelling tankers (scripted racetrack flight) */
   readonly tankers: Tanker[] = [];
+  /** the carrier at sea (its deck is part of the terrain through CarrierTerrain), when the mission has one */
+  carrier: Carrier | null = null;
+  /** attitudes and positions every 0.1 s for the 3D replay */
+  readonly flight = new FlightRecorder();
   /** ejected pilots coming down (visual; removed a minute after landing) */
   readonly chutes: Parachute[] = [];
   readonly shells: Shell[] = [];
@@ -246,6 +252,7 @@ export class Battlespace {
     this.chutes.length = 0;
     this.sams.length = 0;
     this.tankers.length = 0;
+    this.flight.clear();
     // Pooled rounds may retain their old owner; release them when starting a different encounter.
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
     this.events.length = 0;
@@ -331,6 +338,7 @@ export class Battlespace {
     for (let i = this.missiles.length - 1; i >= 0; i--) if (this.missiles[i].dead) this.missiles.splice(i, 1);
     this.collisions();
     for (const tanker of this.tankers) tanker.step(dt, this);
+    this.carrier?.step(dt);
     for (const shell of this.shells) shell.step(dt, this);
     for (let i = this.shells.length - 1; i >= 0; i--) if (this.shells[i].dead) { this.shellPool.push(this.shells[i]); this.shells.splice(i, 1); }
     this.ground.step(dt, this.aircraft, this.seed);
@@ -354,6 +362,7 @@ export class Battlespace {
     this.damageEvents();
     this.scenario.step(dt, this, this.aircraft.find((e) => e.controller === null));
     this.recorder.record(this, this.aircraft.find((e) => e.controller === null));
+    this.flight.record(this);
   }
 
   /** The pilot leaves (a bot's after severe damage, the player's on the eject key); the jet, idle and uncontrolled, rolls

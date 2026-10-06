@@ -353,7 +353,7 @@ export class Hud {
       const sw = f.ac.data.propulsion.engines[ls.engineIndex].tvc?.pitchEffector;
       const noz = sw ? Math.round(f.ac.effPos[f.ac.effectorIds.indexOf(sw)] * RAD) : 0;
       flags.push(ls.conv >= 1 ? [`STOVL · NOZ ${noz}°`, GREEN] : [`STOVL ${Math.round(ls.conv * 100)}% · NOZ ${noz}°`, AMBER]);
-      if (f.ac.fcs.status.hoverMode) flags.push(['HOVER', GREEN]);
+      if (f.ac.fcs.status.hoverMode) flags.push([o.refVn || o.refVe ? 'HOVER · SHIP REL' : 'HOVER', GREEN]);
     }
     if (f.ac.cmd.gearDown || f.ac.gearPos > 0) flags.push([f.ac.gearPos >= 1 ? 'GEAR DN' : 'GEAR TRANS', f.ac.gearPos >= 1 ? GREEN : AMBER]);
     if (f.ac.cmd.flaps > 0) flags.push([`FLAPS ${Math.round(f.ac.cmd.flaps * 100)}%`, GREEN]);

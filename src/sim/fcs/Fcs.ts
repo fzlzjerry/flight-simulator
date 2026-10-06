@@ -54,6 +54,9 @@ export interface FcsObservables {
   vs: number;
   vn: number;
   ve: number;
+  /** the velocity the STOVL hover holds relative to (a carrier's near its deck; 0 over still ground) */
+  refVn?: number;
+  refVe?: number;
   /** attitude (rad) */
   pitch: number;
   heading: number;
@@ -725,8 +728,10 @@ export class Fcs {
       const g0 = G0 * o.gRatio;
       const ch = Math.cos(o.heading),
         sh = Math.sin(o.heading);
-      const vf = o.vn * ch + o.ve * sh,
-        vl = -o.vn * sh + o.ve * ch;
+      // relative to a carrier near its deck (a ship-relative hover), else to the ground
+      const rvn = o.vn - (o.refVn ?? 0), rve = o.ve - (o.refVe ?? 0);
+      const vf = rvn * ch + rve * sh,
+        vl = -rvn * sh + rve * ch;
       // the stick is a velocity command only in hover mode: blending out, the conventional law's stick (a load factor
       // command) would read as "fly backwards" — the hover law's last tilt and nozzle angle are held instead
       const hm = this.hoverMode;

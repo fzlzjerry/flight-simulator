@@ -148,6 +148,17 @@ export class CombatEffects {
     return new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
   }
 
+  /** shown or hidden as a whole (the 3D replay draws its own missiles) */
+  setVisible(on: boolean): void {
+    this.tracers.visible = this.tethers.visible = on;
+    for (const v of this.views.values()) { v.root.visible = on; v.trail.mesh.visible = on; }
+    for (const s of this.smoke.values()) { s.trail.mesh.visible = on; s.flame.visible = on; }
+    for (const d of this.decoys.values()) { d.sprite.visible = on; if (d.trail) d.trail.mesh.visible = on; }
+    for (const m of this.muzzles.values()) m.visible = on && m.visible;
+    for (const d of this.debris) d.mesh.visible = on;
+    for (const x of this.explosions) for (const s of x.sprites) s.visible = on;
+  }
+
   update(world: Battlespace, alpha: number, origin: FloatingOrigin): void {
     const time = world.time;
     this.updateGuns(world, alpha, origin);

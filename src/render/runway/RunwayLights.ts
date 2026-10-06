@@ -8,7 +8,7 @@
  * they glow.
  */
 import * as THREE from 'three';
-import { RUNWAY } from '../../world/runway';
+import { RUNWAY, type Airfield } from '../../world/runway';
 import { papiUnits } from '../../world/ils';
 import type { FloatingOrigin } from '../FloatingOrigin';
 
@@ -24,16 +24,17 @@ const EDGE = 0.05, PAPI = 3;
 export class RunwayLights {
   readonly points: THREE.Points;
   private readonly lights: Light[] = [];
-  private readonly papi = papiUnits();
+  private readonly papi: ReturnType<typeof papiUnits>;
   private readonly pos: Float32Array;
   private readonly col: Float32Array;
   private readonly papiStart: number;
 
-  constructor() {
-    const c = Math.cos(RUNWAY.heading), s = Math.sin(RUNWAY.heading);
+  constructor(readonly field: Airfield = RUNWAY) {
+    this.papi = papiUnits(field);
+    const c = Math.cos(this.field.heading), s = Math.sin(this.field.heading);
     const at = (u: number, v: number, color: [number, number, number], size = 3) =>
-      this.lights.push({ n: RUNWAY.north0 + u * c - v * s, e: RUNWAY.east0 + u * s + v * c, color, size });
-    const L = RUNWAY.length, hw = RUNWAY.width / 2 + 1.5;
+      this.lights.push({ n: this.field.north0 + u * c - v * s, e: this.field.east0 + u * s + v * c, color, size });
+    const L = this.field.length, hw = this.field.width / 2 + 1.5;
     for (let u = 0; u <= L + 0.1; u += 60) for (const v of [-hw, hw]) at(u, v, u > L - 600 ? AMBER : WHITE);
     for (let v = -hw; v <= hw + 0.1; v += 3) { at(-1, v, GREEN); at(L + 1, v, RED); at(1, v, RED); at(L - 1, v, GREEN); }
     // approach lights before each threshold: centreline bars of five every 30 m, a crossbar at 300 m
@@ -87,10 +88,10 @@ export class RunwayLights {
   /** Per frame: positions relative to the floating origin, and the PAPI colours as seen from the camera. */
   update(origin: FloatingOrigin, camN: number, camE: number, camAlt: number, pixelRatio: number): void {
     const v = new THREE.Vector3();
-    this.lights.forEach((l, i) => { origin.place(l.n, l.e, -RUNWAY.elevation - 0.4, v); this.pos.set([v.x, v.y, v.z], i * 3); });
+    this.lights.forEach((l, i) => { origin.place(l.n, l.e, -this.field.elevation - 0.4, v); this.pos.set([v.x, v.y, v.z], i * 3); });
     this.papi.forEach((p, k) => {
       const d = Math.hypot(camN - p.n, camE - p.e);
-      const angle = (Math.atan2(camAlt - RUNWAY.elevation, Math.max(d, 1)) * 180) / Math.PI;
+      const angle = (Math.atan2(camAlt - this.field.elevation, Math.max(d, 1)) * 180) / Math.PI;
       // a unit seen within ±0.1° of its angle is in transition (pink)
       const t = Math.min(1, Math.max(0, (angle - p.angle + 0.1) / 0.2));
       this.paint(this.papiStart + k, [RED[0] + (WHITE[0] - RED[0]) * t, RED[1] + (WHITE[1] - RED[1]) * t, RED[2] + (WHITE[2] - RED[2]) * t], PAPI, 6);

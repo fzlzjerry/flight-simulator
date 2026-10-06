@@ -10,7 +10,7 @@ import type { EquipmentFit } from '../stores/Stores';
 import { resolveFuelSelection } from '../FuelStatus';
 import { isa } from '../atmosphere';
 import { COMBAT } from '../combat/tuning';
-import { RUNWAY } from '../../world/runway';
+import { airfieldAt } from '../../world/runway';
 import { Vec3 } from '../math/vec3';
 
 export interface GroundServiceChoice {
@@ -69,7 +69,7 @@ export class GroundService {
     if (this.self.team !== 0) return no('FRIENDLY BASE SERVICE ONLY');
     if (!this.self.alive || ac.damage.health('cockpit') <= 0) return no('AIRCRAFT LOST — SERVICE UNAVAILABLE');
     if (ac.damage.modules.some((m) => m.detached)) return no('DETACHED STRUCTURE — CANNOT SERVICE THIS AIRCRAFT');
-    if (!RUNWAY.contains(this.self.curr.pos.x, this.self.curr.pos.y)) return no('LAND ON BASE RUNWAY');
+    if (!airfieldAt(this.self.curr.pos.x, this.self.curr.pos.y)) return no('LAND ON BASE RUNWAY');
     if (ac.wow <= 0 || ac.gearPos < 0.99) return no('WHEELS MUST BE ON THE RUNWAY');
     if (!Number.isFinite(ac.obs.vn) || !Number.isFinite(ac.obs.ve) || Math.hypot(ac.obs.vn, ac.obs.ve) > GroundService.MAX_GROUND_SPEED) return no('STOP THE AIRCRAFT');
     if (!Number.isFinite(ac.cmd.throttle) || ac.cmd.throttle > GroundService.IDLE_LEVER) return no('THROTTLE TO IDLE');

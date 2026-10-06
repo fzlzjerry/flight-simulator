@@ -3,7 +3,7 @@
  * designation numbers, aiming-point blocks, touchdown-zone bars, centreline dashes and edge lines.
  */
 import * as THREE from 'three';
-import { RUNWAY } from '../../world/runway';
+import { RUNWAY, type Airfield } from '../../world/runway';
 import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
 import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
@@ -95,7 +95,7 @@ export class RunwayMesh {
   readonly group = new THREE.Group();
   private readonly materials: THREE.ShaderMaterial[] = [];
 
-  constructor(sky: Sky, clouds: CloudField, renderer: THREE.WebGLRenderer) {
+  constructor(sky: Sky, clouds: CloudField, renderer: THREE.WebGLRenderer, readonly field: Airfield = RUNWAY) {
     const aniso = renderer.capabilities.getMaxAnisotropy();
     const tex = (c: HTMLCanvasElement, repeatY = 1) => {
       const t = new THREE.CanvasTexture(c);
@@ -106,8 +106,8 @@ export class RunwayMesh {
       t.repeat.set(1, repeatY);
       return t;
     };
-    const L = RUNWAY.length,
-      W = RUNWAY.width;
+    const L = this.field.length,
+      W = this.field.width;
     const endLen = 600;
     // segments along the runway (u from threshold): [0,600] end A, [600, L-600] middle, [L-600, L] end B
     const seg = (u0: number, u1: number, map: THREE.Texture, flip: boolean, repeat: number) => {
@@ -128,10 +128,10 @@ export class RunwayMesh {
       mesh.userData.u = (u0 + u1) / 2;
       this.group.add(mesh);
     };
-    seg(0, endLen, tex(drawEnd(RUNWAY.numbers[0])), false, 1);
+    seg(0, endLen, tex(drawEnd(this.field.numbers[0])), false, 1);
     seg(endLen, L - endLen, tex(drawMiddle(), 1), false, (L - 2 * endLen) / 50);
-    seg(L - endLen, L, tex(drawEnd(RUNWAY.numbers[1])), true, 1);
-    this.group.name = 'runway';
+    seg(L - endLen, L, tex(drawEnd(this.field.numbers[1])), true, 1);
+    this.group.name = `runway:${this.field.id}`;
   }
 
   private makeMaterial(sky: Sky, clouds: CloudField, map: THREE.Texture): THREE.ShaderMaterial {
@@ -168,10 +168,10 @@ export class RunwayMesh {
           vec3 albedo = texture2D(uMap, vUv).rgb;
           vec3 N = vec3(0.0, 1.0, 0.0);
           float ndl = max(dot(N, uSunDir), 0.0);
-          vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), 15.0) + uAmbientUp);
+          vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), ${this.field.elevation.toFixed(1)}) + uAmbientUp);
           float dist = length(vRel);
           vec3 T;
-          vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, 15.0, T);
+          vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, ${this.field.elevation.toFixed(1)}, T);
           gl_FragColor = vec4(lit * T + ins, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -186,14 +186,14 @@ export class RunwayMesh {
 
   /** Position the runway segments relative to the floating origin. */
   update(originN: number, originE: number, originD: number): void {
-    const c = Math.cos(RUNWAY.heading),
-      s = Math.sin(RUNWAY.heading);
+    const c = Math.cos(this.field.heading),
+      s = Math.sin(this.field.heading);
     for (const mesh of this.group.children) {
       const u = mesh.userData.u as number;
-      const n = RUNWAY.north0 + u * c,
-        e = RUNWAY.east0 + u * s;
-      mesh.position.set(e - originE, RUNWAY.elevation + 0.08 + originD, -(n - originN));
-      mesh.rotation.y = -RUNWAY.heading;
+      const n = this.field.north0 + u * c,
+        e = this.field.east0 + u * s;
+      mesh.position.set(e - originE, this.field.elevation + 0.08 + originD, -(n - originN));
+      mesh.rotation.y = -this.field.heading;
     }
   }
 }

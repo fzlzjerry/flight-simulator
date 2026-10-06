@@ -11,6 +11,8 @@ import type { AiSkill } from '../control/AiPilot';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { Stores, type EquipmentFit } from '../sim/stores/Stores';
 import { SCENARIOS, scenarioDefinition, type ScenarioId } from '../sim/combat/Scenario';
+import { AIRFIELDS } from '../world/runway';
+import { CAMPAIGN, hoursMinutes, nextStage, stageOpen, type CareerRecord } from '../app/career';
 import { isAirMissionId } from '../sim/combat/AirMission';
 import { DESKTOP, type GraphicsSettings } from '../render/graphicsSettings';
 import { COMBAT, missileProfile } from '../sim/combat/tuning';
@@ -49,7 +51,13 @@ export interface SpawnChoice {
   /** Initial internal fuel and reserve threshold, as fractions of the aircraft's internal capacity. */
   fuelFraction?: number;
   bingoFuelFraction?: number;
+  /** a runway start's airfield (AIRFIELDS id; the home base by default) */
+  airfield?: string;
+  /** flown as this campaign stage (CAMPAIGN index) */
+  campaignStage?: number;
 }
+/** the career the menu shows (App owns it) */
+export interface CareerSource { record(): CareerRecord; reset(): void }
 
 const k = actionKey;
 /** the key reference, with the keys bound now (the player can rebind them) */
@@ -137,6 +145,13 @@ export class Menu {
             <div class="aclist">${opts}</div>
             <h2>Encounter</h2>
             <label class="scenario-label">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
+            <details class="career"><summary>Career &amp; campaign</summary>
+              <p class="hint career-stats"></p>
+              <h2>Campaign · Operation Northern Shield</h2>
+              <ol class="campaign-stages"></ol>
+              <button class="career-reset" type="button">Reset career</button>
+            </details>
+            <p class="hint campaign-briefing" hidden></p>
             <p class="hint scenario-goal"></p>
             <p class="hint mission-config-note" hidden>Mission routes and reinforcement waves set the opponent count, starting range and behaviour. You can choose aircraft, skill, wingmen and seed.</p>
             <label class="scenario-label">Opponent skill <select name="oppSkill"><option value="rookie">Rookie — slow to react, shoots early</option><option value="regular" selected>Regular</option><option value="ace">Ace — times its defence, waits for the kill shot</option></select></label>
@@ -144,6 +159,7 @@ export class Menu {
             <h2>Spawn</h2>
             <div class="spawn">
               <label>Start <select name="start"><option value="air">Air start</option><option value="runway">Runway (take-off)</option><option value="cold">Runway · cold and dark</option></select></label>
+              <label>Airfield <select name="airfield">${AIRFIELDS.map((f) => `<option value="${f.id}">${f.name} · ${f.numbers.join('/')}</option>`).join('')}</select></label>
               <label>Altitude (m) <input name="alt" type="number" value="3000" step="500" min="100" max="18000"/></label>
               <label>Speed (km/h) <input name="speed" type="number" value="800" step="50" min="300" max="2200"/></label>
               <label>Heading (°) <input name="hdg" type="number" value="0" step="15" min="0" max="359"/></label>
@@ -240,11 +256,13 @@ export class Menu {
       const choice: SpawnChoice = {
         id,
         start: (sel('start') as SpawnChoice['start']) ?? 'air',
+        airfield: sel('airfield'),
         alt: Number(q('alt').value),
         speedKmh: Number(q('speed').value),
         heading: Number(q('hdg').value),
         opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: scenarioDefinition(scenario).training && scenario !== 'defense-training' ? 'target' : sel('oppBehaviour') as OpponentChoice['behaviour'], distance_m: Number(q('distance').value) * 1000, bearing_deg: Number(q('bearing').value), aspect: sel('aspect') as 'headon' | 'tail' | 'crossing', seed: Number(q('seed').value), skill: sel('oppSkill') as AiSkill, wingmen: Number(sel('wingmen')) },
         scenario, loadout: fit.loadout, equipment: fit.equipment, ...this.readFuelSelection(),
+        ...(this.campaignStage !== null && CAMPAIGN[this.campaignStage]?.scenario === scenario ? { campaignStage: this.campaignStage } : {}),
       };
       try { this.validateChoice(choice); this.remember(choice); this.setBusy(true); this.onStart(choice); }
       catch (error) { this.showError(error instanceof Error ? error.message : String(error)); }
@@ -252,7 +270,12 @@ export class Menu {
     this.el.querySelectorAll<HTMLInputElement>('input[name="ac"]').forEach((radio) => radio.addEventListener('change', () => {
       if (this.fitAircraft) this.fits.set(this.fitAircraft, this.readFit()); this.renderFit(radio.value);
     }));
-    this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.addEventListener('change', () => this.applyScenario());
+    this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.addEventListener('change', () => { this.setCampaignStage(null); this.applyScenario(); });
+    this.el.querySelector('.career')!.addEventListener('toggle', () => this.renderCareer());
+    this.el.querySelector<HTMLButtonElement>('.career-reset')!.addEventListener('click', () => {
+      if (!this.career || !window.confirm('Reset the career record and the campaign?')) return;
+      this.career.reset(); this.renderCareer();
+    });
     this.el.querySelector<HTMLButtonElement>('.replay-launch')!.addEventListener('click', () => this.onReplay());
     this.renderFit(aircraft[0].id); this.applyScenario(); this.renderKeyHelp();
     this.el.querySelector('.controls-settings')!.addEventListener('toggle', (e) => {
@@ -350,6 +373,53 @@ export class Menu {
       `${max}× draws every device pixel. A monitor in a scaled ("looks like") mode may show fewer pixels than that: on a 3440×1440 panel, 1× is already full detail, and higher only costs frame rate.`;
   }
 
+  career: CareerSource | null = null;
+  private campaignStage: number | null = null;
+
+  /** the career totals and the campaign's stages (done, open, locked) */
+  renderCareer(): void {
+    const record = this.career?.record();
+    if (!record) return;
+    const stats = this.el.querySelector<HTMLElement>('.career-stats')!;
+    const totals = document.createElement('span');
+    totals.textContent = `${record.sorties} sorties · ${hoursMinutes(record.time_s)} airborne · ${record.airKills} air kills · ${record.groundKills} ground kills · ${record.losses} aircraft lost · ${record.ejections} ejections · ${record.landings} landings`;
+    // each completed mission its own element (mission names contain the " · " a translated line is split at)
+    const missions = (Object.entries(record.missions) as [ScenarioId, { completed: number; best_s: number }][]).filter(([, m]) => m.completed > 0)
+      .map(([id, m]) => { const s = document.createElement('span'); s.className = 'career-mission'; s.textContent = `${scenarioDefinition(id).name} ×${m.completed}`; return s; });
+    const done = document.createElement('span'); done.textContent = missions.length ? 'Missions completed:' : '';
+    stats.replaceChildren(totals, document.createElement('br'), done, ...missions);
+    const list = this.el.querySelector<HTMLOListElement>('.campaign-stages')!;
+    list.replaceChildren(...CAMPAIGN.map((stage, i) => {
+      const li = document.createElement('li'), done = record.campaign.includes(i), open = stageOpen(record, i);
+      const button = document.createElement('button'); button.type = 'button'; button.disabled = !open;
+      const title = document.createElement('b'), mission = document.createElement('span');
+      title.textContent = stage.title; mission.textContent = scenarioDefinition(stage.scenario).name;
+      button.append(title, ' — ', mission);
+      button.addEventListener('click', () => this.chooseStage(i));
+      const state = document.createElement('span'); state.className = 'stage-state';
+      state.textContent = done ? 'Completed' : open ? i === nextStage(record) ? 'Next' : 'Open' : 'Locked';
+      li.append(button, state);
+      return li;
+    }));
+  }
+
+  /** fly a campaign stage: its scenario, its aircraft, its briefing */
+  private chooseStage(i: number): void {
+    const stage = CAMPAIGN[i];
+    const radio = this.el.querySelector<HTMLInputElement>(`input[name="ac"][value="${stage.aircraft}"]`);
+    if (radio && !radio.checked) { if (this.fitAircraft) this.fits.set(this.fitAircraft, this.readFit()); radio.checked = true; this.renderFit(stage.aircraft); }
+    this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.value = stage.scenario;
+    this.applyScenario();
+    this.setCampaignStage(i);
+  }
+
+  private setCampaignStage(i: number | null): void {
+    this.campaignStage = i;
+    const p = this.el.querySelector<HTMLElement>('.campaign-briefing')!;
+    p.hidden = i === null;
+    if (i !== null) p.textContent = `Campaign ${i + 1} / ${CAMPAIGN.length} · ${CAMPAIGN[i].title}: ${CAMPAIGN[i].briefing}`;
+  }
+
   refreshAudio(): void {
     if (!this.audio) return;
     const settings = this.audio.info();
@@ -408,7 +478,7 @@ export class Menu {
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
-    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'refuel-training';
+    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
     if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !strikeMission && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
     if (isAirMissionId(choice.scenario ?? '') && choice.start !== 'air') throw new Error('This timed air mission uses an air start.');
     const stores = new Stores(data.stores, data.avionics); stores.load(choice.loadout, this.weapons, choice.equipment);
@@ -420,6 +490,7 @@ export class Menu {
     if (choice.scenario === 'sead' && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
     if (choice.scenario === 'convoy-strike' && !bombs && !stores.gun) throw new Error('The convoy strike needs air-to-ground stores or a cannon.');
     if (guided.includes('laser') && !(data.avionics?.targetingPod === 'internal' || choice.equipment?.tgp)) throw new Error('Laser-guided bombs need a targeting pod to designate.');
+    if (choice.scenario === 'carrier-ops' && !data.propulsion.stovl) throw new Error('Carrier qualification is for a STOVL jet: the F-35B (the carrier has no catapult or arresting wires).');
     if (choice.scenario === 'refuel-training' && (data.avionics?.refuelling?.type ?? 'none') === 'none') throw new Error(`The ${data.name} has no air-to-air refuelling. Choose a receiver with a boom receptacle or a probe.`);
     if (choice.scenario === 'gun-training' && !stores.gun) throw new Error('Cannon training needs an aircraft with a cannon.');
     if (choice.scenario === 'hmd-training' && (!missiles.some((m) => m.seekerType === 'ir') || !(data.avionics?.hmd === 'standard' || choice.equipment?.hmd))) throw new Error('Helmet training needs a helmet sight and an IR missile.');
@@ -507,6 +578,13 @@ export class Menu {
       }
       set('speed', '650'); set('hdg', '0'); this.applyPreset('ground-attack'); this.updateFitSummary(); return;
     }
+    if (id === 'carrier-ops') {
+      if (!data.propulsion.stovl) {
+        this.fits.set(this.fitAircraft, this.readFit());
+        this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f35b"]')!.checked = true; this.renderFit('f35b');
+      }
+      set('fuel', '60'); this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
+    }
     if (id === 'refuel-training') {
       if ((data.avionics?.refuelling?.type ?? 'none') === 'none') {
         this.fits.set(this.fitAircraft, this.readFit());
@@ -560,6 +638,7 @@ export class Menu {
     const radio = this.el.querySelector<HTMLInputElement>(`input[name="ac"][value="${c.id}"]`);
     if (radio) radio.checked = true;
     this.el.querySelector<HTMLSelectElement>('select[name="start"]')!.value = c.start;
+    if (c.airfield && AIRFIELDS.some((f) => f.id === c.airfield)) this.el.querySelector<HTMLSelectElement>('select[name="airfield"]')!.value = c.airfield;
     const set = (n: string, v: number) => (this.el.querySelector<HTMLInputElement>(`[name="${n}"]`)!.value = String(v));
     set('alt', c.alt);
     set('speed', c.speedKmh);

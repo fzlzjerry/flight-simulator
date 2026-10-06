@@ -391,6 +391,15 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   refuelling point (`avionics.refuelling`, body frame) in its own frame against the boom envelope or the drogue
   trail, transfers fuel with `MassModel.addFuel`, and checks the receiver's part boxes against its hull.
 
+* **Phase 10:** `FlightRecorder` (in `Battlespace.flight`) keeps 10 minutes of 10 Hz attitudes, gear and missile
+  positions; the App's 3D replay interpolates it and hands recorded states to `BattleView.update` (and the player's
+  visual), hiding live effects. `PhotoCamera` orbits a subject or flies free while the simulation is paused; pictures
+  are the WebGL canvas read straight after the render. `Carrier` + `CarrierTerrain` put a moving deck into the
+  terrain: `Terrain.surfaceVelocity` makes gear and airframe friction deck-relative, `Terrain.hoverReference` makes
+  the STOVL hover ship-relative. Airframe contact (`Aircraft.computeForces`) is a spring-damper with friction at the
+  contact points; `checkCrash` grades it (scrape damage to the nearest module, or a crash). `app/career.ts` keeps the
+  career and the campaign in localStorage; `Sortie` tallies one flight.
+
 For controls and the meaning of the visible cues, see [the combat guide](combat-guide.md).
 
 ## Sound

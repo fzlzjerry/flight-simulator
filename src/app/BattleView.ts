@@ -7,7 +7,7 @@ import { Aircraft } from '../sim/Aircraft';
 import type { AircraftData } from '../sim/data/schema';
 import type { World } from '../sim/World';
 import { trimLevel } from '../sim/trim';
-import { newBodyState, type BodyState } from '../sim/body/RigidBody6DOF';
+import { copyBodyState, newBodyState, type BodyState } from '../sim/body/RigidBody6DOF';
 import type { AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
 import { AiPilot, type AiBehaviour, type AiSkill } from '../control/AiPilot';
 import { AircraftVisual } from '../render/aircraft/AircraftVisual';
@@ -211,16 +211,24 @@ export class BattleView {
   }
 
   /** per frame: interpolated bot states → models and effects; HUD contacts as seen from the camera */
-  update(alpha: number, origin: FloatingOrigin, camera: THREE.Camera, camPos: Vec3, player: AircraftEntity | null, time: number, dt: number): void {
+  /** `replay`: recorded states by entity id (the 3D replay) — drawn instead of the live ones, effects held still */
+  update(alpha: number, origin: FloatingOrigin, camera: THREE.Camera, camPos: Vec3, player: AircraftEntity | null, time: number, dt: number,
+    replay?: Map<number, { state: BodyState; gear: number }>): void {
     this.contacts.length = 0;
     for (const [e, v] of this.views) {
-      e.interpolated(alpha, v.state);
+      const rec = replay?.get(e.id);
+      if (rec) copyBodyState(rec.state, v.state); else e.interpolated(alpha, v.state);
       if (v.visual) {
+        v.visual.root.visible = !replay || !!rec;
+        const gear = e.ac.gearPos;
+        if (rec) e.ac.gearPos = rec.gear;
         v.visual.update(e.ac, v.state, origin, dt);
+        e.ac.gearPos = gear;
         v.visual.setPilotAboard(!e.ejected);
         if (v.effects) { v.effects.navLights.on = this.navLights && e.alive; v.effects.contrailQuality = this.contrailQuality; }
-        v.effects?.update(e.ac, camera, origin, time);
+        if (!replay) v.effects?.update(e.ac, camera, origin, time);
       }
+      if (replay) continue;
       if (!e.alive || !player) continue;
       // only what the player's own sensors (radar, IRST, eyes) hold is marked — and what the network datalink reports
       const t = player.sensors.tracks.find((x) => x.target === e);
@@ -253,6 +261,9 @@ export class BattleView {
       });
     }
   }
+
+  /** drop the bots' world-space trails (contrails, vortices): the 3D replay draws a different moment */
+  resetEffects(): void { for (const v of this.views.values()) v.effects?.reset(); }
 
   /** interpolated state of a bot (for the sound), null before its first frame */
   stateOf(e: AircraftEntity): BodyState | null {

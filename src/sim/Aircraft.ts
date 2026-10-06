@@ -513,6 +513,8 @@ export class Aircraft implements FcsPlant {
         // the point's velocity in NED: v + ω × r, rotated
         const vb = this.c3.copy(s.vel).add(Vec3.cross(s.omega, r, this.c4));
         const vw = s.quat.rotate(vb, this.c3);
+        const sv = this.world.terrain.surfaceVelocity?.(wp.x, wp.y);
+        if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
         // an arrival over 5 m/s is a crash (checkCrash), not something the airframe holds up
         if (vw.z > 5) continue;
         const N = Math.max(0, k * Math.min(depth, 0.6) + c * vw.z);
@@ -900,6 +902,8 @@ export class Aircraft implements FcsPlant {
       if (depth <= 0) { this.scraping.delete(i); continue; }
       if (this.world.terrain.surfaceAt?.(w.x, w.y) === 'water') { this.waterEntry(); return; }
       const vw = s.quat.rotate(this.c3.copy(s.vel).add(Vec3.cross(s.omega, r, this.c4)), this.c3);
+      const sv = this.world.terrain.surfaceVelocity?.(w.x, w.y);
+      if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
       const vh = Math.hypot(vw.x, vw.y);
       const part = Math.abs(p.y - cg.y) > B * 0.3 ? 'WINGTIP' : p.x < cg.x - L * 0.25 ? 'TAIL' : p.x > cg.x + L * 0.25 ? 'NOSE' : 'BELLY';
       // what breaks it up: a hard blow (> 5 m/s into the ground), sliding too fast (a gear-up landing is survivable at
@@ -1006,6 +1010,8 @@ export class Aircraft implements FcsPlant {
     const gs = Math.hypot(vn.x, vn.y);
     o.vn = vn.x;
     o.ve = vn.y;
+    const ref = this.world.terrain.hoverReference?.(s.pos.x, s.pos.y, -s.pos.z);
+    o.refVn = ref?.[0] ?? 0; o.refVe = ref?.[1] ?? 0;
     o.gamma = Math.atan2(-vn.z, gs);
     // track is undefined at rest: fall back to the heading below 1 m/s ground speed
     o.track = gs > 1 ? Math.atan2(vn.y, vn.x) : e.psi;

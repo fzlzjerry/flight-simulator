@@ -3,7 +3,7 @@ import { RUNWAY } from '../../world/runway';
 import { AirMission, isAirMissionId } from './AirMission';
 import { isRadar } from './GroundCombat';
 
-export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'sead' | 'convoy-strike' | 'refuel-training';
+export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'sead' | 'convoy-strike' | 'refuel-training' | 'carrier-ops';
 /** `goal` names keys as `{action}` placeholders; the UI writes them with the keys actually bound. */
 export interface ScenarioDefinition { id: ScenarioId; name: string; goal: string; distance: number; altitude: number; bearing: number; aspect: 'headon' | 'tail' | 'crossing'; count: number; training: boolean; }
 export const SCENARIOS: readonly ScenarioDefinition[] = [
@@ -20,6 +20,7 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
   { id: 'convoy-strike', name: 'Strike · stop the convoy', goal: 'Four vehicles drive across your front under an SA-15. {groundMode} A/G mode, {weapon} picks the store: Mavericks, laser or GPS bombs, or the cannon. Destroy three before the convoy gets through.', distance: 30000, altitude: 4500, bearing: 0, aspect: 'headon', count: 0, training: false },
   { id: 'ground-strike', name: 'Ground strike · return to base', goal: 'Destroy the marked ground targets, then land and stop on the base runway. {groundMode} switches air/ground weapons; {groundService} requests ground service.', distance: 20000, altitude: 1200, bearing: 30, aspect: 'crossing', count: 1, training: false },
   { id: 'refuel-training', name: 'Training · aerial refuelling', goal: 'Join the tanker 1.5 km ahead and take on 1500 kg. A boom receiver (F-16C, F-22A, F-35A) holds its receptacle steady in the boom envelope and the operator plugs in; a probe receiver (F-35B, Su-57, J-20) flies its probe into a drogue at walking pace and pushes the hose in. The HUD gives the moves to the contact position.', distance: 1500, altitude: 6000, bearing: 0, aspect: 'tail', count: 0, training: true },
+  { id: 'carrier-ops', name: 'Carrier qualification · F-35B', goal: 'On the deck of a carrier steaming at 23 kn. Full afterburner, brakes off ({brakes}): roll off the ski-jump. Fly a circuit, come back astern slow, {stovl} STOVL mode, hover beside the deck and slide across (near the ship the hover holds the ship\'s speed), then let down vertically and stop.', distance: 5000, altitude: 300, bearing: 0, aspect: 'tail', count: 0, training: true },
   { id: 'radar-training', name: 'Training · radar', goal: '{targetNext} selects a contact, {lock} locks it. Maintain STT for 3 seconds.', distance: 14000, altitude: 5000, bearing: 10, aspect: 'headon', count: 1, training: true },
   { id: 'hmd-training', name: 'Training · helmet sight', goal: '{seeker}: seeker on. Hold {freeLook}, look at the target until the circle locks, then tap {fireMissile}. Hit 25°+ off the nose.', distance: 2500, altitude: 3000, bearing: 50, aspect: 'tail', count: 1, training: true },
   { id: 'missile-training', name: 'Training · radar missile', goal: 'Acquire with TWS or STT, prepare with {seeker}, then tap {fireMissile} to launch. Support the missile until it hits or goes active.', distance: 14000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: true },
@@ -47,6 +48,7 @@ export class BattleScenario {
   private usedDefense = false;
   private datalinkLaunch: { missile: number; targetId: number; sampleTime: number } | null = null;
   private awarenessTarget: number | null = null;
+  private carrierAirborne = false;
   readonly airMission: AirMission | null;
   constructor(readonly id: ScenarioId = 'free', readonly seed = 1) { this.airMission = isAirMissionId(id) ? new AirMission(id, seed) : null; }
   get definition(): ScenarioDefinition { return scenarioDefinition(this.id); }
@@ -80,6 +82,17 @@ export class BattleScenario {
       this.progress = `CONVOY DESTROYED ${down} / 3 · ${through} THROUGH`;
       if (down >= 3) { this.state = 'complete'; this.progress = 'CONVOY STOPPED'; }
       else if (convoy.length - through < 3 - down || (convoy.length && convoy.every((t) => t.destroyed || t.arrived))) { this.state = 'failed'; this.progress = 'THE CONVOY GOT THROUGH'; }
+      return;
+    }
+    if (this.id === 'carrier-ops') {
+      const c = world.carrier;
+      if (!c) { this.progress = 'NO CARRIER'; return; }
+      const onDeck = c.onDeck(player.curr.pos.x, player.curr.pos.y) && player.ac.wow >= 2;
+      if (!onDeck) this.carrierAirborne ||= player.ac.wow === 0 && player.ac.obs.agl > 30;
+      const [sn, se] = c.velocity, v = player.curr.quat.rotate(player.curr.vel);
+      const relative = Math.hypot(v.x - sn, v.y - se);
+      this.progress = !this.carrierAirborne ? 'TAKE OFF FROM THE SKI-JUMP' : onDeck ? `ON DECK · ${relative.toFixed(1)} M/S` : 'AIRBORNE · RETURN AND LAND ON THE DECK';
+      if (this.carrierAirborne && onDeck && relative < 1) { this.state = 'complete'; this.progress = 'CARRIER QUALIFIED · LANDED ON DECK'; }
       return;
     }
     if (this.id === 'refuel-training') {

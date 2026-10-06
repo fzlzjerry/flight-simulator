@@ -21,7 +21,7 @@ describe('ILS', () => {
     const r = ilsReading(RUNWAY.length + 6000, 0, onPath(6000), Math.PI)!;
     expect(r.runway).toBe('18'); expect(Math.abs(r.gs)).toBeLessThan(1e-6);
     expect(ilsReading(-5000, 8000, 1000, 0)!.locValid).toBe(false);
-    expect(ilsReading(-60000, 0, 3000, 0)!.locValid).toBe(false);
+    expect(ilsReading(-60000, 0, 3000, 0, RUNWAY)!.locValid).toBe(false);
   });
   it('PAPI: four units per end left of the runway, outermost highest', () => {
     const p = papiUnits();

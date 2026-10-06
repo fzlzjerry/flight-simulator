@@ -3,10 +3,10 @@
  * Pure & deterministic: the physics ground contact, the terrain worker and the renderer all call it.
  *
  * Layout: sea to the west, coastline a few km west of the airfield, rolling hills inland and a mountain
- * range further east. The runway area is flattened to the field elevation.
+ * range further east. Each airfield's area is flattened to its elevation.
  */
 import { Simplex2 } from './noise';
-import { RUNWAY, runwayDistance } from './runway';
+import { AIRFIELDS, RUNWAY, airfieldAt, runwayDistance } from './runway';
 
 const N = new Simplex2(20261002);
 const N2 = new Simplex2(77);
@@ -54,6 +54,12 @@ function natural(n: number, e: number, land: number): number {
 export function terrainHeightRaw(n: number, e: number): number {
   const land = continent(n, e);
   const h = natural(n, e, land);
+  // the other airfields: flat around the runway, a 4 km basin up to the natural terrain
+  for (const f of AIRFIELDS) {
+    if (f === RUNWAY) continue;
+    const df = f.distance(n, e);
+    if (df < 4000) { const w = smooth(150, 4000, df); return f.elevation + (h - f.elevation) * w * w; }
+  }
   const d = runwayDistance(n, e);
   if (d > 7000) return h;
   // flat field around the runway, then a gentle 7 km basin up to the natural terrain (clear approaches)
@@ -69,6 +75,6 @@ export function surfaceHeight(n: number, e: number): number {
 export type SurfaceType = 'runway' | 'ground' | 'water';
 
 export function surfaceType(n: number, e: number): SurfaceType {
-  if (RUNWAY.contains(n, e)) return 'runway';
+  if (airfieldAt(n, e)) return 'runway';
   return terrainHeightRaw(n, e) <= 0 ? 'water' : 'ground';
 }

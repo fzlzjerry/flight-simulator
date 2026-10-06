@@ -101,6 +101,30 @@ then landing and stopping at base. The HUD and
 expanded situation map mark the known base and mission coordinates. Ground events are retained in the battle
 snapshot; the existing shot-by-shot debrief remains for missiles.
 
+**Career & campaign** (menu): sorties, airborne time, air and ground kills, aircraft lost, ejections, landings and
+missions completed are kept in the browser. **Operation Northern Shield** runs nine missions in order (radar, live fire,
+dogfight, BVR, refuelling, escort, SEAD, convoy strike, airspace defence); completing one opens the next.
+
+**Photo mode** (**⌥P / Alt+P**): the world pauses, the HUD goes; the camera orbits the jet, any other aircraft or the
+tanker (mouse, wheel, **5** next aircraft) or flies free (**B**, then the flight keys). **F2** saves a PNG of the view.
+**3D replay** (**⌥B / Alt+B**): the last 10 minutes recorded at 10 Hz (attitudes, gear, missiles with their trails)
+played back through the models with the same camera — **P** play/hold, **← / →** 5 s, **− / +** speed (¼× to 4×).
+
+**Sound:** separate volumes for engines & flight, weapons & effects, warning tones, voice and music. The music is
+generated (no recordings): a calm pad in the menu and in cruise, a driving layer when hostiles are near or missiles
+fly. A supersonic aircraft's Mach cone sweeping over the camera is heard as a sonic boom (the N-wave's double crack,
+weaker and duller with distance).
+
+**Airfields:** besides the home base, Northfield (50 km north, runway 03/21) and Southfield (50 km south, 34/16), each
+with lights, PAPI, ILS and ground service; a runway start can choose any of them.
+**Carrier qualification · F-35B:** a Queen Elizabeth-class carrier (280 m deck 20 m above the sea, 12° ski-jump, two
+islands) steaming at 23 kn. Take off on full afterburner off the ski-jump; land in STOVL mode — near the ship the hover
+holds the ship's speed (HUD: HOVER · SHIP REL) — and stop on the deck. The deck is moving ground for the gear.
+**Landing damage:** over the gear's sink limit the gear is damaged (it stays down until serviced); 1.5× over, or a strut
+driven through, it collapses. The airframe's belly, tail, wingtips and nose scrape the ground instead of exploding: a
+gear-up landing slides to a stop, damaged; over 5 m/s into the ground, or sliding faster than ~100 m/s, it breaks up.
+A slow, shallow, wings-level arrival on the water is a survivable ditching.
+
 **Drop tanks:** the F-16C hangs two 370 gal wing tanks (stations 4 and 6, 1120 kg each) and a 300 gal centreline tank
 (908 kg) — presets `air-to-air · tanks` and `ferry`; its SEAD and strike presets carry the wing tanks. They are hung
 full (the menu's fuel is the internal fuel), feed first, add weight, drag and radar reflection, carry a 7 g carriage

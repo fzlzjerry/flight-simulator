@@ -1,0 +1,75 @@
+/**
+ * The flight recorder behind the 3D replay: every 0.1 s, each aircraft's position, attitude and gear and each missile's
+ * position, for the last 10 minutes. Positions are NED metres, attitudes body→NED quaternions (w, x, y, z).
+ */
+import type { Battlespace } from './Battlespace';
+import type { BodyState } from '../body/RigidBody6DOF';
+import { Quat } from '../math/quat';
+import { Vec3 } from '../math/vec3';
+
+export interface FlightSample { id: number; p: [number, number, number]; q: [number, number, number, number]; gear: number; alive: boolean }
+export interface FlightFrame { t: number; aircraft: FlightSample[]; missiles: { id: number; p: [number, number, number] }[] }
+
+export class FlightRecorder {
+  readonly frames: FlightFrame[] = [];
+  private next = -Infinity;
+  constructor(readonly interval = 0.1, readonly keep_s = 600) {}
+
+  clear(): void { this.frames.length = 0; this.next = -Infinity; }
+  get start(): number { return this.frames[0]?.t ?? 0; }
+  get end(): number { return this.frames.at(-1)?.t ?? 0; }
+
+  record(world: Battlespace): void {
+    if (world.time < this.next) return;
+    this.next = world.time + this.interval;
+    this.frames.push({
+      t: world.time,
+      aircraft: world.aircraft.map((e) => ({ id: e.id, p: e.curr.pos.toArray() as [number, number, number], q: [e.curr.quat.w, e.curr.quat.x, e.curr.quat.y, e.curr.quat.z], gear: e.ac.gearPos, alive: e.alive })),
+      missiles: world.missiles.filter((m) => !m.dead).map((m) => ({ id: m.id, p: m.pos.toArray() as [number, number, number] })),
+    });
+    while (this.frames.length > 1 && this.end - this.frames[0].t > this.keep_s) this.frames.shift();
+  }
+
+  /** the frames either side of `t` and how far between them */
+  private bracket(t: number): [FlightFrame, FlightFrame, number] | null {
+    const f = this.frames;
+    if (!f.length) return null;
+    if (t <= f[0].t) return [f[0], f[0], 0];
+    if (t >= f[f.length - 1].t) return [f[f.length - 1], f[f.length - 1], 0];
+    let lo = 0, hi = f.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (f[mid].t <= t) lo = mid; else hi = mid; }
+    return [f[lo], f[hi], (t - f[lo].t) / Math.max(f[hi].t - f[lo].t, 1e-6)];
+  }
+
+  /** each recorded aircraft's state at `t` (interpolated), with its gear; absent before it appears */
+  aircraftAt(t: number): Map<number, { state: BodyState; gear: number; alive: boolean }> {
+    const out = new Map<number, { state: BodyState; gear: number; alive: boolean }>();
+    const b = this.bracket(t);
+    if (!b) return out;
+    const [a, c, k] = b;
+    for (const sa of a.aircraft) {
+      const sc = c.aircraft.find((x) => x.id === sa.id) ?? sa;
+      const qa = new Quat(sa.q[0], sa.q[1], sa.q[2], sa.q[3]), qc = new Quat(sc.q[0], sc.q[1], sc.q[2], sc.q[3]);
+      const pos = Vec3.lerp(Vec3.from(sa.p), Vec3.from(sc.p), k);
+      // a velocity for the record (sound, the camera): the position change between the two samples, in body axes
+      const quat = Quat.slerp(qa, qc, k);
+      const dt = Math.max(c.t - a.t, 1e-6), velN = Vec3.sub(Vec3.from(sc.p), Vec3.from(sa.p)).scale(1 / dt);
+      out.set(sa.id, { state: { pos, quat, vel: quat.rotateInverse(velN), omega: new Vec3() }, gear: sa.gear + (sc.gear - sa.gear) * k, alive: sa.alive });
+    }
+    return out;
+  }
+
+  /** missile positions over the last `trail_s` up to `t` (oldest first), per missile id */
+  missileTrails(t: number, trail_s = 3): Map<number, Vec3[]> {
+    const out = new Map<number, Vec3[]>();
+    for (const f of this.frames) {
+      if (f.t > t) break;
+      if (f.t < t - trail_s) continue;
+      for (const m of f.missiles) { let list = out.get(m.id); if (!list) out.set(m.id, (list = [])); list.push(Vec3.from(m.p)); }
+    }
+    // a missile last seen before the newest frame up to t has ended: no trail head left hanging
+    const last = this.bracket(t)?.[0];
+    for (const id of [...out.keys()]) if (last && !last.missiles.some((m) => m.id === id)) out.delete(id);
+    return out;
+  }
+}

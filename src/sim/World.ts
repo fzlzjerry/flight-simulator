@@ -12,6 +12,10 @@ export interface Terrain {
   surfaceAt?(north: number, east: number): 'runway' | 'ground' | 'water';
   /** an upper bound of `heightAt` anywhere (m): line-of-sight and crash checks above it need no terrain samples */
   maxHeight?: number;
+  /** the ground's own velocity north/east (m/s) where it moves (a ship's deck); absent or null = still */
+  surfaceVelocity?(north: number, east: number): [number, number] | null;
+  /** the velocity a STOVL hover holds relative to near a moving deck (null = the ground's) */
+  hoverReference?(north: number, east: number, alt: number): [number, number] | null;
 }
 
 export const flatTerrain = (h = 0): Terrain => ({ heightAt: () => h, surfaceAt: () => 'runway', maxHeight: h });
