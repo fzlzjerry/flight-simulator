@@ -359,6 +359,23 @@ export const GearUnitS = z.object({
   lateralFriction: Num,
 });
 
+/** a brake parachute (or a pair streamed together): see sim/gear/DragChute */
+export const DragChuteS = z.object({
+  /** canopy area of one parachute (m²) and how many are streamed together */
+  area_m2: Num,
+  count: z.number().int().positive().default(1),
+  /** drag coefficient on the canopy area (cruciform ≈ 0.6) */
+  cd: Num,
+  /** the highest speed it may be streamed at (m/s); beyond it the chute tears away */
+  maxSpeed_ms: Num,
+  /** where the risers attach (body frame, datum-relative, m) and how far behind it the canopy rides */
+  attach_m: Vec3S,
+  riser_m: Num.default(12),
+  source: Src.optional(),
+  estimated: z.boolean().optional(),
+});
+export type DragChuteData = z.infer<typeof DragChuteS>;
+
 export const GearS = z.object({
   units: z.array(GearUnitS),
   retractTime_s: Num,
@@ -368,6 +385,7 @@ export const GearS = z.object({
   nwsFade_ms: z.tuple([Num, Num]).default([8, 40]),
   nwsHighSpeed: Num.default(0.15),
   dragArea_m2: Num.describe('ΔCD·S when fully extended'),
+  dragChute: DragChuteS.optional(),
   source: Src.optional(),
   estimated: z.boolean().optional(),
 });

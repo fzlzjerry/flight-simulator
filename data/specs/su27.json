@@ -396,6 +396,7 @@
     ],
     "retractTime_s": 6,
     "dragArea_m2": 1.1,
+    "dragChute": { "area_m2": 25, "count": 2, "cd": 0.6, "maxSpeed_ms": 83.3, "attach_m": [-21.8, 0, -0.05], "riser_m": 12, "source": "Su-27/Su-30 twin cruciform brake chute (2 × 25 m², streamed at up to 260 km/h, 300 km/h in an emergency; Gliders India); C_D estimated", "estimated": true },
     "maxSinkRate_ms": 4,
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,

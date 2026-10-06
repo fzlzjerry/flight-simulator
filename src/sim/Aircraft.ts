@@ -33,6 +33,7 @@ import { DEG, G0, RAD, R_EARTH, smoothstep, wrapPi } from './units';
 import { neutralCommand, type PilotCommand } from './control';
 import type { Terrain, World } from './World';
 import { defaultWorld } from './World';
+import { DragChute } from './gear/DragChute';
 
 export interface Observables extends FcsObservables {
   time: number;
@@ -150,6 +151,8 @@ export class Aircraft implements FcsPlant {
   readonly gear: LandingGear;
   /** weapons carried, bay doors, gun (empty until a loadout is loaded) */
   readonly stores: Stores;
+  /** the brake parachute, on the types that carry one */
+  readonly chute: DragChute | null;
   readonly damage: DamageState;
   /** steering/brake inputs to the gear (set each step from the pilot command) */
   readonly gearCmd: GearCommand = { steer: 0, brakeL: 0, brakeR: 0 };
@@ -215,6 +218,7 @@ export class Aircraft implements FcsPlant {
     // the towed-decoy kit in the aft fuselage: at the rearmost nozzle
     const aft = data.propulsion.engines.reduce((a, e) => (e.pos_m[0] < a[0] ? e.pos_m : a), data.propulsion.engines[0].pos_m);
     this.stores = new Stores(data.stores, data.avionics, Vec3.from(aft));
+    this.chute = data.gear.dragChute ? new DragChute(data.gear.dragChute) : null;
     this.damage = new DamageState(data);
     this.massModel = new MassModel(data.mass);
     this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));
@@ -417,6 +421,20 @@ export class Aircraft implements FcsPlant {
           record.aeroM.y += my;
           record.aeroM.z += mz;
         }
+      }
+    }
+    // the brake parachute: its drag along the airflow, pulling at the risers' attachment
+    const chuteArea = this.chute?.dragArea ?? 0;
+    if (chuteArea > 0 && V > 1e-3) {
+      const k = (-qbar / V) * chuteArea, a = this.chute!.data.attach_m;
+      const fx = k * u, fy = k * vv, fz = k * w;
+      const rx = a[0] - cg.x, ry = a[1] - cg.y, rz = a[2] - cg.z;
+      const mx = ry * fz - rz * fy, my = rz * fx - rx * fz, mz = rx * fy - ry * fx;
+      Fx += fx; Fy += fy; Fz += fz;
+      MX += mx; MY += my; MZ += mz;
+      if (record) {
+        record.aeroF.x += fx; record.aeroF.y += fy; record.aeroF.z += fz;
+        record.aeroM.x += mx; record.aeroM.y += my; record.aeroM.z += mz;
       }
     }
     // thrust (a STOVL engine: its main-nozzle share of the lift while converted, swivelled about its pivot; the
@@ -715,6 +733,7 @@ export class Aircraft implements FcsPlant {
     this.crashReason = '';
     this.gearDamaged = this.gearCollapsed = this.ditched = false; this.collapsedAt = -Infinity; this.collapseReason = '';
     this.landingEvents.length = 0; this.scraping.clear();
+    this.chute?.reset();
     this.lastTouchdownSink = 0;
     this.gearCmd.steer = 0;
     this.gearCmd.brakeL = this.gearCmd.brakeR = 0;
@@ -799,6 +818,12 @@ export class Aircraft implements FcsPlant {
     this.gearCmd.steer = Math.max(-1, Math.min(1, c.yaw)) * auth;
     this.gearCmd.brakeL = c.brakeL;
     this.gearCmd.brakeR = c.brakeR;
+    if (this.chute) {
+      let mainsDown = false;
+      for (const w of this.gear.wheels) if (w.id !== 'nose' && w.normal > 0) mainsDown = true;
+      this.chute.update(dt, { mainsDown, brake: Math.max(c.brakeL, c.brakeR), throttleMil: c.throttle / this.data.propulsion.throttle.abDetent, V: this.obs.V });
+      if (this.chute.event) { this.landingEvents.push(this.chute.event); this.chute.event = null; }
+    }
     if (this.gearPos >= 1) this.gear.probe(this.state, this.massModel.cg, this.world.terrain, this.wheelProbe);
     // 3. engines (a converted lift system has no afterburner; the STOVL hover law flies the power itself)
     const th = this.data.propulsion.throttle;

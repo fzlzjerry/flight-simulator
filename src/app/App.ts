@@ -826,7 +826,9 @@ export class App {
       c.yaw = this.keyAxes.yaw ?? 0;
     }
     c.alphaLimiter = this.limiterOn;
-    const brake = this.parkingBrake || this.input.isHeld('brakes') || this.playerEntity?.service.active ? 1 : 0;
+    // the brake key, or (as in War Thunder) the throttle-down key held on the wheels with the throttle already at idle
+    const idleBrake = ac.wow > 0 && c.throttle <= 0 && this.input.isHeld('throttleDown');
+    const brake = this.parkingBrake || this.input.isHeld('brakes') || idleBrake || this.playerEntity?.service.active ? 1 : 0;
     c.brakeL = c.brakeR = brake;
     return c;
   };

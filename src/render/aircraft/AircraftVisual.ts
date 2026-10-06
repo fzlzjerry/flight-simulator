@@ -25,6 +25,7 @@ import type { HudUnits } from '../../ui/Hud';
 import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './placement';
 import { RAD } from '../../sim/units';
 import { DamageVisual } from './DamageVisual';
+import { DragChuteView } from './DragChuteView';
 import { disposeObject, markShared } from '../dispose';
 
 interface Part {
@@ -79,10 +80,13 @@ export class AircraftVisual {
   private readonly tubLocal: THREE.Plane[];
   private readonly tubClip: THREE.Plane[];
   private damageVisual: DamageVisual | null = null;
+  private readonly chuteView: DragChuteView | null;
 
   constructor(private readonly data: AircraftData) {
     this.storesGroup.name = 'stores';
     this.root.add(this.storesGroup);
+    this.chuteView = data.gear.dragChute ? new DragChuteView(data.gear.dragChute) : null;
+    if (this.chuteView) this.root.add(this.chuteView.group);
     this.root.name = `aircraft:${data.id}`;
     this.root.add(this.modelFrame);
     data.effectors.forEach((e, i) => this.effIndex.set(e.id, i));
@@ -321,6 +325,7 @@ export class AircraftVisual {
     bodyQuatToThree(s.quat, this.root.quaternion);
     const cg = ac.massModel.cg;
     this.root.position.add(this.cgW.set(-cg.x, -cg.y, -cg.z).applyQuaternion(this.root.quaternion));
+    if (this.chuteView && ac.chute) this.chuteView.update(ac.chute, ac, s, origin, dt);
     // stowed wheels/struts are hidden (FlightGear `select` equivalent); doors stay visible
     const gearHidden = ac.gearPos < 0.02;
     for (const p of this.parts) {
@@ -357,6 +362,7 @@ export class AircraftVisual {
   /** detach and free what this aircraft owns: its materials, the cockpit, the pilot, procedural parts and effects under
    * the root (the model file's geometry and the store caches are shared and stay) */
   dispose(): void {
+    this.chuteView?.dispose();
     this.root.removeFromParent();
     this.damageVisual?.dispose();
     disposeObject(this.root);

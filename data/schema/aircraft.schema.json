@@ -2077,6 +2077,60 @@
           "type": "number",
           "description": "ΔCD·S when fully extended"
         },
+        "dragChute": {
+          "type": "object",
+          "properties": {
+            "area_m2": {
+              "type": "number"
+            },
+            "count": {
+              "default": 1,
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "cd": {
+              "type": "number"
+            },
+            "maxSpeed_ms": {
+              "type": "number"
+            },
+            "attach_m": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "riser_m": {
+              "default": 12,
+              "type": "number"
+            },
+            "source": {
+              "type": "string",
+              "description": "source id (see sources[]) or free text"
+            },
+            "estimated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "area_m2",
+            "cd",
+            "maxSpeed_ms",
+            "attach_m"
+          ]
+        },
         "source": {
           "type": "string",
           "description": "source id (see sources[]) or free text"

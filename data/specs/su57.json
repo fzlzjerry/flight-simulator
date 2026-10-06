@@ -448,6 +448,7 @@
     ],
     "retractTime_s": 6,
     "dragArea_m2": 1.1,
+    "dragChute": { "area_m2": 25, "count": 2, "cd": 0.6, "maxSpeed_ms": 83.3, "attach_m": [-19.9, 0, -0.95], "riser_m": 12, "source": "twin cruciform brake chute as on the Su-27/Su-30 family (2 × 25 m²) assumed; container in the tail sting", "estimated": true },
     "maxSinkRate_ms": 4,
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,

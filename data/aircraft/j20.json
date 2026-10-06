@@ -2297,6 +2297,7 @@
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
     "dragArea_m2": 1.1,
+    "dragChute": { "area_m2": 25, "count": 1, "cd": 0.6, "maxSpeed_ms": 83.3, "attach_m": [-20.1, 0, -0.3], "riser_m": 12, "source": "single cruciform brake chute between the nozzles (photographs); area and limit speed assumed like one Su-27 chute", "estimated": true },
     "source": "estimated (positions from three-view; extended lengths from the visual model's wheels; struts sized for ≈30 t)",
     "estimated": true
   },

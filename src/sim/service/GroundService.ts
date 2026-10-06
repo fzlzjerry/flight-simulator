@@ -165,7 +165,7 @@ export class GroundService {
     // loadStores validates atomically; repair and replenishment happen only after the full service time.
     try { ac.loadStores(plan.loadout, plan.catalog, plan.equipment); }
     catch (error) { this.cancel(`SERVICE CANCELLED — ${error instanceof Error ? error.message : String(error)}`); return; }
-    ac.damage.reset(); ac.gearDamaged = false; self.damageRank = 0; self.severeFor = 0; self.lastDamage = null; self.lastGroundDamage = null;
+    ac.damage.reset(); ac.gearDamaged = false; ac.chute?.reset(); self.damageRank = 0; self.severeFor = 0; self.lastDamage = null; self.lastGroundDamage = null;
     self.weapons.reset(); if (session.selectedWeapon) self.weapons.select(session.selectedWeapon);
     self.gun.stop(); self.countermeasures.stop(); self.countermeasures.cooldown = 0;
     self.countermeasures.flares = self.sensors.config.countermeasures.flares;
