@@ -28,7 +28,8 @@ export interface GraphicsSource {
   apply(g: GraphicsSettings): void;
 }
 export interface WeatherSource { settings(): WeatherSettings; apply(w: WeatherSettings): void }
-export interface AudioSettings { volume: number; voiceEnabled: boolean; voiceVolume: number }
+export interface AudioSettings { volume: number; voiceEnabled: boolean; voiceVolume: number; engineVolume: number; effectsVolume: number; warningVolume: number; musicVolume: number }
+const MIX = ['engineVolume', 'effectsVolume', 'warningVolume', 'musicVolume'] as const;
 export interface AudioSource {
   info(): AudioSettings & { voiceStatus: string };
   apply(settings: AudioSettings): void;
@@ -203,7 +204,11 @@ export class Menu {
             </details>
             <details class="audio-options"><summary>Sound &amp; voice</summary>
               <div class="spawn">
-                <label>Sound volume <input name="audioVolume" type="range" min="0" max="1" step="0.05" value="${CONTROLS.audio.volume}"/></label>
+                <label>Master volume <input name="audioVolume" type="range" min="0" max="1" step="0.05" value="${CONTROLS.audio.volume}"/></label>
+                <label>Engines &amp; flight <input name="engineVolume" type="range" min="0" max="1" step="0.05" value="1"/></label>
+                <label>Weapons &amp; effects <input name="effectsVolume" type="range" min="0" max="1" step="0.05" value="1"/></label>
+                <label>Warning tones <input name="warningVolume" type="range" min="0" max="1" step="0.05" value="1"/></label>
+                <label>Music <input name="musicVolume" type="range" min="0" max="1" step="0.05" value="0.35"/></label>
                 <label>English voice <select name="voiceEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
                 <label>Voice volume <input name="voiceVolume" type="range" min="0" max="1" step="0.05" value="${CONTROLS.audio.voiceVolume}"/></label>
               </div>
@@ -217,10 +222,11 @@ export class Menu {
     parent.appendChild(this.el);
     const audioChanged = () => {
       const value = (name: string) => this.el.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value;
-      this.audio?.apply({ volume: Number(value('audioVolume')), voiceEnabled: value('voiceEnabled') === '1', voiceVolume: Number(value('voiceVolume')) });
+      this.audio?.apply({ volume: Number(value('audioVolume')), voiceEnabled: value('voiceEnabled') === '1', voiceVolume: Number(value('voiceVolume')),
+        engineVolume: Number(value('engineVolume')), effectsVolume: Number(value('effectsVolume')), warningVolume: Number(value('warningVolume')), musicVolume: Number(value('musicVolume')) });
       this.refreshAudio();
     };
-    for (const name of ['audioVolume', 'voiceEnabled', 'voiceVolume']) this.el.querySelector(`[name="${name}"]`)!.addEventListener('change', audioChanged);
+    for (const name of ['audioVolume', 'voiceEnabled', 'voiceVolume', ...MIX]) this.el.querySelector(`[name="${name}"]`)!.addEventListener('change', audioChanged);
     this.el.querySelector('.audio-options')!.addEventListener('toggle', () => this.refreshAudio());
     this.el.querySelectorAll('select[name="fuel"], select[name="bingoFuel"]').forEach((el) => el.addEventListener('change', () => {
       this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary();
@@ -349,6 +355,7 @@ export class Menu {
     const settings = this.audio.info();
     const set = (name: string, value: string) => { this.el.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value = value; };
     set('audioVolume', String(settings.volume)); set('voiceEnabled', settings.voiceEnabled ? '1' : '0'); set('voiceVolume', String(settings.voiceVolume));
+    for (const name of MIX) set(name, String(settings[name]));
     this.el.querySelector<HTMLElement>('.voice-status')!.textContent = settings.voiceStatus === 'unavailable'
       ? 'No local English voice available. Warning tones and HUD messages remain enabled.'
       : settings.voiceStatus === 'disabled' ? 'Voice off. Warning tones remain enabled.' : 'Local English voice ready. Urgent warnings take priority.';

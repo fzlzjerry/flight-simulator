@@ -13,6 +13,8 @@
  */
 import type { Aircraft } from '../sim/Aircraft';
 import { soundParams, SoundEventDetector, warnings, MAX_DELAY, type ListenerGeometry, type SoundEvent, type Warnings } from './soundModel';
+import { Music, type MusicMood } from './Music';
+import type { Boom } from './SonicBoom';
 import { CombatAudioModel, irSeekerTone, type CombatAudioFrame } from './CombatAudioModel';
 import { LocalVoice } from './LocalVoice';
 export type { CombatAudioFrame } from './CombatAudioModel';
@@ -232,17 +234,27 @@ export class AudioEngine {
   private mutedValue = false;
   private voiceEnabledValue = true;
   voiceVolume = 0.8;
+  /** the mix: engines and flight noise, weapons and effects (guns, launches, explosions, booms), warning tones, music */
+  engineVolume = 1;
+  effectsVolume = 1;
+  warningVolume = 1;
+  musicVolume = 0.35;
+  private music: Music | null = null;
+  private musicMood: MusicMood = 'off';
   private readonly combatAudio = new CombatAudioModel();
   private readonly voice = new LocalVoice();
   private pageHidden = false;
   get muted(): boolean { return this.mutedValue; }
-  set muted(value: boolean) { this.mutedValue = value; if (value) this.silenceCombatAudio(); }
+  set muted(value: boolean) { this.mutedValue = value; if (value) this.silenceCombatAudio(); this.applyMix(); }
   get voiceEnabled(): boolean { return this.voiceEnabledValue; }
   set voiceEnabled(value: boolean) { this.voiceEnabledValue = value; if (!value) this.voice.clear(); }
   get voiceStatus(): 'ready' | 'unavailable' | 'disabled' { return this.voiceEnabled ? this.voice.status : 'disabled'; }
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private warnBus!: GainNode;
+  private aircraftBus!: GainNode;
+  private fxBus!: GainNode;
+  private comp!: DynamicsCompressorNode;
   private noiseBuf!: AudioBuffer;
   private pinkBuf!: AudioBuffer;
   private crackleBuf!: AudioBuffer;
@@ -266,6 +278,7 @@ export class AudioEngine {
   setPageHidden(hidden: boolean): void {
     this.pageHidden = hidden;
     if (hidden) this.suspendCombatAudio();
+    this.applyMix();
     if (!this.ctx) return;
     void (hidden ? this.ctx.suspend() : this.ctx.resume());
   }
@@ -293,8 +306,11 @@ export class AudioEngine {
     this.master.gain.value = 0;
     this.master.connect(comp);
     this.warnBus = c.createGain();
-    this.warnBus.gain.value = 0.25;
+    this.warnBus.gain.value = 0.25 * this.warningVolume;
     this.warnBus.connect(this.master);
+    this.aircraftBus = c.createGain(); this.aircraftBus.gain.value = this.engineVolume; this.aircraftBus.connect(this.master);
+    this.fxBus = c.createGain(); this.fxBus.gain.value = this.effectsVolume; this.fxBus.connect(this.master);
+    this.comp = comp;
     // 8 s of white noise, of pink noise (−3 dB/octave), and of sparse decaying clicks (afterburner crackle); long
     // enough that a loop's repetition is not heard, started at different points per voice
     const n = 8 * c.sampleRate;
@@ -337,6 +353,49 @@ export class AudioEngine {
     this.warnGain.gain.value = 0;
     this.warnOsc.connect(this.warnGain).connect(this.warnBus);
     this.warnOsc.start();
+    // music bypasses the master (which falls silent in the menu and when paused); its own level follows the volume
+    this.music = new Music(c, this.noiseBuf);
+    this.music.out.connect(comp);
+    this.music.setMood(this.musicMood);
+    this.applyMix();
+  }
+
+  /** set the buses to the volumes (call after changing any) */
+  applyMix(): void {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    this.aircraftBus.gain.setTargetAtTime(this.engineVolume, t, 0.05);
+    this.fxBus.gain.setTargetAtTime(this.effectsVolume, t, 0.05);
+    this.warnBus.gain.setTargetAtTime(0.25 * this.warningVolume, t, 0.05);
+    this.music?.out.gain.setTargetAtTime(this.muted || this.pageHidden ? 0 : this.volume * this.musicVolume * 0.6, t, 0.3);
+  }
+
+  /** what the music plays: the menu, a quiet cruise, combat */
+  setMusicMood(mood: MusicMood): void {
+    this.musicMood = this.musicVolume > 0 ? mood : 'off';
+    this.music?.setMood(this.musicMood);
+  }
+
+  /** a sonic boom: the N-wave's two shocks, `spacing_s` apart, each a crack over a low thump */
+  boom(b: Boom): void {
+    const c = this.ctx;
+    if (!c || this.muted) return;
+    const t0 = c.currentTime;
+    // far booms lose their high frequencies (a dull double thud); near ones crack
+    const top = Math.max(300, 4000 * Math.min(1, 1500 / b.distance));
+    for (const t of [t0, t0 + b.spacing_s]) {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.noiseBuf; f.type = 'lowpass'; f.frequency.setValueAtTime(top, t); f.frequency.exponentialRampToValueAtTime(80, t + 0.25);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9 * b.strength, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      s.connect(f).connect(g).connect(this.fxBus); s.start(t, Math.random() * 4); s.stop(t + 0.32);
+      const o = c.createOscillator(), og = c.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.35);
+      og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(1.2 * b.strength, t + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      o.connect(og).connect(this.fxBus); o.start(t); o.stop(t + 0.42);
+      s.onended = () => { s.disconnect(); f.disconnect(); g.disconnect(); };
+      o.onended = () => { o.disconnect(); og.disconnect(); };
+    }
   }
 
   /** looped noise (each voice starts it at a different point, which keeps them uncorrelated) */
@@ -377,7 +436,7 @@ export class AudioEngine {
         this.voices.delete(ac);
       }
     for (const { ac } of heard)
-      if (!this.voices.has(ac)) this.voices.set(ac, { voice: new AircraftVoice(c, ac.engines.length, this.noise, this.pink, this.crackle, this.master), detector: new SoundEventDetector() });
+      if (!this.voices.has(ac)) this.voices.set(ac, { voice: new AircraftVoice(c, ac.engines.length, this.noise, this.pink, this.crackle, this.aircraftBus), detector: new SoundEventDetector() });
     if (!active) return;
     for (const { ac, L } of heard) {
       const v = this.voices.get(ac)!;
@@ -471,7 +530,7 @@ export class AudioEngine {
     source.buffer = this.noiseBuf; filter.type = 'bandpass'; filter.frequency.value = 650; filter.Q.value = 0.7;
     const t = c.currentTime;
     gain.gain.setValueAtTime(0.6 / (1 + distance / 300), t); gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    source.connect(filter).connect(gain).connect(this.master); source.start(t); source.stop(t + 0.14);
+    source.connect(filter).connect(gain).connect(this.fxBus); source.start(t); source.stop(t + 0.14);
     source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
   }
 
@@ -499,7 +558,7 @@ export class AudioEngine {
     filter.frequency.exponentialRampToValueAtTime(60, t + duration);
     gain.gain.setValueAtTime(Math.max(0.001, level), t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    source.connect(filter).connect(gain).connect(this.master);
+    source.connect(filter).connect(gain).connect(this.fxBus);
     source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
     source.start(t); source.stop(t + duration);
   }

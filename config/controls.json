@@ -95,6 +95,12 @@
     "pause": [
       "KeyP"
     ],
+    "photoMode": [
+      "Alt+KeyP"
+    ],
+    "screenshot": [
+      "F2"
+    ],
     "respawn": [
       "Enter",
       "NumpadEnter"

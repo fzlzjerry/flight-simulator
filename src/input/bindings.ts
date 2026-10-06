@@ -87,6 +87,7 @@ export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
   { name: 'View', actions: [
     ['freeLook', 'Free look (hold)'], ['cycleView', 'Cycle view'], ['zoomToggle', 'Zoom in / out'], ['zoomIn', 'Camera closer'], ['zoomOut', 'Camera farther'],
     ['padlock', 'Track a visible aircraft (hold)'], ['missileView', 'Follow own missile'], ['nextMissileView', 'Next own missile'],
+    ['photoMode', 'Photo mode (pauses; orbit or free camera)'], ['screenshot', 'Save a picture'],
   ] },
   { name: 'Weapons', actions: [
     ['fireGun', 'Fire cannon (hold)'], ['fireMissile', 'Launch missile'], ['weapon', 'Select missile'], ['seeker', 'Prepare / cage seeker'], ['launchMode', 'Launch mode'],

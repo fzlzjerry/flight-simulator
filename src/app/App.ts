@@ -76,6 +76,9 @@ import { BattleReplayPanel } from '../ui/BattleReplayPanel';
 import { GamepadInput } from '../input/Gamepad';
 import { updateUserControls, userControls } from '../input/userControls';
 import { TankerView } from '../render/aircraft/TankerView';
+import { SonicBoomDetector } from '../audio/SonicBoom';
+import { PhotoCamera } from '../render/camera/PhotoCamera';
+import { isa } from '../sim/atmosphere';
 import { ParachuteView } from '../render/effects/ParachuteView';
 import { stallTable } from '../sim/stallWarning';
 import { watchDom } from '../i18n';
@@ -140,6 +143,12 @@ export class App {
   readonly gamepad = new GamepadInput();
   private readonly parachuteView: ParachuteView;
   private readonly tankerView: TankerView;
+  private readonly booms = new SonicBoomDetector();
+  /** photo mode: the world paused, a camera to orbit any aircraft or fly anywhere, pictures saved as PNG */
+  private readonly photo = new PhotoCamera();
+  private photoWasPaused = false;
+  private captureNext = false;
+  private photoHint: HTMLElement | null = null;
   /** the eject key was pressed once: a second press before this time ejects */
   private ejectConfirmUntil = 0;
   /** the weather chosen in the menu */
@@ -360,6 +369,8 @@ export class App {
     // ⌘W and ⌘Q cannot be kept from the browser, and left ⌘ launches a missile while W is the stick: leaving a
     // flight asks first
     window.addEventListener('beforeunload', (e) => { if (this.ac && !this.menu.visible) { e.preventDefault(); e.returnValue = ''; } });
+    // the audio context needs a gesture: any press in the page starts it (the menu music with it)
+    document.addEventListener('pointerdown', () => { this.audio.resume(); if (this.menu.visible) this.audio.setMusicMood('menu'); }, { capture: true });
     renderer.domElement.addEventListener('click', () => {
       this.audio.resume();
       if (this.ac && !this.menu.visible) { this.enterFullscreen(); this.input.requestPointerLock(); }
@@ -368,15 +379,19 @@ export class App {
     this.audio.voiceEnabled = CONTROLS.audio.voiceEnabled;
     this.audio.voiceVolume = CONTROLS.audio.voiceVolume;
     this.menu.audio = {
-      info: () => ({ volume: this.audio.volume, voiceEnabled: this.audio.voiceEnabled, voiceVolume: this.audio.voiceVolume, voiceStatus: this.audio.voiceStatus }),
+      info: () => ({ volume: this.audio.volume, voiceEnabled: this.audio.voiceEnabled, voiceVolume: this.audio.voiceVolume, voiceStatus: this.audio.voiceStatus,
+        engineVolume: this.audio.engineVolume, effectsVolume: this.audio.effectsVolume, warningVolume: this.audio.warningVolume, musicVolume: this.audio.musicVolume }),
       apply: (settings) => {
         this.audio.volume = settings.volume; this.audio.voiceEnabled = settings.voiceEnabled; this.audio.voiceVolume = settings.voiceVolume;
+        Object.assign(this.audio, { engineVolume: settings.engineVolume, effectsVolume: settings.effectsVolume, warningVolume: settings.warningVolume, musicVolume: settings.musicVolume });
+        this.audio.applyMix(); this.audio.setMusicMood(this.menu.visible ? 'menu' : 'cruise');
         try { localStorage.setItem('flightsim.audio', JSON.stringify(settings)); } catch { /* session settings remain usable */ }
       },
     };
     try {
       this.audio.muted = localStorage.getItem('flightsim.muted') === '1';
-      const settings = JSON.parse(localStorage.getItem('flightsim.audio') ?? 'null') as { volume?: unknown; voiceEnabled?: unknown; voiceVolume?: unknown } | null;
+      const settings = JSON.parse(localStorage.getItem('flightsim.audio') ?? 'null') as Record<string, unknown> | null;
+      for (const key of ['engineVolume', 'effectsVolume', 'warningVolume', 'musicVolume'] as const) if (settings && typeof settings[key] === 'number') this.audio[key] = clamp(settings[key], 0, 1);
       if (settings && typeof settings.volume === 'number') this.audio.volume = clamp(settings.volume, 0, 1);
       if (settings && typeof settings.voiceEnabled === 'boolean') this.audio.voiceEnabled = settings.voiceEnabled;
       if (settings && typeof settings.voiceVolume === 'number') this.audio.voiceVolume = clamp(settings.voiceVolume, 0, 1);
@@ -661,6 +676,7 @@ export class App {
     this.battle.seed = c.opponents.seed ?? 1;
     this.audio.resetCombatAudio(++this.combatSession);
     this.battleView.clear();
+    this.booms.clear();
     this.combatEffects.clear();
     this.groundView.clear();
     this.lastCombatSound = 0;
@@ -759,6 +775,7 @@ export class App {
       return;
     }
     if (inp.consume('debugPanel')) this.debug.setVisible(!this.debug.visible);
+    if (this.photo.active) { this.photoInput(); return; }
     if (inp.consume('menu')) this.toggleMenu();
     if (!ac || !this.sim || !this.rig || this.menu.visible) {
       inp.endFrame();
@@ -824,6 +841,8 @@ export class App {
     // where the engine is
     const hover = ac.fcs.status.hoverMode;
     if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
+    if (inp.consume('photoMode')) { this.setPhotoMode(true); inp.endFrame(); return; }
+    if (inp.consume('screenshot')) this.captureNext = true;
     if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) { this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric'; updateUserControls({ hudUnits: this.hud.units }); }
     if (inp.consume('canopy') && this.playerEntity?.alive) {
@@ -1243,6 +1262,8 @@ export class App {
         if (mission.notice) this.notifyFlight(mission.notice, 6);
       }
       if (wasServicing && this.playerEntity?.service.state === 'complete') { this.parkingBrake = true; this.notifyFlight(this.playerEntity.service.message); }
+      // what the landing did: hard landing, gear collapse, a strike, a ditching
+      if (ac.landingEvents.length) { this.notifyFlight(ac.landingEvents.join(' · '), 5); ac.landingEvents.length = 0; }
       this.stats.physicsMs = sim.lastPhysicsMs;
       const s = sim.interpolated(alpha, this.interp);
       rig.cg.copy(ac.massModel.cg);
@@ -1274,6 +1295,13 @@ export class App {
       if (this.playerEntity && this.missileCamera.update(sim.paused ? 0 : dtReal, this.battle, this.playerEntity, alpha)) {
         rig.pos.copy(this.missileCamera.pos); rig.fwd.copy(this.missileCamera.fwd); rig.up.copy(this.missileCamera.up);
       }
+      if (this.photo.active) {
+        const subjects = this.photoSubjects(s.pos);
+        const i = this.photo.subject % Math.max(1, subjects.length);
+        const held = (a: Action) => (this.input.isHeld(a) ? 1 : 0);
+        this.photo.update(dtReal, subjects[i] ?? null, { forward: held('pitchDown') - held('pitchUp'), right: held('rollRight') - held('rollLeft'), up: held('yawRight') - held('yawLeft'), fast: this.input.isHeld('throttleUp') });
+        rig.pos.copy(this.photo.pos); rig.fwd.copy(this.photo.fwd); rig.up.copy(this.photo.up);
+      }
       this.origin.set(rig.pos.x, rig.pos.y, rig.pos.z);
       rig.applyTo(this.camera);
       this.cameraBuffet.update(aircraftAeroFeedback(ac), ac.obs.time, this.graphics.cameraBuffet);
@@ -1281,7 +1309,7 @@ export class App {
       // spinning parts (a lift fan) stop with the world
       const dtWorld = sim.paused ? 0 : dtReal;
       visual.update(ac, s, this.origin, dtWorld);
-      const inCockpit = rig.view === 'cockpit' && !this.missileCamera.active;
+      const inCockpit = rig.view === 'cockpit' && !this.missileCamera.active && !this.photo.active;
       visual.setCockpitView(inCockpit);
       const near = inCockpit ? 0.05 : 0.3;
       // the zoom eases in and out over ~0.1 s
@@ -1322,6 +1350,22 @@ export class App {
         this.heard.push({ ac: e.ac, L: { ...this.hearing(bs.pos, this.botVel, this.botNose, rig, 0) } });
       }
       this.audio.update(this.heard, ac, !sim.paused && !this.menu.visible, this.time);
+      // sonic booms: the bots' cones sweeping over the camera, and the player's own only from a fixed camera (a camera
+      // carried with the jet rides inside its cone)
+      if (!sim.paused && !this.menu.visible) {
+        const fixedCamera = rig.view === 'flyby' || this.missileCamera.active;
+        for (const e of this.battle.aircraft) {
+          if (e === this.playerEntity && !fixedCamera) { this.booms.forget(e); continue; }
+          const vel = e.curr.quat.rotate(e.curr.vel, this.botVel);
+          const boom = this.booms.update(e, e.curr.pos, vel, isa(Math.max(0, -e.curr.pos.z)).a, rig.pos);
+          if (boom) this.audio.boom(boom);
+        }
+      }
+      // the music's mood: combat with hostiles near, missiles in the air or a warning; the menu; a quiet cruise
+      const me = this.playerEntity;
+      const fighting = !!me && (this.battle.missiles.length > 0 || me.defense.threats.length > 0
+        || this.battle.aircraft.some((e) => e.team !== me.team && e.alive && Vec3.sub(e.curr.pos, me.curr.pos).length() < 25000));
+      this.audio.setMusicMood(this.menu.visible ? 'menu' : fighting ? 'combat' : 'cruise');
       const player = this.playerEntity;
       const active = !sim.paused && !this.menu.visible;
       const wingmanCalls = this.wingmanRadio.update(this.battle.time, active && !document.hidden, this.availableWingmen().map((mate) => {
@@ -1391,6 +1435,7 @@ export class App {
     this.clouds.render(this.renderer, this.camera, keepClear);
     if (this.composer) this.composer.render(dtReal);
     else this.renderer.render(this.scene, this.camera);
+    if (this.captureNext) { this.captureNext = false; this.savePicture(); }
     const info = this.renderer.info.render;
     this.stats.drawCalls = info.calls;
     this.stats.triangles = info.triangles;
@@ -1435,7 +1480,7 @@ export class App {
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',
         gMax: this.gMax,
-        message: this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
+        message: this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.ditched ? `DITCHED · PILOT SURVIVED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
@@ -1581,6 +1626,72 @@ export class App {
       home: { direction: direction(home), range: Math.hypot(offset.x, offset.y), bearing: ((Math.atan2(offset.y, offset.x) / DEG) + 360) % 360 },
       service: p.service.snapshot(),
     };
+  }
+
+  /** Photo mode on or off: pause (remembering whether it was), hide the HUD and panels, show the photo keys. */
+  private setPhotoMode(on: boolean): void {
+    const sim = this.sim, rig = this.rig;
+    if (!sim || !rig) return;
+    if (on) {
+      this.photoWasPaused = sim.paused; sim.paused = true; this.stopCombatActions();
+      this.storesPanel.hide(); this.wingmanPanel.hide(); this.engagementPanel.hide();
+      this.photo.enter(rig.pos, rig.fwd, this.photoSubjects(sim.curr.pos)[0] ?? rig.pos);
+      this.hud.canvas.style.visibility = 'hidden';
+      if (!this.photoHint) {
+        this.photoHint = document.createElement('div'); this.photoHint.className = 'photo-hint';
+        this.hud.canvas.parentElement?.appendChild(this.photoHint);
+      }
+      this.photoHint.hidden = false;
+      this.updatePhotoHint();
+    } else {
+      this.photo.exit(); sim.paused = this.photoWasPaused;
+      this.hud.canvas.style.visibility = '';
+      if (this.photoHint) this.photoHint.hidden = true;
+    }
+  }
+
+  private updatePhotoHint(): void {
+    if (!this.photoHint) return;
+    const k = actionKey;
+    this.photoHint.textContent = `PHOTO MODE · ${this.photo.mode === 'orbit' ? 'ORBIT' : 'FREE CAMERA'} · mouse: look · ${this.photo.mode === 'orbit' ? `wheel: distance · ${k('targetNext')} next aircraft` : `${k('pitchDown')}/${k('pitchUp')} ${k('rollLeft')}/${k('rollRight')} move · ${k('yawLeft')}/${k('yawRight')} down/up · hold ${k('throttleUp')} fast`} · ${k('cycleView')} orbit/free · ${k('screenshot')} save picture · ${k('photoMode')} or Esc exit`;
+  }
+
+  /** photo-mode keys and mouse (the flight keys are the free camera's then) */
+  private photoInput(): void {
+    const inp = this.input;
+    if (inp.consume('menu') || inp.consume('photoMode')) { this.setPhotoMode(false); inp.endFrame(); return; }
+    if (inp.consume('cycleView')) { this.photo.toggleMode(); this.updatePhotoHint(); }
+    if (inp.consume('targetNext')) this.photo.subject++;
+    if (inp.consume('screenshot')) this.captureNext = true;
+    const [dx, dy] = inp.takeMouse();
+    this.photo.look(dx, dy);
+    this.photo.zoom(inp.takeWheel());
+    inp.endFrame();
+  }
+
+  /** what the orbit can circle: the player's jet, the other aircraft in the air, the tankers */
+  private photoSubjects(player: Vec3): Vec3[] {
+    const out = [player.clone()];
+    for (const e of this.battle.aircraft) {
+      if (e === this.playerEntity || e.ac.crashed) continue;
+      const bs = this.battleView.stateOf(e);
+      if (bs) out.push(bs.pos.clone());
+    }
+    for (const t of this.battle.tankers) out.push(t.pos.clone());
+    return out;
+  }
+
+  /** the frame just drawn, as a PNG download (no HUD in photo mode) */
+  private savePicture(): void {
+    const canvas = this.renderer.domElement, stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    canvas.toBlob((blob) => {
+      if (!blob) { this.notifyFlight('PICTURE NOT SAVED'); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = `flight-${stamp}.png`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      if (this.photo.active && this.photoHint) { this.photoHint.textContent = 'PICTURE SAVED'; setTimeout(() => this.updatePhotoHint(), 1500); }
+      else this.notifyFlight('PICTURE SAVED');
+    }, 'image/png');
   }
 
   /** the nearest tanker within 30 km and the player's refuelling state with it */

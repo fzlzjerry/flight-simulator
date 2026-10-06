@@ -151,10 +151,21 @@ describe(`landing gear and ground handling (${ID})`, () => {
     expect(ac.crashReason).toMatch(/hard landing|collapsed/);
   });
 
-  it('belly landing with the gear up is a crash', () => {
+  it('a gear-up landing on a normal path slides to a stop on its belly, damaged but not destroyed', () => {
     const { ac, lever } = approach(-2.5);
-    run(ac, 30, () => ({ ...pilot(ac, -2.5 * DEG, 75, lever), gearDown: false }));
-    expect(ac.crashed).toBe(true);
+    let down = false;
+    run(ac, 40, () => (down ? { ...neutralCommand(), throttle: 0 } : { ...pilot(ac, -2.5 * DEG, 75, lever), gearDown: false }), () => { down ||= ac.landingEvents.length > 0; });
+    expect(ac.crashed, ac.crashReason).toBe(false);
+    expect(ac.landingEvents).toContain('BELLY STRIKE');
+    expect(ac.obs.V).toBeLessThan(2);
+    expect(ac.damage.severity).not.toBe('intact');
+  });
+  it('a firm arrival over the sink limit damages the gear (it stays down); a hard one collapses it', () => {
+    const { ac, lever } = approach(-3.8);
+    run(ac, 20, () => pilot(ac, -3.8 * DEG, 75, lever), () => ac.wow > 0 && ac.lastTouchdownSink > 0 ? undefined : undefined);
+    expect(ac.crashed, ac.crashReason).toBe(false);
+    expect(ac.gearDamaged).toBe(true); expect(ac.gearCollapsed).toBe(false);
+    expect(ac.landingEvents.some((e) => e.startsWith('HARD LANDING'))).toBe(true);
   });
 });
 

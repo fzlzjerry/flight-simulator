@@ -157,6 +157,17 @@ export class Aircraft implements FcsPlant {
   wow = 0;
   /** last touchdown: max sink rate over the wheels that touched (m/s) */
   lastTouchdownSink = 0;
+  /**
+   * Landing damage: a hard landing over the gear's limit damages it (it stays down); well over it, or a strut driven
+   * past its stroke, the gear collapses and the airframe comes down on its belly. `ditched`: a controlled water landing
+   * (the pilot survives). `landingEvents` queues what happened for the HUD.
+   */
+  gearDamaged = false;
+  gearCollapsed = false;
+  ditched = false;
+  readonly landingEvents: string[] = [];
+  private collapsedAt = -Infinity;
+  private readonly scraping = new Set<number>();
   /** gear reactions are part of the force model only for integration/observation, not for the FCS probes */
   private gearInForces = true;
   private readonly wheelProbe: { height: number; sink: number }[];
@@ -176,6 +187,11 @@ export class Aircraft implements FcsPlant {
   private readonly mp: MassProps;
   private readonly fm: ForceMoment = { F: new Vec3(), M: new Vec3() };
   private readonly t1 = new Vec3();
+  /** scratch for the airframe-contact forces and checks */
+  private readonly c1 = new Vec3();
+  private readonly c2 = new Vec3();
+  private readonly c3 = new Vec3();
+  private readonly c4 = new Vec3();
   /** this aircraft's turbulence (body-axis gusts, advanced each step while the weather has turbulence) */
   readonly turbulence = new Turbulence(turbulenceSeed++);
   /** canopy position (0 closed … 1 open), what the pilot wants, and whether it has been jettisoned (an ejection) */
@@ -468,7 +484,7 @@ export class Aircraft implements FcsPlant {
     // landing gear (down and locked, near the ground)
     const gF = this.gF.set(0, 0, 0),
       gM = this.gM.set(0, 0, 0);
-    if (this.gearInForces && this.gearPos >= 1 && -s.pos.z - hTerrain < this.gear.reach) {
+    if (this.gearInForces && this.gearPos >= 1 && !this.gearCollapsed && -s.pos.z - hTerrain < this.gear.reach) {
       const n = this.gear.evaluate(s, cg, this.world.terrain, this.gearCmd, gF, gM, !!record);
       if (record) this.wow = n;
       Fx += gF.x;
@@ -480,6 +496,32 @@ export class Aircraft implements FcsPlant {
     } else if (record) {
       this.wow = 0;
       for (const w of this.gear.wheels) w.contact = false;
+    }
+    // the airframe on the ground (belly, tail, wingtips, nose): a stiff spring-damper along the vertical and sliding
+    // friction, so a gear-up landing or a tail strike scrapes along instead of stopping dead; damage and the crash
+    // rules are in checkCrash. (A CG at or under the surface is no airframe on the ground: the performance and trim
+    // analyses fly at "sea level" over a flat 0 m world.)
+    const cgHeight = -s.pos.z - hTerrain;
+    if (cgHeight < this.reach + 2 && cgHeight > 0.15) {
+      // ~8 cm of give (the skin and the ground crushing), lightly damped: a 4 m/s belly arrival is a ~7 g jolt
+      const mass = this.massModel.mass, k = (mass * 9.81) / 0.08, c = 0.15 * Math.sqrt(k * mass);
+      for (const p of this.contactPoints) {
+        const r = Vec3.sub(p, cg, this.c1);
+        const wp = s.quat.rotate(r, this.c2).add(s.pos);
+        const depth = this.world.terrain.heightAt(wp.x, wp.y) + wp.z;
+        if (depth <= 0) continue;
+        // the point's velocity in NED: v + ω × r, rotated
+        const vb = this.c3.copy(s.vel).add(Vec3.cross(s.omega, r, this.c4));
+        const vw = s.quat.rotate(vb, this.c3);
+        // an arrival over 5 m/s is a crash (checkCrash), not something the airframe holds up
+        if (vw.z > 5) continue;
+        const N = Math.max(0, k * Math.min(depth, 0.6) + c * vw.z);
+        const vh = Math.hypot(vw.x, vw.y), mu = 0.45 * N / Math.max(vh, 0.3);
+        const fw = this.c4.set(-mu * vw.x, -mu * vw.y, -N);
+        const fb = s.quat.rotateInverse(fw, this.c4);
+        Fx += fb.x; Fy += fb.y; Fz += fb.z;
+        MX += r.y * fb.z - r.z * fb.y; MY += r.z * fb.x - r.x * fb.z; MZ += r.x * fb.y - r.y * fb.x;
+      }
     }
     if (record) {
       record.gearF.copy(gF);
@@ -669,6 +711,8 @@ export class Aircraft implements FcsPlant {
     this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(ic.power ?? 50, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
     this.crashed = false;
     this.crashReason = '';
+    this.gearDamaged = this.gearCollapsed = this.ditched = false; this.collapsedAt = -Infinity; this.collapseReason = '';
+    this.landingEvents.length = 0; this.scraping.clear();
     this.lastTouchdownSink = 0;
     this.gearCmd.steer = 0;
     this.gearCmd.brakeL = this.gearCmd.brakeR = 0;
@@ -719,8 +763,11 @@ export class Aircraft implements FcsPlant {
     return w;
   }
 
+  private lastDt = 1 / 120;
+
   step(dt: number, c: PilotCommand): void {
     if (this.crashed) return;
+    this.lastDt = dt;
     this.cmd = c;
     this.damage.step(dt, this.massModel.fuelMass, c.throttle, this.obs.V);
     if (this.damage.hasDamage) for (const s of this.stores.stations) {
@@ -736,8 +783,8 @@ export class Aircraft implements FcsPlant {
     // gear extension/retraction (weight-on-wheels interlock: the gear cannot retract on the ground)
     const gd = this.data.gear;
     const gr = dt / Math.max(gd.retractTime_s, 0.1);
-    const down = c.gearDown || this.wow > 0;
-    this.gearPos = down ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
+    const down = (c.gearDown || this.wow > 0 || this.gearDamaged) && !this.gearCollapsed;
+    this.gearPos = this.gearCollapsed ? 0 : down ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
     // weapon bay doors
     this.stores.step(dt);
     // the canopy opens only at a standstill on the ground (taxi speed closes it), over ~4 s
@@ -799,19 +846,39 @@ export class Aircraft implements FcsPlant {
       const w = this.gear.wheels[i];
       if (!w.contact) continue;
       if (!was[i]) sink = Math.max(sink, this.wheelProbe[i].sink, w.sinkRate);
-      if (w.surface === 'water') {
-        this.crash('ditched');
-        return;
-      }
-      if (w.compression > this.gear.units[i].stroke + 0.15) {
-        this.crash(`gear collapsed (${w.id})`);
-        return;
-      }
+      if (w.surface === 'water') { this.waterEntry(); return; }
+      if (w.compression > this.gear.units[i].stroke + 0.15) { this.collapseGear(`gear collapsed (${w.id})`); return; }
     }
     if (sink > 0) {
       this.lastTouchdownSink = sink;
-      if (sink > gd.maxSinkRate_ms) this.crash(`hard landing (${sink.toFixed(1)} m/s sink)`);
+      if (sink > gd.maxSinkRate_ms * 1.5) this.collapseGear(`hard landing (${sink.toFixed(1)} m/s sink), gear collapsed`);
+      else if (sink > gd.maxSinkRate_ms) {
+        // over the limit: the struts and their attachments are damaged — the gear stays down, a repair is due
+        if (!this.gearDamaged) this.landingEvents.push(`HARD LANDING · ${sink.toFixed(1)} M/S · GEAR DAMAGED`);
+        this.gearDamaged = true;
+        this.damage.hitModule('fuselage', 0.12 + 0.1 * (sink / gd.maxSinkRate_ms - 1));
+      }
     }
+  }
+
+  private collapseGear(reason: string): void {
+    if (this.gearCollapsed) return;
+    this.gearCollapsed = true; this.gearDamaged = true; this.collapsedAt = this.body.time; this.collapseReason = reason;
+    this.landingEvents.push('GEAR COLLAPSED');
+    this.damage.hitModule('fuselage', 0.25);
+  }
+  private collapseReason = '';
+
+  /**
+   * Touching the water: a controlled ditching — slow (< 85 m/s), a gentle sink (< 3.5 m/s), wings level, nose a little
+   * up — is survivable (the jet is lost, the pilot gets out); anything else breaks it up.
+   */
+  private waterEntry(): void {
+    const o = this.obs, sink = Math.max(0, -o.vs);
+    const ok = o.V < 85 && sink < 3.5 && Math.abs(o.roll) < 12 * DEG && o.pitch > -3 * DEG && o.pitch < 15 * DEG;
+    this.ditched = ok;
+    if (ok) this.landingEvents.push('DITCHED · PILOT SURVIVED');
+    this.crash(ok ? 'ditched' : `water impact (${o.V.toFixed(0)} m/s, ${sink.toFixed(1)} m/s sink)`);
   }
 
   private crash(reason: string): void {
@@ -824,15 +891,42 @@ export class Aircraft implements FcsPlant {
     const s = this.state;
     // far above the ground (observe() has just measured it) no part can touch it, even on a steep slope
     if (this.obs.agl > 3 * this.reach + 30) return;
-    const cg = this.massModel.cg;
-    for (const p of this.contactPoints) {
-      const w = s.quat.rotate(this.t1.copy(p).sub(cg), this.t1).add(s.pos);
-      const h = this.world.terrain.heightAt(w.x, w.y);
-      if (-w.z < h) {
-        this.crash(this.gearPos < 1 && this.wow === 0 && -s.pos.z - h < 6 ? 'belly landing (gear not down)' : 'terrain impact');
+    const cg = this.massModel.cg, L = this.data.geometry.length_m, B = this.data.geometry.span_m;
+    const dt = this.lastDt;
+    for (let i = 0; i < this.contactPoints.length; i++) {
+      const p = this.contactPoints[i], r = Vec3.sub(p, cg, this.c1);
+      const w = s.quat.rotate(r, this.t1).add(s.pos);
+      const h = this.world.terrain.heightAt(w.x, w.y), depth = h + w.z;
+      if (depth <= 0) { this.scraping.delete(i); continue; }
+      if (this.world.terrain.surfaceAt?.(w.x, w.y) === 'water') { this.waterEntry(); return; }
+      const vw = s.quat.rotate(this.c3.copy(s.vel).add(Vec3.cross(s.omega, r, this.c4)), this.c3);
+      const vh = Math.hypot(vw.x, vw.y);
+      const part = Math.abs(p.y - cg.y) > B * 0.3 ? 'WINGTIP' : p.x < cg.x - L * 0.25 ? 'TAIL' : p.x > cg.x + L * 0.25 ? 'NOSE' : 'BELLY';
+      // what breaks it up: a hard blow (> 5 m/s into the ground), sliding too fast (a gear-up landing is survivable at
+      // ~70 m/s: over 100 m/s on a runway, 85 m/s on open ground the airframe breaks up), a wing dug in with the jet
+      // banked steeply (it cartwheels), or ploughing in deep
+      const runway = this.world.terrain.surfaceAt?.(w.x, w.y) === 'runway';
+      const hard = vw.z > 5 || vh > (runway ? 100 : 85) || depth > 0.8 || part === 'WINGTIP' && Math.abs(this.obs.roll) > 40 * DEG;
+      if (hard) {
+        const recent = this.body.time - this.collapsedAt < 3;
+        this.crash(recent ? this.collapseReason : this.gearPos < 1 && this.wow === 0 && part === 'BELLY' ? 'belly landing (gear not down)' : 'terrain impact');
         return;
       }
+      if (!this.scraping.has(i)) { this.scraping.add(i); this.landingEvents.push(`${part} STRIKE`); }
+      // the part scraping wears through: the nearest damage module, faster the faster it slides
+      const module = this.nearestModule(p);
+      this.damage.hitModule(module, dt * (0.004 + 0.012 * vh / 20));
     }
+  }
+
+  private nearestModule(p: Vec3): string {
+    let best = 'fuselage', bestD = Infinity;
+    for (const m of this.damage.modules) {
+      if (m.detached || m.kind === 'cockpit') continue;
+      const d = Math.hypot(Math.max(0, Math.abs(p.x - m.pos.x) - m.half.x), Math.max(0, Math.abs(p.y - m.pos.y) - m.half.y), Math.max(0, Math.abs(p.z - m.pos.z) - m.half.z));
+      if (d < bestD) { bestD = d; best = m.id; }
+    }
+    return best;
   }
 
   /** Velocity relative to the air in body axes: the inertial velocity less the weather's wind at the state's height and
