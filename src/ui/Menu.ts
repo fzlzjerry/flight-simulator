@@ -478,7 +478,7 @@ export class Menu {
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
-    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
+    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'cas' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
     if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !strikeMission && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
     if (isAirMissionId(choice.scenario ?? '') && choice.start !== 'air') throw new Error('This timed air mission uses an air start.');
     const stores = new Stores(data.stores, data.avionics); stores.load(choice.loadout, this.weapons, choice.equipment);
@@ -489,6 +489,7 @@ export class Menu {
     const guided = stores.stations.flatMap((s) => s.bomb?.guidance ? [s.bomb.guidance.type] : []);
     if (choice.scenario === 'sead' && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
     if (choice.scenario === 'convoy-strike' && !bombs && !stores.gun) throw new Error('The convoy strike needs air-to-ground stores or a cannon.');
+    if (choice.scenario === 'cas' && !bombs) throw new Error('Close air support needs air-to-ground stores: Mavericks, guided or unguided bombs.');
     if (guided.includes('laser') && !(data.avionics?.targetingPod === 'internal' || choice.equipment?.tgp)) throw new Error('Laser-guided bombs need a targeting pod to designate.');
     if (choice.scenario === 'carrier-ops' && !data.propulsion.stovl) throw new Error('Carrier qualification is for a STOVL jet: the F-35B (the carrier has no catapult or arresting wires).');
     if (choice.scenario === 'refuel-training' && (data.avionics?.refuelling?.type ?? 'none') === 'none') throw new Error(`The ${data.name} has no air-to-air refuelling. Choose a receiver with a boom receptacle or a probe.`);
@@ -592,7 +593,7 @@ export class Menu {
       }
       set('speed', '720'); set('hdg', '0'); set('fuel', '30'); this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
     }
-    if (id === 'sead' || id === 'convoy-strike') {
+    if (id === 'sead' || id === 'convoy-strike' || id === 'cas') {
       // the first preset this aircraft has for the job; the F-16C's otherwise
       const wanted = id === 'sead' ? ['SEAD'] : ['Maverick', 'laser strike', 'strike', 'JDAM strike', 'ground-attack'];
       let preset = wanted.find((name) => data.stores?.loadouts[name]);

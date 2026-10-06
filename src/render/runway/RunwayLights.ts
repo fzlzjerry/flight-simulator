@@ -1,5 +1,5 @@
 /**
- * Airfield lighting: runway edge lights (white, every 60 m; amber over the last 600 m), threshold lights (green, across
+ * Airfield lighting: taxiway edge lights (blue), runway edge lights (white, every 60 m; amber over the last 600 m), threshold lights (green, across
  * the threshold), runway end lights (red), an approach lighting system of centreline bars every 30 m out to 900 m with
  * a crossbar at 300 m, and the PAPI (four units left of each runway end: white above its angle, red below — the colour
  * of each is worked out every frame from where the camera is).
@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { RUNWAY, type Airfield } from '../../world/runway';
 import { papiUnits } from '../../world/ils';
+import { layoutOf } from '../../world/airfieldLayout';
 import type { FloatingOrigin } from '../FloatingOrigin';
 
 interface Light { n: number; e: number; color: [number, number, number]; size: number }
@@ -18,6 +19,7 @@ const WHITE: [number, number, number] = [1, 0.95, 0.85];
 const AMBER: [number, number, number] = [1, 0.7, 0.25];
 const GREEN: [number, number, number] = [0.25, 1, 0.45];
 const RED: [number, number, number] = [1, 0.12, 0.08];
+const BLUE: [number, number, number] = [0.25, 0.4, 1];
 /** radiance of an ordinary airfield light / a PAPI unit (sky units) */
 const EDGE = 0.05, PAPI = 3;
 
@@ -42,6 +44,8 @@ export class RunwayLights {
       for (let d = 30; d <= 900; d += 30) for (let k = -2; k <= 2; k++) at(uThr + dir * d, k * 1.05, WHITE, 3.5);
       for (let v = -15; v <= 15; v += 1.5) at(uThr + dir * 300, v, WHITE, 3.5);
     }
+    // the taxiways' blue edge lights
+    for (const [u, v] of layoutOf(field).lights) at(u, v, BLUE, 2.5);
     this.papiStart = this.lights.length;
     for (const p of this.papi) this.lights.push({ n: p.n, e: p.e, color: RED, size: 6 });
     const n = this.lights.length;

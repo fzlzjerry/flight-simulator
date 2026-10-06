@@ -20,7 +20,7 @@ import { Vec3 } from '../sim/math/vec3';
 import { Quat } from '../sim/math/quat';
 import { DEG, KMH, clamp } from '../sim/units';
 import { AIRFIELDS, RUNWAY, airfieldAt } from '../world/runway';
-import { surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../world/terrainHeight';
+import { groundHeight, surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
 import { CONTROLS, actionKey, withKeys, type Action } from '../input/bindings';
 import { CoachLine } from '../ui/CoachLine';
@@ -92,6 +92,9 @@ import { WindField } from '../sim/weather/Wind';
 import { PilotPhysiology } from '../sim/PilotPhysiology';
 import { VisionOverlay } from '../ui/VisionOverlay';
 import { RunwayLights } from '../render/runway/RunwayLights';
+import { AirfieldView } from '../render/airfield/AirfieldView';
+import { GroundEffects } from '../render/effects/GroundEffects';
+import { LAYOUTS } from '../world/airfieldLayout';
 import { ilsReading } from '../world/ils';
 
 type Mode = 'mouseAim' | 'fullReal';
@@ -174,6 +177,8 @@ export class App {
   private visionOverlay!: VisionOverlay;
   /** runway, threshold, approach and PAPI lights */
   private readonly runwayLights = AIRFIELDS.map((f) => new RunwayLights(f));
+  /** each airfield's taxiways, shelters, hangars, tower … (built when first approached) */
+  private readonly airfieldViews: AirfieldView[];
   /** the eye's exposure gain over daylight (adaptExposure) */
   private adaptedGain = 0;
   /** the uncontrolled jet's command after the player ejected */
@@ -216,6 +221,8 @@ export class App {
   private playerEntity: AircraftEntity | null = null;
   private readonly combatEffects: CombatEffects;
   private readonly groundView: GroundCombatView;
+  /** explosions, craters, burning wrecks and the battery's fire */
+  private readonly groundEffects: GroundEffects;
   groundMode = false;
   private groundTargetId: number | null = null;
   /** the air-to-ground store type selected in A/G mode (Z cycles), a release waiting for its bay, the pod's laser */
@@ -320,8 +327,10 @@ export class App {
     for (const lights of this.runwayLights) this.scene.add(lights.points);
     this.scene.add(this.clouds.mesh);
     for (const r of this.runways) this.scene.add(r.group);
+    this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy()));
+    for (const v of this.airfieldViews) this.scene.add(v.group);
     // the land and sea, with a carrier's deck on it when a mission has one
-    this.seaTerrain = new CarrierTerrain({ heightAt: surfaceHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
+    this.seaTerrain = new CarrierTerrain({ heightAt: groundHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
     this.world = defaultWorld(this.seaTerrain);
     const cloudSettings = this.clouds.uniforms;
     this.world.clouds = { get base_m() { return cloudSettings.uCloudBase.value; }, get thickness_m() { return cloudSettings.uCloudThick.value; },
@@ -370,6 +379,10 @@ export class App {
     this.battleView.prepare = (root) => this.prepareObject(root);
     this.combatEffects = new CombatEffects(this.scene);
     this.groundView = new GroundCombatView(this.scene);
+    this.groundEffects = new GroundEffects(this.scene, this.sky.shared, (id) => {
+      const w = this.weapons[id];
+      return w && w.kind === 'bomb' ? w.gameplay.charge_kg ?? 50 : 50;
+    }, surfaceHeight);
     this.parachuteView = new ParachuteView(this.scene);
     this.parachuteView.prepare = (root) => this.prepareObject(root);
     this.tankerView = new TankerView(this.scene);
@@ -667,7 +680,7 @@ export class App {
     this.storesPanel.hide();
     this.wingmanPanel.hide();
     this.flightNotice = ''; this.flightNoticeUntil = 0;
-    this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike' || c.scenario === 'sead' || c.scenario === 'convoy-strike';
+    this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike' || c.scenario === 'sead' || c.scenario === 'convoy-strike' || c.scenario === 'cas';
     // the range missions start over the authored range; SEAD and the convoy from an ordinary air start
     const onRange = c.scenario === 'ground-training' || c.scenario === 'ground-strike';
     this.groundTargetId = null; this.groundPreview = null; this.groundPreviewAt = -Infinity; this.groundPreviewVersion = -1;
@@ -751,6 +764,7 @@ export class App {
     this.booms.clear();
     this.combatEffects.clear();
     this.groundView.clear();
+    this.groundEffects.clear();
     this.lastCombatSound = 0;
     this.playerEntity = this.battle.add(ac, 0, 'player', null);
     this.playerEntity.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
@@ -1424,6 +1438,8 @@ export class App {
       this.combatEffects.update(this.battle, alpha, this.origin);
       this.replayMissiles.update(this.replay3d ? this.battle.flight.missileTrails(this.replay3d.time) : null, this.origin);
       this.groundView.update(this.battle.ground, alpha, this.origin);
+      const wind = this.world.windNED ?? [0, 0, 0];
+      this.groundEffects.update(this.battle.ground, this.sim?.paused ? 0 : dtReal, this.origin, [wind[0] * 0.6, wind[1] * 0.6], this.origin.n, this.origin.e);
       this.parachuteView.update(this.battle, this.origin, this.worldTime);
       this.tankerView.update(this.battle.tankers, alpha, this.origin);
       this.carrierView.update(this.battle.carrier, this.origin);
@@ -1514,6 +1530,8 @@ export class App {
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
     this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     for (const r of this.runways) r.update(this.origin.n, this.origin.e, this.origin.d);
+    const wx = this.weather;
+    for (const v of this.airfieldViews) v.update(this.origin, this.origin.n, this.origin.e, dtReal, ((wx?.windFrom_deg ?? 0) * Math.PI) / 180, wx?.windSpeed_ms ?? 0);
     for (const lights of this.runwayLights) lights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
     this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.battle.time : this.time);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)

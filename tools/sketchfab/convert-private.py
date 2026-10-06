@@ -53,6 +53,38 @@ SPECS = {
         cut=[dict(object='Object_3', x=(-0.6, 0.6), y=(1.3, 4.6), z=(9.5, 23))]),
     'queen-elizabeth': dict(src='queen-elizabeth-mirzaarrafi', sha='5f72a378de95e6abb239c91309742c156e23505791a25359b1092a660ab21838',
         frame='ship', length=284.0, tex=2048, flip=True),
+    # the ground war (yaw: the turn that brings the source's front to three's −z — a front along glTF +Z needs none)
+    'tank-t72b3': dict(src='t72b3-mirzaarrafi', sha='b306078c6a8a5dad20bc2a6b58474c7297772b8bcc8ac48cece9d0a39d8ad9bd',
+        frame='vehicle', yaw=180, length=9.53, tris=30000, tex=1024),
+    'tank-t90am': dict(src='t90am-mirzaarrafi', sha='6a17c3834d117f754e76fa7c2912613dc6c6969885e412c263cdd2151930d197',
+        frame='vehicle', yaw=-90, length=9.63, tris=30000, tex=1024),
+    'tank-t80u': dict(src='t80u-42manako', sha='8c96cfcd8941a722cc5339f5011c10cd0af9d8479526a8e21272f197d0a8a476',
+        frame='vehicle', yaw=90, length=9.65, tex=1024),
+    'ifv-bmp2': dict(src='bmp2-42manako', sha='1ee1ac0be2488dab5b1eb043893fb9472671d0b330cad6ae0120df569452c529',
+        frame='vehicle', yaw=90, length=6.9, tris=30000, tex=1024),
+    'apc-btr82a': dict(src='btr82a-42manako', sha='a7cb118f40fed7ebec794eac5a51fb759071ce8d8d5dee79a41787b40ecb9331',
+        frame='vehicle', yaw=-90, length=7.65, tris=30000, tex=1024),
+    'spg-2s19': dict(src='2s19-mirzaarrafi', sha='935af47a83b3b1483635db7b0bc3fed8254fed45204713544f2f58b8e42201ea',
+        frame='vehicle', yaw=180, length=11.92, tris=30000, tex=1024),
+    'mlrs-bm21': dict(src='bm21-hsupeige', sha='b38087f7cd30a84b4a30e4c203d44de0421a630477db640c269395f11209ff39',
+        frame='vehicle', length=7.35, tris=30000, tex=512),
+    'aaa-zu23': dict(src='zu23-luckyskink', sha='f04f3e513dcef9802d33b82fc45596e3b497dfae385947af73e55651b526f9f6',
+        frame='vehicle', yaw=-90, length=4.6, tris=15000, tex=1024, merge=True),
+    'truck-typhoon': dict(src='kamaz-typhoon-42manako', sha='8db26cb694c0b749d8adede557637a128b1baaf00241fb77c21b85953c5cc86e',
+        frame='vehicle', length=8.99, tex=1024),
+    # airfield equipment and the field-fortification kit
+    'airfield-hemtt': dict(src='hemtt-42manako', sha='baacfe57d250857f2748546389c4aa44781a550056b78ad6a688795cdb9e9f2f',
+        frame='vehicle', yaw=180, length=10.17, tex=1024),
+    'airfield-jbd': dict(src='jbd-guifly', sha='df5f42674f732c08105c3a4285706d0397d7af725ffa20b0583d7b2bcdbb52ca',
+        frame='vehicle', tex=1024),
+    'airfield-fueltank': dict(src='fueltank-luddepubde', sha='72c1df81a2f774066c092a1746001226056355e6a1fc946567667ab3b8e14a77',
+        frame='vehicle', length=4.0, tex=1024),
+    'kit-sandbags': dict(src='outpost-kit-britdawg', sha='106b9dfdab3bc115837858941c75ebc2b10fa7ff32e8240ada15c58cf6c9db36',
+        frame='vehicle', keep=['Object_28'], tris=1200),
+    'kit-hesco': dict(src='outpost-kit-britdawg', sha='106b9dfdab3bc115837858941c75ebc2b10fa7ff32e8240ada15c58cf6c9db36',
+        frame='vehicle', keep=['Object_55']),
+    'kit-crate': dict(src='outpost-kit-britdawg', sha='106b9dfdab3bc115837858941c75ebc2b10fa7ff32e8240ada15c58cf6c9db36',
+        frame='vehicle', keep=['Object_16']),
     'gbu-12': dict(src='gbu-12-kojf', sha='90ba975d920ea662bf05a55304d69321905dfe4eab4844cfba6156c58256cf3f', frame='store', axis='x', length=3.27, tex=512),
     'gbu-31': dict(src='gbu-31-kojf', sha='ac4b0bee51c04c69a7713dd4037a6978c46a43fb89cfc37a13ddcef27612332f', frame='store', axis='x', length=3.88, tex=512, tris=9000),
     'gbu-32': dict(src='gbu-32-kojf', sha='4019e020dd3df87be9e873bb785dc9c92c97620183a1d9d9e7e846800e37ae10', frame='store', axis='x', length=3.04, tex=512, tris=9000),
@@ -190,6 +222,9 @@ def convert(name, spec):
     src_tris = sum(len(o.data.polygons) for o in meshes)
     report = dict(source=spec['src'], sourceTris=src_tris)
     frame = spec['frame']
+    if 'keep' in spec:
+        for o in [m for m in meshes if m.name not in spec['keep']]:
+            meshes.remove(o); bpy.data.objects.remove(o)
     for n in spec.get('drop', []):
         o = next((m for m in meshes if m.name == n), None)
         if o: meshes.remove(o); bpy.data.objects.remove(o)
@@ -205,6 +240,7 @@ def convert(name, spec):
         transform_all(meshes, TO_THREE)
         # a source modelled bow along glTF −Z: turned about the vertical
         if spec.get('flip'): transform_all(meshes, Matrix.Rotation(math.pi, 4, 'Y'))
+        if spec.get('yaw'): transform_all(meshes, Matrix.Rotation(math.radians(spec['yaw']), 4, 'Y'))
         lo, hi = bounds(meshes)
         # three frame: x right, y up, z aft. Scale by length (z extent) or width (x extent)
         size = hi - lo
@@ -256,6 +292,10 @@ def convert(name, spec):
         blo, bhi = bounds([big])
         transform_all(meshes, Matrix.Translation(-Vector(((lo.x + hi.x) / 2, (blo.y + bhi.y) / 2, (blo.z + bhi.z) / 2))))
         report['scale'] = s
+    if spec.get('merge'):
+        # no moving parts: one mesh, so the reduction reaches the many small pieces too
+        merged = join(meshes, 'hull')
+        if merged: meshes = [merged]
     tris = decimate(meshes, spec.get('tris'))
     shrink_textures(spec.get('tex', 1024))
     # ---- moving parts

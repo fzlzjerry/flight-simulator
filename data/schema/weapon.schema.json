@@ -676,6 +676,18 @@
             "damage": {
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "charge_kg": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "warhead": {
+              "default": "blast-frag",
+              "type": "string",
+              "enum": [
+                "blast-frag",
+                "shaped"
+              ]
             }
           },
           "required": [

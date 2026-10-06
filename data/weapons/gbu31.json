@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 30,
-    "damage": 170
+    "damage": 170, "charge_kg": 470
   },
   "carriage": {
     "dragArea_m2": 0.09,
@@ -27,6 +27,6 @@
     "range_m": 24000,
     "pn": 3
   },
-  "source": "game estimate after public figures for the GBU-31 JDAM (Mk 84 body, 925 kg, GPS/INS tail kit, 24 km from high altitude): all-weather, to the coordinates it was given at release",
+  "source": "Explosive charge 470 kg TNT equivalent estimated (Mk 84 body, 429 kg Tritonal). game estimate after public figures for the GBU-31 JDAM (Mk 84 body, 925 kg, GPS/INS tail kit, 24 km from high altitude): all-weather, to the coordinates it was given at release",
   "estimated": true
 }

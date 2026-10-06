@@ -91,6 +91,59 @@ function centreline(g: CanvasRenderingContext2D, w: number, h: number, start: nu
   for (let y = start; y < h / PX_PER_M; y += 50) g.fillRect(w / 2 - PX_PER_M * 0.45, y * PX_PER_M, PX_PER_M * 0.9, Math.min(30, h / PX_PER_M - y) * PX_PER_M);
 }
 
+/**
+ * The material paint on the ground is drawn with (the runway, taxiways, aprons): its map lit by the sun and sky, under
+ * the cloud shadows and the shadow map, seen through the aerial perspective, following the visual earth curvature.
+ */
+export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, elevation: number): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map } },
+    lights: true,
+    vertexShader: /* glsl */ `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 vUv;
+      varying vec3 vRel;
+      ${SHADOW_VERTEX_PARS}
+      ${CURVATURE_GLSL}
+      void main() {
+        vUv = uv;
+        vec4 wp = curve(modelMatrix * vec4(position, 1.0));
+        vRel = wp.xyz;
+        ${SHADOW_VERTEX('wp', 'normal')}
+        gl_Position = projectionMatrix * viewMatrix * wp;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      ${SKY_SAMPLE_GLSL}
+      ${CLOUD_COMMON_GLSL}
+      uniform sampler2D uMap;
+      ${SHADOW_FRAGMENT_PARS}
+      varying vec2 vUv;
+      varying vec3 vRel;
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec3 albedo = texture2D(uMap, vUv).rgb;
+        vec3 N = vec3(0.0, 1.0, 0.0);
+        float ndl = max(dot(N, uSunDir), 0.0);
+        vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), ${elevation.toFixed(1)}) + uAmbientUp);
+        float dist = length(vRel);
+        vec3 T;
+        vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, ${elevation.toFixed(1)}, T);
+        gl_FragColor = vec4(lit * T + ins, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  return m;
+}
+
 export class RunwayMesh {
   readonly group = new THREE.Group();
   private readonly materials: THREE.ShaderMaterial[] = [];
@@ -135,51 +188,7 @@ export class RunwayMesh {
   }
 
   private makeMaterial(sky: Sky, clouds: CloudField, map: THREE.Texture): THREE.ShaderMaterial {
-    const m = new THREE.ShaderMaterial({
-      uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map } },
-      lights: true,
-      vertexShader: /* glsl */ `
-        #include <common>
-        #include <logdepthbuf_pars_vertex>
-        varying vec2 vUv;
-        varying vec3 vRel;
-        ${SHADOW_VERTEX_PARS}
-        ${CURVATURE_GLSL}
-        void main() {
-          vUv = uv;
-          vec4 wp = curve(modelMatrix * vec4(position, 1.0));
-          vRel = wp.xyz;
-          ${SHADOW_VERTEX('wp', 'normal')}
-          gl_Position = projectionMatrix * viewMatrix * wp;
-          #include <logdepthbuf_vertex>
-        }`,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        #include <common>
-        #include <logdepthbuf_pars_fragment>
-        ${SKY_SAMPLE_GLSL}
-        ${CLOUD_COMMON_GLSL}
-        uniform sampler2D uMap;
-        ${SHADOW_FRAGMENT_PARS}
-        varying vec2 vUv;
-        varying vec3 vRel;
-        void main() {
-          #include <logdepthbuf_fragment>
-          vec3 albedo = texture2D(uMap, vUv).rgb;
-          vec3 N = vec3(0.0, 1.0, 0.0);
-          float ndl = max(dot(N, uSunDir), 0.0);
-          vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), ${this.field.elevation.toFixed(1)}) + uAmbientUp);
-          float dist = length(vRel);
-          vec3 T;
-          vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, ${this.field.elevation.toFixed(1)}, T);
-          gl_FragColor = vec4(lit * T + ins, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+    const m = groundPaint(sky, clouds, map, this.field.elevation);
     this.materials.push(m);
     return m;
   }

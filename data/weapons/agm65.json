@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 9,
-    "damage": 80
+    "damage": 80, "charge_kg": 45, "warhead": "shaped"
   },
   "carriage": {
     "dragArea_m2": 0.05,
@@ -32,6 +32,6 @@
     "thrust_N": 12000,
     "duration_s": 4
   },
-  "source": "game estimate after public figures for the AGM-65 Maverick (210 kg, imaging seeker, 20+ km): locked on the selected target at launch, fire-and-forget; it follows a moving target",
+  "source": "Explosive charge 45 kg TNT equivalent estimated (WDU-20 shaped charge, 57 kg warhead). game estimate after public figures for the AGM-65 Maverick (210 kg, imaging seeker, 20+ km): locked on the selected target at launch, fire-and-forget; it follows a moving target",
   "estimated": true
 }

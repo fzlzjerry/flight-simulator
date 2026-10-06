@@ -1,0 +1,505 @@
+/**
+ * An airfield's surroundings as drawn (the layout: world/airfieldLayout): the concrete of the taxiways, apron, pads and
+ * shelter spurs with their yellow centrelines, edge lines and hold-short bars; the hardened aircraft shelters (concrete
+ * arches with steel blast doors and an exhaust port), the maintenance hangars (corrugated walls, arched roof, sliding
+ * doors), the control tower with its glass cab, the operations blocks and fire station, the fuel farm in its berm,
+ * the surveillance radar turning on its lattice mast, windsocks streaming downwind, the perimeter fence, blast
+ * deflectors, fuel bowsers, ammunition crates and sandbagged gun pits (personal-use models where present).
+ *
+ * Built when the camera first comes within 25 km, hidden beyond 30 km; the static parts are merged per material
+ * (a couple of dozen draw calls). Laid out in the runway frame: local x = v (right of the runway), y up, −z = u.
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { AirfieldLayout, Building, Prop } from '../../world/airfieldLayout';
+import type { FloatingOrigin } from '../FloatingOrigin';
+import type { Sky } from '../sky/Sky';
+import type { CloudField } from '../sky/Clouds';
+import { groundPaint } from '../runway/RunwayMesh';
+import { curved } from '../curvature';
+import { privateModel, privateModelMissing } from '../privateModels';
+import { sandbagTint } from '../weapons/GroundCombatView';
+
+const BUILD_M = 25000, HIDE_M = 30000;
+
+// ---------------------------------------------------------------- canvas textures
+function canvas(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!); return c;
+}
+function grain(g: CanvasRenderingContext2D, w: number, h: number, amount: number, seed = 1): void {
+  const img = g.getImageData(0, 0, w, h);
+  let s = seed * 9301 + 49297;
+  for (let i = 0; i < img.data.length; i += 4) {
+    s = (s * 9301 + 49297) % 233280;
+    const n = (s / 233280 - 0.5) * amount;
+    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+  }
+  g.putImageData(img, 0, 0);
+}
+let rs = 7;
+const rnd = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+
+/** 40 m of weathered concrete: 5 m slabs a shade apart, thin sealed joints, soft irregular stains and patches */
+const concrete = () => canvas(1024, 1024, (g) => {
+  const px = 1024 / 40;
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+    const t = 104 + Math.round((rnd() - 0.5) * 9);
+    g.fillStyle = `rgb(${t + 3},${t + 2},${t - 2})`; g.fillRect(i * 5 * px, j * 5 * px, 5 * px, 5 * px);
+  }
+  // blotches: clusters of faint discs (oil, rubber, weathering) of every size
+  for (let k = 0; k < 40; k++) {
+    const cx = rnd() * 1024, cy = rnd() * 1024, r = 8 + rnd() * 50, dark = rnd() < 0.6;
+    for (let q = 0; q < 16; q++) {
+      g.fillStyle = dark ? `rgba(40,37,33,${0.006 + rnd() * 0.01})` : `rgba(200,196,184,${0.006 + rnd() * 0.01})`;
+      g.beginPath(); g.arc(cx + (rnd() - 0.5) * r, cy + (rnd() - 0.5) * r, r * (0.2 + rnd() * 0.5), 0, Math.PI * 2); g.fill();
+    }
+  }
+  grain(g, 1024, 1024, 14, 3);
+  g.fillStyle = 'rgba(25,25,25,0.32)';
+  for (let k = 0; k <= 8; k++) { g.fillRect(k * 5 * px - 1, 0, 1.5, 1024); g.fillRect(0, k * 5 * px - 1, 1024, 1.5); }
+  // the odd cracked or patched slab
+  for (let k = 0; k < 5; k++) {
+    const x = Math.floor(rnd() * 8) * 5 * px, y = Math.floor(rnd() * 8) * 5 * px;
+    g.fillStyle = 'rgba(60,58,55,0.18)'; g.fillRect(x + 2, y + 2, 5 * px - 4, 5 * px - 4);
+    g.strokeStyle = 'rgba(30,30,30,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x + rnd() * 5 * px, y); g.lineTo(x + rnd() * 5 * px, y + 5 * px); g.stroke();
+  }
+});
+const paint = (color: string) => canvas(4, 4, (g) => { g.fillStyle = color; g.fillRect(0, 0, 4, 4); });
+/** shelter concrete: formwork bands and rain streaks down the arch (10 m) */
+const shelterConcrete = () => canvas(256, 256, (g) => {
+  g.fillStyle = '#7e7b72'; g.fillRect(0, 0, 256, 256); grain(g, 256, 256, 20, 5);
+  g.fillStyle = 'rgba(0,0,0,0.05)'; for (let y = 0; y < 256; y += 64) g.fillRect(0, y, 256, 1);
+  for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(40,38,30,${rnd() * 0.12})`; g.fillRect(rnd() * 256, 0, 2 + rnd() * 6, 60 + rnd() * 190); }
+});
+/** a steel blast door leaf: ribs, a seam, yellow-black stripes along the bottom (one leaf, 12 × 8 m) */
+const blastDoor = () => canvas(256, 192, (g) => {
+  g.fillStyle = '#5d6157'; g.fillRect(0, 0, 256, 192); grain(g, 256, 192, 16, 9);
+  for (let x = 8; x < 256; x += 21) { g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x, 0, 4, 192); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 4, 0, 2, 192); }
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 92, 256, 3);
+  for (let x = -20; x < 256; x += 24) { g.fillStyle = '#d8b21c'; g.beginPath(); g.moveTo(x, 192); g.lineTo(x + 12, 192); g.lineTo(x + 24, 178); g.lineTo(x + 12, 178); g.fill(); }
+  g.fillStyle = 'rgba(15,15,15,0.9)'; for (let x = -8; x < 256; x += 24) { g.beginPath(); g.moveTo(x, 192); g.lineTo(x + 12, 192); g.lineTo(x + 24, 178); g.lineTo(x + 12, 178); g.fill(); }
+});
+/** corrugated cladding (8 m square): ribs every 0.2 m */
+const cladding = (base: [number, number, number]) => canvas(256, 256, (g) => {
+  g.fillStyle = `rgb(${base.join(',')})`; g.fillRect(0, 0, 256, 256); grain(g, 256, 256, 12, 11);
+  for (let x = 0; x < 256; x += 6.4) { g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x, 0, 2, 256); g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + 3, 0, 2, 256); }
+  for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(90,60,30,${rnd() * 0.1})`; g.fillRect(rnd() * 256, 200 + rnd() * 56, 4 + rnd() * 20, 60); }
+});
+/** a hangar's door wall (64 × 13 m): six sliding leaves, a window band above, the number */
+const hangarDoors = (n: number) => canvas(512, 104, (g) => {
+  g.fillStyle = '#7f8478'; g.fillRect(0, 0, 512, 104); grain(g, 512, 104, 14, 13 + n);
+  for (let k = 0; k < 6; k++) {
+    const x = 16 + k * 80;
+    g.fillStyle = '#6c7166'; g.fillRect(x, 26, 78, 78);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + 77, 26, 2, 78);
+    for (let y = 30; y < 104; y += 9) { g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x, y, 78, 2); }
+  }
+  g.fillStyle = '#3b4a55'; for (let x = 20; x < 492; x += 14) g.fillRect(x, 8, 10, 10);
+  g.fillStyle = '#e9e4d0'; g.font = 'bold 14px sans-serif'; g.fillText(`${n}`, 250, 21);
+});
+/** a building's facade (24 × 9.9 m, three floors): window rows, a plinth, rain stains */
+const facade = (base: string, seed: number) => canvas(256, 106, (g) => {
+  g.fillStyle = base; g.fillRect(0, 0, 256, 106); grain(g, 256, 106, 14, seed);
+  for (let f = 0; f < 3; f++) for (let x = 8; x < 250; x += 21) {
+    g.fillStyle = '#2f3d47'; g.fillRect(x, 8 + f * 33, 14, 17);
+    g.fillStyle = 'rgba(160,190,210,0.35)'; g.fillRect(x, 8 + f * 33, 14, 5);
+    g.fillStyle = 'rgba(255,255,255,0.4)'; g.fillRect(x - 1, 25 + f * 33, 16, 2);
+  }
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 100, 256, 6);
+});
+/** a fire station front (30 × 8 m): three red bay doors */
+const fireFront = () => canvas(256, 68, (g) => {
+  g.fillStyle = '#b9ae98'; g.fillRect(0, 0, 256, 68); grain(g, 256, 68, 12, 17);
+  for (let k = 0; k < 3; k++) {
+    g.fillStyle = '#8f2a22'; g.fillRect(18 + k * 78, 22, 64, 46);
+    for (let y = 26; y < 68; y += 7) { g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(18 + k * 78, y, 64, 1); }
+  }
+  g.fillStyle = '#2f3d47'; for (let x = 10; x < 250; x += 16) g.fillRect(x, 6, 9, 9);
+});
+const roofGravel = () => canvas(128, 128, (g) => { g.fillStyle = '#55524c'; g.fillRect(0, 0, 128, 128); grain(g, 128, 128, 30, 19); });
+const tankSkin = () => canvas(256, 128, (g) => {
+  g.fillStyle = '#c9c7bd'; g.fillRect(0, 0, 256, 128); grain(g, 256, 128, 10, 23);
+  for (let k = 0; k < 30; k++) { g.fillStyle = `rgba(110,80,50,${rnd() * 0.18})`; g.fillRect(rnd() * 256, rnd() * 40, 2 + rnd() * 3, 40 + rnd() * 88); }
+  g.fillStyle = 'rgba(0,0,0,0.2)'; for (let y = 0; y < 128; y += 21) g.fillRect(0, y, 256, 1);
+});
+const earth = () => canvas(128, 128, (g) => { g.fillStyle = '#5f6b3c'; g.fillRect(0, 0, 128, 128); grain(g, 128, 128, 36, 29); });
+const glass = () => canvas(128, 32, (g) => {
+  g.fillStyle = '#26404c'; g.fillRect(0, 0, 128, 32);
+  const grad = g.createLinearGradient(0, 0, 0, 32); grad.addColorStop(0, 'rgba(200,225,240,0.45)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 32);
+  g.fillStyle = '#1b1f22'; for (let x = 0; x < 128; x += 16) g.fillRect(x, 0, 2, 32);
+});
+const windsock = () => canvas(64, 16, (g) => { for (let k = 0; k < 5; k++) { g.fillStyle = k % 2 ? '#f2f0ea' : '#e5571d'; g.fillRect(k * 12.8, 0, 12.8, 16); } });
+
+// ---------------------------------------------------------------- geometry helpers
+/** a box w × h × d (local x, y, z), its UVs in metres / `tile` so the textures keep their scale; bottom at y = 0 */
+function metricBox(w: number, h: number, d: number, tile: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  const pos = g.getAttribute('position') as THREE.BufferAttribute, nrm = g.getAttribute('normal') as THREE.BufferAttribute, uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i) + h / 2, z = pos.getZ(i), nx = Math.abs(nrm.getX(i)), ny = Math.abs(nrm.getY(i));
+    if (ny > 0.5) uv.setXY(i, x / tile, z / tile);
+    else if (nx > 0.5) uv.setXY(i, z / tile, y / tile);
+    else uv.setXY(i, x / tile, y / tile);
+  }
+  g.translate(0, h / 2, 0);
+  return g;
+}
+/** a flat quad on the ground (y = lift) through four corners (x, z), UVs in metres / tile */
+function quad(c: [number, number][], lift: number, tile: number): THREE.BufferGeometry {
+  const p: number[] = [], u: number[] = [];
+  for (const i of [0, 1, 2, 0, 2, 3]) { p.push(c[i][0], lift, c[i][1]); u.push(c[i][0] / tile, -c[i][1] / tile); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(18).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  // wind the triangles to face up
+  const a = new THREE.Vector3(c[1][0] - c[0][0], 0, c[1][1] - c[0][1]), b = new THREE.Vector3(c[2][0] - c[0][0], 0, c[2][1] - c[0][1]);
+  if (a.cross(b).y < 0) {
+    const pa = g.getAttribute('position') as THREE.BufferAttribute, ua = g.getAttribute('uv') as THREE.BufferAttribute;
+    for (const t of [0, 3]) { swap(pa, t + 1, t + 2); swap(ua, t + 1, t + 2); }
+  }
+  return g;
+}
+function swap(a: THREE.BufferAttribute, i: number, j: number): void {
+  for (let k = 0; k < a.itemSize; k++) { const t = a.getComponent(i, k); a.setComponent(i, k, a.getComponent(j, k)); a.setComponent(j, k, t); }
+}
+/** a strip of `width` along (u, v) a → b as a quad (local x = v, z = −u) */
+function stripQuad(a: [number, number], b: [number, number], width: number, lift: number, tile: number, trim = 0): THREE.BufferGeometry {
+  const du = b[0] - a[0], dv = b[1] - a[1], len = Math.hypot(du, dv), tu = du / len, tv = dv / len, nu = -tv, nv = tu, h = width / 2;
+  const a2: [number, number] = [a[0] + tu * trim, a[1] + tv * trim], b2: [number, number] = [b[0] - tu * trim, b[1] - tv * trim];
+  const P = (p: [number, number], s: number): [number, number] => [p[1] + s * nv * h, -(p[0] + s * nu * h)];
+  return quad([P(a2, -1), P(b2, -1), P(b2, 1), P(a2, 1)], lift, tile);
+}
+/** the shelter's arch shell, `w` wide, `h` high, `d` deep along local z (from z0), open ends */
+function arch(w: number, h: number, d: number, z0: number, seg = 18): THREE.BufferGeometry {
+  const p: number[] = [], u: number[] = [];
+  const pt = (k: number) => { const t = Math.PI * (1 - k / seg); return [Math.cos(t) * w / 2, Math.sin(t) * h]; };
+  let s0 = 0;
+  for (let k = 0; k < seg; k++) {
+    const [x0, y0] = pt(k), [x1, y1] = pt(k + 1), s1 = s0 + Math.hypot(x1 - x0, y1 - y0);
+    const quadPts = [[x0, y0, z0, s0, 0], [x1, y1, z0, s1, 0], [x1, y1, z0 + d, s1, d], [x0, y0, z0 + d, s0, d]];
+    for (const i of [0, 2, 1, 0, 3, 2]) { const q = quadPts[i]; p.push(q[0], q[1], q[2]); u.push(q[3] / 10, q[4] / 10); }
+    s0 = s1;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.computeVertexNormals();
+  return g;
+}
+/** an arch-shaped end wall at z, its face toward +z (dir 1) or −z (−1) */
+function archWall(w: number, h: number, z: number, dir: 1 | -1, seg = 18): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  for (let k = 0; k <= seg; k++) { const t = Math.PI * (1 - k / seg); const x = Math.cos(t) * w / 2, y = Math.sin(t) * h; if (k === 0) shape.moveTo(x, y); else shape.lineTo(x, y); }
+  const g = new THREE.ShapeGeometry(shape).toNonIndexed();
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute, pos = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 10, pos.getY(i) / 10);
+  if (dir < 0) g.rotateY(Math.PI);
+  g.translate(0, 0, z);
+  return g;
+}
+function cylinder(r: number, h: number, seg: number, tileU: number, tileV: number, open = false): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r, r, h, seg, 1, open).toNonIndexed();
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (2 * Math.PI * r) / tileU, uv.getY(i) * h / tileV);
+  g.translate(0, h / 2, 0);
+  return g;
+}
+
+/** local position of a runway-frame point */
+const at = (u: number, v: number, y = 0) => new THREE.Vector3(v, y, -u);
+
+export class AirfieldView {
+  readonly group = new THREE.Group();
+  private built = false;
+  private radar: THREE.Object3D | null = null;
+  private readonly socks: THREE.Object3D[] = [];
+  private readonly models: { name: string; place: (o: THREE.Object3D) => void; done: boolean }[] = [];
+  private readonly mats = new Map<string, THREE.Material>();
+  private readonly geoms = new Map<THREE.Material, THREE.BufferGeometry[]>();
+
+  constructor(readonly layout: AirfieldLayout, private readonly sky: Sky, private readonly clouds: CloudField, private readonly aniso: number) {
+    this.group.name = `airfield:${layout.field.id}`;
+    this.group.visible = false;
+  }
+
+  /** place the field and turn the radar and windsocks; `windFrom` is the wind's direction of origin (rad, true) */
+  update(origin: FloatingOrigin, camN: number, camE: number, dt: number, windFrom: number, windSpeed: number): void {
+    const f = this.layout.field;
+    const [cu, cv] = f.toFrame(camN, camE);
+    const d = Math.hypot(Math.max(0, Math.abs(cu - f.length / 2) - f.length / 2), Math.max(0, Math.abs(cv - 150) - 300));
+    if (!this.built && d < BUILD_M) this.build();
+    this.group.visible = this.built && d < HIDE_M;
+    if (!this.group.visible) return;
+    origin.place(f.north0, f.east0, -f.elevation, this.group.position);
+    this.group.rotation.y = -f.heading;
+    if (this.radar) this.radar.rotation.y -= dt * (2 * Math.PI / 4.8); // 12.5 rpm
+    // windsocks stream downwind, drooping in a light wind
+    const yaw = windFrom - f.heading;
+    for (const s of this.socks) { s.rotation.y = -yaw + Math.PI; s.rotation.z = -Math.max(0, 0.6 - windSpeed * 0.06); }
+    for (const m of this.models) {
+      if (m.done) continue;
+      const o = privateModel(m.name);
+      if (o) { m.place(o); m.done = true; } else if (privateModelMissing(m.name)) m.done = true;
+    }
+  }
+
+  private mat(key: string, make: () => THREE.Material): THREE.Material {
+    let m = this.mats.get(key);
+    if (!m) { m = make(); this.mats.set(key, m); }
+    return m;
+  }
+  private tex(c: HTMLCanvasElement): THREE.CanvasTexture {
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = this.aniso; return t;
+  }
+  private std(key: string, c: HTMLCanvasElement, rough = 0.85, metal = 0.05, extra: THREE.MeshStandardMaterialParameters = {}): THREE.Material {
+    return this.mat(key, () => curved(new THREE.MeshStandardMaterial({ map: this.tex(c), roughness: rough, metalness: metal, ...extra })));
+  }
+  private add(m: THREE.Material, g: THREE.BufferGeometry, matrix?: THREE.Matrix4): void {
+    if (matrix) g.applyMatrix4(matrix);
+    let list = this.geoms.get(m);
+    if (!list) { list = []; this.geoms.set(m, list); }
+    list.push(g);
+  }
+
+  private build(): void {
+    this.built = true;
+    const l = this.layout, f = l.field, M = new THREE.Matrix4();
+    // ---- paving and paint (the runway's own shader: lit, shadowed, hazed, curved with the earth)
+    const pave = this.mat('pave', () => { const t = this.tex(concrete()); return groundPaint(this.sky, this.clouds, t, f.elevation); });
+    const yellow = this.mat('yellow', () => groundPaint(this.sky, this.clouds, this.tex(paint('#d9b52a')), f.elevation));
+    const pg: THREE.BufferGeometry[] = [], yg: THREE.BufferGeometry[] = [];
+    for (const s of l.strips) {
+      pg.push(stripQuad(s.a, s.b, s.width, 0.03, 40));
+      // centreline, and on the taxiways the double edge lines
+      yg.push(stripQuad(s.a, s.b, 0.3, 0.05, 1, s.kind === 'spur' ? 0 : 4));
+      if (s.kind === 'taxiway') for (const side of [-1, 1]) for (const off of [s.width / 2 - 0.6, s.width / 2 - 1.0]) {
+        const du = s.b[0] - s.a[0], dv = s.b[1] - s.a[1], len = Math.hypot(du, dv), nu = -dv / len, nv = du / len;
+        const o: [number, number] = [side * nu * off, side * nv * off];
+        yg.push(stripQuad([s.a[0] + o[0], s.a[1] + o[1]], [s.b[0] + o[0], s.b[1] + o[1]], 0.15, 0.05, 1, 6));
+      }
+    }
+    for (const p of l.pads) pg.push(quad([[p.v0, -p.u0], [p.v1, -p.u0], [p.v1, -p.u1], [p.v0, -p.u1]], 0.02, 40));
+    // hold-short bars across the connectors 60 m from the runway edge (two solid, two dashed)
+    const holdV = f.width / 2 + 60;
+    for (const u of [-60, f.length + 60]) for (let k = 0; k < 4; k++) {
+      const v = holdV + k * 0.45;
+      if (k < 2) yg.push(stripQuad([u - 11.5, v], [u + 11.5, v], 0.15, 0.06, 1));
+      else for (let x = -11.5; x < 11.5; x += 1.8) yg.push(stripQuad([u + x, v], [u + x + 0.9, v], 0.15, 0.06, 1));
+    }
+    // apron stands: lead-in lines and stop bars for four jets
+    const apron = l.pads.find((p) => p.kind === 'apron');
+    if (apron) for (let k = 0; k < 4; k++) {
+      const u = apron.u0 + (apron.u1 - apron.u0) * (0.2 + k * 0.2);
+      yg.push(stripQuad([u, apron.v0], [u, apron.v0 + 85], 0.25, 0.05, 1));
+      yg.push(stripQuad([u - 3, apron.v0 + 85], [u + 3, apron.v0 + 85], 0.5, 0.05, 1));
+    }
+    for (const g of pg) this.add(pave, g);
+    for (const g of yg) this.add(yellow, g);
+    // ---- buildings
+    for (const b of l.buildings) this.building(b, M);
+    // ---- the fence: posts every 3 m round the site, three strands
+    this.fence();
+    // ---- props
+    for (const p of l.props) this.prop(p);
+    // merge per material
+    for (const [m, list] of this.geoms) {
+      const merged = mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)), false);
+      for (const g of list) g.dispose();
+      if (!merged) continue;
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, m);
+      const ground = m instanceof THREE.ShaderMaterial;
+      mesh.castShadow = !ground; mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+    this.geoms.clear();
+  }
+
+  private building(b: Building, M: THREE.Matrix4): void {
+    const uc = (b.u0 + b.u1) / 2, vc = (b.v0 + b.v1) / 2, lu = b.u1 - b.u0, lv = b.v1 - b.v0;
+    /** a box `du` long along u, `h` high, `dv` across v, centred `ou`/`ov` off the footprint's centre, from height y */
+    const box = (m: THREE.Material, du: number, h: number, dv: number, tile: number, ou = 0, y = 0, ov = 0) =>
+      this.add(m, metricBox(dv, h, du, tile).translate(...at(uc + ou, vc + ov, y).toArray()));
+    /** the frame turned so local x runs along +u and local z along +v (arches, vaults, door walls) */
+    const along = (y = 0, v = vc) => new THREE.Matrix4().makeRotationY(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(...at(uc, v, y).toArray()));
+    /** a wall plane `w` along u × `h` facing −v at v, its texture `tileU` metres a repeat across (0: once) */
+    const doorWall = (m: THREE.Material, w: number, h: number, v: number, tileU: number, tileV: number) => {
+      const g = new THREE.PlaneGeometry(w, h).toNonIndexed();
+      if (tileU > 0) { const uv = g.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tileU, uv.getY(i) * h / tileV); }
+      g.translate(0, h / 2, 0); g.rotateY(-Math.PI / 2); g.translate(...at(uc, v).toArray());
+      this.add(m, g);
+    };
+    switch (b.kind) {
+      case 'has': {
+        // the arch spans u and runs back along v from the doors
+        const conc = this.std('has', shelterConcrete(), 0.9);
+        const door = this.std('hasdoor', blastDoor(), 0.6, 0.4);
+        const m = along(0, b.v0);
+        this.add(conc, arch(lu, b.height, lv, 0), m);
+        this.add(conc, archWall(lu, b.height, lv, 1), m);
+        // the front: a concrete arch frame with the two door leaves set before it
+        this.add(conc, archWall(lu + 1.6, b.height + 0.8, -0.6, -1), m);
+        for (const s of [-1, 1]) {
+          const leaf = metricBox(lu * 0.46, b.height * 0.8, 0.5, 1);
+          const uv = leaf.getAttribute('uv') as THREE.BufferAttribute, pos = leaf.getAttribute('position') as THREE.BufferAttribute;
+          for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (lu * 0.46) + 0.5, pos.getY(i) / (b.height * 0.8));
+          leaf.translate(s * lu * 0.235, 0, -1.0);
+          this.add(door, leaf, m);
+        }
+        // the exhaust port box at the back
+        this.add(conc, metricBox(6, 4.5, 3, 10).translate(0, 0, lv + 1.5), m);
+        break;
+      }
+      case 'hangar': {
+        const wall = this.std('clad', cladding([150, 156, 145]), 0.7, 0.3);
+        const roof = this.std('roof', roofGravel(), 0.95);
+        const n = 1 + Math.round(uc / 700);
+        const doors = this.mat(`hdoor${n}`, () => curved(new THREE.MeshStandardMaterial({ map: this.tex(hangarDoors(n)), roughness: 0.65, metalness: 0.3 })));
+        const H = b.height - 4;
+        box(wall, lu, H, lv, 8);
+        // a barrel roof, 4 m rise, curving across the width (u) and running back along v
+        const m = along(H, vc);
+        this.add(roof, arch(lu, 4, lv, -lv / 2, 12), m);
+        for (const s of [-1, 1] as const) this.add(wall, archWall(lu, 4, (s * lv) / 2, s, 12), m);
+        doorWall(doors, lu - 2, H - 0.5, b.v0 - 0.05, 0, 0);
+        break;
+      }
+      case 'tower': {
+        const fac = this.std('fac', facade('#c8c1b0', 31));
+        const conc = this.std('has', shelterConcrete(), 0.9);
+        const gl = this.mat('glass', () => curved(new THREE.MeshStandardMaterial({ map: this.tex(glass()), roughness: 0.08, metalness: 0.6 })));
+        const roof = this.std('roof', roofGravel(), 0.95);
+        box(fac, 14, 8, 14, 24);
+        box(conc, 6, 13, 6, 10, 0, 8);
+        // the cab: an octagonal glass ring slanting outward, its floor slab and an overhanging roof
+        const cab = new THREE.CylinderGeometry(5.2, 4.4, 4, 8, 1, true).toNonIndexed();
+        const uv = cab.getAttribute('uv') as THREE.BufferAttribute;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i));
+        cab.translate(...at(uc, vc, 23).toArray());
+        this.add(gl, cab);
+        this.add(conc, cylinder(4.6, 0.6, 8, 10, 10).translate(...at(uc, vc, 20.4).toArray()));
+        this.add(roof, cylinder(5.9, 0.7, 8, 10, 10).translate(...at(uc, vc, 25).toArray()));
+        for (const [du, dv, h] of [[2, 1, 4], [-1.5, -2, 6], [0.5, 2.5, 3]]) this.add(conc, cylinder(0.08, h, 5, 1, 1).translate(...at(uc + du, vc + dv, 25.7).toArray()));
+        break;
+      }
+      case 'ops': case 'fire': {
+        const fac = b.kind === 'fire' ? this.std('firefront', fireFront()) : this.std('fac', facade('#c8c1b0', 31));
+        const side = this.std('facb', facade('#bdb5a2', 37));
+        const roof = this.std('roof', roofGravel(), 0.95);
+        box(side, lu, b.height, lv, b.kind === 'fire' ? 30 : 24);
+        // the front (toward −v) carries its own facade
+        doorWall(fac, lu, b.height, b.v0 - 0.04, b.kind === 'fire' ? 0 : 24, 9.9);
+        box(roof, lu + 0.6, 0.6, lv + 0.6, 10, 0, b.height);
+        for (let k = -1; k <= 1; k++) box(side, 2.2, 1.4, 1.6, 4, (k * lu) / 3, b.height + 0.6, lv * 0.1);
+        break;
+      }
+      case 'tank': {
+        const skin = this.std('tank', tankSkin(), 0.6, 0.2);
+        const r = lu / 2;
+        this.add(skin, cylinder(r, b.height - 1.2, 28, 22, 11).translate(...at(uc, vc).toArray()));
+        const cone = new THREE.ConeGeometry(r, 1.2, 28).toNonIndexed(); cone.translate(...at(uc, vc, b.height - 0.6).toArray());
+        this.add(skin, cone);
+        // a stair spiralling up the side
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 0.9, y = (k / 10) * (b.height - 1.2);
+          const step = metricBox(1.2, 0.15, 0.6, 4).applyMatrix4(new THREE.Matrix4().makeRotationY(-a));
+          this.add(skin, step.translate(...at(uc + Math.sin(a) * (r + 0.4), vc + Math.cos(a) * (r + 0.4), y).toArray()));
+        }
+        break;
+      }
+      case 'berm': {
+        const soil = this.std('earth', earth(), 1);
+        // four low earth walls round the farm
+        box(soil, lu, b.height, 4, 8, 0, 0, -lv / 2); box(soil, lu, b.height, 4, 8, 0, 0, lv / 2);
+        box(soil, 4, b.height, lv, 8, -lu / 2, 0, 0); box(soil, 4, b.height, lv, 8, lu / 2, 0, 0);
+        break;
+      }
+      case 'radar': {
+        const steel = this.mat('steel', () => curved(new THREE.MeshStandardMaterial({ color: 0x8a8f8a, roughness: 0.5, metalness: 0.6 })));
+        // a four-legged lattice mast, then the turning antenna (its own mesh)
+        for (const [du, dv] of [[-2, -2], [2, -2], [2, 2], [-2, 2]]) this.add(steel, cylinder(0.15, b.height, 6, 1, 1).translate(...at(uc + du, vc + dv).toArray()));
+        for (let y = 2; y < b.height; y += 3.5) {
+          for (const s of [-2, 2]) {
+            box(steel, 4, 0.12, 0.12, 1, 0, y, s); box(steel, 0.12, 0.12, 4, 1, s, y, 0);
+          }
+        }
+        const head = new THREE.Group();
+        const dish = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 5, 16, 1, true, -Math.PI / 4, Math.PI / 2), steel);
+        dish.rotation.z = Math.PI / 2; dish.position.set(0, 1.5, -1.2); dish.castShadow = true;
+        const feed = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 2), steel); feed.position.set(0, 0.6, 1.2);
+        head.add(dish, feed);
+        head.position.copy(at(uc, vc, b.height));
+        this.group.add(head); this.radar = head;
+        break;
+      }
+    }
+    void M;
+  }
+
+  private fence(): void {
+    const [u0, u1, v0, v1] = this.layout.site;
+    const pts: THREE.Vector3[] = [];
+    const run = (a: [number, number], b: [number, number]) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3); for (let k = 0; k < n; k++) pts.push(at(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n)); };
+    run([u0, v0], [u1, v0]); run([u1, v0], [u1, v1]); run([u1, v1], [u0, v1]); run([u0, v1], [u0, v0]);
+    const post = new THREE.BoxGeometry(0.08, 2.4, 0.08).translate(0, 1.2, 0);
+    const steel = this.mat('steel', () => curved(new THREE.MeshStandardMaterial({ color: 0x8a8f8a, roughness: 0.5, metalness: 0.6 })));
+    const posts = new THREE.InstancedMesh(post, steel, pts.length);
+    const m = new THREE.Matrix4();
+    pts.forEach((p, i) => posts.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
+    this.group.add(posts);
+    // the strands: one wire per side and height
+    const corners = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], b = corners[(i + 1) % 4], len = a.distanceTo(b);
+      for (const y of [0.6, 1.4, 2.2]) {
+        const g = new THREE.BoxGeometry(len, 0.02, 0.02).toNonIndexed();
+        g.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.atan2(b.z - a.z, b.x - a.x)).premultiply(new THREE.Matrix4().makeTranslation((a.x + b.x) / 2, y, (a.z + b.z) / 2)));
+        this.add(steel, g);
+      }
+    }
+  }
+
+  private prop(p: Prop): void {
+    const pos = at(p.u, p.v), yaw = p.yaw;
+    /** place a model copy `du`/`dv` off the prop (in its own turned frame), turned a further `turn` */
+    const putAt = (du: number, dv: number, turn = 0) => (o: THREE.Object3D) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      o.position.set(pos.x + du * c + dv * s, pos.y, pos.z - du * s + dv * c); o.rotation.y = yaw + turn; this.group.add(o);
+    };
+    switch (p.kind) {
+      case 'windsock': {
+        const steel = this.mat('steel', () => curved(new THREE.MeshStandardMaterial({ color: 0x8a8f8a, roughness: 0.5, metalness: 0.6 })));
+        const pole = new THREE.Mesh(cylinder(0.08, 7, 6, 1, 1), steel);
+        const sock = new THREE.Group();
+        const cloth = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.2, 3.6, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, -1.8), this.mat('sock', () => curved(new THREE.MeshStandardMaterial({ map: this.tex(windsock()), roughness: 0.9, side: THREE.DoubleSide }))));
+        sock.add(cloth); sock.position.y = 7;
+        const g = new THREE.Group(); g.add(pole, sock); putAt(0, 0)(g);
+        this.socks.push(sock);
+        break;
+      }
+      case 'jbd': this.model('airfield-jbd', putAt(0, 0), () => { const s = this.mat('steel', () => curved(new THREE.MeshStandardMaterial({ color: 0x8a8f8a }))); const m = new THREE.Mesh(metricBox(12, 3.6, 0.4, 4), s); m.rotation.x = -0.3; return m; }); break;
+      case 'fuel-truck': this.model('airfield-hemtt', putAt(0, 0), null); break;
+      case 'crates':
+        // a stack of weapons crates and a small fuel bowser tank by the shelter
+        for (const [du, dv, turn] of [[0, 0, 0], [0, 1.3, 0], [2.2, 0.4, 0.2]] as const) this.model('kit-crate', putAt(du, dv, turn), null);
+        this.model('airfield-fueltank', putAt(-5, 1, 0.3), null);
+        break;
+      case 'aaa-site': {
+        // a gun pit: a ring of sandbag walls (two courses) round a ZU-23
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2, r = 4.2;
+          for (const course of [0, 1]) this.model('kit-sandbags', (o) => { sandbagTint(o); putAt(Math.cos(a) * r, Math.sin(a) * r, -a + Math.PI / 2)(o); o.position.y += course * 0.45; }, null);
+        }
+        this.model('aaa-zu23', putAt(0, 0), null);
+        break;
+      }
+    }
+  }
+
+  /** a personal-use model placed when (and if) it loads; `stand` draws a stand-in meanwhile (else nothing) */
+  private model(name: string, put: (o: THREE.Object3D) => void, stand: (() => THREE.Object3D) | null): void {
+    const stub = stand ? stand() : null;
+    if (stub) put(stub);
+    this.models.push({ name, done: false, place: (o) => { if (stub) stub.removeFromParent(); put(o); } });
+  }
+}

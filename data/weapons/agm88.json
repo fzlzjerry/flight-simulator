@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 12,
-    "damage": 85
+    "damage": 85, "charge_kg": 25
   },
   "carriage": {
     "dragArea_m2": 0.06,
@@ -32,6 +32,6 @@
     "thrust_N": 26000,
     "duration_s": 10
   },
-  "source": "game estimate after public figures for the AGM-88 HARM (361 kg, 4.17 m, Mach 2+, 100+ km): homes on a transmitting radar; with GPS/INS (AGM-88E-style) it flies on to the last emission it heard if the radar goes silent",
+  "source": "Explosive charge 25 kg TNT equivalent estimated (WDU-21 blast-fragmentation, 66 kg warhead). game estimate after public figures for the AGM-88 HARM (361 kg, 4.17 m, Mach 2+, 100+ km): homes on a transmitting radar; with GPS/INS (AGM-88E-style) it flies on to the last emission it heard if the radar goes silent",
   "estimated": true
 }

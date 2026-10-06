@@ -6,7 +6,8 @@
  * range further east. Each airfield's area is flattened to its elevation.
  */
 import { Simplex2 } from './noise';
-import { AIRFIELDS, RUNWAY, airfieldAt, runwayDistance } from './runway';
+import { RUNWAY, airfieldAt, runwayDistance } from './runway';
+import { LAYOUTS, pavedAt, siteDistance, structureTop } from './airfieldLayout';
 
 const N = new Simplex2(20261002);
 const N2 = new Simplex2(77);
@@ -54,16 +55,17 @@ function natural(n: number, e: number, land: number): number {
 export function terrainHeightRaw(n: number, e: number): number {
   const land = continent(n, e);
   const h = natural(n, e, land);
-  // the other airfields: flat around the runway, a 4 km basin up to the natural terrain
-  for (const f of AIRFIELDS) {
-    if (f === RUNWAY) continue;
-    const df = f.distance(n, e);
-    if (df < 4000) { const w = smooth(150, 4000, df); return f.elevation + (h - f.elevation) * w * w; }
+  // the other airfields: flat over the fenced site (runway, taxiways, shelters, buildings), a 4 km basin up to the
+  // natural terrain
+  for (const l of LAYOUTS) {
+    if (l.field === RUNWAY) continue;
+    const df = siteDistance(l, n, e);
+    if (df < 4000) { const w = smooth(60, 4000, df); return l.field.elevation + (h - l.field.elevation) * w * w; }
   }
-  const d = runwayDistance(n, e);
+  const d = siteDistance(LAYOUTS[0], n, e);
   if (d > 7000) return h;
-  // flat field around the runway, then a gentle 7 km basin up to the natural terrain (clear approaches)
-  const w = smooth(200, 7000, d);
+  // the home base: flat over its site, then a gentle 7 km basin up to the natural terrain (clear approaches)
+  const w = smooth(80, 7000, d);
   return RUNWAY.elevation + (h - RUNWAY.elevation) * w * w;
 }
 
@@ -75,6 +77,12 @@ export function surfaceHeight(n: number, e: number): number {
 export type SurfaceType = 'runway' | 'ground' | 'water';
 
 export function surfaceType(n: number, e: number): SurfaceType {
-  if (airfieldAt(n, e)) return 'runway';
+  if (airfieldAt(n, e) || pavedAt(n, e)) return 'runway';
   return terrainHeightRaw(n, e) <= 0 ? 'water' : 'ground';
+}
+
+/** The solid ground the physics meets: the surface, raised by the airfield buildings (they are drawn, not in the terrain mesh). */
+export function groundHeight(n: number, e: number): number {
+  const s = surfaceHeight(n, e), b = structureTop(n, e);
+  return b !== null && b > s ? b : s;
 }

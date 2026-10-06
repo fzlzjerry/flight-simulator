@@ -11,6 +11,7 @@ export interface MissionStart { n: number; e: number; hdg: number }
 
 export function setupGroundMission(world: Battlespace, terrain: Terrain, scenario: ScenarioId, start?: MissionStart, catalog?: WeaponCatalog, env?: World): void {
   if (scenario === 'sead' || scenario === 'convoy-strike') { if (start && catalog && env) setupSam(world, scenario, start, catalog, env); return; }
+  if (scenario === 'cas') { if (start && catalog && env) setupCas(world, start, catalog, env); return; }
   if (scenario !== 'ground-training' && scenario !== 'ground-strike') return;
   const { north, east } = GROUND_RANGE;
   world.ground.addTarget({ kind: 'warehouse', name: 'Depot Alpha', team: 1, north, east }, terrain);
@@ -52,4 +53,44 @@ function setupSam(world: Battlespace, scenario: 'sead' | 'convoy-strike', s: Mis
   }
   const [n15, e15] = at(s, 31500, 0);
   world.addSam('sa15', 1, n15, e15, s.hdg + Math.PI, sa15, env);
+}
+
+/**
+ * Close air support: a mechanised battalion's column on the move toward the front (three tanks leading, the BMPs, a
+ * Shilka, three more tanks, the BTRs, the trucks at the tail, 45 m apart at 25 km/h), and behind it the battery firing
+ * over it (three 2S19 and three BM-21 in two lines, two command bunkers), under three ZU-23 gun pits and an SA-15.
+ * The whole layout is slid sideways off water and the shore.
+ */
+function setupCas(world: Battlespace, s0: MissionStart, catalog: WeaponCatalog, env: World): void {
+  const sa15 = catalog['9m331'] as MissileData | undefined;
+  const dry = (n: number, e: number) => env.terrain.surfaceAt?.(n, e) !== 'water' && env.terrain.heightAt(n, e) >= 6;
+  // the first sideways offset where the column's route and the battery stand on dry ground
+  const probe = (s: MissionStart) => [[42000, -3500], [40000, -3000], [36000, -1500], [31000, 0], [46000, -2000], [47200, -1600]].every(([a, r]) => dry(...at(s, a, r)));
+  let s = s0;
+  for (const off of [0, 2000, -2000, 4000, -4000, 6000, -6000]) {
+    const c = at(s0, 0, off), cand = { n: c[0], e: c[1], hdg: s0.hdg };
+    if (probe(cand)) { s = cand; break; }
+  }
+  const back = s.hdg + Math.PI;
+  // ---- the column
+  const route: [number, number][] = [at(s, 40000, -3000), at(s, 36000, -1500), at(s, 31000, 0)];
+  const [rn, re] = route[0], [fn, fe] = at(s, 42000, -3500);
+  const dn = rn - fn, de = re - fe, len = Math.hypot(dn, de), un = dn / len, ue = de / len;
+  const order: { kind: 'tank' | 'ifv' | 'apc' | 'aaa' | 'truck-armoured' | 'vehicle'; variant?: string; name: string }[] = [
+    { kind: 'tank', variant: 't90am', name: 'Tank 1' }, { kind: 'tank', variant: 't72b3', name: 'Tank 2' }, { kind: 'tank', variant: 't72b3', name: 'Tank 3' },
+    { kind: 'ifv', name: 'BMP 1' }, { kind: 'ifv', name: 'BMP 2' }, { kind: 'aaa', name: 'Shilka' }, { kind: 'ifv', name: 'BMP 3' }, { kind: 'ifv', name: 'BMP 4' },
+    { kind: 'tank', variant: 't80u', name: 'Tank 4' }, { kind: 'tank', variant: 't72b3', name: 'Tank 5' }, { kind: 'tank', variant: 't90am', name: 'Tank 6' },
+    { kind: 'apc', name: 'BTR 1' }, { kind: 'apc', name: 'BTR 2' }, { kind: 'truck-armoured', name: 'Supply truck 1' }, { kind: 'vehicle', name: 'Supply truck 2' },
+  ];
+  const heading = Math.atan2(ue, un);
+  order.forEach((v, i) => {
+    world.ground.addTarget({ kind: v.kind, variant: v.variant, name: v.name, team: 1, north: rn - un * 45 * i, east: re - ue * 45 * i, heading, route, speed_ms: 7 }, env.terrain);
+  });
+  // ---- the battery behind it, facing the front, with its command bunkers
+  for (let i = 0; i < 3; i++) world.ground.addTarget({ kind: 'spg', name: `Howitzer ${i + 1}`, team: 1, north: at(s, 46000, -2600 + i * 90)[0], east: at(s, 46000, -2600 + i * 90)[1], heading: back }, env.terrain);
+  for (let i = 0; i < 3; i++) world.ground.addTarget({ kind: 'mlrs', name: `Grad ${i + 1}`, team: 1, north: at(s, 46600, -1100 + i * 70)[0], east: at(s, 46600, -1100 + i * 70)[1], heading: back }, env.terrain);
+  for (const [a, r] of [[47200, -1900], [47250, -1500]]) world.ground.addTarget({ kind: 'bunker', name: 'Command bunker', team: 1, north: at(s, a, r)[0], east: at(s, a, r)[1], heading: back }, env.terrain);
+  // ---- air defence: gun pits round the battery, an SA-15 between it and the column
+  for (const [a, r] of [[45400, -3300], [45500, 300], [47100, -700]]) world.ground.addTarget({ kind: 'aaa-gun', name: 'ZU-23', team: 1, north: at(s, a, r)[0], east: at(s, a, r)[1], heading: back }, env.terrain);
+  if (sa15) { const [n, e] = at(s, 43500, -1200); world.addSam('sa15', 1, n, e, back, sa15, env); }
 }

@@ -10,15 +10,46 @@ import { GROUND_FIRE } from '../../sim/combat/GroundFire';
 import { node, ownMaterials, privateModel, privateModelMissing } from '../privateModels';
 import type { GroundTargetKind } from '../../sim/combat/GroundCombat';
 
-/** the personal-use model drawn for each kind (absent: the procedural stand-in below) */
+/** the personal-use model drawn for each kind (absent: the procedural stand-in below); a tank by its variant */
 const GROUND_MODELS: Partial<Record<GroundTargetKind, string>> = {
   'sam-radar': 'sam-buk-radar', 'sam-telar': 'sam-buk-telar', 'sam-launcher': 'sam-buk-telar', 'sam-tor': 'sam-tor',
-  aaa: 'aaa-shilka', vehicle: 'truck-ural', warehouse: 'warehouse',
+  aaa: 'aaa-shilka', vehicle: 'truck-ural', warehouse: 'warehouse', tank: 'tank-t72b3', ifv: 'ifv-bmp2', apc: 'apc-btr82a',
+  spg: 'spg-2s19', mlrs: 'mlrs-bm21', 'aaa-gun': 'aaa-zu23', 'truck-armoured': 'truck-typhoon',
 };
+const modelOf = (t: GroundTarget): string | undefined => (t.kind === 'tank' && t.variant ? `tank-${t.variant}` : GROUND_MODELS[t.kind]);
 interface TargetView {
   root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[];
   /** the model swapped in for the procedural props, and its own materials (darkened when destroyed) */
   model?: THREE.Object3D; modelMaterials?: THREE.MeshStandardMaterial[]; wrecked?: boolean;
+  /** field fortifications round it (sandbags, HESCO), standing whatever happens to it; built once the kit has loaded */
+  decor?: THREE.Group | null;
+}
+
+/** the kit's sandbags are a pale cream: weathered down to a dusty khaki (once: their material is shared) */
+export function sandbagTint(o: THREE.Object3D): void {
+  o.traverse((x) => {
+    const m = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m && !Array.isArray(m) && m.color && !m.userData.tinted) { m.color.multiplyScalar(0.62); m.userData.tinted = true; }
+  });
+}
+
+/** the fortifications a position gets: [model, along, across, turn] in the target's frame (forward = −z) */
+function fortifications(kind: GroundTargetKind): [string, number, number, number][] {
+  if (kind === 'aaa-gun') {
+    // a gun pit: a ring of sandbag walls, two courses high (the second course is raised in place)
+    const out: [string, number, number, number][] = [];
+    for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; out.push(['kit-sandbags', Math.cos(a) * 3.8, Math.sin(a) * 3.8, -a]); }
+    return out;
+  }
+  if (kind === 'bunker') {
+    // a HESCO wall across the front and down one side
+    const out: [string, number, number, number][] = [];
+    for (let k = -4; k <= 4; k++) out.push(['kit-hesco', -8, k * 1.8, 0]);
+    for (let k = 0; k < 4; k++) out.push(['kit-hesco', -6 + k * 1.8, 8.5, Math.PI / 2]);
+    return out;
+  }
+  if (kind === 'spg') return [['kit-hesco', -6, -2.2, 0], ['kit-hesco', -6, 0, 0], ['kit-hesco', -6, 2.2, 0], ['kit-crate', 3, 4, 0.3], ['kit-crate', 4.3, 4.2, 0.1]];
+  return [];
 }
 
 /**
@@ -51,7 +82,7 @@ export class GroundCombatView {
       if (event.kind === 'ground-fire') this.flashes.set(event.source, event.time);
     }
     for (const [target, view] of this.targets) if (!world.targets.includes(target)) {
-      view.root.removeFromParent(); disposeObject(view.root); this.targets.delete(target);
+      view.root.removeFromParent(); disposeObject(view.root); view.decor?.removeFromParent(); this.targets.delete(target);
     }
     for (const target of world.targets) {
       let view = this.targets.get(target);
@@ -73,7 +104,7 @@ export class GroundCombatView {
         view.root.scale.y = destroyed ? 0.2 : 1;
         // Collapse toward the terrain instead of leaving the ruins floating at the former centre height.
         if (destroyed) view.root.position.y -= target.half.z * 0.8;
-        view.material.color.setHex(destroyed ? 0x282b29 : target.kind === 'vehicle' || target.kind === 'aaa' || target.kind.startsWith('sam-') ? 0x59614b : 0x828078);
+        view.material.color.setHex(destroyed ? 0x282b29 : target.armour !== 'structure' && target.armour !== 'hardened' ? 0x59614b : 0x828078);
       }
       // SAM vehicles: the turret on the track, the search antenna turning, the rounds still on the rails
       if (view.turret) view.turret.rotation.y = -(target.aim - target.heading);
@@ -81,6 +112,7 @@ export class GroundCombatView {
       view.rounds?.forEach((r, i) => { r.visible = !destroyed && i < target.rounds; });
       if (view.flash) view.flash.visible = !destroyed && world.time - (this.flashes.get(target.id) ?? -Infinity) < 0.09;
       view.root.userData.destroyed = destroyed;
+      this.updateDecor(target, view, origin);
     }
     for (const [bomb, mesh] of this.bombs) if (!world.bombs.includes(bomb)) {
       mesh.removeFromParent(); disposeObject(mesh); this.bombs.delete(bomb);
@@ -110,15 +142,37 @@ export class GroundCombatView {
   }
 
   clear(): void {
-    for (const view of this.targets.values()) { view.root.removeFromParent(); disposeObject(view.root); }
+    for (const view of this.targets.values()) { view.root.removeFromParent(); disposeObject(view.root); view.decor?.removeFromParent(); }
     for (const mesh of this.bombs.values()) { mesh.removeFromParent(); disposeObject(mesh); }
     this.targets.clear(); this.bombs.clear();
     this.tracers.geometry.setDrawRange(0, 0); this.flashes.clear(); this.lastEvent = 0;
   }
 
+  /** build the position's fortifications once their models have loaded (none without them), and place them */
+  private updateDecor(target: GroundTarget, view: TargetView, origin: FloatingOrigin): void {
+    if (view.decor === undefined) {
+      const parts = fortifications(target.kind);
+      if (!parts.length) { view.decor = null; return; }
+      if (parts.some(([m]) => !privateModelMissing(m) && !privateModel(m))) return; // still loading
+      const g = new THREE.Group(); g.name = `fortifications:${target.id}`;
+      for (const [m, along, across, turn] of parts) {
+        const o = privateModel(m);
+        if (!o) continue;
+        o.position.set(across, 0, -along); o.rotation.y = turn; g.add(o);
+        if (m === 'kit-sandbags') { const top = o.clone(); top.position.y = 0.45; top.rotation.y = turn + 0.15; g.add(top); }
+        sandbagTint(o);
+      }
+      g.rotation.y = -target.heading;
+      this.scene.add(g); view.decor = g;
+    }
+    if (view.decor) {
+      origin.place(target.pos.x, target.pos.y, target.pos.z + target.half.z, view.decor.position);
+    }
+  }
+
   /** the target's model, when it has loaded: it replaces the procedural props and takes over turret, antenna, rounds */
   private useModel(target: GroundTarget, view: TargetView): void {
-    const name = GROUND_MODELS[target.kind];
+    const name = modelOf(target);
     if (!name || privateModelMissing(name)) return;
     const model = privateModel(name);
     if (!model) return;
@@ -145,6 +199,35 @@ export class GroundCombatView {
       mesh.position.set(x, y, z); mesh.castShadow = mesh.receiveShadow = true; root.add(mesh); return mesh;
     };
     if (target.kind.startsWith('sam-')) return this.createSam(target, root, material, trim, box);
+    if (target.kind === 'bunker') return this.createBunker(target, root, material, trim, box);
+    const tracked = target.kind === 'tank' || target.kind === 'ifv' || target.kind === 'spg';
+    if (tracked || target.kind === 'apc') {
+      // a hull on its running gear (tracks, or the BTR's eight wheels), a turret, the gun
+      box(W, H * 0.32, D, 0, -H * 0.34, 0, trim);
+      box(W * 0.94, H * 0.4, D * 0.98, 0, -H * 0.02, 0);
+      const turretW = target.kind === 'spg' ? 0.8 : target.kind === 'tank' ? 0.62 : 0.45;
+      box(W * turretW, H * (target.kind === 'spg' ? 0.55 : 0.3), D * (target.kind === 'spg' ? 0.45 : 0.32), 0, H * (target.kind === 'spg' ? 0.45 : 0.32), D * 0.05);
+      const gun = target.kind === 'tank' ? D * 0.75 : target.kind === 'spg' ? D * 1.0 : D * 0.35;
+      box(0.16, 0.16, gun, 0, H * 0.36, -gun / 2 - D * 0.1, trim);
+      root.rotation.y = -target.heading;
+      return { root, material, flash };
+    }
+    if (target.kind === 'aaa-gun') {
+      box(W * 0.5, H * 0.3, D * 0.5, 0, -H * 0.35, 0, trim);
+      for (const s of [-1, 1]) box(W * 0.06, H * 0.08, D * 0.95, s * W * 0.08, H * 0.1, -D * 0.2, trim).rotation.x = -0.5;
+      root.rotation.y = -target.heading;
+      flash = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffbd61, transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false }));
+      flash.name = 'ground-gun-flash'; flash.position.set(0, target.half.z + 0.6, -D * 0.5); flash.visible = false; root.add(flash);
+      return { root, material, flash };
+    }
+    if (target.kind === 'mlrs' || target.kind === 'truck-armoured') {
+      box(W, H * 0.25, D, 0, -H * 0.38, 0, trim);
+      box(W, H * 0.55, D * 0.28, 0, -H * 0.02, -D * 0.36);
+      if (target.kind === 'mlrs') box(W * 0.9, H * 0.35, D * 0.45, 0, H * 0.1, D * 0.2, trim).rotation.x = 0.25;
+      else box(W, H * 0.6, D * 0.62, 0, 0, D * 0.18);
+      root.rotation.y = -target.heading;
+      return { root, material, flash };
+    }
     if (target.kind === 'vehicle' || target.kind === 'aaa') {
       box(W, H * 0.6, D * 0.67, 0, H * 0.05, D * 0.13);
       box(W, H * 0.75, D * 0.3, 0, H * 0.1, -D * 0.34);
@@ -172,6 +255,26 @@ export class GroundCombatView {
       box(W * 0.7, 0.08, D * 0.035, 0, H * 0.507, 0, paint);
     }
     return { root, material, flash };
+  }
+
+  /** A command bunker: a low concrete block with a chamfered roof and firing slits, banked with earth and sandbags. */
+  private createBunker(target: GroundTarget, root: THREE.Group, material: THREE.MeshStandardMaterial, trim: THREE.MeshStandardMaterial,
+    box: (w: number, h: number, d: number, x: number, y: number, z: number, mat?: THREE.MeshStandardMaterial) => THREE.Mesh) {
+    const W = target.half.y * 2, H = target.half.z * 2, D = target.half.x * 2;
+    const earth = new THREE.MeshStandardMaterial({ color: 0x5b6038, roughness: 1 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x8c8a82, roughness: 0.95 });
+    // the earth bank all round, sloping (a squat frustum), then the roof slab and its chamfer
+    const bank = new THREE.Mesh(new THREE.CylinderGeometry(Math.hypot(W, D) * 0.42, Math.hypot(W, D) * 0.62, H * 0.7, 4, 1), earth);
+    bank.rotation.y = Math.PI / 4; bank.scale.set(W / D, 1, 1); bank.position.y = -H * 0.15; bank.castShadow = bank.receiveShadow = true; root.add(bank);
+    box(W * 0.8, H * 0.35, D * 0.8, 0, H * 0.3, 0, concrete);
+    box(W * 0.6, H * 0.12, D * 0.6, 0, H * 0.52, 0, concrete);
+    // the firing slits on the front, a periscope and an antenna mast
+    for (const x of [-0.25, 0, 0.25]) box(W * 0.14, H * 0.07, 0.1, x * W, H * 0.33, -D * 0.405, trim);
+    box(0.25, 0.6, 0.25, W * 0.2, H * 0.8, D * 0.1, trim);
+    box(0.06, 4, 0.06, -W * 0.3, H * 0.6 + 2, D * 0.25, trim);
+    root.rotation.y = -target.heading;
+    void material;
+    return { root, material: concrete, flash: null };
   }
 
   /** A tracked SAM vehicle: hull, and by role a turning search antenna, a turret with its tracking dish and rails. */

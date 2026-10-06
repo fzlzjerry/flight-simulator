@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 24,
-    "damage": 135
+    "damage": 135, "charge_kg": 220
   },
   "carriage": {
     "dragArea_m2": 0.06,
@@ -27,6 +27,6 @@
     "range_m": 24000,
     "pn": 3
   },
-  "source": "game estimate after public figures for the GBU-32 JDAM (1,000 lb class, ~460 kg, GPS/INS, carried internally by the F-22 and F-35): to the coordinates it was given at release",
+  "source": "Explosive charge 220 kg TNT equivalent estimated (Mk 83 body, 202 kg Tritonal). game estimate after public figures for the GBU-32 JDAM (1,000 lb class, ~460 kg, GPS/INS, carried internally by the F-22 and F-35): to the coordinates it was given at release",
   "estimated": true
 }

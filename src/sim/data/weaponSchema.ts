@@ -152,8 +152,14 @@ export const BombS = z.object({
   motor: z.object({ thrust_N: z.number().positive(), duration_s: z.number().positive() }).optional(),
   /** Synthetic velocity damping per second and maximum simulated lifetime. */
   fall: z.object({ drag: z.number().nonnegative(), life_s: z.number().positive() }),
-  /** Game hit-test radius and health points, not physical blast parameters. */
-  gameplay: z.object({ hitRadius_m: z.number().positive(), damage: z.number().positive() }),
+  /**
+   * Game hit-test radius and health points; with `charge_kg` (the warhead's TNT equivalent) the explosive model takes
+   * over the damage (blast.ts) — a `shaped` charge also penetrates any armoured vehicle it strikes.
+   */
+  gameplay: z.object({
+    hitRadius_m: z.number().positive(), damage: z.number().positive(),
+    charge_kg: z.number().positive().optional(), warhead: z.enum(['blast-frag', 'shaped']).default('blast-frag'),
+  }),
   carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
   source: z.string(), estimated: z.literal(true), fictional: z.literal(true).optional(),
 });

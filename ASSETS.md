@@ -20,8 +20,10 @@
 
 ## Personal-use models (not in the repository)
 
-The SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R tanker, the Queen Elizabeth carrier and six guided
-stores are drawn from models downloaded from Sketchfab for **personal use only**. Most are **rips from games**: War Thunder,
+The SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R tanker, the Queen Elizabeth carrier, six guided
+stores, the ground war's tanks, BMP-2, BTR-82A, 2S19, BM-21, ZU-23 and KamAZ Typhoon, the airfields' fuel bowsers, blast
+deflectors and fuel tanks, and a field-fortification kit are drawn from models downloaded from Sketchfab for **personal
+use only**. Most are **rips from games**: War Thunder,
 Microsoft Flight Simulator, Modern Warships and WARNO. Their uploaders list them as CC BY, but the uploaders do not own them,
 so that licence is not valid and they **must not be redistributed**. The Ural and the warehouse are genuine CC BY 4.0
 uploads, kept with the others for simplicity.
@@ -58,7 +60,25 @@ built from those same tables.
 | `kab-500kr` | KAB-500Kr (the `kab500s` store) | https://sketchfab.com/models/4e779192f9ba4c3aa0ac8644a8784591 | KojfDiscord | War Thunder rip | `su_kab-500kr_500_kg_bomb_war_thunder.glb`, `916d1b8ddd1ce52acf96a2a5edae3abf141e93543d328010d1a09c1c2e6f8e04` |
 | `agm-88` | AGM-88 HARM | https://sketchfab.com/models/d2dbeed05dd443a6a11714e91c640283 | KojfDiscord | WARNO rip | `missiles_agm_88_harm_warno.glb`, `921acf9041fccb49d89a4a3fb994b8efcaff328a6530e5928e01f0c18c501db3` |
 
+| `tank-t72b3` | T-72B3 (`tank`, variant `t72b3`) | https://sketchfab.com/models/dfe130dfce724c30958cec51f2bd86b7 | MirzaArrafiERV_45 | game-sourced (uploader's conversions) | `t-72b3_main_battle_tank.glb`, `b306078c6a8a5dad20bc2a6b58474c7297772b8bcc8ac48cece9d0a39d8ad9bd` |
+| `tank-t90am` | T-90AM (`tank`, variant `t90am`) | https://sketchfab.com/models/619de9f0908e4c8395fe036ffe6e3884 | MirzaArrafiERV_45 | game-sourced | `uralvagonzavod_t-90am_main_battle_tank.glb`, `6a17c3834d117f754e76fa7c2912613dc6c6969885e412c263cdd2151930d197` |
+| `tank-t80u` | T-80U (`tank`, variant `t80u`) | https://sketchfab.com/models/af0fe83d1539422ebfa9cef861876a4f | 42manako | game-sourced ("not my model") | `t-80u.glb`, `8c96cfcd8941a722cc5339f5011c10cd0af9d8479526a8e21272f197d0a8a476` |
+| `ifv-bmp2` | BMP-2 (`ifv`) | https://sketchfab.com/models/a843e922897c499ca53e718235b3875a | 42manako | game-sourced | `bmp-2.glb`, `1ee1ac0be2488dab5b1eb043893fb9472671d0b330cad6ae0120df569452c529` |
+| `apc-btr82a` | BTR-82A (`apc`) | https://sketchfab.com/models/f8643495950446e69ce9ef62e0b2b256 | 42manako | game-sourced | `syrian_btr-82a.glb`, `a7cb118f40fed7ebec794eac5a51fb759071ce8d8d5dee79a41787b40ecb9331` |
+| `spg-2s19` | 2S19 Msta-S (`spg`) | https://sketchfab.com/models/c12432ada9a84859bc74c3d5ef7046f8 | MirzaArrafiERV_45 | game-sourced | `2s19_msta-s_self-propelled_artillery.glb`, `935af47a83b3b1483635db7b0bc3fed8254fed45204713544f2f58b8e42201ea` |
+| `mlrs-bm21` | BM-21 Grad (`mlrs`) | https://sketchfab.com/models/c90559a30e6a414d993a0d3bdf6c5ff8 | Hsu.Pei.Ge | the uploader's own work, **CC BY 4.0** | `-21___bm-21_grad.glb`, `b38087f7cd30a84b4a30e4c203d44de0421a630477db640c269395f11209ff39` |
+| `aaa-zu23` | ZU-23-2 (`aaa-gun`, the airfields' gun pits) | https://sketchfab.com/models/fdae5a37901941fea3a02578506072a3 | LuckySkink9661 | the uploader's own work, **CC BY 4.0** | `fdae5a37901941fea3a02578506072a3.glb`, `f04f3e513dcef9802d33b82fc45596e3b497dfae385947af73e55651b526f9f6` |
+| `truck-typhoon` | KamAZ-63968 Typhoon (`truck-armoured`) | https://sketchfab.com/models/7917e553c5cd4ccaa64629fa025c1fbf | 42manako | game-sourced | `russian_kamaz-63968_typhoon.glb`, `8db26cb694c0b749d8adede557637a128b1baaf00241fb77c21b85953c5cc86e` |
+| `airfield-hemtt` | M978 HEMTT fuel truck (airfield apron) | https://sketchfab.com/models/d1a986c5d7f34d9eb027e612502c4874 | 42manako | game-sourced ("not my model") | `m978_hemtt.glb`, `baacfe57d250857f2748546389c4aa44781a550056b78ad6a688795cdb9e9f2f` |
+| `airfield-jbd` | jet blast deflector (run-up areas) | https://sketchfab.com/models/b86e940ee7fd4f429425db0e1d80a16f | guifly | the uploader's own work, **CC BY 4.0** | `russian_jet_blast_deflector.glb`, `df5f42674f732c08105c3a4285706d0397d7af725ffa20b0583d7b2bcdbb52ca` |
+| `airfield-fueltank` | small fuel tanks (by the shelters) | https://sketchfab.com/models/5ac257aee23e47e0a0f91a4e07a40692 | luddepubde | the uploader's own work, **CC BY 4.0** | `rusty_airbase_fuel_tank.glb`, `72c1df81a2f774066c092a1746001226056355e6a1fc946567667ab3b8e14a77` |
+| `kit-sandbags`, `kit-hesco`, `kit-crate` | sandbag walls, HESCO barriers, weapons crates (gun pits, bunkers, the battery, the shelters) | https://sketchfab.com/models/010dc4f0a73a48e7a53598c6f24fe9cf | britdawgmasterfunk | "Military Outpost Kit", **CC0** (listed as CC BY by the site) | `military_outpost_kit_1.0_cc0.glb`, `106b9dfdab3bc115837858941c75ebc2b10fa7ff32e8240ada15c58cf6c9db36` |
+
+Downloaded and not used: samuelbrunner's "Hardened Aircraft Shelter HAS -DRAFT-" (ccc398978c0f…, CC BY, `hardened_aircraft_shelter_has_-draft-.glb`, SHA-256 `8ac2b2f2d240f16af014757c3a3b7e7214186bf2a97e10ee9307ac4e93af3923`) — a draft of untextured boxes with a prop jet inside; the procedural arched shelters look better.
+
 Still procedural, with no model:
+- the airfields' taxiways, aprons, shelters, hangars, tower, operations buildings, fuel farm, radar, windsocks and fence;
+- the command bunkers;
 - the tanker's flying boom and its refuelling pods, hoses and drogues (the KC-135R model has neither);
 - the LS-6, AGM-65 and Kh-31P stores;
 - the targeting pod;

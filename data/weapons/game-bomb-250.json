@@ -8,9 +8,9 @@
   "diameter_m": 0.36,
   "colour": "#476f8a",
   "fall": { "drag": 0.015, "life_s": 90 },
-  "gameplay": { "hitRadius_m": 18, "damage": 100 },
+  "gameplay": { "hitRadius_m": 18, "damage": 100, "charge_kg": 110 },
   "carriage": { "dragArea_m2": 0.045, "rcs_m2": 0.3 },
-  "source": "Entirely fictional gameplay store. Size, mass, falling motion and hit effects are arbitrary game balancing values, not real weapon or explosive performance.",
+  "source": "Explosive charge 110 kg TNT equivalent estimated (a 250 kg general-purpose bomb). Entirely fictional gameplay store. Size, mass, falling motion and hit effects are arbitrary game balancing values, not real weapon or explosive performance.",
   "estimated": true,
   "fictional": true
 }

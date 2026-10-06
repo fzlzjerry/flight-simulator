@@ -91,7 +91,12 @@ structures cannot be restored through ground service. The engines restart at idl
 missiles. **⌥G / Alt+G** switches A/A and A/G mode; **Space** drops one bomb in A/G, and **5 / ] / [** selects
 briefed ground targets. The green impact cue estimates the current unguided fall over terrain; it is not a lock or
 guidance system. The cannon can also damage ground props. Warehouses and vehicles show damage and become ruins
-when destroyed; ground kills are separate from air kills. These bombs use deliberately simple game rules.
+when destroyed; ground kills are separate from air kills. The real stores (Mk 82/83/84-bodied JDAMs and Paveways, KABs,
+the LS-6, Maverick, HARM, Kh-31P) carry their explosive charge: the blast overpressure at the scaled distance and the
+fragments decide the damage against each target's protection — a truck dies to a near miss at 20–25 m, a BMP within
+~13 m, a tank only to a near-direct hit (or a Maverick's shaped charge), a bunker to a heavy direct hit; cannon fire
+hurts by calibre (light armour from 25 mm, a tank hardly at all). Bursts throw a fireball, dust and debris and dig a
+crater; wrecks burn and smoke for minutes and cook off. The GB-250 game bombs keep their simple rules.
 **Training · ground attack** automatically configures a bombing run; **Ground strike · return to base** adds
 an air patrol and a destructible air-defence truck. The truck observes nearby aircraft and fires short bursts of
 visible, avoidable tracers, with terrain obstruction and a protected base/service area. Destroying it stops new
@@ -116,7 +121,11 @@ fly. A supersonic aircraft's Mach cone sweeping over the camera is heard as a so
 weaker and duller with distance).
 
 **Airfields:** besides the home base, Northfield (50 km north, runway 03/21) and Southfield (50 km south, 34/16), each
-with lights, PAPI, ILS and ground service; a runway start can choose any of them.
+with lights, PAPI, ILS and ground service; a runway start can choose any of them. Each is a whole base: a parallel
+taxiway with high-speed exits and hold-short bars, run-up pads with blast deflectors, an apron with marked stands and two
+maintenance hangars, six hardened aircraft shelters on spurs, the control tower, operations blocks and fire station, a
+fuel farm in its berm, a turning surveillance radar, windsocks, sandbagged gun pits and a perimeter fence, blue taxiway
+lights. Taxiways and aprons are pavement for the wheels; the buildings are solid.
 **Carrier qualification · F-35B:** a Queen Elizabeth-class carrier (284 m, its ~70 m-wide flight deck 22.3 m above the
 sea, a ski-jump rising 6.4 m over the last 44 m, two islands) steaming at 23 kn. Take off on full afterburner off the ski-jump; land in STOVL mode — near the ship the hover
 holds the ship's speed (HUD: HOVER · SHIP REL) — and stop on the deck. The deck is moving ground for the gear.
@@ -162,7 +171,10 @@ missiles fired in salvoes; chaff can break its track. Destroying the tracking ra
 anti-radiation missile, a crew may shut its radars down for 25–45 s. The RWR shows SAM search, lock and launch.
 **SEAD · open the corridor** (both systems ~50 km ahead; destroy every SAM radar within 400 s) and
 **Strike · stop the convoy** (four vehicles driving across the front under an SA-15; destroy three before they get
-through) use these.
+through) use these. **Close air support · stop the breakthrough** puts a mechanised battalion on the move ~35 km ahead
+(T-72B3, T-90AM and T-80U tanks, BMP-2s, BTR-82As, a Shilka, trucks) with a battery firing behind it (2S19s and BM-21s
+in sandbagged and HESCO-walled positions, command bunkers) under ZU-23 gun pits — optically laid 23 mm, 970 m/s — and an
+SA-15: destroy eight armoured vehicles and four guns before the column breaks through.
 
 The cockpit MFDs use the same picture. Bottom right: RWR emitters and threat directions. **Sound & voice** in the
 menu controls volume and local English voice calls, including urgent threats and low/empty countermeasures.
@@ -277,7 +289,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | G · Y · H | gear · flaps · speedbrake |
 | K | STOVL mode (F-35B, below ≈ 460 km/h): doors open, lift fan engages and the nozzle swivels down over 8 s. Slow, it hovers: W/S A/D move (ground speed), R/F climb / descend, mouse or Q/E turn, let go = hold position; descend with F to touch down softly. Vertical take-off: runway start, K, wait for the conversion, hold R. Hold W (or push the throttle) to accelerate out; K again above ≈ 300 km/h returns to conventional flight (refused while hovering — the jet would drop) |
 | L | AoA limiter on/off (Su-27, Su-57, F-22; F-16, F-35A/B as a game override — their real FCS has no such switch): with it off, the aft half of the stick pulls through the limit — Cobra: full aft stick (Full Real stick, or hold S / ↓ in Mouse Aim) below the entry speed the HUD shows (≈ 450–560 km/h at low level; faster, the G limit still caps the pull); centring the stick recovers (add afterburner; with the limiter on, the F-22's and F-35's α above 30° also needs the aft half of the stick, so a centred stick brings the nose down); the HUD suggests L after a full aft pull against the limit |
-| X | wheel brakes (runway start: the parking brake releases above 70 % throttle or with X) |
+| X | wheel brakes; or, as in War Thunder, hold F with the throttle at idle on the wheels (runway start: the parking brake releases above 70 % throttle or with X). The Su-27, Su-57 and J-20 stream a drag chute when braking below 300 km/h |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
@@ -366,6 +378,7 @@ See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSE
 (https://sketchfab.com/NLM-Group), CC BY 4.0; J-20: "Chengdu J-20 fighter" by miopass (https://sketchfab.com/miopass),
 CC BY 4.0 — both converted and modified for this project; details and licence obligations in `ASSETS.md`.
 Personal-use models, not in the repository: the SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R,
-the carrier, the guided bombs and the HARM come from Sketchfab downloads (mostly game rips) converted by
+the carrier, the guided bombs and the HARM, the tanks, BMP-2, BTR-82A, 2S19, BM-21, ZU-23, KamAZ Typhoon, the airfield
+equipment and a fortification kit come from Sketchfab downloads (mostly game rips) converted by
 `tools/sketchfab/convert-private.py` into the gitignored `public/models/private/`; without them every one of these is
 drawn by its procedural stand-in. Sources and hashes are in `ASSETS.md`.

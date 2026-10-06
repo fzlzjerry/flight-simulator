@@ -13,27 +13,42 @@ import type { AircraftEntity } from './Battlespace';
 import { sweptBox, boxDistance } from './Missile';
 import { GroundFire } from './GroundFire';
 import { isa } from '../atmosphere';
+import { blastDamage, gunEffect, type Armour } from './blast';
 export { GameGroundProjectile } from './GroundFire';
 
-export type GroundTargetKind = 'warehouse' | 'vehicle' | 'target' | 'aaa' | 'sam-radar' | 'sam-telar' | 'sam-launcher' | 'sam-tor';
+export type GroundTargetKind = 'warehouse' | 'vehicle' | 'target' | 'aaa' | 'sam-radar' | 'sam-telar' | 'sam-launcher' | 'sam-tor'
+  | 'tank' | 'ifv' | 'apc' | 'spg' | 'mlrs' | 'aaa-gun' | 'truck-armoured' | 'bunker';
 export interface GroundTargetSpec {
   kind: GroundTargetKind; north: number; east: number; name?: string; team?: number; heading?: number;
+  /** which model of the kind (a tank: 't72b3', 't90am', 't80u'); the view's choice when absent */
+  variant?: string;
   /** a vehicle driving: waypoints (north, east, m) it follows from its start, at `speed_ms`, stopping at the last */
   route?: [number, number][]; speed_ms?: number;
 }
-const TARGETS: Record<GroundTargetKind, { name: string; half: [number, number, number]; health: number }> = {
+const TARGETS: Record<GroundTargetKind, { name: string; half: [number, number, number]; health: number; armour: Armour }> = {
   // sizes of the vehicles and building drawn (half length along the heading, half width, half height of the hull):
   // a five-bay warehouse block 26 × 60 × 10.4 m, the Ural-4320, the ZSU-23-4 Shilka, the 9S18 Snow Drift, the 9A310
-  // TELAR (and the launcher drawn as one), the 9A331 Tor
-  warehouse: { name: 'Warehouse', half: [13.1, 30, 5.2], health: 100 },
-  vehicle: { name: 'Vehicle', half: [3.7, 1.5, 1.6], health: 55 },
-  target: { name: 'Range target', half: [3, 3, 2.5], health: 35 },
-  aaa: { name: 'Game air-defence truck', half: [3.25, 1.6, 1.3], health: 70 },
-  'sam-radar': { name: 'SAM search radar', half: [4.8, 1.65, 1.6], health: 60 },
-  'sam-telar': { name: 'SAM TELAR', half: [4.75, 1.65, 1.9], health: 70 },
-  'sam-launcher': { name: 'SAM launcher', half: [4.75, 1.65, 1.9], health: 70 },
-  'sam-tor': { name: 'SAM launcher', half: [3.8, 1.7, 1.75], health: 65 },
+  // TELAR (and the launcher drawn as one), the 9A331 Tor, the T-72B3 / T-90AM / T-80U hull (without the gun), the BMP-2,
+  // the BTR-82A, the 2S19 hull, the BM-21 on its Ural, the ZU-23-2 on its carriage, the KamAZ-63968, a command bunker.
+  // Protection (see blast.ts): a search radar's array is soft whatever carries it.
+  warehouse: { name: 'Warehouse', half: [13.1, 30, 5.2], health: 100, armour: 'structure' },
+  vehicle: { name: 'Vehicle', half: [3.7, 1.5, 1.6], health: 55, armour: 'soft' },
+  target: { name: 'Range target', half: [3, 3, 2.5], health: 35, armour: 'soft' },
+  aaa: { name: 'Game air-defence truck', half: [3.25, 1.6, 1.3], health: 70, armour: 'light' },
+  'sam-radar': { name: 'SAM search radar', half: [4.8, 1.65, 1.6], health: 60, armour: 'soft' },
+  'sam-telar': { name: 'SAM TELAR', half: [4.75, 1.65, 1.9], health: 70, armour: 'light' },
+  'sam-launcher': { name: 'SAM launcher', half: [4.75, 1.65, 1.9], health: 70, armour: 'light' },
+  'sam-tor': { name: 'SAM launcher', half: [3.8, 1.7, 1.75], health: 65, armour: 'light' },
+  tank: { name: 'Main battle tank', half: [3.45, 1.8, 1.15], health: 100, armour: 'heavy' },
+  ifv: { name: 'Infantry fighting vehicle', half: [3.35, 1.6, 1.2], health: 80, armour: 'light' },
+  apc: { name: 'Armoured personnel carrier', half: [3.8, 1.45, 1.2], health: 70, armour: 'light' },
+  spg: { name: 'Self-propelled howitzer', half: [3.6, 1.7, 1.5], health: 90, armour: 'light' },
+  mlrs: { name: 'Rocket launcher', half: [3.65, 1.25, 1.5], health: 55, armour: 'soft' },
+  'aaa-gun': { name: 'Anti-aircraft gun', half: [2.3, 1.45, 0.75], health: 30, armour: 'soft' },
+  'truck-armoured': { name: 'Armoured truck', half: [4.5, 1.25, 1.6], health: 60, armour: 'light' },
+  bunker: { name: 'Command bunker', half: [5, 4, 1.4], health: 100, armour: 'hardened' },
 };
+export const targetArmour = (kind: GroundTargetKind): Armour => TARGETS[kind].armour;
 export const GROUND_GAME = {
   gravity: 9.81, releaseDownSpeed: 2, minimumClearance: 20, armDelay_s: 0.3, cooldown_s: 0.4,
   maxTargets: 64, maxBombs: 48, maxEvents: 512, predictionStep_s: 0.15, predictionSteps: 1200,
@@ -57,8 +72,13 @@ export class GroundTarget {
   aim = 0;
   spin = 0;
   rounds = 0;
+  /** its protection against blast, fragments and cannon fire */
+  readonly armour: Armour;
+  /** which model of its kind is drawn ('' when the view chooses) */
+  readonly variant: string;
   constructor(readonly id: number, readonly kind: GroundTargetKind, spec: GroundTargetSpec, groundHeight: number, readonly terrain: Terrain) {
     const profile = TARGETS[kind];
+    this.armour = profile.armour; this.variant = spec.variant ?? '';
     this.half = Vec3.from(profile.half); this.name = spec.name ?? profile.name; this.team = spec.team ?? 1;
     this.maxHealth = this.health = profile.health;
     this.heading = spec.heading ?? (kind === 'aaa' ? Math.PI : 0);
@@ -78,7 +98,7 @@ export class GroundTarget {
     this.pos.z = -this.terrain.heightAt(this.pos.x, this.pos.y) - this.half.z;
   }
   get destroyed(): boolean { return this.health <= 0; }
-  snapshot() { return { id: this.id, kind: this.kind, name: this.name, team: this.team, heading: this.heading, pos: this.pos.toArray(), half: this.half.toArray(), health: this.health, maxHealth: this.maxHealth, destroyed: this.destroyed }; }
+  snapshot() { return { id: this.id, kind: this.kind, variant: this.variant, name: this.name, team: this.team, heading: this.heading, pos: this.pos.toArray(), half: this.half.toArray(), health: this.health, maxHealth: this.maxHealth, destroyed: this.destroyed }; }
 }
 
 export class GameBomb {
@@ -329,8 +349,11 @@ export class GroundCombat {
     return nearest;
   }
 
-  resolveDamage(hit: GroundHit, owner: AircraftEntity, weaponId: string, damagePoints: number): boolean {
-    return this.damageTarget(hit.target, owner, weaponId, hit.pos, damagePoints, null);
+  /** a cannon round's hit: its nominal damage, scaled by what its calibre does to the target's armour */
+  resolveDamage(hit: GroundHit, owner: AircraftEntity, weaponId: string, damagePoints: number, calibre_mm?: number): boolean {
+    const points = calibre_mm === undefined ? damagePoints : damagePoints * gunEffect(hit.target.armour, calibre_mm);
+    if (points <= 0) { this.emit('hit', owner.id, weaponId, hit.pos, hit.target.id, null, 0); return false; }
+    return this.damageTarget(hit.target, owner, weaponId, hit.pos, points, null);
   }
   private damageTarget(target: GroundTarget, owner: AircraftEntity, weapon: string, pos: Vec3, points: number, bomb: number | null): boolean {
     if (!this.targets.includes(target) || target.destroyed || !Number.isFinite(points) || points <= 0 || !finiteVector(pos)) return false;
@@ -343,6 +366,19 @@ export class GroundCombat {
     return true;
   }
   private areaDamage(bomb: GameBomb, direct: GroundTarget | null = null): void {
+    const g = bomb.data.gameplay;
+    if (g.charge_kg !== undefined) {
+      // the explosive model (blast.ts): overpressure and fragments against each target's protection
+      const reach = 12 * Math.cbrt(g.charge_kg);
+      for (const target of this.targets) {
+        if (target.destroyed) continue;
+        const hit = target === direct, distance = hit ? 0 : boxDistance(bomb.pos, target.pos, target.half);
+        if (!hit && (distance >= reach || !surfaceLineOfSight(bomb.owner.ac.world.terrain, bomb.pos, target.pos))) continue;
+        const share = blastDamage(distance, g.charge_kg, target.armour, g.warhead, hit);
+        if (share > 1e-3) this.damageTarget(target, bomb.owner, bomb.data.id, bomb.pos, share * target.maxHealth, bomb.id);
+      }
+      return;
+    }
     const radius = bomb.data.gameplay.hitRadius_m;
     for (const target of this.targets) {
       if (target.destroyed) continue;

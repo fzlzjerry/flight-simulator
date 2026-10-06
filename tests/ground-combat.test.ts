@@ -7,11 +7,13 @@ import type { BombData } from '../src/sim/data/weaponSchema';
 import { surfaceHeight, TERRAIN_MAX_M } from '../src/world/terrainHeight';
 import { catalog, DT, jet } from './helpers/combat';
 
-function setup(terrain: Terrain = flatTerrain(), altitude = 600) {
+/** a jet with bombs; `explosive` false keeps the stores on the plain hit-point rule (these tests are about hit detection) */
+function setup(terrain: Terrain = flatTerrain(), altitude = 600, explosive = false) {
   const world = new Battlespace(), owner = jet(world, 'f16c', 0, 0, 0, 0, altitude), ground = new GroundCombat();
   owner.ac.loadStores('ground-attack', catalog);
   owner.ac.world.terrain = terrain; owner.curr.quat.set(1, 0, 0, 0); owner.curr.vel.set(120, 0, 0); owner.curr.pos.set(0, 0, -altitude);
   owner.ac.wow = 0;
+  if (!explosive) for (const s of owner.ac.stores.stations) if (s.bomb) s.bomb = { ...s.bomb, gameplay: { ...s.bomb.gameplay, charge_kg: undefined } };
   return { world, owner, ground, terrain, station: ground.nextStation(owner)! };
 }
 function finish(ground: GroundCombat, maxSeconds = 100) {

@@ -300,6 +300,17 @@ copies share geometry and materials, and a destroyed vehicle recolours its own c
 models (the carrier's deck stations, ramp and islands; the tanker's boom hinge, pods, wing and tail) as plain numbers,
 so a checkout without the files flies identically. The tanker's boom, pods, hoses and drogues are always drawn
 procedurally, driven by the boom operator and the drogue positions.
+Airfields (`world/airfieldLayout.ts`, headless): one layout per runway in its frame — taxiways, pads, aprons, buildings,
+props, taxiway lights and the fenced site. The terrain flattens the whole site, `surfaceType` counts the paving as
+runway, and `groundHeight` (the game's physics terrain) raises the building roofs (a shelter's arch, a tank's cylinder)
+so they are solid without entering the rendered terrain mesh. `render/airfield/AirfieldView.ts` draws it once the camera
+is within 25 km: paving and paint with the runway's own ground shader (`groundPaint`), buildings from canvas-textured
+procedural geometry merged per material and patched to follow the earth's curvature (`render/curvature.ts`), props from
+the personal-use models.
+Ground war presentation (`render/effects/GroundEffects.ts`): one instanced billboard particle system (additive flames
+and flashes; smoke and dust lit by the sky uniforms and sorted back to front) driven by the ground events — bursts sized
+by the warhead's charge with craters, gun strikes, burning wrecks with smoke columns and cook-offs — and by the
+battery's cosmetic fire (howitzer muzzle blasts, Grad ripples).
 HUD (Canvas 2D): pitch ladder projected from world directions (bank and view follow from the projection; a direction
 behind the camera is dropped in camera space — with the reversed depth buffer its projected depth falls inside [−1, 1]
 and the symbol was drawn mirrored through the centre), speed
@@ -366,6 +377,15 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   sound/voice events; `LocalVoice` uses a local English system voice or reports unavailable. Urgent events have
   priority; pause, hidden pages and new sessions clear old events. IR search and lock sounds are independent of
   whether the current shot passes every launch check.
+* **Explosives and armour (`combat/blast.ts`):** a store with `gameplay.charge_kg` damages ground targets by the peak
+  overpressure of a surface burst at the scaled distance (Mills' fit to Kingery–Bulmash) against the pressure that wrecks
+  the target's protection class (soft 35 kPa, light 150 kPa, heavy 3 MPa, structure 60 kPa, hardened 5 MPa), or by
+  fragments for soft and light targets; a shaped charge penetrates any vehicle it strikes; cannon damage is scaled by
+  calibre against the class. Stores without a charge (the fictional GB-250) keep the plain hit-point radius. The ZU-23
+  (`aaa-gun`) fires with its own profile in `GroundFire` (970 m/s, full gravity, flight-time lead, optical reaction).
+* **Drag chute (`gear/DragChute.ts`):** streamed when braking on the main wheels below its limit speed, inflating over
+  ~1 s; torn away above the limit, dropped at taxi speed or on a go-around, repacked by ground service; its C_D·S acts at
+  the risers' attachment like the stores' drag.
 * **World, damage and debrief:** `Battlespace` steps sensors, launch queues, defence, finite-life decoys,
   projectiles and collision/damage. Part volumes determine hits; the same damage rules apply to friendly aircraft.
   `Guns` owns finite-ammunition projectiles and an observation-driven lead cue. `Damage` tracks independent parts,

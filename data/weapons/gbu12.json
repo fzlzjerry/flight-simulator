@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 20,
-    "damage": 110
+    "damage": 110, "charge_kg": 100
   },
   "carriage": {
     "dragArea_m2": 0.05,
@@ -28,6 +28,6 @@
     "range_m": 14000,
     "pn": 3
   },
-  "source": "game estimate after public figures for the GBU-12 Paveway II (Mk 82 body, 230 kg, laser seeker kit, bang-bang canards; a glide of 10–15 km from medium altitude): it guides only while a laser marks the target",
+  "source": "Explosive charge 100 kg TNT equivalent estimated (Mk 82 body, 87–89 kg Tritonal/PBXN-109). game estimate after public figures for the GBU-12 Paveway II (Mk 82 body, 230 kg, laser seeker kit, bang-bang canards; a glide of 10–15 km from medium altitude): it guides only while a laser marks the target",
   "estimated": true
 }

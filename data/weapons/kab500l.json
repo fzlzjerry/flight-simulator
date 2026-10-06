@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 22,
-    "damage": 125
+    "damage": 125, "charge_kg": 210
   },
   "carriage": {
     "dragArea_m2": 0.06,
@@ -28,6 +28,6 @@
     "range_m": 12000,
     "pn": 3
   },
-  "source": "game estimate after public figures for the KAB-500L (525 kg laser-guided bomb, semi-active laser seeker; 9–15 km release): it guides only while a laser marks the target",
+  "source": "Explosive charge 210 kg TNT equivalent estimated (about 195 kg of explosive). game estimate after public figures for the KAB-500L (525 kg laser-guided bomb, semi-active laser seeker; 9–15 km release): it guides only while a laser marks the target",
   "estimated": true
 }

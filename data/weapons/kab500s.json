@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 24,
-    "damage": 130
+    "damage": 130, "charge_kg": 210
   },
   "carriage": {
     "dragArea_m2": 0.06,
@@ -27,6 +27,6 @@
     "range_m": 20000,
     "pn": 3
   },
-  "source": "game estimate after public figures for the KAB-500S (560 kg, GLONASS/INS guidance): to the coordinates it was given at release",
+  "source": "Explosive charge 210 kg TNT equivalent estimated (about 195 kg of explosive). game estimate after public figures for the KAB-500S (560 kg, GLONASS/INS guidance): to the coordinates it was given at release",
   "estimated": true
 }

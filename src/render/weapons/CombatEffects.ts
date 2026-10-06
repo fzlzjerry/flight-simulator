@@ -188,7 +188,8 @@ export class CombatEffects {
     for (const event of world.events) {
       if (event.id <= this.lastEvent) continue;
       this.lastEvent = event.id;
-      if ((event.kind !== 'detonation' && event.kind !== 'collision') || time - event.time > COMBAT.effects.explosion_s) continue;
+      // a store bursting on the ground is GroundEffects' (fireball, dust, crater)
+      if ((event.kind !== 'detonation' && event.kind !== 'collision') || event.weaponKind === 'bomb' || time - event.time > COMBAT.effects.explosion_s) continue;
       const sprites = Array.from({ length: 4 }, () => { const s = this.glow(); this.scene.add(s); return s; });
       this.explosions.push({ event, sprites });
     }

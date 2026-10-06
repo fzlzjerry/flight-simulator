@@ -14,7 +14,7 @@
   },
   "gameplay": {
     "hitRadius_m": 14,
-    "damage": 95
+    "damage": 95, "charge_kg": 40
   },
   "carriage": {
     "dragArea_m2": 0.08,
@@ -32,6 +32,6 @@
     "thrust_N": 13000,
     "duration_s": 75
   },
-  "source": "game estimate after public figures for the Kh-31P (600 kg ramjet anti-radiation missile, ~Mach 3, 110 km): homes on a transmitting radar, flies on to the last emission it heard",
+  "source": "Explosive charge 40 kg TNT equivalent estimated (87 kg blast-fragmentation warhead). game estimate after public figures for the Kh-31P (600 kg ramjet anti-radiation missile, ~Mach 3, 110 km): homes on a transmitting radar, flies on to the last emission it heard",
   "estimated": true
 }
