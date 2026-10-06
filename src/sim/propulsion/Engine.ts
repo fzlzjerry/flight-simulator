@@ -28,6 +28,11 @@ export class Engine {
   thrust = 0;
   fuelFlow = 0; // kg/s
   running = true;
+  /**
+   * start sequence (0…1, NaN when not starting): the starter (jet fuel starter / APU air) spins the engine up, it lights
+   * at ~20 % and accelerates to idle — ~30 s on the ground; in flight the windmilling engine relights faster
+   */
+  starting = Number.NaN;
   /** set true to force zero thrust (engine cut / energy tests) */
   cutoff = false;
   /** seconds the engine has continuously been in the AB region */
@@ -104,7 +109,18 @@ export class Engine {
     return abDetent + ((power - 50) / 50) * (max - abDetent);
   }
 
+  /** Begin the start sequence (a stopped engine with fuel; not when shut off by `cutoff`). False if it cannot start. */
+  start(fuelAvailable: boolean): boolean {
+    if (this.running || this.cutoff || !fuelAvailable || !Number.isNaN(this.starting)) return false;
+    this.starting = 0;
+    return true;
+  }
+
+  /** Shut the engine down (fuel off): it spools down to a stop. */
+  shutdown(): void { this.running = false; this.starting = Number.NaN; }
+
   reset(power: number): void {
+    this.starting = Number.NaN;
     this.power = this.powerCmd = Math.min(Math.max(power, 0), 100);
     this.abTimer = this.power > 50 ? 1e3 : 0;
     this.abFraction = this.power > 50 ? 1 : 0;
@@ -126,6 +142,22 @@ export class Engine {
     this.powerCmd = powerCmd;
     if (this.cutoff || !fuelAvailable) {
       this.running = false;
+    }
+    if (!this.running && !Number.isNaN(this.starting)) {
+      // starting: the spool comes up to idle (faster in flight, the ram air helping); a fraction of idle thrust and fuel
+      // flow once lit; it is running when it reaches idle
+      if (this.cutoff || !fuelAvailable) { this.starting = Number.NaN; }
+      else {
+        this.starting = Math.min(1, this.starting + dt / (mach > 0.3 ? 12 : 30));
+        const lit = Math.max(0, (this.starting - 0.2) / 0.8);
+        this.power = 0; this.abFraction = 0;
+        const idle = this.levels(atm, mach, this.lv)[0];
+        this.thrust = idle * lit * lit;
+        const tsfc = this.data.tsfc;
+        this.fuelFlow = tsfc.dry_kgPerNs * (1 + tsfc.machSlope * mach) * Math.pow(atm.theta, tsfc.thetaExp) * Math.max(idle, 0) * lit;
+        if (this.starting >= 1) { this.running = true; this.starting = Number.NaN; }
+        return;
+      }
     }
     if (!this.running) {
       // spool down; windmilling thrust ignored → exactly zero net thrust (no ram-drag model)

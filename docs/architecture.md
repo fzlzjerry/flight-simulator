@@ -237,6 +237,39 @@ Ejection (`Battlespace.eject`, the player's on ⌃E twice) leaves the jet uncont
 18 m/s kick, its drag, the canopy opening after 1.6 s below 4.5 km, then ~6 m/s descent drifting with the wind.
 The stall warning α is each type's maximum-lift α by Mach (`sim/stallWarning`, from `analysis/performance`), less 3°.
 
+## Interface language
+
+Text is written in English at its source and translated where it leaves for the player (`src/i18n`): `watchDom`
+translates the DOM of the menu and panels and keeps doing so with a MutationObserver (remembering each node's
+English, so a switch back works); `localizeCanvas` wraps a canvas's fillText/strokeText/measureText (HUD, displays,
+replay); the voice speaks `tr(text)` with a local voice of the language. `tr` looks a string up whole (as written or
+upper-cased), then by pattern (`zh-*.ts`: phrases with live values or key names in them), then piece by piece across
+the HUD's " · " / " — " joins, then a trailing parenthesis; what it does not know passes through (key names, numbers,
+designations). The cockpit's own displays and placards stay English, as a real cockpit's are.
+
+## Weather, night and the pilot
+
+`WindField` (World.wind) gives the mean wind by height (1/7 power law through the boundary layer, veering 20°; growing
+toward the tropopause); each Aircraft has its own seeded `Turbulence` (Dryden-form gusts, MIL-F-8785C scales and
+intensities). The forces and the air data use the air-relative velocity (`Aircraft.airVelocity`); track and flight path
+stay inertial; in still air nothing changes numerically. The menu's weather (app/weather.ts) sets the sun for the time
+of day (35° N, equinox), the cloud cover, base and thickness, the wind and turbulence. The sky adds a night-sky floor
+(moon- and starlight, airglow) to its LUT and ambient terms, stars and a moon to the background; the app adapts the
+exposure to the scene's light (×1 by day to ×1500 on a moonlit night; to brighter light in ~0.5 s, to darker over ~4 s).
+`PilotPhysiology` lags the load factor (1.5 s) into grey-out, black-out, G-LOC (stick released ~12 s) and red-out, with
+fatigue lowering the thresholds; `VisionOverlay` draws it over the scene and the HUD.
+
+## Airfield aids and systems
+
+`world/ils.ts`: localizer (antenna 300 m beyond the far end, ±2.5°) and 3° glideslope (antenna 300 m past the
+threshold) for both ends, and the PAPI geometry (3.5 / 3.17 / 2.83 / 2.5°). With the gear down the HUD draws the
+cross-pointers and an approach-α bracket (`fcs.limits.approachAlpha_deg`, default 12°). `RunwayLights` draws edge,
+threshold, end, approach and PAPI lights as point sprites with a radiance in sky units (faint by day, glowing at night;
+the PAPI's colours from the camera's angle each frame). Engines have a start sequence (`Engine.start`: lit at ~20 %,
+idle after ~30 s on the ground, ~12 s windmilling in flight) and shut down on the ground; the canopy (`Aircraft.canopy`)
+opens only at a standstill on the ground and is jettisoned by an ejection. GPWS: "Pull up" (sinking toward the terrain
+gear up) and "Altitude" (below 150 m in a descent) voice calls.
+
 ## Rendering
 WebGL2, reversed-Z depth (log depth fallback), ACES tone mapping, floating origin (camera = origin each frame).
 Sky: single-scattering (Rayleigh, Mie, ozone) sky-view LUT re-rendered per frame; terrain/ocean/runway use the

@@ -108,6 +108,12 @@ export class Sky {
     uCamAlt: { value: 0 },
   };
   sunIntensity = 22;
+  /**
+   * Night sky radiance (moon- and starlight scattered by the air, airglow), in the LUT's units: ~1e-4 of a daylit
+   * zenith (the sky 12° after sunset is darker still than this floor). With the eye's adaptation (App) it keeps a night
+   * landscape dimly visible, as a moonlit one is.
+   */
+  readonly night = new THREE.Vector3(1.4e-5, 1.8e-5, 3.0e-5);
   /** sun irradiance at the camera (after atmospheric transmittance) */
   readonly sunIrradiance = new THREE.Vector3(22, 22, 22);
   /** sun elevation/azimuth (rad), azimuth measured from north toward east */
@@ -136,16 +142,19 @@ export class Sky {
     this.lut.texture.colorSpace = THREE.LinearSRGBColorSpace;
     this.shared.uSkyLut.value = this.lut.texture;
     this.lutMat = new THREE.ShaderMaterial({
-      uniforms: { uSunDir: this.shared.uSunDir, uSunIntensity: { value: this.sunIntensity }, uCamAlt: this.shared.uCamAlt },
+      uniforms: { uSunDir: this.shared.uSunDir, uSunIntensity: { value: this.sunIntensity }, uCamAlt: this.shared.uCamAlt, uNight: { value: this.night } },
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec2 vUv;
+        uniform vec3 uNight;
         ${ATMOSPHERE_GLSL}
         void main() {
           vec3 dir = lutUvToDir(vUv);
           vec3 T;
           vec3 L = skyRadiance(uCamAlt, dir, uSunDir, T);
+          // the night sky's own light, brighter toward the horizon (airglow, the longer air path)
+          L += uNight * (1.0 + 1.5 * exp(-max(dir.y, 0.0) * 8.0));
           gl_FragColor = vec4(L, dot(T, vec3(0.3333)));
         }`,
       depthTest: false,
@@ -164,6 +173,7 @@ export class Sky {
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
         uSunIntensity: { value: this.sunIntensity },
+        uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
       },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
@@ -177,11 +187,27 @@ export class Sky {
         precision highp float;
         varying vec3 vDir;
         uniform float uSunIntensity;
+        uniform vec3 uMoonDir;
         ${SKY_SAMPLE_GLSL}
+        float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         void main() {
           vec3 d = normalize(vDir);
           vec4 s = skyLut(d);
           vec3 col = s.rgb;
+          // stars: a fixed random field above the horizon, dimmed by the air path (s.a); invisible beside a lit sky
+          if (d.y > -0.02) {
+            vec3 p = d * 420.0, cell = floor(p);
+            float h = hash13(cell);
+            if (h > 0.9965) {
+              vec3 c = cell + 0.5 + 0.35 * (vec3(hash13(cell + 7.1), hash13(cell + 3.7), hash13(cell + 1.3)) - 0.5);
+              float r = length(p - c);
+              float mag = pow((h - 0.9965) / 0.0035, 6.0);
+              col += vec3(0.85, 0.9, 1.0) * (2.5e-4 * mag + 2.0e-5) * smoothstep(0.32, 0.0, r) * s.a;
+            }
+          }
+          // the moon (full, opposite the sun): a disk lit far less than the sun
+          float cm = dot(d, uMoonDir);
+          col += vec3(0.9, 0.92, 1.0) * smoothstep(0.99996, 0.999985, cm) * 3.0e-3 * s.a;
           // sun disk (0.53°) with soft limb, attenuated by the view-path transmittance
           float c = dot(d, uSunDir);
           float disk = smoothstep(0.999955, 0.999985, c);
@@ -225,6 +251,7 @@ export class Sky {
     bg.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
     bg.uniforms.uCamWorld.value.copy(camera.matrixWorld);
     bg.uniforms.uSunIntensity.value = this.sunIntensity;
+    (bg.uniforms.uMoonDir.value as THREE.Vector3).copy(sun).negate().setY(Math.abs(sun.y) * 0.8 + 0.15).normalize();
     // CPU lighting terms (cheap; refresh a few times per second)
     this.ambientTimer -= dt;
     if (this.ambientTimer <= 0) {
@@ -249,8 +276,9 @@ export class Sky {
       const zen = avg([Math.PI / 2], [0]);
       const mid = avg([Math.PI / 4], [0, Math.PI / 2, Math.PI, 1.5 * Math.PI]);
       const hor = avg([0.08], [0, Math.PI / 2, Math.PI, 1.5 * Math.PI]);
-      this.shared.uAmbientUp.value.copy(zen.multiplyScalar(0.35).add(mid.multiplyScalar(0.65)));
-      this.shared.uAmbientHorizon.value.copy(hor);
+      // plus the night sky's own light (the floor under twilight)
+      this.shared.uAmbientUp.value.copy(zen.multiplyScalar(0.35).add(mid.multiplyScalar(0.65))).addScaledVector(this.night, 1.3);
+      this.shared.uAmbientHorizon.value.copy(hor).addScaledVector(this.night, 2.2);
     }
   }
 }

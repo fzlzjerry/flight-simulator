@@ -10,6 +10,8 @@ export interface CombatAudioFrame {
   rwr: readonly { id: number; level: 'search' | 'track' | 'illumination' | 'jammer'; age: number; state?: 'fresh' | 'memory' }[];
   countermeasures: { flares: number; chaff: number };
   fuelLevel?: 'normal' | 'bingo' | 'critical' | 'empty';
+  /** ground-proximity warnings (GPWS): sink toward the terrain with the gear up, and low height in a descent */
+  terrain?: { pullUp: boolean; altitude: boolean };
 }
 export interface CombatVoiceEvent {
   key: string;
@@ -39,10 +41,13 @@ export class CombatAudioModel {
   private stocks: CombatAudioFrame['countermeasures'] | null = null;
   private initialStocks: CombatAudioFrame['countermeasures'] | null = null;
   private lastFuelLevel: NonNullable<CombatAudioFrame['fuelLevel']> = 'normal';
+  /** when the current pull-up warning was last called (it repeats while it lasts), and the altitude call's state */
+  private pullUpCalled = -Infinity;
+  private altitudeCalled = false;
 
   reset(sessionId = -1): void {
     this.sessionId = sessionId; this.lastTime = -Infinity;
-    this.lastFuelLevel = 'normal';
+    this.lastFuelLevel = 'normal'; this.pullUpCalled = -Infinity; this.altitudeCalled = false;
     this.initialStocks = null; this.suspend();
   }
 
@@ -89,6 +94,18 @@ export class CombatAudioModel {
       out.voice.push({ key: `fuel:${fuel}`, group: 'fuel', text, priority: fuel === 'bingo' ? 35 : 75, expiresAt: frame.time + 5 });
     }
     this.lastFuelLevel = fuel;
+    // ground proximity: "pull up" repeats every 2.5 s while the jet sinks toward the terrain; "altitude" once per descent
+    const terrain = frame.terrain;
+    if (terrain?.pullUp) {
+      if (frame.time - this.pullUpCalled >= 2.5) {
+        this.pullUpCalled = frame.time;
+        out.voice.push({ key: `pullup:${Math.round(frame.time * 10)}`, group: 'terrain', text: 'Pull up. Pull up.', priority: 120, expiresAt: frame.time + 2.2 });
+      }
+    } else this.pullUpCalled = -Infinity;
+    if (terrain?.altitude && !terrain.pullUp && !this.altitudeCalled) {
+      this.altitudeCalled = true;
+      out.voice.push({ key: `altitude:${Math.round(frame.time)}`, group: 'terrain', text: 'Altitude. Altitude.', priority: 90, expiresAt: frame.time + 2 });
+    } else if (!terrain?.altitude) this.altitudeCalled = false;
     out.voice.sort((a, b) => b.priority - a.priority);
     return out;
   }

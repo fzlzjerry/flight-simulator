@@ -1,6 +1,7 @@
 import './style.css';
 import { App } from './App';
 import { loadUserControls } from '../input/userControls';
+import { langTag, onLangChange } from '../i18n';
 import { parseAircraft } from '../sim/data/load';
 import type { AircraftData } from '../sim/data/schema';
 import { parseWeapon, type WeaponCatalog } from '../sim/data/weaponSchema';
@@ -49,6 +50,8 @@ void (async () => {
   }
   // the player's own bindings and settings over config/controls.json, before the input reads them
   loadUserControls();
+  document.documentElement.lang = langTag();
+  onLangChange(() => { document.documentElement.lang = langTag(); });
   try {
     new App(document.getElementById('app')!, aircraft, weapons);
   } catch (e) {

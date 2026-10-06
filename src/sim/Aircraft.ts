@@ -22,6 +22,10 @@ import type { MissileData, WeaponCatalog } from './data/weaponSchema';
 import { Actuator } from './systems/Actuator';
 import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
 import { Vec3 } from './math/vec3';
+import { Turbulence } from './weather/Wind';
+
+/** each aircraft's turbulence has its own seed (in creation order, so a session repeats) */
+let turbulenceSeed = 1;
 import { Quat } from './math/quat';
 import type { Mat3 } from './math/mat3';
 import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure, eas, type AtmosphereState } from './atmosphere';
@@ -172,6 +176,15 @@ export class Aircraft implements FcsPlant {
   private readonly mp: MassProps;
   private readonly fm: ForceMoment = { F: new Vec3(), M: new Vec3() };
   private readonly t1 = new Vec3();
+  /** this aircraft's turbulence (body-axis gusts, advanced each step while the weather has turbulence) */
+  readonly turbulence = new Turbulence(turbulenceSeed++);
+  /** canopy position (0 closed … 1 open), what the pilot wants, and whether it has been jettisoned (an ejection) */
+  canopy = 0;
+  canopyOpen = false;
+  canopyJettisoned = false;
+  /** air-relative velocity in body axes for a state (scratch) */
+  private readonly airVel = new Vec3();
+  private readonly windN = new Vec3();
   private readonly t2 = new Vec3();
   private readonly t3 = new Vec3();
   private readonly tp = new Vec3();
@@ -303,8 +316,8 @@ export class Aircraft implements FcsPlant {
   computeForces(s: Readonly<BodyState>, eff: Float64Array, out: ForceMoment, record: ForcesBreakdown | null): void {
     const atm = isa(-s.pos.z, this.atm);
     const v = this.aero.vars;
-    const vel = s.vel;
-    // air-relative velocity (no wind yet)
+    // air-relative velocity: the inertial velocity less the wind (mean by height, plus this aircraft's turbulence)
+    const vel = this.airVelocity(s, this.airVel);
     const u = vel.x,
       vv = vel.y,
       w = vel.z;
@@ -631,6 +644,8 @@ export class Aircraft implements FcsPlant {
   spawn(ic: SpawnConditions): void {
     this.epoch++;
     this.damage.reset();
+    this.canopy = 0; this.canopyOpen = this.canopyJettisoned = false;
+    this.turbulence.reset();
     const gamma = ic.gamma ?? 0;
     const alpha = ic.alpha ?? 2 * DEG;
     const roll = ic.roll ?? 0;
@@ -725,6 +740,10 @@ export class Aircraft implements FcsPlant {
     this.gearPos = down ? Math.min(1, this.gearPos + gr) : Math.max(0, this.gearPos - gr);
     // weapon bay doors
     this.stores.step(dt);
+    // the canopy opens only at a standstill on the ground (taxi speed closes it), over ~4 s
+    const canopyWant = this.canopyJettisoned || (this.canopyOpen && this.wow > 0 && Math.hypot(this.obs.vn, this.obs.ve) < 15) ? 1 : 0;
+    if (!canopyWant && this.wow === 0) this.canopyOpen = false;
+    this.canopy = this.canopyJettisoned ? 1 : this.canopy + Math.max(-dt / 4, Math.min(dt / 4, canopyWant - this.canopy));
     // nose-wheel steering (authority fades with ground speed) and wheel brakes
     const gs = Math.hypot(this.obs.vn, this.obs.ve);
     const auth = 1 - (1 - gd.nwsHighSpeed) * smoothstep(gd.nwsFade_ms[0], gd.nwsFade_ms[1], gs);
@@ -746,6 +765,10 @@ export class Aircraft implements FcsPlant {
       this.engines[i].fuelFlow *= this.damage.engineScale(i);
     }
     this.updateMassProps();
+    // turbulence for this step (held through its integration stages)
+    const wind = this.world.wind;
+    if (wind && wind.settings.turbulence > 0) this.turbulence.step(dt, wind.settings.turbulence, this.obs.V, this.obs.agl);
+    else this.turbulence.gust.set(0, 0, 0);
     // 4. integrate
     this.body.step(dt, this.mp, this.forceFn);
     // 5. fuel
@@ -812,17 +835,30 @@ export class Aircraft implements FcsPlant {
     }
   }
 
+  /** Velocity relative to the air in body axes: the inertial velocity less the weather's wind at the state's height and
+   * this aircraft's turbulence (the inertial velocity itself in still air). */
+  airVelocity(s: Readonly<BodyState>, out: Vec3): Vec3 {
+    out.copy(s.vel);
+    const wind = this.world.wind;
+    if (!wind || wind.calm) return out;
+    const alt = -s.pos.z, agl = alt - this.world.terrain.heightAt(s.pos.x, s.pos.y);
+    const w = s.quat.rotateInverse(wind.meanAt(agl, alt, this.windN), this.windN);
+    return out.sub(w).sub(this.turbulence.gust);
+  }
+
   /** Recompute observables (and the recorded force breakdown) at the current state. */
   observe(dt: number): void {
     const s = this.body.read(this.state);
     this.computeForces(s, this.effPos, this.fm, this.forces);
     const o = this.obs;
     const atm = this.atm; // set by computeForces
-    const V = s.vel.length();
+    // the air data are relative to the air (the wind); the flight path (track, γ) stays inertial
+    const air = this.airVelocity(s, this.airVel);
+    const V = air.length();
     o.time = this.body.time;
     o.V = o.tas = V;
-    o.alpha = Math.atan2(s.vel.z, s.vel.x);
-    o.beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, s.vel.y / V))) : 0;
+    o.alpha = Math.atan2(air.z, air.x);
+    o.beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, air.y / V))) : 0;
     // across ±180° (a tail slide) the raw difference is a full turn: ±1500 rad/s into the FCS's flight-path rate
     o.alphaDot = dt > 0 ? wrapPi(o.alpha - this.prevAlpha) / dt : 0;
     this.prevAlpha = o.alpha;

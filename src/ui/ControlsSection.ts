@@ -6,7 +6,7 @@
 import { ACTION_GROUPS, CONTROLS, bindingFromEvent, keyLabel, type Action } from '../input/bindings';
 import { captureAxis, captureButton } from '../input/Gamepad';
 import {
-  CHASE_DISTANCE_RANGE, FOV_RANGE, MOUSE_SENSITIVITY_RANGE, bindAxis, bindButton, bindKey, resetUserControls, updateUserControls,
+  CHASE_DISTANCE_RANGE, FOV_RANGE, MOUSE_SENSITIVITY_RANGE, bindAxis, bindButton, bindKey, resetUserControls, updateUserControls, userControls,
   type ControlMode, type GamepadAxisBinding, type GamepadAxisRole,
 } from '../input/userControls';
 
@@ -57,6 +57,7 @@ export class ControlsSection {
         <label>Mouse sensitivity <input name="ctlSens" type="range" min="${MOUSE_SENSITIVITY_RANGE[0]}" max="${MOUSE_SENSITIVITY_RANGE[1]}" step="0.0001" value="${m.aimSensitivity}"/></label>
         <label>Invert mouse Y <select name="ctlInvert"><option value="0">No</option><option value="1">Yes</option></select></label>
         <label>Field of view <input name="ctlFov" type="range" min="${FOV_RANGE[0]}" max="${FOV_RANGE[1]}" step="1" value="${c.fov}"/> <span class="ctl-fov">${c.fov}°</span></label>
+        <label>G effects <select name="ctlGfx"><option value="1">On (grey-out, black-out, G-LOC)</option><option value="0">Off</option></select></label>
         <label>Chase distance <input name="ctlChase" type="range" min="${CHASE_DISTANCE_RANGE[0]}" max="${CHASE_DISTANCE_RANGE[1]}" step="0.05" value="${c.chaseDistance}"/></label>
       </div>
       <h3>Gamepad / joystick</h3>
@@ -74,6 +75,8 @@ export class ControlsSection {
     q<HTMLSelectElement>('[name="ctlMode"]').value = this.host.mode();
     q<HTMLSelectElement>('[name="ctlUnits"]').value = this.host.hudUnits();
     q<HTMLSelectElement>('[name="ctlInvert"]').value = m.invertY ? '1' : '0';
+    q<HTMLSelectElement>('[name="ctlGfx"]').value = userControls().gEffects === false ? '0' : '1';
+    q('[name="ctlGfx"]').addEventListener('change', (e) => updateUserControls({ gEffects: (e.target as HTMLSelectElement).value === '1' }));
     q('[name="ctlMode"]').addEventListener('change', (e) => this.host.setMode((e.target as HTMLSelectElement).value as ControlMode));
     q('[name="ctlUnits"]').addEventListener('change', (e) => this.host.setHudUnits((e.target as HTMLSelectElement).value as 'metric' | 'imperial'));
     q('[name="ctlSens"]').addEventListener('change', (e) => updateUserControls({ mouse: { aimSensitivity: Number((e.target as HTMLInputElement).value) } }));

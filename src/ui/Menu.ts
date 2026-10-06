@@ -4,6 +4,8 @@
 import type { AircraftData } from '../sim/data/schema';
 import { CONTROLS, actionKey, actionKeys, withKeys } from '../input/bindings';
 import { ControlsSection, type ControlsHost } from './ControlsSection';
+import { lang, setLang, type Lang } from '../i18n';
+import type { CloudCover, WeatherSettings } from '../app/weather';
 import type { OpponentChoice } from '../app/BattleView';
 import type { AiSkill } from '../control/AiPilot';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
@@ -25,6 +27,7 @@ export interface GraphicsSource {
   info(): { ratio: number; max: number; size: (r: number) => string; msaaActive: boolean; bloomActive: boolean };
   apply(g: GraphicsSettings): void;
 }
+export interface WeatherSource { settings(): WeatherSettings; apply(w: WeatherSettings): void }
 export interface AudioSettings { volume: number; voiceEnabled: boolean; voiceVolume: number }
 export interface AudioSource {
   info(): AudioSettings & { voiceStatus: string };
@@ -33,7 +36,8 @@ export interface AudioSource {
 
 export interface SpawnChoice {
   id: string;
-  start: 'air' | 'runway';
+  /** air start, runway with the engines running, or runway cold and dark (engines off, canopy open) */
+  start: 'air' | 'runway' | 'cold';
   alt: number; // m
   speedKmh: number;
   heading: number; // deg
@@ -79,6 +83,7 @@ const keyHelp = (): [string, string][] => [
   [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover (push if the nose stays up)'],
   [k('stovl'), `STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: ${k('pitchDown')}/${k('pitchUp')} ${k('rollLeft')}/${k('rollRight')} move, ${k('throttleUp')}/${k('throttleDown')} up / down, mouse or ${k('yawLeft')}/${k('yawRight')} turn, let go = hold; hold ${k('pitchDown')} to fly out, ${k('stovl')} again above 300 km/h`],
   [k('brakes'), 'wheel brakes'],
+  [`${k('engineStart')} · ${k('canopy')}`, 'engines start (about 30 s to idle; airstart above ~430 km/h) / shut down on the ground · canopy open / close at a standstill'],
   [k('debugPanel'), 'debug panel'],
   [`${k('pause')} · ${k('hudUnits')} · ${k('mute')}`, 'pause · HUD units · sound on/off'],
   [k('respawn'), 'respawn'],
@@ -98,6 +103,9 @@ export class Menu {
   /** set by the app: the graphics section reads and changes the settings through it */
   graphics: GraphicsSource | null = null;
   audio: AudioSource | null = null;
+  private weatherSource: WeatherSource | null = null;
+  /** set by the app: the weather section reads and changes the weather through it */
+  set weather(source: WeatherSource) { this.weatherSource = source; this.refreshWeather(); }
   private controlsSection: ControlsSection | null = null;
   /** set by the app: the Controls section changes the running game through it */
   set controls(host: ControlsHost) {
@@ -119,6 +127,7 @@ export class Menu {
       .join('');
     this.el.innerHTML = `
       <div class="panel">
+        <label class="lang-select">Language / 语言 <select name="lang"><option value="en">English</option><option value="zh">中文</option></select></label>
         <h1>Jet Fighter Flight Simulator</h1>
         <p class="sub">6-DOF · data-driven aerodynamics · Mouse Aim &amp; Full Real</p>
         <div class="cols">
@@ -133,7 +142,7 @@ export class Menu {
             <details class="encounter-options"><summary>Spawn &amp; opponents</summary>
             <h2>Spawn</h2>
             <div class="spawn">
-              <label>Start <select name="start"><option value="air">Air start</option><option value="runway">Runway (take-off)</option></select></label>
+              <label>Start <select name="start"><option value="air">Air start</option><option value="runway">Runway (take-off)</option><option value="cold">Runway · cold and dark</option></select></label>
               <label>Altitude (m) <input name="alt" type="number" value="3000" step="500" min="100" max="18000"/></label>
               <label>Speed (km/h) <input name="speed" type="number" value="800" step="50" min="300" max="2200"/></label>
               <label>Heading (°) <input name="hdg" type="number" value="0" step="15" min="0" max="359"/></label>
@@ -165,6 +174,17 @@ export class Menu {
             </div>
             <p class="hint fuel-summary"></p>
             <p class="hint">Internal fuel only. Bingo is your reserve reminder; critical fuel still warns at 5%. Fuel and payload both change take-off mass.</p>
+            <details class="weather-options"><summary>Weather &amp; time</summary>
+              <div class="spawn">
+                <label>Time of day <select name="wxHour"><option value="5.75">05:45 · dawn</option><option value="7.5">07:30 · morning</option><option value="10">10:00</option><option value="12">12:00 · noon</option><option value="14.5">14:30 · afternoon</option><option value="17">17:00</option><option value="18">18:00 · sunset</option><option value="18.6">18:36 · dusk</option><option value="22">22:00 · night</option></select></label>
+                <label>Clouds <select name="wxClouds"><option value="clear">Clear sky</option><option value="few">Few</option><option value="scattered">Scattered</option><option value="broken">Broken</option><option value="overcast">Overcast</option></select></label>
+                <label>Cloud base (m) <input name="wxBase" type="number" min="300" max="8000" step="100"/></label>
+                <label>Surface wind (m/s) <input name="wxWind" type="number" min="0" max="40" step="1"/></label>
+                <label>Wind from (°) <input name="wxFrom" type="number" min="0" max="359" step="10"/></label>
+                <label>Turbulence <select name="wxTurb"><option value="0">None</option><option value="1">Light</option><option value="2">Moderate</option><option value="3">Severe</option></select></label>
+              </div>
+              <p class="hint">The wind grows with height (≈ ×1.9 at 1 km, strongest near 11 km) and veers; the aircraft and parachutes fly in it and the clouds drift with it. Turbulence bumps the jet as real gusts do.</p>
+            </details>
             <details class="controls-help"><summary>Flight &amp; combat controls</summary>
             <table class="keys key-help"></table>
             <p class="hint">Rebind keys and set up a gamepad or joystick under Controls.</p>
@@ -213,7 +233,7 @@ export class Menu {
       const scenario = sel('scenario') as ScenarioId;
       const choice: SpawnChoice = {
         id,
-        start: (sel('start') as 'air' | 'runway') ?? 'air',
+        start: (sel('start') as SpawnChoice['start']) ?? 'air',
         alt: Number(q('alt').value),
         speedKmh: Number(q('speed').value),
         heading: Number(q('hdg').value),
@@ -233,6 +253,22 @@ export class Menu {
       if ((e.target as HTMLDetailsElement).open) this.controlsSection?.render(); else this.controlsSection?.cancel();
     });
     this.restore();
+    const weatherChanged = () => {
+      if (!this.weatherSource) return;
+      const sel = (n: string) => this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${n}"]`)!.value;
+      const num = (n: string, lo: number, hi: number, fallback: number) => { const v = Number(sel(n)); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback; };
+      const cur = this.weatherSource.settings();
+      this.weatherSource.apply({ hour: Number(sel('wxHour')), clouds: sel('wxClouds') as CloudCover, cloudBase_m: num('wxBase', 300, 8000, cur.cloudBase_m),
+        windSpeed_ms: num('wxWind', 0, 40, cur.windSpeed_ms), windFrom_deg: ((num('wxFrom', -360, 720, cur.windFrom_deg) % 360) + 360) % 360, turbulence: Number(sel('wxTurb')) as WeatherSettings['turbulence'] });
+    };
+    this.el.querySelectorAll('[name^="wx"]').forEach((e) => e.addEventListener('change', weatherChanged));
+    const langSelect = this.el.querySelector<HTMLSelectElement>('select[name="lang"]')!;
+    langSelect.value = lang();
+    langSelect.addEventListener('change', () => {
+      setLang(langSelect.value as Lang);
+      // the parts the menu writes itself are rewritten (the DOM watcher translates what is written)
+      this.refreshGraphics(); this.refreshAudio(); this.renderKeyHelp(); this.controlsSection?.render();
+    });
     const graphicsChanged = () => {
       if (!this.graphics) return;
       const r = this.el.querySelector<HTMLSelectElement>('select[name="resolution"]')!.value;
@@ -241,6 +277,16 @@ export class Menu {
       this.refreshGraphics();
     };
     this.el.querySelectorAll('select[name="resolution"], select[name="msaa"], select[name="bloom"], select[name="fullscreen"], select[name="trails"], select[name="cameraBuffet"]').forEach((e) => e.addEventListener('change', graphicsChanged));
+  }
+
+  /** The weather section from the current weather. */
+  refreshWeather(): void {
+    const w = this.weatherSource?.settings();
+    if (!w) return;
+    const set = (n: string, v: string) => { this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${n}"]`)!.value = v; };
+    const hours = [...this.el.querySelectorAll<HTMLOptionElement>('select[name="wxHour"] option')].map((o) => Number(o.value));
+    set('wxHour', String(hours.reduce((a, b) => (Math.abs(b - w.hour) < Math.abs(a - w.hour) ? b : a))));
+    set('wxClouds', w.clouds); set('wxBase', String(w.cloudBase_m)); set('wxWind', String(w.windSpeed_ms)); set('wxFrom', String(w.windFrom_deg)); set('wxTurb', String(w.turbulence));
   }
 
   renderKeyHelp(): void {

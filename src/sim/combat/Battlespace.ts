@@ -341,6 +341,7 @@ export class Battlespace {
   eject(e: AircraftEntity): void {
     if (e.ejected || !e.alive) return;
     e.ejected = true;
+    e.ac.canopyJettisoned = true;
     e.ac.cmd = { ...neutralCommand(), throttle: 0, roll: 0.35, pitch: -0.25, alphaLimiter: true };
     e.gun.stop(); e.countermeasures.stop(); e.defense.jammerRequested = false; e.weapons.cancel('');
     const up = e.curr.quat.rotate(new Vec3(0, 0, -1));

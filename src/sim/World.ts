@@ -3,6 +3,7 @@
  * plus the runway definition. Physics uses the exact function (no mesh), the renderer samples the same one.
  */
 import type { CloudLayer } from './CloudVisibility';
+import type { WindField } from './weather/Wind';
 
 export interface Terrain {
   /** terrain/sea surface height above MSL (m) at north/east (m); sea = 0 */
@@ -17,8 +18,11 @@ export const flatTerrain = (h = 0): Terrain => ({ heightAt: () => h, surfaceAt: 
 
 export interface World {
   terrain: Terrain;
-  /** wind in NED (m/s); zero by default, interface reserved */
+  /** a constant wind in NED (m/s) for the effects that drift with the air (trails, parachutes); the weather's surface
+   * wind when one is set */
   windNED: [number, number, number];
+  /** the weather's wind by height and its turbulence (absent = still air); the aircraft fly in it */
+  wind?: WindField;
   /** Optional shared cloud field for optical game sensors. Absent means clear air in headless scenarios. */
   clouds?: CloudLayer;
 }

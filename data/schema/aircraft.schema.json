@@ -1525,6 +1525,9 @@
             "mouseAimAlphaMax_deg": {
               "type": "number"
             },
+            "approachAlpha_deg": {
+              "type": "number"
+            },
             "betaMax_deg": {
               "type": "number"
             },

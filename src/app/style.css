@@ -9,6 +9,8 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .menu .panel { width: min(980px, 94vw); max-height: 92vh; overflow: auto; background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 28px 32px; backdrop-filter: blur(8px); }
 .menu h1 { margin: 0; font-size: 28px; letter-spacing: 0.02em; }
 .menu .sub { margin: 4px 0 18px; color: var(--muted); }
+.menu .lang-select { float: right; font-size: 12px; color: var(--muted); }
+.menu .lang-select select { margin-left: 6px; }
 .menu h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin: 18px 0 8px; }
 .menu .cols { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; }
 .menu .aclist { display: grid; gap: 6px; }
@@ -106,3 +108,7 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .menu .replay-launch { margin-top: 14px; padding: 10px 14px; border: 1px solid #648874; background: #132a22; color: var(--hud); cursor: pointer; font: inherit; }
 .menu .replay-launch[hidden] { display: none; }
 @media (max-width: 600px) { .engagement-panel { left: 10px; right: 10px; width: auto; padding: 12px; } .engagement-panel table { min-width: 450px; } }
+
+.vision-overlay { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 5; }
+.vision-overlay > div { position: absolute; inset: 0; }
+.vision-overlay .vision-label { inset: auto 0 42% 0; text-align: center; color: rgba(160, 160, 160, 0.55); font: 600 14px ui-monospace, Menlo, monospace; letter-spacing: 0.2em; }

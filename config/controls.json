@@ -134,6 +134,12 @@
     "eject": [
       "Control+KeyE"
     ],
+    "canopy": [
+      "Alt+KeyO"
+    ],
+    "engineStart": [
+      "Alt+KeyS"
+    ],
     "hudUnits": [
       "KeyU"
     ],

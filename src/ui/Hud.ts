@@ -10,6 +10,8 @@
 import * as THREE from 'three';
 import type { Aircraft } from '../sim/Aircraft';
 import { KMH, KT, FT, RAD, DEG, smoothstep } from '../sim/units';
+import { localizeCanvas, tr } from '../i18n';
+import type { IlsReading } from '../world/ils';
 import { nedToThree } from '../render/frames';
 import { Vec3 } from '../sim/math/vec3';
 import type { Contact } from '../app/BattleView';
@@ -65,6 +67,8 @@ export interface HudFrame {
   rwr: RwrPicture | null;
   combat?: CombatPicture | null;
   missile?: MissileCameraHud | null;
+  /** gear down in the air: ILS deviations (null without a localizer) and the approach-α bracket (NED directions) */
+  landing?: { ils: IlsReading | null; bracketTop: Vec3; bracketBottom: Vec3 } | null;
   /** the player has ejected: the jet's instruments are gone, the pilot's height and descent shown instead */
   ejected?: { altitude_m: number; descent_ms: number; open: boolean; landed: boolean } | null;
   fuel?: ReturnType<typeof fuelStatus>;
@@ -134,6 +138,7 @@ export class Hud {
     this.canvas.className = 'hud';
     parent.appendChild(this.canvas);
     this.g = this.canvas.getContext('2d')!;
+    localizeCanvas(this.g);
     this.displays = new TacticalDisplays(this.g);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -192,6 +197,7 @@ export class Hud {
 
     this.ladder(f, cx, cy, H);
     this.contacts(f, cx, cy, W, H);
+    if (f.landing) this.approach(f, cx, cy);
 
     // ---- markers ----
     const nose = this.project(f.nose, f.camera);
@@ -386,13 +392,14 @@ export class Hud {
       const top = H - Math.round(Math.min(Math.max(H * 0.3, 220), 420)) - 14;
       const maxWidth = Math.min(355, Math.max(220, W / 2 - 305));
       g.textAlign = 'left'; g.fillStyle = FRIEND; this.font(10);
-      const words = `${f.radio.name}: ${f.radio.text}`.split(' '), lines: string[] = [''];
-      for (const word of words) {
-        const current = lines.length - 1, next = `${lines[current]}${lines[current] ? ' ' : ''}${word}`;
-        if (g.measureText(next).width > maxWidth && current === 0) lines.push(word);
+      // translated whole, then wrapped: at spaces, or anywhere in a line without them (Chinese)
+      const text = tr(`${f.radio.name}: ${f.radio.text}`), lines: string[] = [''];
+      for (const piece of /\s/.test(text) ? text.split(/(?<=\s)/) : [...text]) {
+        const current = lines.length - 1, next = lines[current] + piece;
+        if (g.measureText(next).width > maxWidth && current === 0 && lines[current]) lines.push(piece.trimStart());
         else lines[current] = next;
       }
-      lines.forEach((line, i) => g.fillText(line, 18, top - 57 + i * 14, maxWidth));
+      lines.forEach((line, i) => g.fillText(line.trimEnd(), 18, top - 57 + i * 14, maxWidth));
     }
     if (f.missionCue) {
       const cue = f.missionCue;
@@ -486,6 +493,33 @@ export class Hud {
   }
 
   /** Observer telemetry has its own layout: aircraft tapes would describe the wrong vehicle here. */
+  /** Approach symbology: the ILS cross-pointers about the HUD centre (bars toward the course and the glide path) and the
+   * approach-α bracket beside the flight-path marker. */
+  private approach(f: HudFrame, cx: number, cy: number): void {
+    const g = this.g, l = f.landing!, R = 90;
+    const top = this.project(l.bracketTop, f.camera), bottom = this.project(l.bracketBottom, f.camera);
+    if (top && bottom) {
+      const x = top[0] - 26;
+      g.strokeStyle = GREEN; g.beginPath();
+      g.moveTo(x + 6, top[1]); g.lineTo(x, top[1]); g.lineTo(x, bottom[1]); g.lineTo(x + 6, bottom[1]);
+      g.moveTo(x, (top[1] + bottom[1]) / 2); g.lineTo(x + 4, (top[1] + bottom[1]) / 2);
+      g.stroke();
+    }
+    const ils = l.ils;
+    if (!ils) return;
+    g.strokeStyle = 'rgba(134,255,106,0.55)';
+    for (const k of [-1, -0.5, 0.5, 1]) { g.beginPath(); g.arc(cx + k * R, cy + R + 22, 2, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(cx + R + 22, cy - k * R, 2, 0, Math.PI * 2); g.stroke(); }
+    g.strokeStyle = GREEN; g.lineWidth = 2;
+    const lx = cx + ils.loc * R;
+    g.beginPath(); g.moveTo(lx, cy - R * 0.8); g.lineTo(lx, cy + R * 0.8); g.stroke();
+    if (ils.gsValid) { const gy = cy - ils.gs * R; g.beginPath(); g.moveTo(cx - R * 0.8, gy); g.lineTo(cx + R * 0.8, gy); g.stroke(); }
+    g.lineWidth = 1.5;
+    this.font(12); g.fillStyle = GREEN; g.textAlign = 'center';
+    const met = this.units === 'metric';
+    const dist = met ? `${(ils.distance_m / 1000).toFixed(1)} km` : `${(ils.distance_m / 1852).toFixed(1)} NM`;
+    g.fillText(`ILS ${ils.runway} · ${dist}${ils.gsValid ? '' : ' · NO GS'}`, cx, cy + R + 40);
+  }
+
   private ejectedView(f: HudFrame, W: number, H: number): void {
     const g = this.g, e = f.ejected!, met = this.units === 'metric';
     g.textAlign = 'center'; this.font(20, 700); g.fillStyle = AMBER;

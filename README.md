@@ -254,6 +254,28 @@ spans idle to full afterburner and is taken when it moves, so R / F keep working
 deflected. Defaults suit a standard (Xbox-layout) pad: left stick pitch/roll, right stick look, LB/RB yaw, RT cannon,
 LT missile, A lock, B countermeasures, X weapon, Y view, D-pad throttle and contacts.
 
+**Language:** English or 简体中文 (menu, top right; the browser's language picks the first time). The menu, panels,
+HUD messages, mission text, replay and the voice (a local Chinese system voice when one is installed) follow it;
+pilot abbreviations (CAS, AGL, STT, TWS, RWR…) and the cockpit's own displays stay as in a real cockpit.
+
+**Weather & time** (menu): time of day (the sun for 35° N near an equinox — dawn, day, dusk and a moonlit night with
+stars, the eye adapting to the light), cloud cover and base, surface wind and its direction, and turbulence. The
+wind grows through the boundary layer (×1.9 at 1 km, veering 20°) and toward the tropopause (×1.6 more near 11 km);
+the aircraft fly in it (air data are air-relative: a headwind costs ground speed, a crosswind makes the jet crab),
+the clouds and parachutes drift with it. Turbulence follows MIL-F-8785C's Dryden form (light / moderate / severe),
+each aircraft with its own seeded gusts.
+
+**G effects** (on by default, Controls): the pilot (G-suit, straining) greys out from ~6.5 g, blacks out from ~8.8 g
+and loses consciousness after ~2 s of black-out or above ~10 g — ~12 s with the stick let go, then ~6 s of returning
+vision; sustained high g tires the pilot and lowers every threshold; red-out below −1.5 g.
+
+**Landing aids:** with the gear down the HUD shows ILS cross-pointers (localizer and 3° glideslope) for the runway
+end ahead with its distance, and an approach-α bracket beside the flight-path marker (on speed when the marker sits
+in it). The airfield has edge, threshold, end and approach lights and a PAPI each end (white over red = on the path).
+Ground proximity calls "Pull up" and "Altitude". **⌥S** starts the engines (about 30 s to idle; an airstart from ~430
+km/h relights a flamed-out engine faster) and shuts them down stopped on the ground; **⌥O** opens and closes the
+canopy at a standstill. **Runway · cold and dark** starts with the engines off and the canopy open.
+
 The stall warning sounds 3° short of each type's maximum-lift α at the current Mach (from its own aerodynamics: 34–38°
 at low Mach, 25–30° transonic); behind an α limiter it stays quiet.
 

@@ -252,6 +252,11 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "maximum": 1
+          },
+          "routeLookAhead": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 4
           }
         },
         "required": [
@@ -265,7 +270,8 @@
           "boostTurnFloor",
           "prediction_s",
           "climbTime_s",
-          "terminalRangeFraction"
+          "terminalRangeFraction",
+          "routeLookAhead"
         ],
         "additionalProperties": false
       },

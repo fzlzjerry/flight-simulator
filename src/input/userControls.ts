@@ -19,6 +19,8 @@ export interface UserControls {
   gamepad?: { deadzone?: number; axes?: Partial<Record<GamepadAxisRole, GamepadAxisBinding>>; buttons?: Partial<Record<Action, number[]>> };
   hudUnits?: 'metric' | 'imperial';
   mode?: ControlMode;
+  /** grey-out, black-out and G-LOC (on unless switched off) */
+  gEffects?: boolean;
 }
 
 const KEY = 'flightsim.controls';
@@ -64,6 +66,7 @@ function sanitize(raw: unknown): UserControls {
   }
   if (r.hudUnits === 'metric' || r.hudUnits === 'imperial') out.hudUnits = r.hudUnits;
   if (r.mode === 'mouseAim' || r.mode === 'fullReal') out.mode = r.mode;
+  if (typeof r.gEffects === 'boolean') out.gEffects = r.gEffects;
   return out;
 }
 

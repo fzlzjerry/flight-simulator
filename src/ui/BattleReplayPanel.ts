@@ -1,3 +1,4 @@
+import { localizeCanvas } from '../i18n';
 import { replayEntities, replayEventsAt, replayFrameAt, type BattleRecording, type ReplayMode } from '../sim/combat/BattleRecorder';
 import './BattleReplayPanel.css';
 
@@ -119,6 +120,7 @@ export class BattleReplayPanel {
     const width = Math.max(280, this.canvas.clientWidth || 800), height = Math.max(240, Math.min(440, width * 0.55)), dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(width * dpr); this.canvas.height = Math.round(height * dpr); this.canvas.style.height = `${height}px`;
     const g = this.canvas.getContext('2d'); if (!g) return;
+    localizeCanvas(g);
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#071116'; g.fillRect(0, 0, width, height);
     const scale = Math.min((width - 64) / Math.max(2000, maxE - minE), (height - 64) / Math.max(2000, maxN - minN));
     const xy = (n: number, e: number): [number, number] => [width / 2 + (e - centreE) * scale, height / 2 - (n - centreN) * scale];

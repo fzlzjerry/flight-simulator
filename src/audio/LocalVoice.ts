@@ -1,8 +1,10 @@
 import type { CombatVoiceEvent } from './CombatAudioModel';
+import { lang, onLangChange, tr } from '../i18n';
 
 export type LocalVoiceStatus = 'ready' | 'unavailable';
 
-/** English system voices only: never asks an online TTS service to synthesize cockpit calls. */
+/** Local system voices of the interface language only (English or Chinese): never asks an online TTS service to
+ * synthesize cockpit calls. */
 export class LocalVoice {
   private queue: CombatVoiceEvent[] = [];
   private current: CombatVoiceEvent | null = null;
@@ -15,12 +17,14 @@ export class LocalVoice {
     utterance = typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : undefined) {
     this.speech = speech ?? null; this.utterance = utterance ?? null;
     this.speech?.addEventListener?.('voiceschanged', () => { this.selectedVoice = undefined; });
+    onLangChange(() => { this.selectedVoice = undefined; this.clear(); });
   }
 
   private get voice(): SpeechSynthesisVoice | null {
     if (!this.speech || !this.utterance) return null;
-    if (this.selectedVoice === undefined) this.selectedVoice = this.speech.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang))
-      .sort((a, b) => Number(/^en[-_]US$/i.test(b.lang)) - Number(/^en[-_]US$/i.test(a.lang)) || Number(b.default) - Number(a.default) || a.name.localeCompare(b.name))[0] ?? null;
+    const [family, preferred] = lang() === 'zh' ? [/^(?:zh|cmn)(?:[-_]|$)/i, /^(?:zh|cmn)[-_](?:CN|Hans)/i] : [/^en(?:[-_]|$)/i, /^en[-_]US$/i];
+    if (this.selectedVoice === undefined) this.selectedVoice = this.speech.getVoices().filter((v) => v.localService && family.test(v.lang))
+      .sort((a, b) => Number(preferred.test(b.lang)) - Number(preferred.test(a.lang)) || Number(b.default) - Number(a.default) || a.name.localeCompare(b.name))[0] ?? null;
     return this.selectedVoice;
   }
   get status(): LocalVoiceStatus { return this.voice ? 'ready' : 'unavailable'; }
@@ -48,7 +52,7 @@ export class LocalVoice {
     if (this.current || !this.queue.length) return;
     const event = this.queue.shift()!;
     const Utterance = this.utterance!;
-    const u = new Utterance(event.text), generation = ++this.generation;
+    const u = new Utterance(tr(event.text)), generation = ++this.generation;
     u.voice = voice; u.lang = voice.lang; u.volume = Math.max(0, Math.min(1, volume)); u.rate = 1.05;
     u.onend = u.onerror = () => { if (this.generation === generation) this.current = null; };
     this.current = event;

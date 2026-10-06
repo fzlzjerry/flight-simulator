@@ -30,7 +30,7 @@ import { BattleView } from './BattleView';
 import type { CombatPicture } from '../ui/Hud';
 import type { RwrPicture, TacTrack, TacticalPicture } from '../ui/TacticalDisplays';
 import { AiPilot } from '../control/AiPilot';
-import type { ListenerGeometry } from '../audio/soundModel';
+import { warnings, type ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
 import { Instructor } from '../control/Instructor';
@@ -75,6 +75,13 @@ import { GamepadInput } from '../input/Gamepad';
 import { updateUserControls, userControls } from '../input/userControls';
 import { ParachuteView } from '../render/effects/ParachuteView';
 import { stallTable } from '../sim/stallWarning';
+import { watchDom } from '../i18n';
+import { CLOUD_COVER, loadWeather, saveWeather, sunPosition, windSettings, type WeatherSettings } from './weather';
+import { WindField } from '../sim/weather/Wind';
+import { PilotPhysiology } from '../sim/PilotPhysiology';
+import { VisionOverlay } from '../ui/VisionOverlay';
+import { RunwayLights } from '../render/runway/RunwayLights';
+import { ilsReading } from '../world/ils';
 
 type Mode = 'mouseAim' | 'fullReal';
 
@@ -131,6 +138,15 @@ export class App {
   private readonly parachuteView: ParachuteView;
   /** the eject key was pressed once: a second press before this time ejects */
   private ejectConfirmUntil = 0;
+  /** the weather chosen in the menu */
+  private weather: WeatherSettings = loadWeather();
+  /** the player's tolerance to g (grey-out, black-out, G-LOC) and what it does to the view */
+  readonly physiology = new PilotPhysiology();
+  private visionOverlay!: VisionOverlay;
+  /** runway, threshold, approach and PAPI lights */
+  private readonly runwayLights = new RunwayLights();
+  /** the eye's exposure gain over daylight (adaptExposure) */
+  private adaptedGain = 0;
   /** the uncontrolled jet's command after the player ejected */
   private ejectCommand: PilotCommand | null = null;
   private lastSpawn: SpawnChoice | null = null;
@@ -266,6 +282,7 @@ export class App {
     this.ocean = new Ocean(this.sky, this.clouds);
     this.scene.add(this.ocean.mesh);
     this.runway = new RunwayMesh(this.sky, this.clouds, renderer);
+    this.scene.add(this.runwayLights.points);
     this.scene.add(this.clouds.mesh);
     this.scene.add(this.runway.group);
     this.world = defaultWorld({ heightAt: surfaceHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
@@ -298,7 +315,12 @@ export class App {
       this.groundMode = false;
       this.notifyFlight(`TN${row.id} SELECTED · ${row.source.toUpperCase()}`);
     };
+    this.visionOverlay = new VisionOverlay(container, renderer.domElement);
+    // the menu and panels in the interface language (the debug panel stays English)
+    watchDom(container);
     this.menu.graphics = { settings: this.graphics, info: () => this.graphicsInfo(), apply: (g) => this.setGraphics(g) };
+    this.applyWeather(loadWeather(), false);
+    this.menu.weather = { settings: () => this.weather, apply: (w) => this.applyWeather(w, true) };
     this.menu.controls = {
       mode: () => this.mode, setMode: (mode) => this.setControlMode(mode),
       hudUnits: () => this.hud.units, setHudUnits: (units) => { this.hud.units = units; updateUserControls({ hudUnits: units }); },
@@ -553,7 +575,7 @@ export class App {
   }
 
   private spawn(c: SpawnChoice): void {
-    this.ejectCommand = null; this.ejectConfirmUntil = 0;
+    this.ejectCommand = null; this.ejectConfirmUntil = 0; this.physiology.reset();
     this.input.release();
     this.playerEntity?.service.reset();
     this.missileCamera.reset();
@@ -577,7 +599,7 @@ export class App {
     let aimEl = 0;
     // where the opponents gather around: the player's start (a runway start: 3 km up over the field)
     let start: { n: number; e: number; alt: number; hdg: number; V: number };
-    if (c.start === 'runway') {
+    if (c.start === 'runway' || c.start === 'cold') {
       // lined up on the runway centre line, 150 m past the threshold, at rest on the gear, idle, parking brake
       hdg = RUNWAY.heading;
       const n = 150 * Math.cos(hdg),
@@ -586,6 +608,8 @@ export class App {
       start = { n, e, alt: 3000, hdg, V: 220 };
       this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
       this.parkingBrake = true;
+      // cold and dark: engines stopped, canopy open (start them, close it, taxi)
+      if (c.start === 'cold') { for (const engine of ac.engines) engine.shutdown(); ac.canopyOpen = true; ac.canopy = 1; }
     } else {
       const V = c.speedKmh * KMH;
       // air start 12 km before the airfield, on the runway axis
@@ -666,6 +690,8 @@ export class App {
   private commandFn = (): PilotCommand => {
     const ac = this.ac!;
     if (this.ejectCommand) return this.ejectCommand;
+    // unconscious (G-LOC): the hand is off the stick; the throttle stays where it was
+    if (this.physiology.vision.gloc) return { ...this.cmd, pitch: 0, roll: 0, yaw: 0, pitchByInstructor: false, alphaLimiter: this.limiterOn };
     const c = this.cmd;
     c.stovl = this.stovlReq;
     c.climb = this.climb;
@@ -783,6 +809,12 @@ export class App {
     if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
     if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) { this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric'; updateUserControls({ hudUnits: this.hud.units }); }
+    if (inp.consume('canopy') && this.playerEntity?.alive) {
+      const stopped = ac.wow > 0 && Math.hypot(ac.obs.vn, ac.obs.ve) < 15;
+      if (!stopped) this.notifyFlight('CANOPY: STOP ON THE GROUND FIRST');
+      else { ac.canopyOpen = !ac.canopyOpen; this.notifyFlight(ac.canopyOpen ? 'CANOPY OPENING' : 'CANOPY CLOSING'); }
+    }
+    if (inp.consume('engineStart') && this.playerEntity?.alive) this.engineSwitch(ac);
     if (inp.consume('eject') && this.playerEntity?.alive && !this.combatPanelFrame) {
       // a deliberate act: the second press within 2 s fires the seat
       if (this.ejectConfirmUntil > this.time) { this.ejectConfirmUntil = 0; this.ejectPlayer(); }
@@ -899,6 +931,61 @@ export class App {
     inp.endFrame();
   }
 
+  /**
+   * The eye's adaptation: as the light fades (dusk, night) the exposure rises with the scene's illumination to the
+   * power 0.75 (up to ×1500, a moonlit night); to brighter light in ~0.5 s, to darker over ~4 s (as an eye adapts);
+   * a sunlit scene keeps the daylight exposure. A change of the time of day starts over from the new light.
+   */
+  private adaptExposure(dt: number): void {
+    const up = this.sky.shared.uAmbientUp.value, sun = this.sky.shared.uSunColor.value;
+    const lum = (v: THREE.Vector3) => 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z;
+    const scene = lum(up) + 0.15 * lum(sun);
+    const target = clamp(Math.pow(1.15 / Math.max(scene, 1e-9), 0.75), 1, 1500);
+    // adapt in log space (from a dark start at once)
+    const k = this.adaptedGain === 0 ? 1 : 1 - Math.exp(-dt / (target < this.adaptedGain ? 0.5 : 4));
+    this.adaptedGain = Math.exp(Math.log(this.adaptedGain || target) + (Math.log(target) - Math.log(this.adaptedGain || target)) * k);
+    this.renderer.toneMappingExposure = 0.35 * this.adaptedGain;
+  }
+
+  /** The weather: the sun for the time of day, the cloud layer, the wind (the aircraft fly in it) and turbulence. */
+  private applyWeather(w: WeatherSettings, save: boolean): void {
+    if (w.hour !== this.weather?.hour) this.adaptedGain = 0;
+    this.weather = w;
+    if (save) saveWeather(w);
+    const sun = sunPosition(w.hour);
+    this.sky.sunElevation = sun.elevation; this.sky.sunAzimuth = sun.azimuth;
+    const c = CLOUD_COVER[w.clouds], u = this.clouds.uniforms;
+    u.uCloudCover.value = c.coverage; u.uCloudBase.value = w.cloudBase_m; u.uCloudThick.value = c.thickness_m;
+    const wind = this.world.wind ??= new WindField();
+    wind.settings = windSettings(w);
+    // the drifting effects (trails, parachutes) use the wind 1 km up; the cloud field moves with the wind at its base
+    const aloft = wind.meanAt(1000, 1000);
+    this.world.windNED = [aloft.x, aloft.y, 0];
+    const atBase = wind.meanAt(Math.max(w.cloudBase_m - 200, 10), w.cloudBase_m);
+    this.clouds.wind.set(atBase.x, atBase.y);
+  }
+
+  /**
+   * The engine start switch: stopped engines with fuel start (on the ground, or an airstart from ~430 km/h with the
+   * windmilling engine); running ones are shut down — only on the ground at idle, stopped.
+   */
+  private engineSwitch(ac: Aircraft): void {
+    const fuel = ac.massModel.fuelMass > 0;
+    const stopped = ac.engines.map((e, i) => !e.running && Number.isNaN(e.starting) && ac.damage.engineScale(i) > 0);
+    if (stopped.some(Boolean)) {
+      if (ac.wow === 0 && ac.obs.V < 120) { this.notifyFlight('AIRSTART NEEDS 430 KM/H OR MORE'); return; }
+      if (!fuel) { this.notifyFlight('NO FUEL TO START'); return; }
+      let n = 0;
+      ac.engines.forEach((e, i) => { if (stopped[i] && e.start(fuel)) n++; });
+      this.notifyFlight(n ? (ac.wow > 0 ? 'ENGINE START' : 'AIRSTART') : 'ENGINE START UNAVAILABLE');
+      return;
+    }
+    if (ac.wow > 0 && Math.hypot(ac.obs.vn, ac.obs.ve) < 5 && this.cmd.throttle < 0.05) {
+      for (const e of ac.engines) e.shutdown();
+      this.notifyFlight('ENGINES SHUT DOWN');
+    } else this.notifyFlight(ac.wow > 0 ? 'SHUT DOWN AT IDLE, STOPPED' : 'ENGINES RUNNING');
+  }
+
   /** Mouse Aim or Full Real (the key, or the menu): kept as the player's choice for the next session. */
   private setControlMode(mode: Mode): void {
     updateUserControls({ mode });
@@ -913,6 +1000,19 @@ export class App {
       this.mixer.reset();
     }
     this.joy = { x: 0, y: 0 };
+  }
+
+  /** Approach cues with the gear down: ILS deviations for the runway end ahead, the approach-AoA bracket. */
+  private landingPicture(): HudFrame['landing'] {
+    const ac = this.ac;
+    if (!ac || ac.gearPos < 0.5 || ac.wow > 0 || ac.crashed || this.playerEntity?.ejected) return null;
+    const s = this.sim!.curr, o = ac.obs;
+    const ils = ilsReading(s.pos.x, s.pos.y, o.alt, o.track);
+    // the bracket spans the on-speed α ± 1.5°, below the nose in the body's vertical plane: the flight-path marker sits
+    // in it when the jet flies at the approach α
+    const a = (ac.data.fcs.limits.approachAlpha_deg ?? 12) * DEG;
+    const dir = (x: number) => s.quat.rotate(new Vec3(Math.cos(x), 0, Math.sin(x)));
+    return { ils: ils && ils.locValid ? ils : null, bracketTop: dir(a - 1.5 * DEG), bracketBottom: dir(a + 1.5 * DEG) };
   }
 
   private ejectedPicture(): HudFrame['ejected'] {
@@ -957,7 +1057,7 @@ export class App {
       else if (p.service.request()) this.parkingBrake = true;
       this.notifyFlight(p.service.message);
     }
-    if (sim.paused || this.menu.visible || !p.alive) { p.gun.stop(); return; }
+    if (sim.paused || this.menu.visible || !p.alive || this.physiology.vision.gloc) { p.gun.stop(); return; }
     if (input.consume('dropBomb')) {
       if (p.service.active) { p.service.cancel('SERVICE CANCELLED — WEAPON REQUEST'); this.notifyFlight(p.service.message); }
       else if (this.combatPanelFrame) this.notifyFlight('CLOSE THE COMMAND OR CONTACT PANEL BEFORE FIRING');
@@ -1088,6 +1188,11 @@ export class App {
         rig.update(dtReal, this.chuteState, this.aim, true);
       } else rig.update(dtReal, s, this.aim, this.mode === 'mouseAim');
       visual.setPilotAboard(!this.playerEntity?.ejected);
+      // the pilot's g tolerance (sim time: it stops while paused); off after an ejection or when switched off
+      const pilotIn = !!this.playerEntity?.alive && !this.playerEntity.ejected && userControls().gEffects !== false;
+      if (pilotIn && !sim.paused) this.physiology.step(ac.obs.nz, dtReal * sim.timeScale);
+      else if (!pilotIn) this.physiology.reset();
+      this.visionOverlay.update(pilotIn ? this.physiology.vision : null);
       const observer = this.playerEntity;
       this.padlock.update({ held: this.input.isHeld('padlock'), permitted: !!observer?.alive && !this.menu.visible && !this.wingmanPanel.visible && !this.engagementPanel.visible && !this.missileCamera.active && rig.view !== 'flyby',
         time: observer?.sensors.time ?? this.battle.time, dt: dtReal, selectedId: observer?.sensors.selectedId ?? null,
@@ -1170,6 +1275,7 @@ export class App {
         rwr: player?.sensors.rwr.map((r) => ({ id: r.from.id, level: r.level, age: r.age, state: r.state })) ?? [],
         countermeasures: { flares: player?.countermeasures.flares ?? 0, chaff: player?.countermeasures.chaff ?? 0 },
         fuelLevel: fuelStatus(ac, this.lastSpawn?.bingoFuelFraction).level,
+        terrain: player?.alive ? { pullUp: warnings(ac).pullUp, altitude: ac.gearPos === 0 && ac.wow === 0 && ac.obs.agl < 150 && ac.obs.vs < -3 } : undefined,
       }, wingmanCalls);
       const gunDistances = this.battle.aircraft.filter((e) => e.gun.firing).map((e) => Vec3.sub(e.curr.pos, rig.pos).length());
       const firingGround = new Set(this.battle.ground.events.filter((event) => event.kind === 'ground-fire' && this.battle.ground.time - event.time < 0.22).map((event) => event.source));
@@ -1198,6 +1304,7 @@ export class App {
     }
     const camAlt = -this.origin.d;
     this.sky.update(this.renderer, this.camera, camAlt, dtReal);
+    this.adaptExposure(dtReal);
     if (this.skyEnv.update(this.renderer, camAlt, this.sky.shared.uSunDir.value, dtReal)) this.scene.environment = this.skyEnv.texture;
     this.updateLights();
     if (this.terrain.material instanceof THREE.ShaderMaterial) {
@@ -1207,6 +1314,7 @@ export class App {
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
     this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     this.runway.update(this.origin.n, this.origin.e, this.origin.d);
+    this.runwayLights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
     this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.battle.time : this.time);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
     const g = this.ac?.data.geometry;
@@ -1247,6 +1355,7 @@ export class App {
         view: this.missileCamera.active ? 'missile' : rig.view,
         missile: this.missileCamera.hud,
         ejected: this.ejectedPicture(),
+        landing: this.landingPicture(),
         fuel: fuelStatus(ac, this.lastSpawn?.bingoFuelFraction),
         notice: this.time < this.flightNoticeUntil ? this.flightNotice : '',
         fps: this.fps,

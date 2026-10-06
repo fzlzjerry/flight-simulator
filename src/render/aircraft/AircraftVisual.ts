@@ -384,7 +384,7 @@ export class AircraftVisual {
       case 'gear':
         return ac.gearPos;
       case 'canopy':
-        return 0;
+        return ac.canopy;
       case 'stovl':
         return ac.lift?.conv ?? 0;
       case 'liftFan': {

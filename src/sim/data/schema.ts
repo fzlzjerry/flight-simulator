@@ -266,6 +266,8 @@ export const FcsS = z.object({
     nzMaxGearDown: Num.optional(),
     /** α the Mouse-Aim instructor plans to (default: the FCS limit); post-stall flight is left to Full Real */
     mouseAimAlphaMax_deg: Num.optional(),
+    /** on-speed approach α (deg): the centre of the HUD's approach bracket with the gear down (default 12) */
+    approachAlpha_deg: Num.optional(),
     betaMax_deg: Num,
     source: Src.optional(),
   }),

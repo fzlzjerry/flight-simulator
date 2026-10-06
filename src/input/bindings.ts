@@ -81,7 +81,8 @@ export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
     ['throttleUp', 'Throttle up'], ['throttleDown', 'Throttle down'], ['pitchDown', 'Stick forward (nose down)'], ['pitchUp', 'Stick back (nose up)'],
     ['rollLeft', 'Roll left'], ['rollRight', 'Roll right'], ['yawLeft', 'Yaw left'], ['yawRight', 'Yaw right'], ['toggleMode', 'Mouse Aim / Full Real'],
     ['alphaLimiter', 'AoA limiter on / off'], ['gear', 'Landing gear'], ['flaps', 'Flaps'], ['speedbrake', 'Speedbrake'], ['brakes', 'Wheel brakes'],
-    ['stovl', 'STOVL mode (F-35B)'], ['eject', 'Eject (press twice)'],
+    ['stovl', 'STOVL mode (F-35B)'], ['canopy', 'Canopy open / close (stopped on the ground)'], ['engineStart', 'Engines start / shut down'],
+    ['eject', 'Eject (press twice)'],
   ] },
   { name: 'View', actions: [
     ['freeLook', 'Free look (hold)'], ['cycleView', 'Cycle view'], ['zoomToggle', 'Zoom in / out'], ['zoomIn', 'Camera closer'], ['zoomOut', 'Camera farther'],
