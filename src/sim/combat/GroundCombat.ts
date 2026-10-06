@@ -62,6 +62,7 @@ export class GroundTarget {
     this.half = Vec3.from(profile.half); this.name = spec.name ?? profile.name; this.team = spec.team ?? 1;
     this.maxHealth = this.health = profile.health;
     this.heading = spec.heading ?? (kind === 'aaa' ? Math.PI : 0);
+    this.aim = this.heading; // a turret at rest faces over the bow
     this.pos.set(spec.north, spec.east, -groundHeight - this.half.z);
     this.route = spec.route ?? []; this.speed = spec.speed_ms ?? 0;
   }

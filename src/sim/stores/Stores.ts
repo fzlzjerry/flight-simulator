@@ -62,13 +62,13 @@ export class Stores {
   readonly upgrades: EquipmentFit = { hmd: false, towed: false };
   private gunMass: { id: string; mass: number; pos: Vec3 } | null = null;
   /**
-   * where a targeting pod hangs: on the right of the belly (the F-16's chin station 5R, the Su-30's right intake),
-   * clear of a centreline store, ahead of the CG (the average station position)
+   * where a targeting pod hangs: below the fuselage ahead of the CG (the average station position), on the centreline —
+   * or 0.6 m to the right when a centreline station is there (the F-16's chin station 5R beside its centreline store)
    */
   get podPos(): Vec3 {
     const st = this.stations.filter((s) => !s.bay);
     const x = st.length ? st.reduce((a, s) => a + s.pos.x, 0) / st.length + 1.5 : 0;
-    return new Vec3(x, 0.6, 1.2);
+    return new Vec3(x, st.some((s) => Math.abs(s.pos.y) < 0.3) ? 0.6 : 0, 1.2);
   }
   private readonly bayCentre = new Map<string, Vec3>();
 
