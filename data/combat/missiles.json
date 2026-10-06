@@ -1225,5 +1225,275 @@
     },
     "telemetry": "none",
     "family": "sarh"
+  },
+  "9m317": {
+    "motor": [
+      [
+        5.0,
+        200
+      ],
+      [
+        10.0,
+        60
+      ]
+    ],
+    "drag": 1.4e-05,
+    "turnRate_degs": 32,
+    "turnLoss": 0.12,
+    "response_s": 0.32,
+    "life_s": 70,
+    "loft_m": 0,
+    "seekRange_m": 45000,
+    "launchRange_m": 32000,
+    "minRange_m": 3000,
+    "gimbal_deg": 60,
+    "scan_deg": 8,
+    "fov_deg": 10,
+    "trackRate_degs": 30,
+    "warmup_s": 0.9,
+    "lock_s": 0.6,
+    "memory_s": 0.7,
+    "rejection": 0.4,
+    "imaging": false,
+    "burstRadius_m": 17,
+    "burstPower": 3.2,
+    "modes": [
+      "normal"
+    ],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.18,
+      "speedReference_ms": 900,
+      "speedLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.15
+        ],
+        [
+          0.75,
+          1.0
+        ],
+        [
+          2,
+          1.1
+        ]
+      ],
+      "altitudeLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          3000,
+          0.72
+        ],
+        [
+          8000,
+          0.43
+        ],
+        [
+          14000,
+          0.22
+        ],
+        [
+          24000,
+          0.08
+        ]
+      ],
+      "speedTurn": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.27
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "altitudeTurn": [
+        [
+          0,
+          1
+        ],
+        [
+          8000,
+          0.85
+        ],
+        [
+          18000,
+          0.66
+        ],
+        [
+          30000,
+          0.5
+        ]
+      ],
+      "boostTurnFloor": 0,
+      "prediction_s": 2.5,
+      "climbTime_s": 2.8,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 0.7
+    },
+    "telemetry": "none",
+    "family": "sarh"
+  },
+  "9m331": {
+    "motor": [
+      [
+        2.5,
+        260
+      ],
+      [
+        6.0,
+        55
+      ]
+    ],
+    "drag": 2.6e-05,
+    "turnRate_degs": 40,
+    "turnLoss": 0.12,
+    "response_s": 0.25,
+    "life_s": 25,
+    "loft_m": 0,
+    "seekRange_m": 15000,
+    "launchRange_m": 10000,
+    "minRange_m": 1000,
+    "gimbal_deg": 60,
+    "scan_deg": 8,
+    "fov_deg": 12,
+    "trackRate_degs": 45,
+    "warmup_s": 0.9,
+    "lock_s": 0.6,
+    "memory_s": 0.7,
+    "rejection": 0.36,
+    "imaging": false,
+    "burstRadius_m": 8,
+    "burstPower": 2.6,
+    "modes": [
+      "normal"
+    ],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.18,
+      "speedReference_ms": 800,
+      "speedLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.15
+        ],
+        [
+          0.75,
+          1.0
+        ],
+        [
+          2,
+          1.1
+        ]
+      ],
+      "altitudeLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          3000,
+          0.72
+        ],
+        [
+          8000,
+          0.43
+        ],
+        [
+          14000,
+          0.22
+        ],
+        [
+          24000,
+          0.08
+        ]
+      ],
+      "speedTurn": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.27
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "altitudeTurn": [
+        [
+          0,
+          1
+        ],
+        [
+          8000,
+          0.85
+        ],
+        [
+          18000,
+          0.66
+        ],
+        [
+          30000,
+          0.5
+        ]
+      ],
+      "boostTurnFloor": 0,
+      "prediction_s": 1.6,
+      "climbTime_s": 2.8,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 0.7
+    },
+    "telemetry": "none",
+    "family": "sarh"
   }
 }

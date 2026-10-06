@@ -6,6 +6,7 @@
  * remote aircraft would be driven by.
  */
 import type { Aircraft } from '../Aircraft';
+import type { World } from '../World';
 import type { GunData, MissileData } from '../data/weaponSchema';
 import type { Station } from '../stores/Stores';
 import type { DamageSnapshot } from './Damage';
@@ -15,7 +16,8 @@ import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
 import { Parachute } from './Parachute';
-import { Missile, boxDistance, sweptBox, type MissileLaunchOptions, type LaunchMode } from './Missile';
+import { SamSite, SAM_SYSTEMS, type SamSystemId } from './SamSite';
+import { Missile, boxDistance, sweptBox, type MissileLaunchOptions, type LaunchMode, type MissileOwner } from './Missile';
 import { WeaponControl } from './Weapons';
 import { CountermeasureDispenser, Decoy, type DecoyKind } from './Countermeasures';
 import { COMBAT } from './tuning';
@@ -51,7 +53,7 @@ export class AircraftEntity {
   /** a bot's pilot has left the jet (severe damage): out of the fight, the jet flies on uncontrolled until it hits */
   ejected = false;
   severeFor = 0;
-  lastDamage: { owner: AircraftEntity; weapon: string; time: number } | null = null;
+  lastDamage: { owner: MissileOwner; weapon: string; time: number } | null = null;
   lastGroundDamage: { source: number; team: number; weapon: string; time: number } | null = null;
   damageRank = 0;
   killRecorded = false;
@@ -177,12 +179,23 @@ export class Battlespace {
   readonly knownHostiles = new Set<number>();
   readonly shots: ShotRecord[] = [];
   readonly ground = new GroundCombat();
+  // the ground system asks the SAM sites what transmits, and tells them of an anti-radiation missile aimed at them
+  private readonly groundLinks = (() => {
+    this.ground.emitting = (t) => this.sams.some((s) => s.isEmitting(t));
+    this.ground.onRelease = (bomb) => {
+      if (bomb.data.guidance?.type !== 'arm' || !bomb.locked) return;
+      for (const s of this.sams) if (s.parts.some((p) => p.target === bomb.locked)) s.warnArm(this, bomb.id);
+    };
+    return true;
+  })();
   readonly recorder = new BattleRecorder();
   private lastGroundEvent = 0;
   scenario = new BattleScenario();
   readonly aircraft: AircraftEntity[] = [];
   readonly missiles: Missile[] = [];
   readonly decoys: Decoy[] = [];
+  /** surface-to-air missile sites (their vehicles are ground targets in `ground`) */
+  readonly sams: SamSite[] = [];
   /** ejected pilots coming down (visual; removed a minute after landing) */
   readonly chutes: Parachute[] = [];
   readonly shells: Shell[] = [];
@@ -228,6 +241,7 @@ export class Battlespace {
     this.missiles.length = 0;
     this.decoys.length = 0;
     this.chutes.length = 0;
+    this.sams.length = 0;
     // Pooled rounds may retain their old owner; release them when starting a different encounter.
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
     this.events.length = 0;
@@ -296,6 +310,7 @@ export class Battlespace {
     if (this.sensorClock >= Battlespace.SENSOR_DT) {
       this.sensorClock -= Battlespace.SENSOR_DT;
       this.updateSensors();
+      for (const site of this.sams) site.update(this, Battlespace.SENSOR_DT);
     }
     for (const e of this.aircraft) { e.service.step(dt); e.weapons.step(dt, this); e.gun.step(dt, this); e.countermeasures.step(dt, this); e.defense.step(dt, this); }
     for (const d of this.decoys) d.step(dt);
@@ -348,13 +363,25 @@ export class Battlespace {
     this.chutes.push(new Parachute(e.id, e.curr.pos, e.curr.quat.rotate(e.curr.vel), up, e.ac.world));
   }
 
+  /** Place a SAM site (its vehicles become ground targets on `team`); `missile` is the catalogue entry it fires. */
+  addSam(system: SamSystemId, team: number, north: number, east: number, heading: number, missile: MissileData, world: World): SamSite {
+    const site = new SamSite(this.nextId++, team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
+    this.sams.push(site);
+    return site;
+  }
+
+  /** A missile's owner is still in the battle (an aircraft, or a surface-to-air site): it can support the round. */
+  ownerPresent(owner: MissileOwner): boolean {
+    return this.aircraft.includes(owner as AircraftEntity) || this.sams.includes(owner as SamSite);
+  }
+
   /** Called by the shared weapon controller only after all release interlocks pass. */
-  launch(owner: AircraftEntity, target: AircraftEntity | null, data: MissileData, station: Station, options: MissileLaunchOptions = {}): Missile {
+  launch(owner: MissileOwner, target: AircraftEntity | null, data: MissileData, station: Station, options: MissileLaunchOptions = {}): Missile {
     const m = new Missile(this.nextId++, owner, target, data, station, options);
     this.missiles.push(m);
     this.shots.push({ missile: m.id, owner: owner.id, weapon: data.id, mode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false, designatedId: m.designatedId, started: this.time, ended: null, result: 'in-flight', impacts: [], transitions: [], metrics: null });
     this.trimShots();
-    this.pushEvent({ kind: 'launch', source: owner.id, target: m.designatedId, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution.offAxis ?? 0, missile: m.id, launchMode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false });
+    this.pushEvent({ kind: 'launch', source: owner.id, target: m.designatedId, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution?.offAxis ?? 0, missile: m.id, launchMode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false });
     return m;
   }
   recordRejectedLaunch(owner: AircraftEntity, weapon: string, reason: string): void {
@@ -518,7 +545,7 @@ export class Battlespace {
   }
 
   /** who damaged an aircraft last (the kill credit); a friendly's hit never takes it from a hostile's recent one */
-  private recordDamage(target: AircraftEntity, owner: AircraftEntity, weapon: string): void {
+  private recordDamage(target: AircraftEntity, owner: MissileOwner, weapon: string): void {
     const last = target.lastDamage;
     if (owner.team === target.team && last && last.owner.team !== target.team && this.time - last.time <= COMBAT.damage.credit_s) return;
     if (owner.team === target.team && target.lastGroundDamage && target.lastGroundDamage.team !== target.team && this.time - target.lastGroundDamage.time <= COMBAT.damage.credit_s) return;

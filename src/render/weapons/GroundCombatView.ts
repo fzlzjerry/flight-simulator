@@ -10,7 +10,7 @@ import { GROUND_FIRE } from '../../sim/combat/GroundFire';
 
 /** Simple readable game props, with all hit state owned by the headless ground system. */
 export class GroundCombatView {
-  private readonly targets = new Map<GroundTarget, { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null }>();
+  private readonly targets = new Map<GroundTarget, { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[] }>();
   private readonly bombs = new Map<GameBomb, THREE.Object3D>();
   private readonly position = new Vec3();
   private readonly direction = new Vec3();
@@ -45,7 +45,11 @@ export class GroundCombatView {
       view.root.scale.y = destroyed ? 0.2 : 1;
       // Collapse toward the terrain instead of leaving the ruins floating at the former centre height.
       if (destroyed) view.root.position.y -= target.half.z * 0.8;
-      view.material.color.setHex(destroyed ? 0x282b29 : target.kind === 'vehicle' || target.kind === 'aaa' ? 0x59614b : 0x828078);
+      view.material.color.setHex(destroyed ? 0x282b29 : target.kind === 'vehicle' || target.kind === 'aaa' || target.kind.startsWith('sam-') ? 0x59614b : 0x828078);
+      // SAM vehicles: the turret on the track, the search antenna turning, the rounds still on the rails
+      if (view.turret) view.turret.rotation.y = -(target.aim - target.heading);
+      if (view.antenna) view.antenna.rotation.y = -target.spin;
+      view.rounds?.forEach((r, i) => { r.visible = !destroyed && i < target.rounds; });
       if (view.flash) view.flash.visible = !destroyed && world.time - (this.flashes.get(target.id) ?? -Infinity) < 0.09;
       view.root.userData.destroyed = destroyed;
     }
@@ -83,7 +87,7 @@ export class GroundCombatView {
     this.tracers.geometry.setDrawRange(0, 0); this.flashes.clear(); this.lastEvent = 0;
   }
 
-  private createTarget(target: GroundTarget): { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null } {
+  private createTarget(target: GroundTarget): { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[] } {
     const root = new THREE.Group(); root.name = `ground-target:${target.id}:${target.name}`;
     const material = new THREE.MeshStandardMaterial({ color: 0x828078, roughness: 0.9, metalness: 0.05 });
     const trim = new THREE.MeshStandardMaterial({ color: 0x343b3a, roughness: 0.85 });
@@ -93,6 +97,7 @@ export class GroundCombatView {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, z); mesh.castShadow = mesh.receiveShadow = true; root.add(mesh); return mesh;
     };
+    if (target.kind.startsWith('sam-')) return this.createSam(target, root, material, trim, box);
     if (target.kind === 'vehicle' || target.kind === 'aaa') {
       box(W, H * 0.6, D * 0.67, 0, H * 0.05, D * 0.13);
       box(W, H * 0.75, D * 0.3, 0, H * 0.1, -D * 0.34);
@@ -120,5 +125,50 @@ export class GroundCombatView {
       box(W * 0.7, 0.08, D * 0.035, 0, H * 0.507, 0, paint);
     }
     return { root, material, flash };
+  }
+
+  /** A tracked SAM vehicle: hull, and by role a turning search antenna, a turret with its tracking dish and rails. */
+  private createSam(target: GroundTarget, root: THREE.Group, material: THREE.MeshStandardMaterial, trim: THREE.MeshStandardMaterial,
+    box: (w: number, h: number, d: number, x: number, y: number, z: number, mat?: THREE.MeshStandardMaterial) => THREE.Mesh) {
+    const W = target.half.y * 2, H = target.half.z * 2, D = target.half.x * 2;
+    // tracked hull: the road wheels and tracks dark, the deck the vehicle colour
+    box(W, H * 0.3, D, 0, -H * 0.35, 0, trim);
+    box(W * 0.9, H * 0.28, D * 0.96, 0, -H * 0.06, 0);
+    root.rotation.y = -target.heading;
+    const out: { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[] } = { root, material, flash: null };
+    const white = new THREE.MeshStandardMaterial({ color: 0xd9dcd2, roughness: 0.6 });
+    const missile = (len: number, r: number) => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), white);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(r, len * 0.12, 10), white);
+      nose.position.y = len * 0.56; g.add(body, nose); return g;
+    };
+    if (target.kind === 'sam-radar' || target.kind === 'sam-tor') {
+      const mast = new THREE.Group(); mast.position.set(0, H * 0.25, target.kind === 'sam-tor' ? D * 0.2 : 0);
+      const antenna = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(W * (target.kind === 'sam-tor' ? 0.8 : 1.4), H * 0.55, 0.25), trim);
+      panel.position.set(0, H * 0.45, 0); panel.rotation.x = -0.25; panel.castShadow = true;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, H * 0.5, 8), trim); post.position.y = H * 0.2;
+      antenna.add(post, panel); mast.add(antenna); root.add(mast); out.antenna = antenna;
+    }
+    if (target.kind === 'sam-telar' || target.kind === 'sam-launcher' || target.kind === 'sam-tor') {
+      const turret = new THREE.Group(); turret.position.set(0, H * 0.1, target.kind === 'sam-tor' ? -D * 0.15 : -D * 0.1); root.add(turret); out.turret = turret;
+      const tor = target.kind === 'sam-tor';
+      const base = new THREE.Mesh(new THREE.BoxGeometry(W * 0.8, H * (tor ? 0.55 : 0.2), D * (tor ? 0.45 : 0.55)), material); base.position.y = H * (tor ? 0.3 : 0.12); base.castShadow = true; turret.add(base);
+      if (target.kind === 'sam-telar' || tor) {
+        const dish = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.22, W * 0.22, 0.18, 16), trim);
+        dish.rotation.x = Math.PI / 2; dish.position.set(0, H * (tor ? 0.45 : 0.45), -D * 0.3); turret.add(dish);
+      }
+      out.rounds = [];
+      const n = tor ? 8 : 4;
+      for (let i = 0; i < n; i++) {
+        const m = missile(tor ? 2.9 : 5.55, tor ? 0.12 : 0.2);
+        // inclined rails, two by two (a vertical-launch box of eight for the SA-15)
+        if (tor) { m.position.set((i % 4 - 1.5) * W * 0.14, H * 0.55, (Math.floor(i / 4) - 0.5) * D * 0.12); }
+        else { m.rotation.x = -(Math.PI / 2 - 0.55); m.position.set((i % 2 - 0.5) * W * 0.42, H * 0.45 + Math.floor(i / 2) * 0.45, D * 0.05); }
+        turret.add(m); out.rounds.push(m);
+      }
+    }
+    return out;
   }
 }

@@ -26,6 +26,7 @@
     },
     "jammer": "pod",
     "towed": true,
+    "targetingPod": "pod",
     "datalink": {
       "name": "Link 16",
       "range_km": 500
@@ -64,6 +65,7 @@
     },
     "jammer": "pod",
     "towed": false,
+    "targetingPod": "pod",
     "countermeasures": {
       "flares": 36,
       "chaff": 36
@@ -97,6 +99,7 @@
     },
     "jammer": "standard",
     "towed": false,
+    "targetingPod": "none",
     "datalink": {
       "name": "IFDL",
       "range_km": 300
@@ -134,6 +137,7 @@
     },
     "jammer": "standard",
     "towed": true,
+    "targetingPod": "internal",
     "datalink": {
       "name": "MADL",
       "range_km": 300
@@ -171,6 +175,7 @@
     },
     "jammer": "standard",
     "towed": true,
+    "targetingPod": "internal",
     "datalink": {
       "name": "MADL",
       "range_km": 300
@@ -208,6 +213,7 @@
     },
     "jammer": "standard",
     "towed": false,
+    "targetingPod": "internal",
     "datalink": {
       "name": "Datalink",
       "range_km": 300
@@ -245,6 +251,7 @@
     },
     "jammer": "standard",
     "towed": false,
+    "targetingPod": "internal",
     "datalink": {
       "name": "JIDS",
       "range_km": 300

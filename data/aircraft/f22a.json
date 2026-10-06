@@ -2523,8 +2523,8 @@
     "stations": [
       { "id": "mainL3", "pos_m": [-7.65, -0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
       { "id": "mainL2", "pos_m": [-7.65, -0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainL1", "pos_m": [-7.65, -0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainR1", "pos_m": [-7.65, 0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainL1", "pos_m": [-7.65, -0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c", "gbu32"] },
+      { "id": "mainR1", "pos_m": [-7.65, 0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c", "gbu32"] },
       { "id": "mainR2", "pos_m": [-7.65, 0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120c"] },
       { "id": "mainR3", "pos_m": [-7.65, 0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
       { "id": "sideL", "pos_m": [-8.78, -1.504, 0.341], "bay": "sideL", "launch": "trapeze", "types": ["aim9x"] },
@@ -2545,7 +2545,8 @@
         "mainR3": "aim120c",
         "sideL": "aim9x",
         "sideR": "aim9x"
-      }
+      },
+      "JDAM strike": { "mainL3": "aim120c", "mainL1": "gbu32", "mainR1": "gbu32", "mainR3": "aim120c", "sideL": "aim9x", "sideR": "aim9x" }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "m61a2", "pos_m": [-6.6, 1.25, -0.25], "rounds": 480 },
@@ -2648,6 +2649,7 @@
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
     "towed": false,
+    "targetingPod": "none",
     "datalink": { "name": "IFDL", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

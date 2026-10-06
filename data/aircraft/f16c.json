@@ -1822,22 +1822,22 @@
   "stores": {
     "stations": [
       { "id": "tipL", "pos_m": [-1.2, -4.95, 0.05], "launch": "rail", "types": ["aim120c", "aim9x"] },
-      { "id": "outerL", "pos_m": [-1, -3.8, 0.55], "launch": "rail", "types": ["aim9x", "aim120c"], "pylon_m": 0.16 },
+      { "id": "outerL", "pos_m": [-1, -3.8, 0.55], "launch": "rail", "types": ["aim9x", "aim120c", "agm88", "agm65"], "pylon_m": 0.16 },
       {
         "id": "midL",
         "pos_m": [-0.6, -2.9, 0.7],
         "launch": "rail",
-        "types": ["aim120c", "aim9x", "ecm-pod", "game-bomb-250"],
+        "types": ["aim120c", "aim9x", "ecm-pod", "game-bomb-250", "gbu12", "gbu31", "agm88", "agm65"],
         "pylon_m": 0.28
       },
       {
         "id": "midR",
         "pos_m": [-0.6, 2.9, 0.7],
         "launch": "rail",
-        "types": ["aim120c", "aim9x", "ecm-pod", "game-bomb-250"],
+        "types": ["aim120c", "aim9x", "ecm-pod", "game-bomb-250", "gbu12", "gbu31", "agm88", "agm65"],
         "pylon_m": 0.28
       },
-      { "id": "outerR", "pos_m": [-1, 3.8, 0.55], "launch": "rail", "types": ["aim9x", "aim120c"], "pylon_m": 0.16 },
+      { "id": "outerR", "pos_m": [-1, 3.8, 0.55], "launch": "rail", "types": ["aim9x", "aim120c", "agm88", "agm65"], "pylon_m": 0.16 },
       { "id": "tipR", "pos_m": [-1.2, 4.95, 0.05], "launch": "rail", "types": ["aim120c", "aim9x"] }
     ],
     "bays": [],
@@ -1850,7 +1850,11 @@
         "midR": "game-bomb-250",
         "outerR": "aim9x",
         "tipR": "aim120c"
-      }
+      },
+      "SEAD": { "tipL": "aim120c", "outerL": "aim9x", "midL": "agm88", "midR": "agm88", "outerR": "aim9x", "tipR": "aim120c" },
+      "laser strike": { "tipL": "aim120c", "outerL": "aim9x", "midL": "gbu12", "midR": "gbu12", "outerR": "aim9x", "tipR": "aim120c" },
+      "JDAM strike": { "tipL": "aim120c", "outerL": "aim9x", "midL": "gbu31", "midR": "gbu31", "outerR": "aim9x", "tipR": "aim120c" },
+      "Maverick": { "tipL": "aim120c", "outerL": "agm65", "midL": "agm65", "midR": "agm65", "outerR": "agm65", "tipR": "aim120c" }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "m61a1", "pos_m": [3.2, -0.85, -0.25], "rounds": 511 },
@@ -1987,6 +1991,7 @@
     "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
     "jammer": "pod",
     "towed": true,
+    "targetingPod": "pod",
     "datalink": { "name": "Link 16", "range_km": 500 },
     "countermeasures": { "flares": 36, "chaff": 36 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

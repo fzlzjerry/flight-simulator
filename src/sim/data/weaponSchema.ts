@@ -120,17 +120,38 @@ export const EquipmentS = z.object({
   source: z.string(), estimated: z.literal(true),
 });
 
-/** A simple falling game projectile; no seeker, real bomb performance or explosive composition is represented. */
+/**
+ * An air-to-ground store released through the ground-attack system: a falling bomb (the fictional game bomb), a guided
+ * bomb (GPS to the coordinates given at release, laser while a pod marks the target) or an air-to-ground missile with a
+ * motor (anti-radiation: home on a transmitting radar; TV/imaging: locked on the target at launch). Game estimates; no
+ * explosive composition is represented.
+ */
 export const BombS = z.object({
   $schema: z.string().optional(), id: z.string(), name: z.string(), kind: z.literal('bomb'),
   mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
   colour: z.string().default('#476f8a'),
+  /** how it is drawn: a bomb body with tail fins, or a missile with mid-body wings */
+  shape: z.enum(['bomb', 'missile']).default('bomb'),
+  guidance: z.object({
+    type: z.enum(['gps', 'laser', 'arm', 'tv']),
+    /** lateral acceleration it can pull (m/s²) at the reference speed; fins lose it with the square of speed */
+    maxAccel_ms2: z.number().positive(),
+    refSpeed_ms: z.number().positive(),
+    /** seeker field of view half-angle (deg): laser spot, emitter, TV picture */
+    seekerFov_deg: z.number().positive().optional(),
+    /** advisory release range (m) */
+    range_m: z.number().positive(),
+    /** proportional navigation constant */
+    pn: z.number().positive().default(3),
+  }).optional(),
+  /** a rocket motor (air-to-ground missiles): thrust along the body for a burn time */
+  motor: z.object({ thrust_N: z.number().positive(), duration_s: z.number().positive() }).optional(),
   /** Synthetic velocity damping per second and maximum simulated lifetime. */
   fall: z.object({ drag: z.number().nonnegative(), life_s: z.number().positive() }),
   /** Game hit-test radius and health points, not physical blast parameters. */
   gameplay: z.object({ hitRadius_m: z.number().positive(), damage: z.number().positive() }),
   carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
-  source: z.string(), estimated: z.literal(true), fictional: z.literal(true),
+  source: z.string(), estimated: z.literal(true), fictional: z.literal(true).optional(),
 });
 export const WeaponS = z.discriminatedUnion('kind', [MissileS, GunS, EquipmentS, BombS]);
 

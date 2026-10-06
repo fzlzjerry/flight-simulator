@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh31p",
+  "name": "Kh-31P",
+  "kind": "bomb",
+  "mass_kg": 600,
+  "length_m": 4.7,
+  "diameter_m": 0.36,
+  "colour": "#c8cbbd",
+  "shape": "missile",
+  "fall": {
+    "drag": 0.0045,
+    "life_s": 150
+  },
+  "gameplay": {
+    "hitRadius_m": 14,
+    "damage": 95
+  },
+  "carriage": {
+    "dragArea_m2": 0.08,
+    "rcs_m2": 0.6
+  },
+  "guidance": {
+    "type": "arm",
+    "maxAccel_ms2": 150,
+    "refSpeed_ms": 900,
+    "seekerFov_deg": 50,
+    "range_m": 100000,
+    "pn": 4
+  },
+  "motor": {
+    "thrust_N": 13000,
+    "duration_s": 75
+  },
+  "source": "game estimate after public figures for the Kh-31P (600 kg ramjet anti-radiation missile, ~Mach 3, 110 km): homes on a transmitting radar, flies on to the last emission it heard",
+  "estimated": true
+}

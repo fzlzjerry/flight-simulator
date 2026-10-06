@@ -101,6 +101,25 @@ then landing and stopping at base. The HUD and
 expanded situation map mark the known base and mission coordinates. Ground events are retained in the battle
 snapshot; the existing shot-by-shot debrief remains for missiles.
 
+**Precision strike and SEAD:** guided air-to-ground stores carried in service. The F-16C, Su-27S, Su-57, J-20, F-22A
+and F-35A/B have strike presets (SEAD, laser strike, JDAM strike, Maverick, strike); internal bays take the bombs that
+fit them (GBU-32 / GBU-12 in an F-35, LS-6 in a J-20) and open for the release.
+**Z** (weapon) picks the store type in A/G mode; **5 / ] / [** picks the target, and the HUD shows what the store's
+guidance has: GPS (coordinates set at release), laser (the F-16C / Su-27S carry a 210 kg targeting pod, the F-35
+and Su-57 an internal sensor; the laser fires while the bomb falls and the pod can see the target within 40 km),
+anti-radiation (AGM-88 HARM, Kh-31P: homes on a transmitting radar and, if it goes silent, flies on to where it last
+heard it) and TV (AGM-65 Maverick, locked before launch, it leads a moving vehicle), with range and IN / OUT OF RANGE.
+Guided stores fly with gravity, Mach-dependent drag, a rocket or ramjet motor, and proportional-navigation steering
+limited by speed; the long-range ARMs loft.
+**SAM sites:** an SA-11 battery (search radar, TELAR with its tracking radar, launcher; 3–35 km, up to 22 km high)
+and an SA-15 (one vehicle, 1–12 km). The search radar sweeps; detection respects the radar horizon (4/3 Earth) and
+terrain, a Doppler notch (a fighter beaming the radar hides), and jamming. The tracking radar guides semi-active
+missiles fired in salvoes; chaff can break its track. Destroying the tracking radar ends guidance. Warned of an
+anti-radiation missile, a crew may shut its radars down for 25–45 s. The RWR shows SAM search, lock and launch.
+**SEAD · open the corridor** (both systems ~50 km ahead; destroy every SAM radar within 400 s) and
+**Strike · stop the convoy** (four vehicles driving across the front under an SA-15; destroy three before they get
+through) use these.
+
 The cockpit MFDs use the same picture. Bottom right: RWR emitters and threat directions. **Sound & voice** in the
 menu controls volume and local English voice calls, including urgent threats and low/empty countermeasures.
 Warning tones and HUD messages remain available when no local English voice is installed. IR preparation,
@@ -207,7 +226,7 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | B | cycle view: chase / cockpit / fly-by |
 | T · ⌥T / Alt+T | missile follow / return · next own missile in flight (B also returns) |
 | ⌥W / Alt+W · ⌥J / Alt+J | weapons and fuel inventory · press twice within 3 seconds to jettison external ordnance |
-| ⌥G / Alt+G · Space | air / ground weapon mode · drop one bomb in A/G |
+| ⌥G / Alt+G · Space | air / ground weapon mode · release one store in A/G (Z picks the store type; a bay opens first) |
 | ⌥R / Alt+R | start / cancel 30-second ground service while stopped on the base runway at idle |
 | ⌥C / Alt+C | wingman command card; ← / → selects a recipient, 0 selects all, 1–5 issues combat orders, 6 requests return/service/take-off |
 | ⌥E / Alt+E | air-contact management; filter, click or use ← / → to select an observed contact |

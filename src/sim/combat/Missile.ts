@@ -5,6 +5,9 @@ import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { DEG } from '../units';
 import type { AircraftEntity, Battlespace } from './Battlespace';
+import type { BodyState } from '../body/RigidBody6DOF';
+import type { World } from '../World';
+import type { GuidanceSupport } from './Sensors';
 import type { Decoy } from './Countermeasures';
 import { lineOfSight } from './Sensors';
 import { COMBAT, missileProfile, type MissileProfile } from './tuning';
@@ -24,6 +27,28 @@ export interface MissileLaunchOptions {
   cueDirection?: Vec3;
   source?: LaunchCueSource;
 }
+/**
+ * Who launched a missile and keeps supporting it: an aircraft, or a surface-to-air site. Only what the missile reads —
+ * its launch state, the terrain for lines of sight, the radar support of a semi-active or datalinked round — and the
+ * kill tally it is credited with.
+ */
+export interface MissileOwner {
+  readonly id: number;
+  readonly team: number;
+  readonly name: string;
+  readonly curr: BodyState;
+  readonly alive: boolean;
+  kills: number;
+  readonly ac: { readonly world: World; readonly massModel: { readonly cg: Vec3 } };
+  readonly sensors: {
+    guidanceSupport(targetId: number, allowDatalink?: boolean): GuidanceSupport | null;
+    readonly lock: { readonly id: number } | null;
+    readonly radarOn: boolean;
+    readonly config: { readonly radar: { readonly beam_deg: number } };
+  };
+  readonly weapons: { readonly seekerDirection: Vec3; readonly currentSolution?: { readonly offAxis?: number } };
+}
+
 export type GuidanceState = 'ejected' | 'search' | 'midcourse' | 'active' | 'infrared' | 'illuminated' | 'hoj' | 'memory' | 'lost' | 'decoy';
 export interface GuidanceTransition { age: number; from: GuidanceState; to: GuidanceState; reason: string; capturedId?: number | null; }
 export interface MissilePlayerStatus {
@@ -87,7 +112,7 @@ export class Missile {
   private readonly desired = new Vec3();
   private readonly accel = new Vec3();
 
-  constructor(readonly id: number, readonly owner: AircraftEntity, target: AircraftEntity | null, readonly data: MissileData, station: Station, options: MissileLaunchOptions = {}) {
+  constructor(readonly id: number, readonly owner: MissileOwner, target: AircraftEntity | null, readonly data: MissileData, station: Station, options: MissileLaunchOptions = {}) {
     this.profile = missileProfile(data);
     this.launchMode = options.mode ?? 'normal';
     this.designatedId = options.designatedId !== undefined ? options.designatedId : target?.id ?? null;
@@ -195,7 +220,7 @@ export class Missile {
     const p = this.profile, type = this.data.seekerType;
     this.randomSeed = world.seed;
     const nose = this.quat.rotate(new Vec3(1, 0, 0));
-    const support = this.designatedId !== null && this.owner.alive && world.aircraft.includes(this.owner)
+    const support = this.designatedId !== null && this.owner.alive && world.ownerPresent(this.owner)
       ? this.owner.sensors.guidanceSupport(this.designatedId, this.launchMode === 'datalink') : null;
     const midcourse = type === 'arh' && !this.active && !this.linkReleased && !!support && this.data.guidance.datalink && ['normal', 'datalink'].includes(this.launchMode);
     const updatePosition = support ? support.position.clone().addScaled(support.velocity, support.age) : null;

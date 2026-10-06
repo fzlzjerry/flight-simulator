@@ -23,7 +23,8 @@ export interface Station {
   equipment: EquipmentData | null;
   readonly store: MissileData | BombData | EquipmentData | null;
 }
-export interface EquipmentFit { hmd: boolean; towed: boolean; }
+/** optional fits: a helmet-sight retrofit, a towed-decoy kit, a targeting pod (laser designation) where it is a pod */
+export interface EquipmentFit { hmd: boolean; towed: boolean; tgp?: boolean; }
 export interface JettisonedWeapon {
   stationId: string;
   weaponId: string;
@@ -59,6 +60,12 @@ export class Stores {
   version = 0;
   readonly upgrades: EquipmentFit = { hmd: false, towed: false };
   private gunMass: { id: string; mass: number; pos: Vec3 } | null = null;
+  /** where a targeting pod hangs: below the fuselage, ahead of the CG (the average station position, lowered) */
+  private get podPos(): Vec3 {
+    const st = this.stations.filter((s) => !s.bay);
+    const x = st.length ? st.reduce((a, s) => a + s.pos.x, 0) / st.length + 1.5 : 0;
+    return new Vec3(x, 0, 1.2);
+  }
   private readonly bayCentre = new Map<string, Vec3>();
 
   /** `tail`: where a towed-decoy kit sits (body frame, m): the aft fuselage, not the datum — the F-35's datum is its nose */
@@ -88,13 +95,15 @@ export class Stores {
   validate(loadout: string | Record<string, string> | undefined, catalog: WeaponCatalog, upgrades: EquipmentFit = { hmd: false, towed: false }): Record<string, string> {
     if (upgrades.hmd && this.avionics.hmd === 'none') throw new Error('This aircraft does not support a helmet sight');
     if (upgrades.towed && !this.avionics.towed) throw new Error('This aircraft does not support a towed decoy');
+    if (upgrades.tgp && this.avionics.targetingPod !== 'pod') throw new Error('This aircraft does not carry a targeting pod');
     const map = typeof loadout === 'object' ? loadout : this.data?.loadouts[loadout ?? this.data.defaultLoadout];
     if (!map && loadout !== undefined) throw new Error(`Unknown loadout '${String(loadout)}'`);
     for (const [sid, wid] of Object.entries(map ?? {})) {
       const s = this.stations.find((x) => x.id === sid), w = catalog[wid];
       if (!s) throw new Error(`No station '${sid}'`);
       if (!w || w.kind === 'gun' || !s.types.includes(wid)) throw new Error(`Station '${sid}' cannot carry '${wid}'`);
-      if (w.kind === 'bomb' && s.bay !== null) throw new Error(`Game bombs require an external station ('${sid}' is internal)`);
+      // guided stores go in weapon bays (JDAM in an F-22 or F-35); the falling game bomb has no bay release
+      if (w.kind === 'bomb' && !w.guidance && s.bay !== null) throw new Error(`Game bombs require an external station ('${sid}' is internal)`);
     }
     if (this.gun && catalog[this.gun.type]?.kind !== 'gun') throw new Error(`Gun '${this.gun.type}' is not in the catalogue`);
     return { ...map };
@@ -117,7 +126,7 @@ export class Stores {
       this.gun.rounds = this.gun.capacity;
     }
     for (const b of this.bays) b.open = b.want = 0;
-    Object.assign(this.upgrades, upgrades);
+    Object.assign(this.upgrades, { tgp: false }, upgrades);
     this.rebuild();
   }
 
@@ -197,6 +206,7 @@ export class Stores {
   get rcsAdded(): number {
     let r = 0;
     for (const s of this.stations) if (s.store && !s.bay) r += s.store.carriage.rcs_m2;
+    if (this.upgrades.tgp) r += 0.4;
     for (const b of this.bays) r += b.rcsOpen * b.open;
     return r;
   }
@@ -207,6 +217,8 @@ export class Stores {
     this.gunMass = this.gun?.data ? { id: 'gun-ammunition', mass: this.gun.rounds * this.gun.data.projectileMass_kg * COMBAT.guns.roundMassFactor, pos: this.gun.pos } : null;
     if (this.gunMass) this.masses.push(this.gunMass);
     if (this.upgrades.towed) this.masses.push({ id: 'towed-kit', mass: 18, pos: this.tail });
+    // a targeting pod under the intake / centreline, ~210 kg
+    if (this.upgrades.tgp) this.masses.push({ id: 'targeting-pod', mass: 210, pos: this.podPos });
     this.rebuildDrag();
     this.version++;
   }
@@ -214,6 +226,7 @@ export class Stores {
   private rebuildDrag(): void {
     this.drag.length = 0;
     for (const s of this.stations) if (s.store && !s.bay) this.drag.push({ pos: s.pos, area: s.store.carriage.dragArea_m2 });
+    if (this.upgrades.tgp) this.drag.push({ pos: this.podPos, area: 0.05 });
     for (const b of this.bays) if (b.open > 0) this.drag.push({ pos: this.bayCentre.get(b.id)!, area: b.dragArea * b.open });
   }
 }

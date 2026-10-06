@@ -51,6 +51,8 @@ import { Padlock } from '../render/camera/Padlock';
 import { HitFeedback } from '../sim/feedback/HitFeedback';
 import { WingmanRadio } from '../control/WingmanRadio';
 import { lineOfSight } from '../sim/combat/Sensors';
+import { isRadar } from '../sim/combat/GroundCombat';
+import type { BombData } from '../sim/data/weaponSchema';
 import { aircraftAeroFeedback } from '../sim/feedback/AeroFeedback';
 import { MissileCamera } from '../render/camera/MissileCamera';
 import { fuelStatus, resolveFuelSelection } from '../sim/FuelStatus';
@@ -189,6 +191,12 @@ export class App {
   private readonly groundView: GroundCombatView;
   groundMode = false;
   private groundTargetId: number | null = null;
+  /** the air-to-ground store type selected in A/G mode (Z cycles), a release waiting for its bay, the pod's laser */
+  private groundWeapon: string | null = null;
+  private pendingGround: { type: string | undefined; until: number } | null = null;
+  private laserOn = false;
+  /** a bay opened for a release closes again a moment after it (battle time) */
+  private bayClose: { bay: string; at: number } | null = null;
   private groundPreviewAt = -Infinity;
   private groundPreviewVersion = -1;
   private groundPreview: { pos: Vec3; time_s: number; steps: number } | null = null;
@@ -584,8 +592,11 @@ export class App {
     this.storesPanel.hide();
     this.wingmanPanel.hide();
     this.flightNotice = ''; this.flightNoticeUntil = 0;
-    this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike';
+    this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike' || c.scenario === 'sead' || c.scenario === 'convoy-strike';
+    // the range missions start over the authored range; SEAD and the convoy from an ordinary air start
+    const onRange = c.scenario === 'ground-training' || c.scenario === 'ground-strike';
     this.groundTargetId = null; this.groundPreview = null; this.groundPreviewAt = -Infinity; this.groundPreviewVersion = -1;
+    this.groundWeapon = null; this.pendingGround = null; this.bayClose = null; this.laserOn = false;
     const ac = this.ac!,
       sim = this.sim!;
     // armed with the aircraft's default loadout before it is trimmed (the trim carries its mass and drag)
@@ -613,8 +624,8 @@ export class App {
     } else {
       const V = c.speedKmh * KMH;
       // air start 12 km before the airfield, on the runway axis
-      const n = this.groundMode ? GROUND_RANGE.approachNorth : -12000 * Math.cos(hdg),
-        e = this.groundMode ? GROUND_RANGE.approachEast : -12000 * Math.sin(hdg);
+      const n = onRange ? GROUND_RANGE.approachNorth : -12000 * Math.cos(hdg),
+        e = onRange ? GROUND_RANGE.approachEast : -12000 * Math.sin(hdg);
       const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
       const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e, fuelFraction });
       ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u, fuelFraction });
@@ -656,7 +667,7 @@ export class App {
     sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
     if (COMBAT.player.helmetSight && sensors.hmdAvailable) sensors.hmdOn = true;
     this.battle.scenario = new BattleScenario(c.scenario ?? 'free', c.opponents.seed ?? 1);
-    setupGroundMission(this.battle, this.world.terrain, c.scenario ?? 'free');
+    setupGroundMission(this.battle, this.world.terrain, c.scenario ?? 'free', { n: start.n, e: start.e, hdg: start.hdg }, this.weapons, this.world);
     this.groundTargetId = this.battle.ground.targets[0]?.id ?? null;
     if (c.scenario === 'hmd-training') {
       this.playerEntity.sensors.setRadar(false);
@@ -1034,6 +1045,51 @@ export class App {
     this.notifyFlight('EJECTED', 4);
   }
 
+  /** Release the selected air-to-ground store at the selected target (an internal one opens its bay first). */
+  private releaseGround(p: AircraftEntity): void {
+    const target = this.battle.ground.targets.find((t) => t.id === this.groundTargetId) ?? null;
+    const type = this.groundWeapon ?? undefined;
+    const release = this.battle.ground.release(p, undefined, type, target);
+    if (!release.ok && release.reason === 'BAY NOT OPEN') {
+      const st = this.battle.ground.nextStation(p, type);
+      if (st?.bay) { p.ac.stores.setBay(st.bay, true); this.pendingGround = { type, until: this.time + 4 }; this.notifyFlight('OPENING BAY'); return; }
+    }
+    this.notifyFlight(release.ok ? `${release.bomb!.data.name.toUpperCase()} AWAY` : release.reason);
+    this.groundPreviewAt = -Infinity;
+  }
+
+  /**
+   * Each frame: a release waiting for its bay; the targeting pod's laser on the selected target while one of the
+   * player's laser-guided stores is falling (the pod sees it: in range, line of sight, below the jet's upper hemisphere).
+   */
+  private updateGroundAttack(p: AircraftEntity): void {
+    if (this.pendingGround) {
+      const st = this.battle.ground.nextStation(p, this.pendingGround.type);
+      const bay = st?.bay ? p.ac.stores.bays.find((b) => b.id === st.bay) : null;
+      if (bay && bay.open >= 0.99) { this.pendingGround = null; this.releaseGround(p); if (bay) this.closeBayLater(p, bay.id); }
+      else if (this.time > this.pendingGround.until || !st) { this.pendingGround = null; this.notifyFlight('RELEASE CANCELLED'); }
+    }
+    if (this.bayClose && this.battle.time >= this.bayClose.at) { p.ac.stores.setBay(this.bayClose.bay, false); this.bayClose = null; }
+    const ground = this.battle.ground;
+    const target = ground.targets.find((t) => t.id === this.groundTargetId);
+    const designating = !!target && !target.destroyed && this.designation(p, target.pos);
+    const falling = ground.bombs.some((b) => b.owner === p && b.data.guidance?.type === 'laser');
+    this.laserOn = designating && falling;
+    if (this.laserOn) ground.lasers.set(p.id, target!.pos.clone()); else ground.lasers.delete(p.id);
+  }
+
+  /** The pod can mark this point: fitted, within 40 km, in sight, not above the jet (its turret looks down and around). */
+  private designation(p: AircraftEntity, point: Vec3): boolean {
+    const tgp = p.ac.data.avionics?.targetingPod;
+    if (!(tgp === 'internal' || (tgp === 'pod' && p.ac.stores.upgrades.tgp))) return false;
+    const rel = Vec3.sub(point, p.curr.pos), range = rel.length();
+    if (range > 40000 || !lineOfSight(p.ac, p.curr.pos, point)) return false;
+    const body = p.curr.quat.rotateInverse(rel.scale(1 / Math.max(range, 1)));
+    return body.z > -Math.sin(10 * DEG);
+  }
+
+  private closeBayLater(_p: AircraftEntity, bay: string): void { this.bayClose = { bay, at: this.battle.time + 2.5 }; }
+
   private stopCombatActions(): void {
     this.jettisonConfirmUntil = 0;
     const p = this.playerEntity;
@@ -1058,15 +1114,14 @@ export class App {
       this.notifyFlight(p.service.message);
     }
     if (sim.paused || this.menu.visible || !p.alive || this.physiology.vision.gloc) { p.gun.stop(); return; }
+    this.updateGroundAttack(p);
     if (input.consume('dropBomb')) {
       if (p.service.active) { p.service.cancel('SERVICE CANCELLED — WEAPON REQUEST'); this.notifyFlight(p.service.message); }
       else if (this.combatPanelFrame) this.notifyFlight('CLOSE THE COMMAND OR CONTACT PANEL BEFORE FIRING');
       else if (!this.groundMode) this.notifyFlight(`${actionKey('groundMode')} SELECT A/G MODE TO RELEASE BOMBS`);
       else if (this.missileCamera.active) this.notifyFlight(`${actionKey('missileView')} RETURN TO AIRCRAFT BEFORE RELEASE`);
       else {
-        const release = this.battle.ground.release(p);
-        this.notifyFlight(release.ok ? 'BOMB AWAY' : release.reason);
-        this.groundPreviewAt = -Infinity;
+        this.releaseGround(p);
       }
     }
     if (input.consume('jettison')) {
@@ -1100,7 +1155,14 @@ export class App {
       if (!open) p.weapons.cancel('LAUNCH CANCELLED');
       for (const b of p.ac.stores.bays) p.ac.stores.setBay(b.id, open);
     }
-    if (input.consume('weapon')) p.weapons.cycle();
+    if (input.consume('weapon')) {
+      if (this.groundMode) {
+        const types = [...new Set(p.ac.stores.stations.flatMap((s) => (s.bomb ? [s.bomb.id] : [])))];
+        this.groundWeapon = types.length ? types[(types.indexOf(this.groundWeapon ?? '') + 1) % types.length] : null;
+        const st = this.groundWeapon ? p.ac.stores.stations.find((s) => s.bomb?.id === this.groundWeapon) : null;
+        this.notifyFlight(st?.bomb ? st.bomb.name.toUpperCase() : 'NO AIR-TO-GROUND STORES');
+      } else p.weapons.cycle();
+    }
     if (input.consume('launchMode')) p.weapons.cycleLaunchMode();
     if (input.consume('seeker') && !this.groundMode) p.weapons.toggleSeeker();
     if (input.consume('fireMissile') && !this.missileCamera.active && !this.combatPanelFrame) {
@@ -1464,10 +1526,34 @@ export class App {
     this.notifyFlight(accepted ? `WINGMEN ${accepted}: ${replies.find((reply) => reply.accepted)!.message}` : replies[0].message);
   }
 
+  /** What the selected air-to-ground store's guidance has now (the HUD's second weapon line). */
+  private guidanceStatus(p: AircraftEntity, data: BombData | null): string {
+    const g = data?.guidance;
+    if (!data || !g) return 'UNGUIDED · IMPACT ESTIMATE';
+    const ground = this.battle.ground, target = ground.targets.find((t) => t.id === this.groundTargetId && !t.destroyed) ?? null;
+    const km = target ? Vec3.sub(target.pos, p.curr.pos).length() / 1000 : 0;
+    // a glide store's reach grows with release height and speed; a missile's is its motor's
+    const reach = data.motor ? g.range_m : g.range_m * clamp(p.ac.obs.alt / 9000, 0.35, 1.25) * clamp(p.ac.obs.V / 250, 0.6, 1.4);
+    const range = target ? ` · ${km.toFixed(1)} km${km * 1000 <= reach ? ' · IN RANGE' : ' · OUT OF RANGE'}` : '';
+    switch (g.type) {
+      case 'gps': return target ? `GPS${range}` : 'GPS · SELECT TARGET';
+      case 'laser': {
+        const tgp = p.ac.data.avionics?.targetingPod, fitted = tgp === 'internal' || (tgp === 'pod' && p.ac.stores.upgrades.tgp);
+        if (!fitted) return 'LASER · NO TARGETING POD';
+        if (!target) return 'LASER · SELECT TARGET';
+        return `${this.laserOn ? 'LASER ON' : this.designation(p, target.pos) ? 'TGP TRACK' : 'TGP NO TRACK'}${range}`;
+      }
+      case 'arm': return target && isRadar(target) ? `${ground.emitting(target) ? 'RADAR EMITTING' : 'RADAR SILENT'}${range}` : 'ARM · SELECT A RADAR';
+      case 'tv': return target ? `TV${range}` : 'TV · SELECT TARGET';
+    }
+  }
+
   private groundPicture(): GroundPicture | null {
     const p = this.playerEntity, rig = this.rig;
     if (!p || !rig) return null;
-    const bombs = p.ac.stores.stations.filter((station) => station.bomb);
+    const all = p.ac.stores.stations.filter((station) => station.bomb);
+    if (this.groundWeapon && !all.some((s) => s.bomb?.id === this.groundWeapon)) this.groundWeapon = null;
+    const bombs = this.groundWeapon ? all.filter((s) => s.bomb?.id === this.groundWeapon) : all.filter((s) => s.bomb?.id === all[0]?.bomb?.id);
     if (this.groundMode && (this.battle.time - this.groundPreviewAt >= 0.05 || this.groundPreviewVersion !== p.ac.stores.version)) {
       this.groundPreviewAt = this.battle.time; this.groundPreviewVersion = p.ac.stores.version;
       this.groundPreview = this.battle.ground.predictImpact(p);
@@ -1479,7 +1565,7 @@ export class App {
     const home = new Vec3(RUNWAY.north0 + RUNWAY.length * 0.5 * Math.cos(RUNWAY.heading), RUNWAY.east0 + RUNWAY.length * 0.5 * Math.sin(RUNWAY.heading), -RUNWAY.elevation);
     const offset = Vec3.sub(home, p.curr.pos);
     return {
-      active: this.groundMode, bombCount: bombs.length, bombName: bombs[0]?.bomb?.name ?? 'NO BOMBS',
+      active: this.groundMode, bombCount: bombs.length, bombName: bombs[0]?.bomb?.name ?? 'NO BOMBS', weaponStatus: this.guidanceStatus(p, bombs[0]?.bomb ?? null),
       targets, selected: targets.find((target) => target.selected) ?? null,
       impact: this.groundMode && this.groundPreview ? { direction: direction(this.groundPreview.pos), time_s: this.groundPreview.time_s } : null,
       kills: this.battle.ground.killsFor(p.id),
@@ -1656,7 +1742,7 @@ export class App {
     const code = (id: string) => (/\d+/.exec(id)?.[0] ?? id.slice(0, 2)).toUpperCase();
     return {
       name: rwr.name ?? 'RWR',
-      emitters: p.sensors.rwr.map((r) => ({ id: r.from.id, az: r.az, code: r.level === 'jammer' && !r.from.ac.data.sensors?.radar ? 'J' : code(r.from.ac.data.id),
+      emitters: p.sensors.rwr.map((r) => ({ id: r.from.id, az: r.az, code: 'system' in r.from ? r.from.system.rwr : r.level === 'jammer' && !r.from.ac.data.sensors?.radar ? 'J' : code(r.from.ac.data.id),
         level: r.level === 'illumination' ? 'launch' : r.level === 'track' ? 'track' : r.level === 'jammer' ? 'jammer' : 'search', isNew: r.age < 3, stale: r.state === 'memory' })),
       missiles: p.defense.threats.filter((t) => t.source !== 'visual').map((t) => ({ id: t.id, az: t.az, kind: t.kind, stale: t.state === 'stale', estimatedTime: t.estimatedTime })),
     };

@@ -1,8 +1,9 @@
 import type { AircraftEntity, Battlespace, CombatEvent } from './Battlespace';
 import { RUNWAY } from '../../world/runway';
 import { AirMission, isAirMissionId } from './AirMission';
+import { isRadar } from './GroundCombat';
 
-export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept';
+export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'sead' | 'convoy-strike';
 /** `goal` names keys as `{action}` placeholders; the UI writes them with the keys actually bound. */
 export interface ScenarioDefinition { id: ScenarioId; name: string; goal: string; distance: number; altitude: number; bearing: number; aspect: 'headon' | 'tail' | 'crossing'; count: number; training: boolean; }
 export const SCENARIOS: readonly ScenarioDefinition[] = [
@@ -15,6 +16,8 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
   { id: 'airspace-defense', name: 'Airspace defense · two waves', goal: 'Repel both scheduled attack waves within 180 seconds. Stay in the marked defense area; leaving it for 12 seconds fails the mission.', distance: 16000, altitude: 5000, bearing: 0, aspect: 'headon', count: 2, training: false },
   { id: 'border-intercept', name: 'Border intercept · stop the raiders', goal: 'Stop both incoming mission aircraft before either crosses the marked boundary. A second group arrives later; the overall limit is 120 seconds.', distance: 17000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'ground-training', name: 'Training · ground attack', goal: 'A/G mode: put the impact circle on a marked target, then {dropBomb} releases one bomb. {fireGun} fires the cannon. Destroy both targets.', distance: 3500, altitude: 1000, bearing: 0, aspect: 'tail', count: 0, training: true },
+  { id: 'sead', name: 'SEAD · open the corridor', goal: 'An SA-11 battery and an SA-15 guard the corridor about 50 km ahead. {groundMode} A/G mode, {weapon} picks the store, {targetNext} the target: an anti-radiation missile at a transmitting radar, or guided bombs. Destroy every SAM radar within 400 seconds and survive.', distance: 50000, altitude: 7000, bearing: 0, aspect: 'headon', count: 0, training: false },
+  { id: 'convoy-strike', name: 'Strike · stop the convoy', goal: 'Four vehicles drive across your front under an SA-15. {groundMode} A/G mode, {weapon} picks the store: Mavericks, laser or GPS bombs, or the cannon. Destroy three before the convoy gets through.', distance: 30000, altitude: 4500, bearing: 0, aspect: 'headon', count: 0, training: false },
   { id: 'ground-strike', name: 'Ground strike · return to base', goal: 'Destroy the marked ground targets, then land and stop on the base runway. {groundMode} switches air/ground weapons; {groundService} requests ground service.', distance: 20000, altitude: 1200, bearing: 30, aspect: 'crossing', count: 1, training: false },
   { id: 'radar-training', name: 'Training · radar', goal: '{targetNext} selects a contact, {lock} locks it. Maintain STT for 3 seconds.', distance: 14000, altitude: 5000, bearing: 10, aspect: 'headon', count: 1, training: true },
   { id: 'hmd-training', name: 'Training · helmet sight', goal: '{seeker}: seeker on. Hold {freeLook}, look at the target until the circle locks, then tap {fireMissile}. Hit 25°+ off the nose.', distance: 2500, altitude: 3000, bearing: 50, aspect: 'tail', count: 1, training: true },
@@ -61,6 +64,21 @@ export class BattleScenario {
           this.state = 'complete'; this.progress = 'STRIKE COMPLETE · RECOVERED AT BASE';
         } else this.progress = 'TARGETS DESTROYED · RETURN TO BASE AND STOP';
       }
+      return;
+    }
+    if (this.id === 'sead') {
+      const radars = world.ground.targets.filter((t) => t.team !== player.team && isRadar(t)), down = radars.filter((t) => t.destroyed).length;
+      this.progress = `SAM RADARS ${down} / ${radars.length} · ${Math.max(0, 400 - world.time).toFixed(0)} s`;
+      if (radars.length && down === radars.length) { this.state = 'complete'; this.progress = 'CORRIDOR OPEN · SAM RADARS DESTROYED'; }
+      else if (world.time > 400) { this.state = 'failed'; this.progress = 'TIME UP · THE CORRIDOR IS STILL DEFENDED'; }
+      return;
+    }
+    if (this.id === 'convoy-strike') {
+      const convoy = world.ground.targets.filter((t) => t.team !== player.team && t.name.startsWith('Convoy'));
+      const down = convoy.filter((t) => t.destroyed).length, through = convoy.filter((t) => !t.destroyed && t.arrived).length;
+      this.progress = `CONVOY DESTROYED ${down} / 3 · ${through} THROUGH`;
+      if (down >= 3) { this.state = 'complete'; this.progress = 'CONVOY STOPPED'; }
+      else if (convoy.length - through < 3 - down || (convoy.length && convoy.every((t) => t.destroyed || t.arrived))) { this.state = 'failed'; this.progress = 'THE CONVOY GOT THROUGH'; }
       return;
     }
     if (this.id === 'radar-training') {

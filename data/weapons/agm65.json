@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "agm65",
+  "name": "AGM-65 Maverick",
+  "kind": "bomb",
+  "mass_kg": 210,
+  "length_m": 2.49,
+  "diameter_m": 0.305,
+  "colour": "#cfd2c6",
+  "shape": "missile",
+  "fall": {
+    "drag": 0.008,
+    "life_s": 60
+  },
+  "gameplay": {
+    "hitRadius_m": 9,
+    "damage": 80
+  },
+  "carriage": {
+    "dragArea_m2": 0.05,
+    "rcs_m2": 0.35
+  },
+  "guidance": {
+    "type": "tv",
+    "maxAccel_ms2": 120,
+    "refSpeed_ms": 300,
+    "seekerFov_deg": 4,
+    "range_m": 20000,
+    "pn": 3
+  },
+  "motor": {
+    "thrust_N": 12000,
+    "duration_s": 4
+  },
+  "source": "game estimate after public figures for the AGM-65 Maverick (210 kg, imaging seeker, 20+ km): locked on the selected target at launch, fire-and-forget; it follows a moving target",
+  "estimated": true
+}

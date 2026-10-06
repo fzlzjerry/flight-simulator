@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "agm88",
+  "name": "AGM-88 HARM",
+  "kind": "bomb",
+  "mass_kg": 361,
+  "length_m": 4.17,
+  "diameter_m": 0.254,
+  "colour": "#d9dcd0",
+  "shape": "missile",
+  "fall": {
+    "drag": 0.0055,
+    "life_s": 180
+  },
+  "gameplay": {
+    "hitRadius_m": 12,
+    "damage": 85
+  },
+  "carriage": {
+    "dragArea_m2": 0.06,
+    "rcs_m2": 0.5
+  },
+  "guidance": {
+    "type": "arm",
+    "maxAccel_ms2": 180,
+    "refSpeed_ms": 700,
+    "seekerFov_deg": 60,
+    "range_m": 80000,
+    "pn": 4
+  },
+  "motor": {
+    "thrust_N": 26000,
+    "duration_s": 10
+  },
+  "source": "game estimate after public figures for the AGM-88 HARM (361 kg, 4.17 m, Mach 2+, 100+ km): homes on a transmitting radar; with GPS/INS (AGM-88E-style) it flies on to the last emission it heard if the radar goes silent",
+  "estimated": true
+}

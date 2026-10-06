@@ -1,0 +1,123 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "9m331",
+  "name": "9M331 (SA-15 Gauntlet)",
+  "seekerType": "sarh",
+  "mass_kg": 167,
+  "length_m": 2.9,
+  "diameter_m": 0.235,
+  "colour": "#c9cbbf",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 52000,
+        "duration_s": 2.5,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 9000,
+        "duration_s": 6.0,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 70,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0.0,
+        0.45
+      ],
+      [
+        0.8,
+        0.45
+      ],
+      [
+        1.0,
+        0.72
+      ],
+      [
+        1.15,
+        0.8
+      ],
+      [
+        1.5,
+        0.725
+      ],
+      [
+        2.0,
+        0.65
+      ],
+      [
+        3.0,
+        0.55
+      ],
+      [
+        4.0,
+        0.48
+      ],
+      [
+        5.0,
+        0.456
+      ]
+    ],
+    "cnAlpha_perRad": 22,
+    "xcp_m": 2.9,
+    "cnDelta_perRad": 10,
+    "xFin_m": 1.05,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -80
+  },
+  "maxG": 30,
+  "life_s": 25,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 12,
+    "range_m": 15000,
+    "trackRate_degs": 45,
+    "ccm": 0.4
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 0,
+    "loftRange_m": 999999,
+    "datalink": false
+  },
+  "fuze": {
+    "proximity_m": 8,
+    "armTime_s": 0.5
+  },
+  "warhead": {
+    "mass_kg": 15,
+    "lethalRadius_m": 8
+  },
+  "carriage": {
+    "dragArea_m2": 0.1,
+    "rcs_m2": 1.0
+  },
+  "envelope": {
+    "rMin_m": 1000,
+    "rMax_m": 12000
+  },
+  "source": "game estimate after public figures for the Tor-M1 9M331 (167 kg, 2.9 m, 235 mm, radio command guidance — modelled as guidance by the site's tracking radar, ~Mach 2.5, 1–12 km, 10 m–6 km altitude, 15 kg warhead)",
+  "estimated": true,
+  "fins": {
+    "canard": {
+      "span_m": 0.3,
+      "rootChord_m": 0.4,
+      "tipChord_m": 0.2,
+      "x_m": 0.85,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.36,
+      "rootChord_m": 0.7,
+      "tipChord_m": 0.35,
+      "x_m": 3.9,
+      "count": 4
+    }
+  }
+}

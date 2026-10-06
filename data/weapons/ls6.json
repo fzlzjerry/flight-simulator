@@ -1,0 +1,32 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "ls6",
+  "name": "LS-6 glide bomb",
+  "kind": "bomb",
+  "mass_kg": 570,
+  "length_m": 3.8,
+  "diameter_m": 0.38,
+  "colour": "#8b8f86",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.004,
+    "life_s": 180
+  },
+  "gameplay": {
+    "hitRadius_m": 24,
+    "damage": 130
+  },
+  "carriage": {
+    "dragArea_m2": 0.08,
+    "rcs_m2": 0.5
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 24,
+    "refSpeed_ms": 230,
+    "range_m": 50000,
+    "pn": 3
+  },
+  "source": "game estimate after public figures for the LS-6 500 kg-class winged satellite-guided glide bomb (range 40–60 km from high altitude): the wing kit keeps it gliding to the coordinates",
+  "estimated": true
+}

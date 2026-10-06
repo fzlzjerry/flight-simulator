@@ -1,0 +1,33 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kab500l",
+  "name": "KAB-500L",
+  "kind": "bomb",
+  "mass_kg": 525,
+  "length_m": 3.05,
+  "diameter_m": 0.4,
+  "colour": "#7a7f6a",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.012,
+    "life_s": 90
+  },
+  "gameplay": {
+    "hitRadius_m": 22,
+    "damage": 125
+  },
+  "carriage": {
+    "dragArea_m2": 0.06,
+    "rcs_m2": 0.45
+  },
+  "guidance": {
+    "type": "laser",
+    "maxAccel_ms2": 20,
+    "refSpeed_ms": 250,
+    "seekerFov_deg": 30,
+    "range_m": 12000,
+    "pn": 3
+  },
+  "source": "game estimate after public figures for the KAB-500L (525 kg laser-guided bomb, semi-active laser seeker; 9–15 km release): it guides only while a laser marks the target",
+  "estimated": true
+}

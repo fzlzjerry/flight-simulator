@@ -28,6 +28,8 @@ export type HudUnits = 'metric' | 'imperial';
 
 export interface GroundPicture {
   active: boolean; bombCount: number; bombName: string; kills: number;
+  /** the selected store's guidance state: UNGUIDED, GPS · IN RANGE 18 km, LASER ON, RADAR SILENT, LOCK… */
+  weaponStatus?: string;
   incomingFire?: boolean;
   targets: { id: number; name: string; direction: Vec3; range: number; destroyed: boolean; health: number; selected: boolean }[];
   selected: GroundPicture['targets'][number] | null;
@@ -581,7 +583,7 @@ export class Hud {
     g.fillText(ground ? `${ground.bombName} ×${ground.bombCount} · A/G` : `${c.name} ×${c.count}  ${c.guidance} · ${c.launchMode}${c.hmd === 'none' ? '' : ` · HMD ${c.hmd.toUpperCase()}`}`, 18, 28, maxWidth);
     this.font(12);
     g.fillStyle = c.weaponWarning ? RED : c.ready ? GREEN : AMBER;
-    g.fillText(ground ? ground.bombCount ? 'UNGUIDED · IMPACT ESTIMATE' : 'BOMBS EMPTY · USE CANNON OR RETURN TO BASE' : `${c.weaponWarning || c.status}${c.ready && c.target ? ` · ${c.target}` : ''}`, 18, 49, maxWidth);
+    g.fillText(ground ? ground.bombCount ? ground.weaponStatus ?? 'UNGUIDED · IMPACT ESTIMATE' : 'BOMBS EMPTY · USE CANNON OR RETURN TO BASE' : `${c.weaponWarning || c.status}${c.ready && c.target ? ` · ${c.target}` : ''}`, 18, 49, maxWidth);
     g.fillStyle = 'rgba(255,255,255,0.8)';
     g.fillText(ground ? `${actionKey('dropBomb')} BOMB · ${actionKey('groundMode')} A/A · ${actionKey('targetNext')} GROUND TARGET` : this.seekerHint(c), 18, 69, maxWidth);
     g.fillStyle = AMBER;

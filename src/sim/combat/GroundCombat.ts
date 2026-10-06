@@ -1,4 +1,9 @@
-/** Headless, deliberately fictional ground-target gameplay. No real weapon or explosive model. */
+/**
+ * Headless ground-target gameplay: targets (buildings, vehicles, convoys, SAM vehicles), falling and guided air-to-ground
+ * stores and the game air-defence fire. Guided stores (GPS to coordinates, laser while marked, anti-radiation on a
+ * transmitting radar, TV locked at launch) fly with gravity, quadratic drag, an optional motor and lead-pursuit
+ * steering limited by what their fins can pull. Game estimates; no explosive model.
+ */
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import type { Terrain } from '../World';
@@ -7,15 +12,24 @@ import type { Station } from '../stores/Stores';
 import type { AircraftEntity } from './Battlespace';
 import { sweptBox, boxDistance } from './Missile';
 import { GroundFire } from './GroundFire';
+import { isa } from '../atmosphere';
 export { GameGroundProjectile } from './GroundFire';
 
-export type GroundTargetKind = 'warehouse' | 'vehicle' | 'target' | 'aaa';
-export interface GroundTargetSpec { kind: GroundTargetKind; north: number; east: number; name?: string; team?: number; heading?: number; }
+export type GroundTargetKind = 'warehouse' | 'vehicle' | 'target' | 'aaa' | 'sam-radar' | 'sam-telar' | 'sam-launcher' | 'sam-tor';
+export interface GroundTargetSpec {
+  kind: GroundTargetKind; north: number; east: number; name?: string; team?: number; heading?: number;
+  /** a vehicle driving: waypoints (north, east, m) it follows from its start, at `speed_ms`, stopping at the last */
+  route?: [number, number][]; speed_ms?: number;
+}
 const TARGETS: Record<GroundTargetKind, { name: string; half: [number, number, number]; health: number }> = {
   warehouse: { name: 'Warehouse', half: [15, 10, 6], health: 100 },
   vehicle: { name: 'Vehicle', half: [4, 2, 1.8], health: 55 },
   target: { name: 'Range target', half: [3, 3, 2.5], health: 35 },
   aaa: { name: 'Game air-defence truck', half: [4, 2.2, 2.5], health: 70 },
+  'sam-radar': { name: 'SAM search radar', half: [4.5, 1.6, 2.2], health: 60 },
+  'sam-telar': { name: 'SAM TELAR', half: [4.6, 1.6, 2], health: 70 },
+  'sam-launcher': { name: 'SAM launcher', half: [4.6, 1.6, 2], health: 70 },
+  'sam-tor': { name: 'SAM launcher', half: [3.8, 1.7, 2], health: 65 },
 };
 export const GROUND_GAME = {
   gravity: 9.81, releaseDownSpeed: 2, minimumClearance: 20, armDelay_s: 0.3, cooldown_s: 0.4,
@@ -29,20 +43,48 @@ export class GroundTarget {
   readonly name: string;
   readonly team: number;
   readonly maxHealth: number;
-  readonly heading: number;
+  heading: number;
   health: number;
+  /** velocity (NED, m/s): a convoy vehicle on its route */
+  readonly vel = new Vec3();
+  private readonly route: [number, number][];
+  private leg = 0;
+  private readonly speed: number;
+  /** for the view: a turret's / tracking antenna's bearing, a search antenna's rotation (rad), rounds on the rails */
+  aim = 0;
+  spin = 0;
+  rounds = 0;
   constructor(readonly id: number, readonly kind: GroundTargetKind, spec: GroundTargetSpec, groundHeight: number, readonly terrain: Terrain) {
     const profile = TARGETS[kind];
     this.half = Vec3.from(profile.half); this.name = spec.name ?? profile.name; this.team = spec.team ?? 1;
     this.maxHealth = this.health = profile.health;
     this.heading = spec.heading ?? (kind === 'aaa' ? Math.PI : 0);
     this.pos.set(spec.north, spec.east, -groundHeight - this.half.z);
+    this.route = spec.route ?? []; this.speed = spec.speed_ms ?? 0;
+  }
+  /** it has driven its whole route (a convoy that got through) */
+  get arrived(): boolean { return this.route.length > 0 && this.leg >= this.route.length; }
+  /** Drive along the route (terrain-following); destroyed or at the end, it stops. */
+  drive(dt: number): void {
+    this.vel.set(0, 0, 0);
+    if (this.destroyed || this.speed <= 0 || this.leg >= this.route.length) return;
+    const [n, e] = this.route[this.leg], dn = n - this.pos.x, de = e - this.pos.y, d = Math.hypot(dn, de), step = this.speed * dt;
+    if (d <= step) { this.pos.x = n; this.pos.y = e; this.leg++; }
+    else { this.pos.x += (dn / d) * step; this.pos.y += (de / d) * step; this.heading = Math.atan2(de, dn); this.vel.set((dn / d) * this.speed, (de / d) * this.speed, 0); }
+    this.pos.z = -this.terrain.heightAt(this.pos.x, this.pos.y) - this.half.z;
   }
   get destroyed(): boolean { return this.health <= 0; }
   snapshot() { return { id: this.id, kind: this.kind, name: this.name, team: this.team, heading: this.heading, pos: this.pos.toArray(), half: this.half.toArray(), health: this.health, maxHealth: this.maxHealth, destroyed: this.destroyed }; }
 }
 
 export class GameBomb {
+  /** a guided store's aim: the coordinates (GPS), the last emission heard (ARM), the target's last position (TV) */
+  aim: Vec3 | null = null;
+  /** the target a seeker holds (ARM, TV) */
+  locked: GroundTarget | null = null;
+  /** its seeker sees what it guides on (laser spot, emitter, target) */
+  seeing = false;
+  motorLeft = 0;
   readonly pos = new Vec3();
   readonly prevPos = new Vec3();
   readonly vel = new Vec3();
@@ -81,10 +123,16 @@ export class GroundCombat {
   private nextEvent = 1;
   private readonly cooldownUntil = new Map<AircraftEntity, number>();
   private readonly kills = new Map<number, number>();
+  /** laser spots by designating aircraft id (a targeting pod marking a point) */
+  readonly lasers = new Map<number, Vec3>();
+  /** is this ground target's radar transmitting now (set by the battlespace, which knows the SAM sites) */
+  emitting: (target: GroundTarget) => boolean = () => false;
+  /** a store left its rail (the battlespace warns the SAM site an anti-radiation missile is aimed at) */
+  onRelease: (bomb: GameBomb) => void = () => {};
 
   reset(): void {
     this.targets.length = this.bombs.length = this.events.length = 0;
-    this.cooldownUntil.clear(); this.kills.clear(); this.time = 0; this.reason = '';
+    this.cooldownUntil.clear(); this.kills.clear(); this.lasers.clear(); this.time = 0; this.reason = '';
     this.fire.reset();
     this.nextTarget = 1_000_000; this.nextBomb = 2_000_000; this.nextEvent = 1;
   }
@@ -99,12 +147,14 @@ export class GroundCombat {
   }
   killsFor(ownerId: number): number { return this.kills.get(ownerId) ?? 0; }
   incomingFire(owner: AircraftEntity): boolean { return this.fire.incomingFire(owner); }
-  nextStation(owner: AircraftEntity): Station | null {
-    return owner.ac.stores.stations.find((s) => s.bomb && !s.bay) ?? owner.ac.stores.stations.find((s) => s.bomb) ?? null;
+  /** the next station with an air-to-ground store (of this type when given): external first */
+  nextStation(owner: AircraftEntity, type?: string): Station | null {
+    const ok = (s: Station) => !!s.bomb && (type === undefined || s.bomb.id === type);
+    return owner.ac.stores.stations.find((s) => ok(s) && !s.bay) ?? owner.ac.stores.stations.find(ok) ?? null;
   }
 
-  private releaseCheck(owner: AircraftEntity, stationId: string | undefined, checkCooldown: boolean): { station: Station | null; reason: string } {
-    const station = stationId === undefined ? this.nextStation(owner) : owner.ac.stores.stations.find((s) => s.id === stationId) ?? null;
+  private releaseCheck(owner: AircraftEntity, stationId: string | undefined, checkCooldown: boolean, type?: string, target: GroundTarget | null = null): { station: Station | null; reason: string } {
+    const station = stationId === undefined ? this.nextStation(owner, type) : owner.ac.stores.stations.find((s) => s.id === stationId) ?? null;
     if (!owner.alive) return { station, reason: 'AIRCRAFT DISABLED' };
     if (owner.service?.active) return { station, reason: 'SERVICE ACTIVE' };
     if (!station) return { station, reason: stationId === undefined ? 'NO BOMBS' : 'INVALID STATION' };
@@ -118,15 +168,27 @@ export class GroundCombat {
     if (station.bay) {
       const bay = owner.ac.stores.bays.find((b) => b.id === station.bay);
       if (!bay || bay.want === 0 || bay.open < 0.99) return { station, reason: 'BAY NOT OPEN' };
-      return { station, reason: 'INTERNAL BOMB RELEASE UNAVAILABLE' };
+      // only guided stores are carried internally (a falling game bomb has no bay release)
+      if (!station.bomb.guidance) return { station, reason: 'INTERNAL BOMB RELEASE UNAVAILABLE' };
+    }
+    const g = station.bomb.guidance;
+    if (g) {
+      const live = target && !target.destroyed ? target : null;
+      if ((g.type === 'gps' || g.type === 'tv' || g.type === 'arm') && !live) return { station, reason: g.type === 'arm' ? 'SELECT A RADAR' : 'SELECT A TARGET' };
+      if (g.type === 'arm' && live && !isRadar(live)) return { station, reason: 'NOT A RADAR' };
+      if (g.type === 'tv' && live) {
+        const rel = Vec3.sub(live.pos, owner.curr.pos), range = rel.length(), nose = owner.curr.quat.rotate(new Vec3(1, 0, 0));
+        if (range > g.range_m) return { station, reason: 'OUT OF SEEKER RANGE' };
+        if (rel.dot(nose) / Math.max(range, 1) < Math.cos(30 * Math.PI / 180) || !surfaceLineOfSight(owner.ac.world.terrain, owner.curr.pos, live.pos)) return { station, reason: 'NO SEEKER LOCK' };
+      }
     }
     if (checkCooldown && (this.cooldownUntil.get(owner) ?? 0) > this.time + 1e-9) return { station, reason: 'BOMB RELEASE CYCLING' };
     if (checkCooldown && this.bombs.length >= GROUND_GAME.maxBombs) return { station, reason: 'BOMB LIMIT REACHED' };
     return { station, reason: '' };
   }
 
-  release(owner: AircraftEntity, stationId?: string): GroundRelease {
-    const check = this.releaseCheck(owner, stationId, true), station = check.station;
+  release(owner: AircraftEntity, stationId?: string, type?: string, target: GroundTarget | null = null): GroundRelease {
+    const check = this.releaseCheck(owner, stationId, true, type, target), station = check.station;
     if (check.reason || !station?.bomb) {
       this.reason = check.reason || 'NO BOMBS';
       this.emit('release-rejected', owner.id, station?.bomb?.id ?? 'none', owner.curr.pos, null, null, 0, this.reason);
@@ -139,16 +201,20 @@ export class GroundCombat {
     if (!data) { this.reason = 'BOMB NO LONGER AVAILABLE'; return { ok: false, reason: this.reason, bomb: null }; }
     owner.ac.massModel.setStores(owner.ac.stores.masses);
     const bomb = new GameBomb(this.nextBomb++, owner, data, initial.pos, initial.vel);
+    if (data.guidance && target) { bomb.aim = target.pos.clone(); if (data.guidance.type === 'arm' || data.guidance.type === 'tv') bomb.locked = target; }
+    // a missile leaves its rail ahead of the jet, its motor lit
+    if (data.motor) { bomb.motorLeft = data.motor.duration_s; bomb.vel.add(owner.curr.quat.rotate(new Vec3(25, 0, -GROUND_GAME.releaseDownSpeed))); }
     this.bombs.push(bomb); this.cooldownUntil.set(owner, this.time + GROUND_GAME.cooldown_s);
+    this.onRelease(bomb);
     this.reason = `${data.name} AWAY`;
     this.emit('release', owner.id, data.id, bomb.pos, null, bomb.id, 0);
     return { ok: true, reason: this.reason, bomb };
   }
 
   /** Bounded HUD preview. Uses the same falling integrator and terrain intersection as live bombs. */
-  predictImpact(owner: AircraftEntity, stationId?: string): GroundImpactPrediction | null {
-    const check = this.releaseCheck(owner, stationId, false), station = check.station;
-    if (check.reason || !station?.bomb) return null;
+  predictImpact(owner: AircraftEntity, stationId?: string, type?: string): GroundImpactPrediction | null {
+    const check = this.releaseCheck(owner, stationId, false, type), station = check.station;
+    if (check.reason || !station?.bomb || station.bomb.guidance) return null;
     const { pos, vel } = releaseState(owner, station), previous = new Vec3();
     const data = station.bomb, terrain = owner.ac.world.terrain;
     let age = 0;
@@ -167,11 +233,13 @@ export class GroundCombat {
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.time += dt;
     for (const [owner, until] of this.cooldownUntil) if (until <= this.time) this.cooldownUntil.delete(owner);
+    for (const t of this.targets) t.drive(dt);
     for (const bomb of this.bombs) {
       if (bomb.dead) continue;
       bomb.prevPos.copy(bomb.pos); bomb.prevQuat.copy(bomb.quat);
       const duration = Math.min(dt, Math.max(0, bomb.data.fall.life_s - bomb.age));
-      advanceFall(bomb.pos, bomb.vel, duration, bomb.data.fall.drag);
+      if (bomb.data.guidance) this.guidedStep(bomb, duration);
+      else advanceFall(bomb.pos, bomb.vel, duration, bomb.data.fall.drag);
       if (!finiteVector(bomb.pos) || !finiteVector(bomb.vel)) {
         bomb.dead = true; this.emit('expired', bomb.owner.id, bomb.data.id, bomb.prevPos, null, bomb.id, 0, 'INVALID STATE'); continue;
       }
@@ -179,7 +247,9 @@ export class GroundCombat {
       const terrainHit = terrainContact(bomb.prevPos, bomb.pos, bomb.owner.ac.world.terrain);
       const boxHit = this.sweptHit(bomb.prevPos, bomb.pos, terrainHit?.fraction ?? 1);
       const direct = boxHit && (!terrainHit || boxHit.fraction < terrainHit.fraction) ? boxHit : null;
-      const contact = direct ?? terrainHit;
+      // a guided store bursts beside what it guides on (a missile's proximity fuze; a bomb that passes within its radius)
+      const near = !direct && bomb.aim && bomb.age >= GROUND_GAME.armDelay_s && Vec3.sub(bomb.pos, bomb.aim).length() < Math.min(6, bomb.data.gameplay.hitRadius_m * 0.4) ? { pos: bomb.pos.clone(), fraction: 1, target: null } : null;
+      const contact = direct ?? terrainHit ?? near;
       if (contact) {
         bomb.age += duration * contact.fraction; bomb.pos.copy(contact.pos); bomb.dead = true;
         const armed = bomb.age >= GROUND_GAME.armDelay_s;
@@ -195,6 +265,52 @@ export class GroundCombat {
       const event = this.emit(e.kind, e.source, 'game-aa', e.pos, e.target, null, e.damage);
       event.projectile = e.projectile; if (e.module) event.module = e.module;
     });
+  }
+
+  /** One step of a guided store: gravity, quadratic drag, its motor, and steering toward what its guidance sees. */
+  private guidedStep(bomb: GameBomb, dt: number): void {
+    const data = bomb.data, g = data.guidance!, v = bomb.vel, speed = Math.max(v.length(), 1);
+    const forward = v.clone().scale(1 / speed);
+    const air = isa(Math.max(-bomb.pos.z, 0)), area = Math.PI * (data.diameter_m / 2) ** 2;
+    const k = (0.5 * air.rho * storeCd(speed / air.a, data.shape === 'missile') * area) / data.mass_kg;
+    const acc = new Vec3(0, 0, GROUND_GAME.gravity).addScaled(v, -k * speed);
+    if (bomb.motorLeft > 0 && data.motor) { acc.addScaled(forward, data.motor.thrust_N / data.mass_kg); bomb.motorLeft -= dt; }
+    // what the guidance aims at now
+    const fov = Math.cos(((g.seekerFov_deg ?? 180) * Math.PI) / 180);
+    const sees = (p: Vec3) => { const d = Vec3.sub(p, bomb.pos); const r = d.length(); return d.dot(forward) / Math.max(r, 1) >= fov && surfaceLineOfSight(bomb.owner.ac.world.terrain, bomb.pos, p); };
+    let aim: Vec3 | null = null, targetVel: Vec3 | null = null;
+    if (g.type === 'gps') aim = bomb.aim;
+    else if (g.type === 'laser') { const spot = this.lasers.get(bomb.owner.id); aim = spot && sees(spot) ? spot : null; if (aim) bomb.aim = aim.clone(); }
+    else if (g.type === 'arm') {
+      const t = bomb.locked;
+      // hearing the radar updates the aim; silent, it flies on to where it last heard it
+      if (t && !t.destroyed && this.emitting(t) && sees(t.pos)) { bomb.aim = t.pos.clone(); bomb.seeing = true; } else bomb.seeing = false;
+      aim = bomb.aim;
+    } else if (g.type === 'tv') {
+      const t = bomb.locked;
+      if (t && !t.destroyed && sees(t.pos)) { bomb.aim = t.pos.clone(); targetVel = t.vel; }
+      aim = bomb.aim;
+    }
+    bomb.seeing = aim !== null && (g.type !== 'arm' || bomb.seeing);
+    if (aim && bomb.age >= GROUND_GAME.armDelay_s * 0.5) {
+      // lead pursuit: steer the velocity toward where the target will be, against gravity's sag, within the fin limit
+      const r = Vec3.sub(aim, bomb.pos);
+      // a powered long-range store (HARM, Kh-31P) lofts: it steers for a point above the target that sinks onto it as it
+      // closes, so the cruise is flown in thin air
+      if (data.motor && g.range_m >= 40000) r.z -= Math.min(0.35 * Math.max(0, Math.hypot(r.x, r.y) - 8000), 12000);
+      const range = r.length();
+      const closing = Math.max(v.dot(r) / Math.max(range, 1), 50), tgo = range / closing;
+      if (targetVel) r.addScaled(targetVel, tgo);
+      const desired = r.normalize().scale(speed).sub(v).scale(g.pn / Math.max(tgo, 0.6));
+      desired.addScaled(forward, -desired.dot(forward));
+      const sag = new Vec3(0, 0, GROUND_GAME.gravity); sag.addScaled(forward, -sag.dot(forward));
+      desired.sub(sag);
+      const limit = Math.min(g.maxAccel_ms2 * (speed / g.refSpeed_ms) ** 2, g.maxAccel_ms2 * 1.5);
+      const demand = desired.length();
+      if (demand > limit) desired.scale(limit / demand);
+      acc.add(desired);
+    }
+    bomb.vel.addScaled(acc, dt); bomb.pos.addScaled(bomb.vel, dt);
   }
 
   /** Read-only nearest segment/box hit; maxFraction lets Shell retain an earlier terrain/aircraft collision. */
@@ -250,6 +366,17 @@ function releaseState(owner: AircraftEntity, station: Station): { pos: Vec3; vel
   const vel = owner.curr.quat.rotate(owner.curr.vel).add(owner.curr.quat.rotate(new Vec3(0, 0, GROUND_GAME.releaseDownSpeed)));
   return { pos, vel };
 }
+/**
+ * A guided store's zero-lift drag coefficient (on its body cross-section) against Mach: flat subsonic, the transonic
+ * rise to a peak at M 1.1, then falling off supersonic (~M^-0.8). A winged missile's fins and wings put it above a
+ * bomb's (HARM-class ~0.45 at M 2, a Mk 80-series body ~0.25 subsonic).
+ */
+export function storeCd(mach: number, missile: boolean): number {
+  const sub = missile ? 0.35 : 0.25, peak = missile ? 0.75 : 0.5;
+  if (mach <= 0.8) return sub;
+  if (mach <= 1.1) return sub + ((peak - sub) * (mach - 0.8)) / 0.3;
+  return peak * (1.1 / mach) ** 0.8;
+}
 /** Exact motion for this toy's constant gravity and linear game damping, independent of step size. */
 function advanceFall(pos: Vec3, vel: Vec3, dt: number, drag: number): void {
   if (drag < 1e-8) {
@@ -292,3 +419,5 @@ function surfaceLineOfSight(terrain: Terrain, from: Vec3, to: Vec3): boolean {
   return true;
 }
 function finiteVector(v: Vec3): boolean { return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z); }
+/** a radar vehicle (what an anti-radiation missile can home on) */
+export function isRadar(t: GroundTarget): boolean { return t.kind === 'sam-radar' || t.kind === 'sam-telar' || t.kind === 'sam-tor'; }

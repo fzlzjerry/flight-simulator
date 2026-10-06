@@ -19,7 +19,7 @@ import { BINGO_FUEL_PERCENTAGES, START_FUEL_PERCENTAGES, fuelLoadSummary, resolv
 
 /** the equipment fit a type starts with: an optional helmet sight retrofit (the F-22's) is fitted when the player's
  * helmet sight is on by default (config/combat.json `player.helmetSight`) */
-const defaultEquipment = (): EquipmentFit => ({ hmd: COMBAT.player.helmetSight, towed: false });
+const defaultEquipment = (): EquipmentFit => ({ hmd: COMBAT.player.helmetSight, towed: false, tgp: false });
 
 /** what the graphics section shows: the settings, the ratio in use and the buffer size a ratio gives */
 export interface GraphicsSource {
@@ -308,7 +308,7 @@ export class Menu {
     for (const [id, fit] of Object.entries(r.fits ?? {})) {
       const data = this.aircraft.find((a) => a.id === id);
       if (!data || !fit || typeof fit.loadout !== 'object') continue;
-      try { new Stores(data.stores, data.avionics).load(fit.loadout, this.weapons, fit.equipment); this.fits.set(id, { loadout: { ...fit.loadout }, equipment: { hmd: !!fit.equipment?.hmd, towed: !!fit.equipment?.towed } }); } catch { /* a fit that no longer loads */ }
+      try { new Stores(data.stores, data.avionics).load(fit.loadout, this.weapons, fit.equipment); this.fits.set(id, { loadout: { ...fit.loadout }, equipment: { hmd: !!fit.equipment?.hmd, towed: !!fit.equipment?.towed, tgp: !!fit.equipment?.tgp } }); } catch { /* a fit that no longer loads */ }
     }
     for (const [id, fuel] of Object.entries(r.fuel ?? {})) {
       const data = this.aircraft.find((a) => a.id === id);
@@ -401,13 +401,18 @@ export class Menu {
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
-    if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
+    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike';
+    if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !strikeMission && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
     if (isAirMissionId(choice.scenario ?? '') && choice.start !== 'air') throw new Error('This timed air mission uses an air start.');
     const stores = new Stores(data.stores, data.avionics); stores.load(choice.loadout, this.weapons, choice.equipment);
     const missiles = stores.stations.flatMap((s) => s.weapon ? [s.weapon] : []);
     const bombs = stores.stations.filter((s) => s.bomb).length;
     if (choice.scenario === 'ground-training' && !bombs) throw new Error('Ground-attack training needs bombs. Choose the ground-attack preset on F-16C or Su-27S.');
     if (choice.scenario === 'ground-strike' && !bombs && !stores.gun) throw new Error('Ground strike needs bombs or a cannon.');
+    const guided = stores.stations.flatMap((s) => s.bomb?.guidance ? [s.bomb.guidance.type] : []);
+    if (choice.scenario === 'sead' && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
+    if (choice.scenario === 'convoy-strike' && !bombs && !stores.gun) throw new Error('The convoy strike needs air-to-ground stores or a cannon.');
+    if (guided.includes('laser') && !(data.avionics?.targetingPod === 'internal' || choice.equipment?.tgp)) throw new Error('Laser-guided bombs need a targeting pod to designate.');
     if (choice.scenario === 'gun-training' && !stores.gun) throw new Error('Cannon training needs an aircraft with a cannon.');
     if (choice.scenario === 'hmd-training' && (!missiles.some((m) => m.seekerType === 'ir') || !(data.avionics?.hmd === 'standard' || choice.equipment?.hmd))) throw new Error('Helmet training needs a helmet sight and an IR missile.');
     if (choice.scenario === 'missile-training' && !missiles.some((m) => m.seekerType !== 'ir')) throw new Error('Radar missile training needs an ARH or SARH missile.');
@@ -418,7 +423,7 @@ export class Menu {
   private readFit(): { loadout: Record<string, string>; equipment: EquipmentFit } {
     const loadout: Record<string, string> = {};
     this.el.querySelectorAll<HTMLSelectElement>('[data-station]').forEach((s) => { if (s.value) loadout[s.dataset.station!] = s.value; });
-    return { loadout, equipment: { hmd: this.el.querySelector<HTMLInputElement>('[name="fitHmd"]')?.checked ?? false, towed: this.el.querySelector<HTMLInputElement>('[name="fitTowed"]')?.checked ?? false } };
+    return { loadout, equipment: { hmd: this.el.querySelector<HTMLInputElement>('[name="fitHmd"]')?.checked ?? false, towed: this.el.querySelector<HTMLInputElement>('[name="fitTowed"]')?.checked ?? false, tgp: this.el.querySelector<HTMLInputElement>('[name="fitTgp"]')?.checked ?? false } };
   }
   private readFuelSelection(): FuelSelection {
     const value = (name: string) => Number(this.el.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!.value) / 100;
@@ -436,6 +441,7 @@ export class Menu {
       <div class="station-list">${(stores?.stations ?? []).map((station) => `<label><span>${station.id}<small>${station.bay ? `Bay ${station.bay}` : 'External'}</small></span><select data-station="${station.id}" aria-label="Station ${station.id}"><option value="">Empty</option>${station.types.filter((type) => this.weapons[type]).map((type) => `<option value="${type}" ${fit.loadout[station.id] === type ? 'selected' : ''}>${this.weapons[type].name}</option>`).join('')}</select></label>`).join('')}</div>
       ${data.avionics?.hmd === 'optional' ? `<label class="equipment-fit"><input type="checkbox" name="fitHmd" ${fit.equipment.hmd ? 'checked' : ''}/> Helmet sight retrofit (game)</label>` : ''}
       ${data.avionics?.towed ? `<label class="equipment-fit"><input type="checkbox" name="fitTowed" ${fit.equipment.towed ? 'checked' : ''}/> Towed decoy kit · 2 decoys (game)</label>` : ''}
+      ${data.avionics?.targetingPod === 'pod' ? `<label class="equipment-fit"><input type="checkbox" name="fitTgp" ${fit.equipment.tgp ? 'checked' : ''}/> Targeting pod · laser designation (210 kg)</label>` : ''}
       <p class="fit-summary"></p><p class="hint">Equipment capabilities are game estimates; optional fits are game modifications. External stores add weight, drag and radar reflection.</p>`;
     editor.querySelector<HTMLSelectElement>('[name="loadoutPreset"]')!.addEventListener('change', (event) => {
       this.applyPreset((event.target as HTMLSelectElement).value); this.updateFitSummary();
@@ -453,6 +459,9 @@ export class Menu {
         const w = this.weapons[id]; return w?.kind === 'missile' && (name === 'ir-only' ? w.seekerType === 'ir' : w.seekerType !== 'ir');
       }) ?? '';
     });
+    // laser bombs come with the pod that designates for them
+    const tgp = this.el.querySelector<HTMLInputElement>('[name="fitTgp"]');
+    if (tgp && Object.values(map ?? {}).some((id) => { const w = this.weapons[id]; return w?.kind === 'bomb' && w.guidance?.type === 'laser'; })) tgp.checked = true;
     this.fits.set(this.fitAircraft, this.readFit());
   }
   private updateFitSummary(): void {
@@ -467,7 +476,7 @@ export class Menu {
       const missiles = stores.stations.filter((s) => s.weapon).length;
       const ecm = data.avionics?.jammer === 'standard' || stores.stations.some((s) => s.equipment);
       const bombs = stores.stations.filter((s) => s.bomb).length;
-      summary.textContent = `${missiles} missiles${bombs ? ` · ${bombs} bombs` : ''} · ${stores.gun ? `${stores.gun.rounds} cannon rounds` : 'No cannon'} · ${Math.round(stores.masses.reduce((sum, m) => sum + m.mass, 0))} kg payload\nHMD ${data.avionics?.hmd === 'standard' || fit.equipment.hmd ? 'fitted' : 'not fitted'} · MAWS ${data.avionics?.maws.range_m ? 'fitted' : 'none'} · ECM ${ecm ? 'fitted' : 'not fitted'}`;
+      summary.textContent = `${missiles} missiles${bombs ? ` · ${bombs} air-to-ground` : ''} · ${stores.gun ? `${stores.gun.rounds} cannon rounds` : 'No cannon'} · ${Math.round(stores.masses.reduce((sum, m) => sum + m.mass, 0))} kg payload\nHMD ${data.avionics?.hmd === 'standard' || fit.equipment.hmd ? 'fitted' : 'not fitted'} · MAWS ${data.avionics?.maws.range_m ? 'fitted' : 'none'} · ECM ${ecm ? 'fitted' : 'not fitted'} · TGP ${data.avionics?.targetingPod === 'internal' ? 'internal' : data.avionics?.targetingPod === 'pod' && fit.equipment.tgp ? 'fitted' : 'none'}`;
     } catch (error) { summary.textContent = error instanceof Error ? error.message : String(error); fuelSummary.textContent = ''; }
   }
   private applyScenario(): void {
@@ -488,6 +497,17 @@ export class Menu {
         this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
       }
       set('speed', '650'); set('hdg', '0'); this.applyPreset('ground-attack'); this.updateFitSummary(); return;
+    }
+    if (id === 'sead' || id === 'convoy-strike') {
+      // the first preset this aircraft has for the job; the F-16C's otherwise
+      const wanted = id === 'sead' ? ['SEAD'] : ['Maverick', 'laser strike', 'strike', 'JDAM strike', 'ground-attack'];
+      let preset = wanted.find((name) => data.stores?.loadouts[name]);
+      if (!preset) {
+        this.fits.set(this.fitAircraft, this.readFit());
+        this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
+        preset = wanted[0];
+      }
+      set('speed', id === 'sead' ? '850' : '750'); set('hdg', '0'); this.applyPreset(preset); this.updateFitSummary(); return;
     }
     const hasIr = data.stores?.stations.some((s) => s.types.some((type) => this.weapons[type]?.kind === 'missile' && this.weapons[type].seekerType === 'ir'));
     if (id === 'gun-training' && !data.stores?.gun || id === 'hmd-training' && !hasIr) {

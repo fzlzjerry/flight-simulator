@@ -1,4 +1,5 @@
 import type { AircraftEntity } from './Battlespace';
+import type { MissileOwner } from './Missile';
 import { Vec3 } from '../math/vec3';
 import type { MissileData } from '../data/weaponSchema';
 import type { MissileProfile } from './tuning';
@@ -19,7 +20,7 @@ export interface SeekerCandidate {
 export interface SeekerIllumination { origin: Vec3; direction: Vec3; halfAngle_deg: number; }
 
 /** The game's illuminator footprint, tested independently of the projectile's own view. */
-export function insideIllumination(owner: AircraftEntity, position: Vec3, illumination: SeekerIllumination | null): boolean {
+export function insideIllumination(owner: MissileOwner, position: Vec3, illumination: SeekerIllumination | null): boolean {
   if (!illumination) return false;
   const ray = Vec3.sub(position, illumination.origin), length = ray.length();
   return length > 0 && ray.dot(illumination.direction) / length >= Math.cos(illumination.halfAngle_deg * DEG)
@@ -27,7 +28,7 @@ export function insideIllumination(owner: AircraftEntity, position: Vec3, illumi
 }
 
 /** Detected game objects only. Team membership and the launcher's intended target never enter selection. */
-export function seekerCandidates(w: MissileData, p: MissileProfile, owner: AircraftEntity, aircraft: readonly AircraftEntity[], from: Vec3, nose: Vec3, view: Vec3, illumination: SeekerIllumination | null = null): SeekerCandidate[] {
+export function seekerCandidates(w: MissileData, p: MissileProfile, owner: MissileOwner, aircraft: readonly AircraftEntity[], from: Vec3, nose: Vec3, view: Vec3, illumination: SeekerIllumination | null = null): SeekerCandidate[] {
   const result: SeekerCandidate[] = [];
   if (w.seekerType === 'sarh' && !illumination) return result;
   const maxRange = p.seekRange_m * (w.seekerType === 'ir' ? Math.sqrt(2.5) : 1.25);

@@ -2825,10 +2825,10 @@
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "mainFrontL", "pos_m": [-10.193, -0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m"] },
-      { "id": "mainFrontR", "pos_m": [-10.193, 0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m"] },
-      { "id": "mainRearL", "pos_m": [-15.888, -0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m"] },
-      { "id": "mainRearR", "pos_m": [-15.888, 0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m"] },
+      { "id": "mainFrontL", "pos_m": [-10.193, -0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m", "kh31p", "kab500s"] },
+      { "id": "mainFrontR", "pos_m": [-10.193, 0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m", "kh31p", "kab500s"] },
+      { "id": "mainRearL", "pos_m": [-15.888, -0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m", "kab500s"] },
+      { "id": "mainRearR", "pos_m": [-15.888, 0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m", "kab500s"] },
       { "id": "sideL", "pos_m": [-10.985, -2.784, -0.5], "bay": "sideL", "launch": "trapeze", "types": ["r74m2"] },
       { "id": "sideR", "pos_m": [-10.985, 2.784, -0.5], "bay": "sideR", "launch": "trapeze", "types": ["r74m2"] }
     ],
@@ -2846,7 +2846,9 @@
         "mainRearR": "r77m",
         "sideL": "r74m2",
         "sideR": "r74m2"
-      }
+      },
+      "SEAD": { "mainFrontL": "kh31p", "mainFrontR": "kh31p", "mainRearL": "r77m", "mainRearR": "r77m", "sideL": "r74m2", "sideR": "r74m2" },
+      "strike": { "mainFrontL": "kab500s", "mainFrontR": "kab500s", "mainRearL": "r77m", "mainRearR": "r77m", "sideL": "r74m2", "sideR": "r74m2" }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "gsh301", "pos_m": [-7.8, 0.85, -1], "rounds": 150 },
@@ -2959,6 +2961,7 @@
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
     "towed": false,
+    "targetingPod": "internal",
     "datalink": { "name": "Datalink", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

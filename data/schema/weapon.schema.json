@@ -574,6 +574,72 @@
           "default": "#476f8a",
           "type": "string"
         },
+        "shape": {
+          "default": "bomb",
+          "type": "string",
+          "enum": [
+            "bomb",
+            "missile"
+          ]
+        },
+        "guidance": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "gps",
+                "laser",
+                "arm",
+                "tv"
+              ]
+            },
+            "maxAccel_ms2": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "refSpeed_ms": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "seekerFov_deg": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "range_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "pn": {
+              "default": 3,
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "maxAccel_ms2",
+            "refSpeed_ms",
+            "range_m"
+          ]
+        },
+        "motor": {
+          "type": "object",
+          "properties": {
+            "thrust_N": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "duration_s": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "thrust_N",
+            "duration_s"
+          ]
+        },
         "fall": {
           "type": "object",
           "properties": {
@@ -648,8 +714,7 @@
         "gameplay",
         "carriage",
         "source",
-        "estimated",
-        "fictional"
+        "estimated"
       ]
     }
   ]

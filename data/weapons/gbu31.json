@@ -1,0 +1,32 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "gbu31",
+  "name": "GBU-31 JDAM",
+  "kind": "bomb",
+  "mass_kg": 925,
+  "length_m": 3.88,
+  "diameter_m": 0.46,
+  "colour": "#6b7353",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.009,
+    "life_s": 110
+  },
+  "gameplay": {
+    "hitRadius_m": 30,
+    "damage": 170
+  },
+  "carriage": {
+    "dragArea_m2": 0.09,
+    "rcs_m2": 0.6
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 16,
+    "refSpeed_ms": 250,
+    "range_m": 24000,
+    "pn": 3
+  },
+  "source": "game estimate after public figures for the GBU-31 JDAM (Mk 84 body, 925 kg, GPS/INS tail kit, 24 km from high altitude): all-weather, to the coordinates it was given at release",
+  "estimated": true
+}

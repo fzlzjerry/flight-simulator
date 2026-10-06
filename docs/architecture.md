@@ -365,6 +365,21 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   guidance, AI or HUD. Snapshots contain plain simulation state and seed, not render objects; they are not a
   complete save/restore or multiplayer implementation.
 
+* **Air-to-ground (Phase 8):** guided stores are `kind: 'bomb'` data with a `guidance` block (gps / laser / arm / tv,
+  steering budget at a reference speed, seeker field of view, range, PN gain) and an optional `motor`. They are
+  stepped by `GroundCombat.guidedStep`: gravity, drag from a Mach-dependent zero-lift coefficient (`storeCd`), the
+  motor, and lead pursuit with a lateral limit that scales with (V / V_ref)²; powered long-range stores loft toward a
+  point above the target that sinks onto it. `releaseCheck` carries the interlocks (target, radar, seeker range and
+  lock); unguided bombs keep the exact damped fall and impact prediction. `App` owns the player's laser: a
+  `GroundCombat.lasers` spot exists while a laser store of the player's falls and the pod (or internal sensor)
+  can see the target (`designation`: range, line of sight, below the aircraft).
+* **SAM sites:** `SamSite` implements `MissileOwner`, the narrow face `Missile` needs of its launcher (position,
+  team, `guidanceSupport`, lock, radar state), so a site launches the same `Missile` class as an aircraft. Its parts
+  are `GroundTarget`s (damage, rendering and the HUD come with them). `update` runs at the sensor cadence: the
+  search sweep (seeded detection probability by range, radar horizon, terrain, notch, jamming), the tracking radar's
+  track and break-locks, reaction time and salvo launches. `emissionAt` feeds the RWR; `warnArm` lets a crew go
+  silent. `Battlespace.addSam` places a site; `Scenario` and `GroundMission` build the SEAD and convoy missions.
+
 For controls and the meaning of the visible cues, see [the combat guide](combat-guide.md).
 
 ## Sound

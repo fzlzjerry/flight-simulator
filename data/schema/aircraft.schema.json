@@ -3298,6 +3298,15 @@
         "towed": {
           "type": "boolean"
         },
+        "targetingPod": {
+          "default": "none",
+          "type": "string",
+          "enum": [
+            "internal",
+            "pod",
+            "none"
+          ]
+        },
         "datalink": {
           "type": "object",
           "properties": {

@@ -96,7 +96,8 @@ describe('missile profiles follow the weapon catalogue', () => {
       expect(p.gimbal_deg, m.id).toBe(m.seeker.gimbal_deg);
       expect(p.rejection, m.id).toBeCloseTo(Math.floor(0.9 * m.seeker.ccm * 100 + 1e-9) / 100, 6);
     }
-    expect(checked).toBe(9);
+    // nine air-to-air rounds and two surface-to-air (9M317, 9M331)
+    expect(checked).toBe(11);
   });
 });
 

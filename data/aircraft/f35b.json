@@ -2388,17 +2388,19 @@
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "bayLO", "pos_m": [-7.9, -1.05, 0.66], "bay": "left", "launch": "eject", "types": ["aim120c"] },
+      { "id": "bayLO", "pos_m": [-7.9, -1.05, 0.66], "bay": "left", "launch": "eject", "types": ["aim120c", "gbu32", "gbu12"] },
       { "id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "bay": "left", "launch": "eject", "types": ["aim120c"] },
       { "id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "bay": "right", "launch": "eject", "types": ["aim120c"] },
-      { "id": "bayRO", "pos_m": [-7.9, 1.05, 0.66], "bay": "right", "launch": "eject", "types": ["aim120c"] }
+      { "id": "bayRO", "pos_m": [-7.9, 1.05, 0.66], "bay": "right", "launch": "eject", "types": ["aim120c", "gbu32", "gbu12"] }
     ],
     "bays": [
       { "id": "left", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 },
       { "id": "right", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 }
     ],
     "loadouts": {
-      "air-to-air": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" }
+      "air-to-air": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" },
+      "JDAM strike": { "bayLO": "gbu32", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "gbu32" },
+      "laser strike": { "bayLO": "gbu12", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "gbu12" }
     },
     "defaultLoadout": "air-to-air",
     "source": "f35-com (two internal bays, two stations each: four AIM-120 air-to-air); inner station from the FG F-35B payload placement through the model transform, outer station and door data estimated; the F-35B has no internal gun (gun pod not modelled)",
@@ -2513,6 +2515,7 @@
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
     "towed": true,
+    "targetingPod": "internal",
     "datalink": { "name": "MADL", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

@@ -1,0 +1,32 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kab500s",
+  "name": "KAB-500S",
+  "kind": "bomb",
+  "mass_kg": 560,
+  "length_m": 3.0,
+  "diameter_m": 0.4,
+  "colour": "#7a7f6a",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.01,
+    "life_s": 110
+  },
+  "gameplay": {
+    "hitRadius_m": 24,
+    "damage": 130
+  },
+  "carriage": {
+    "dragArea_m2": 0.06,
+    "rcs_m2": 0.45
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 16,
+    "refSpeed_ms": 250,
+    "range_m": 20000,
+    "pn": 3
+  },
+  "source": "game estimate after public figures for the KAB-500S (560 kg, GLONASS/INS guidance): to the coordinates it was given at release",
+  "estimated": true
+}

@@ -30,6 +30,8 @@ export const CombatSystemsS = z.object({
   maws: z.object({ range_m: z.number().nonnegative(), coverage_deg: z.number().min(0).max(180), dwell_s: z.number().positive() }),
   jammer: z.enum(['standard', 'pod', 'none']),
   towed: z.boolean(),
+  /** laser designation for guided bombs: an internal electro-optical targeting system, a pod fit (menu), or none */
+  targetingPod: z.enum(['internal', 'pod', 'none']).default('none'),
   /** network datalink (absent = none): teammates' positions and the hostiles their radar/IRST hold, within range_km */
   datalink: z.object({ name: z.string(), range_km: z.number().positive() }).optional(),
   countermeasures: z.object({ flares: z.number().int().nonnegative(), chaff: z.number().int().nonnegative() }),
@@ -41,6 +43,6 @@ export type CombatSystems = z.infer<typeof CombatSystemsS>;
 export const BASIC_COMBAT_SYSTEMS: CombatSystems = {
   radar: { modes: ['pd', 'tws', 'acm', 'vertical', 'hmd'], sweep_s: 2.4, beam_deg: 8, searchElevation_deg: 24, memory_s: 3, acquire_s: 0.3, supportChannels: 2, minRange_m: 150 },
   hmd: 'none', hmdLimit_deg: 0, maws: { range_m: 0, coverage_deg: 0, dwell_s: 0.3 },
-  jammer: 'none', towed: false, countermeasures: { flares: 36, chaff: 36 },
+  jammer: 'none', towed: false, targetingPod: 'none', countermeasures: { flares: 36, chaff: 36 },
   source: 'Generic game equipment fallback', estimated: true,
 };

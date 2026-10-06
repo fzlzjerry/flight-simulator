@@ -2302,12 +2302,12 @@
     "stations": [
       { "id": "tipL", "pos_m": [-15.394, -7.556, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] },
       { "id": "outerL", "pos_m": [-15.564, -6.471, -0.127], "launch": "rail", "types": ["r73", "r77"] },
-      { "id": "midL", "pos_m": [-14.35, -4.85, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"] },
-      { "id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250"] },
+      { "id": "midL", "pos_m": [-14.35, -4.85, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er", "kh31p"] },
+      { "id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250", "kab500l", "kh31p"] },
       { "id": "nacelleL", "pos_m": [-13.794, -1.221, 1.188], "launch": "eject", "types": ["r77", "r27er"] },
       { "id": "nacelleR", "pos_m": [-13.794, 1.219, 1.188], "launch": "eject", "types": ["r77", "r27er"] },
-      { "id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250"] },
-      { "id": "midR", "pos_m": [-14.35, 4.848, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er"] },
+      { "id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250", "kab500l", "kh31p"] },
+      { "id": "midR", "pos_m": [-14.35, 4.848, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er", "kh31p"] },
       { "id": "outerR", "pos_m": [-15.564, 6.469, -0.127], "launch": "rail", "types": ["r73", "r77"] },
       { "id": "tipR", "pos_m": [-15.394, 7.554, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] }
     ],
@@ -2348,7 +2348,9 @@
         "midR": "r27er",
         "outerR": "r73",
         "tipR": "r73"
-      }
+      },
+      "SEAD": { "tipL": "r73", "outerL": "r73", "midL": "kh31p", "innerL": "kh31p", "nacelleL": "r27er", "nacelleR": "r27er", "innerR": "kh31p", "midR": "kh31p", "outerR": "r73", "tipR": "r73" },
+      "laser strike": { "tipL": "r73", "outerL": "r73", "midL": "r27er", "innerL": "kab500l", "nacelleL": "r27er", "nacelleR": "r27er", "innerR": "kab500l", "midR": "r27er", "outerR": "r73", "tipR": "r73" }
     },
     "defaultLoadout": "standard",
     "gun": { "type": "gsh301", "pos_m": [-8.3, 1.15, -0.35], "rounds": 150 },
@@ -2464,6 +2466,7 @@
     "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
     "jammer": "pod",
     "towed": false,
+    "targetingPod": "pod",
     "countermeasures": { "flares": 36, "chaff": 36 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true

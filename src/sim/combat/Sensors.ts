@@ -1,4 +1,6 @@
 /** Swept game sensors, finite observation memory and explicit weapon support. */
+import type { SamSite } from './SamSite';
+import type { World } from '../World';
 import type { Aircraft } from '../Aircraft';
 import { Vec3 } from '../math/vec3';
 import { clamp, DEG } from '../units';
@@ -36,8 +38,10 @@ export interface Track {
 export interface GuidanceSupport {
   targetId: number; kind: 'tws' | 'stt' | 'datalink'; position: Vec3; velocity: Vec3; age: number; quality: number; donorId?: number;
 }
+/** what a radar warning receiver hears: an aircraft's radar or jammer, or a SAM site's radars */
+export type RwrSource = AircraftEntity | SamSite;
 export interface RwrThreat {
-  from: AircraftEntity; az: number; locked: boolean; name: string;
+  from: RwrSource; az: number; locked: boolean; name: string;
   level: 'search' | 'track' | 'illumination' | 'jammer';
   /** seconds since this receiver first heard the emitter (a new threat is flagged) */
   age: number;
@@ -56,7 +60,7 @@ export interface Teammate { entity: AircraftEntity; position: Vec3; velocity: Ve
 /** network datalink update interval (s): the shared picture refreshes in steps, as a time-slotted network does */
 export const DATALINK_S = 1;
 
-export function lineOfSight(ac: Aircraft, a: Vec3, b: Vec3): boolean {
+export function lineOfSight(ac: { readonly world: World }, a: Vec3, b: Vec3): boolean {
   // both ends above the highest terrain: nothing can be in the way (most lines of sight, each up to 128 samples)
   const top = ac.world.terrain.maxHeight;
   if (top !== undefined && -a.z > top && -b.z > top) return true;
@@ -583,6 +587,20 @@ export class SensorSuite {
         direction, lastSeen: this.clock, quality: 0.85, state: 'fresh' };
       this.rwrMemory.set(e.id, entry); this.rwrLast.set(e.id, this.clock);
       if (jammer) this.bearing(world, e, 'jammer', this.los, null, this.identify(world, e, false, false));
+    }
+    // SAM sites: the search radar's sweep, the tracking radar on this aircraft, its missile being guided
+    for (const site of world.sams) {
+      const level = site.emissionAt(me, sensitivity);
+      const radar = site.radarPos;
+      if (!level || !radar) continue;
+      this.los.copy(radar).sub(me.curr.pos).normalize();
+      const direction = measureBearing(this.los, seed, me.id, site.id, this.sampleIndex, this.observationConfig.rwrError_deg, 'rwr');
+      const body = me.curr.quat.rotateInverse(direction);
+      const illuminating = level === 'track' && world.missiles.some((m) => m.owner === site && m.designatedId === me.id && !m.dead);
+      if (!this.heard.has(site.id)) this.heard.set(site.id, this.clock);
+      const entry: RwrThreat = { from: site, az: Math.atan2(body.y, body.x), locked: level === 'track', name: site.system.name,
+        level: illuminating ? 'illumination' : level, age: this.clock - this.heard.get(site.id)!, direction, lastSeen: this.clock, quality: 0.85, state: 'fresh' };
+      this.rwrMemory.set(site.id, entry); this.rwrLast.set(site.id, this.clock);
     }
     for (const [id, entry] of this.rwrMemory) {
       const age = this.clock - entry.lastSeen;
