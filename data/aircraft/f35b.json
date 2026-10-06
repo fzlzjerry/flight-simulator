@@ -2516,6 +2516,7 @@
     "jammer": "standard",
     "towed": true,
     "targetingPod": "internal",
+    "refuelling": { "type": "probe", "pos_m": [-1.0, 0.75, -0.85] },
     "datalink": { "name": "MADL", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

@@ -16,6 +16,7 @@ import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
 import { Parachute } from './Parachute';
+import { Tanker } from './Tanker';
 import { SamSite, SAM_SYSTEMS, type SamSystemId } from './SamSite';
 import { Missile, boxDistance, sweptBox, type MissileLaunchOptions, type LaunchMode, type MissileOwner } from './Missile';
 import { WeaponControl } from './Weapons';
@@ -196,6 +197,8 @@ export class Battlespace {
   readonly decoys: Decoy[] = [];
   /** surface-to-air missile sites (their vehicles are ground targets in `ground`) */
   readonly sams: SamSite[] = [];
+  /** air-to-air refuelling tankers (scripted racetrack flight) */
+  readonly tankers: Tanker[] = [];
   /** ejected pilots coming down (visual; removed a minute after landing) */
   readonly chutes: Parachute[] = [];
   readonly shells: Shell[] = [];
@@ -242,6 +245,7 @@ export class Battlespace {
     this.decoys.length = 0;
     this.chutes.length = 0;
     this.sams.length = 0;
+    this.tankers.length = 0;
     // Pooled rounds may retain their old owner; release them when starting a different encounter.
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
     this.events.length = 0;
@@ -326,6 +330,7 @@ export class Battlespace {
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) if (this.missiles[i].dead) this.missiles.splice(i, 1);
     this.collisions();
+    for (const tanker of this.tankers) tanker.step(dt, this);
     for (const shell of this.shells) shell.step(dt, this);
     for (let i = this.shells.length - 1; i >= 0; i--) if (this.shells[i].dead) { this.shellPool.push(this.shells[i]); this.shells.splice(i, 1); }
     this.ground.step(dt, this.aircraft, this.seed);
@@ -364,6 +369,13 @@ export class Battlespace {
   }
 
   /** Place a SAM site (its vehicles become ground targets on `team`); `missile` is the catalogue entry it fires. */
+  /** A tanker on a racetrack from (north, east) along `heading`, at `altitude` and a true airspeed (m/s). */
+  addTanker(team: number, north: number, east: number, altitude: number, heading: number, speed = 200): Tanker {
+    const t = new Tanker(this.nextId++, team, north, east, altitude, heading, speed);
+    this.tankers.push(t);
+    return t;
+  }
+
   addSam(system: SamSystemId, team: number, north: number, east: number, heading: number, missile: MissileData, world: World): SamSite {
     const site = new SamSite(this.nextId++, team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
     this.sams.push(site);
@@ -419,7 +431,7 @@ export class Battlespace {
     this.pushEvent({ kind, source: m.owner.id, target, weapon: m.data.id, pos: pos.toArray(), strength, modules, weaponKind: 'missile', seekerType: m.data.seekerType, missile: m.id });
   }
 
-  private pushEvent(event: Omit<CombatEvent, 'id' | 'time'>): void {
+  pushEvent(event: Omit<CombatEvent, 'id' | 'time'>): void {
     if (event.kind === 'hit' && event.target !== null) {
       const victim = this.aircraft.find((entity) => entity.id === event.target);
       if (victim) event.impactBody = victim.curr.quat.rotateInverse(Vec3.from(event.pos).sub(victim.curr.pos)).toArray();

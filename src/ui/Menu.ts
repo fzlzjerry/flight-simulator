@@ -401,7 +401,7 @@ export class Menu {
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
-    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike';
+    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'refuel-training';
     if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !strikeMission && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
     if (isAirMissionId(choice.scenario ?? '') && choice.start !== 'air') throw new Error('This timed air mission uses an air start.');
     const stores = new Stores(data.stores, data.avionics); stores.load(choice.loadout, this.weapons, choice.equipment);
@@ -413,6 +413,7 @@ export class Menu {
     if (choice.scenario === 'sead' && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
     if (choice.scenario === 'convoy-strike' && !bombs && !stores.gun) throw new Error('The convoy strike needs air-to-ground stores or a cannon.');
     if (guided.includes('laser') && !(data.avionics?.targetingPod === 'internal' || choice.equipment?.tgp)) throw new Error('Laser-guided bombs need a targeting pod to designate.');
+    if (choice.scenario === 'refuel-training' && (data.avionics?.refuelling?.type ?? 'none') === 'none') throw new Error(`The ${data.name} has no air-to-air refuelling. Choose a receiver with a boom receptacle or a probe.`);
     if (choice.scenario === 'gun-training' && !stores.gun) throw new Error('Cannon training needs an aircraft with a cannon.');
     if (choice.scenario === 'hmd-training' && (!missiles.some((m) => m.seekerType === 'ir') || !(data.avionics?.hmd === 'standard' || choice.equipment?.hmd))) throw new Error('Helmet training needs a helmet sight and an IR missile.');
     if (choice.scenario === 'missile-training' && !missiles.some((m) => m.seekerType !== 'ir')) throw new Error('Radar missile training needs an ARH or SARH missile.');
@@ -472,7 +473,8 @@ export class Menu {
       stores.load(fit.loadout, this.weapons, fit.equipment);
       const fuel = resolveFuelSelection(data.mass, this.readFuelSelection());
       const mass = fuelLoadSummary(data.mass, fuel.fuelFraction, stores.masses.reduce((sum, item) => sum + item.mass, 0));
-      fuelSummary.textContent = `${Math.round(mass.fuelKg)} / ${Math.round(mass.capacityKg)} kg internal fuel · ${Math.round(mass.takeoffMassKg)} kg take-off mass · Bingo ${fuel.bingoFuelFraction ? `${Math.round(mass.capacityKg * fuel.bingoFuelFraction)} kg` : 'off'}${fuel.bingoFuelFraction > 0 && fuel.fuelFraction <= fuel.bingoFuelFraction ? ' · already at reserve' : ''}`;
+      const dropFuel = stores.masses.reduce((sum, m) => sum + (m.fuel_kg ?? 0), 0);
+      fuelSummary.textContent = `${Math.round(mass.fuelKg)} / ${Math.round(mass.capacityKg)} kg internal fuel${dropFuel ? ` · ${Math.round(dropFuel)} kg in drop tanks` : ''} · ${Math.round(mass.takeoffMassKg + dropFuel)} kg take-off mass · Bingo ${fuel.bingoFuelFraction ? `${Math.round(mass.capacityKg * fuel.bingoFuelFraction)} kg` : 'off'}${fuel.bingoFuelFraction > 0 && fuel.fuelFraction <= fuel.bingoFuelFraction ? ' · already at reserve' : ''}`;
       const missiles = stores.stations.filter((s) => s.weapon).length;
       const ecm = data.avionics?.jammer === 'standard' || stores.stations.some((s) => s.equipment);
       const bombs = stores.stations.filter((s) => s.bomb).length;
@@ -497,6 +499,13 @@ export class Menu {
         this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
       }
       set('speed', '650'); set('hdg', '0'); this.applyPreset('ground-attack'); this.updateFitSummary(); return;
+    }
+    if (id === 'refuel-training') {
+      if ((data.avionics?.refuelling?.type ?? 'none') === 'none') {
+        this.fits.set(this.fitAircraft, this.readFit());
+        this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
+      }
+      set('speed', '720'); set('hdg', '0'); set('fuel', '30'); this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
     }
     if (id === 'sead' || id === 'convoy-strike') {
       // the first preset this aircraft has for the job; the F-16C's otherwise

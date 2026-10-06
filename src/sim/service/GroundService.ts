@@ -116,7 +116,7 @@ export class GroundService {
     this.elapsed = Math.min(this.duration_s, this.elapsed + dt);
     const desiredFuel = session.initialFuel + (session.targetFuel - session.initialFuel) * this.progress;
     if (ac.massModel.fuelCapacity > 0 && desiredFuel > ac.massModel.fuelMass)
-      ac.massModel.setFuelFraction(desiredFuel / ac.massModel.fuelCapacity);
+      ac.massModel.setTotalFuelFraction(desiredFuel / ac.massModel.fuelCapacity);
     // Crews suppress an existing fire progressively. Natural fire damage does not alter DamageState.version;
     // an external hit/manual damage action does and cancels before any completion repair can erase it.
     let fireChanged = false;

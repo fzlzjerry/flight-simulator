@@ -1830,6 +1830,9 @@
         "types": ["aim120c", "aim9x", "ecm-pod", "game-bomb-250", "gbu12", "gbu31", "agm88", "agm65"],
         "pylon_m": 0.28
       },
+      { "id": "innerL", "pos_m": [-0.3, -2, 1.03], "launch": "eject", "types": ["tank370"], "pylon_m": 0.25 },
+      { "id": "centre", "pos_m": [-0.2, 0, 1.2], "launch": "eject", "types": ["tank300", "ecm-pod"], "pylon_m": 0.15 },
+      { "id": "innerR", "pos_m": [-0.3, 2, 1.03], "launch": "eject", "types": ["tank370"], "pylon_m": 0.25 },
       {
         "id": "midR",
         "pos_m": [-0.6, 2.9, 0.7],
@@ -1851,10 +1854,12 @@
         "outerR": "aim9x",
         "tipR": "aim120c"
       },
-      "SEAD": { "tipL": "aim120c", "outerL": "aim9x", "midL": "agm88", "midR": "agm88", "outerR": "aim9x", "tipR": "aim120c" },
-      "laser strike": { "tipL": "aim120c", "outerL": "aim9x", "midL": "gbu12", "midR": "gbu12", "outerR": "aim9x", "tipR": "aim120c" },
-      "JDAM strike": { "tipL": "aim120c", "outerL": "aim9x", "midL": "gbu31", "midR": "gbu31", "outerR": "aim9x", "tipR": "aim120c" },
-      "Maverick": { "tipL": "aim120c", "outerL": "agm65", "midL": "agm65", "midR": "agm65", "outerR": "agm65", "tipR": "aim120c" }
+      "SEAD": { "tipL": "aim120c", "outerL": "aim9x", "midL": "agm88", "innerL": "tank370", "centre": "ecm-pod", "innerR": "tank370", "midR": "agm88", "outerR": "aim9x", "tipR": "aim120c" },
+      "laser strike": { "tipL": "aim120c", "outerL": "aim9x", "midL": "gbu12", "innerL": "tank370", "centre": "ecm-pod", "innerR": "tank370", "midR": "gbu12", "outerR": "aim9x", "tipR": "aim120c" },
+      "JDAM strike": { "tipL": "aim120c", "outerL": "aim9x", "midL": "gbu31", "innerL": "tank370", "centre": "ecm-pod", "innerR": "tank370", "midR": "gbu31", "outerR": "aim9x", "tipR": "aim120c" },
+      "Maverick": { "tipL": "aim120c", "outerL": "agm65", "midL": "agm65", "innerL": "tank370", "centre": "ecm-pod", "innerR": "tank370", "midR": "agm65", "outerR": "agm65", "tipR": "aim120c" },
+      "air-to-air · tanks": { "tipL": "aim120c", "outerL": "aim9x", "midL": "aim120c", "innerL": "tank370", "centre": "ecm-pod", "innerR": "tank370", "midR": "aim120c", "outerR": "aim9x", "tipR": "aim120c" },
+      "ferry": { "tipL": "aim9x", "innerL": "tank370", "centre": "tank300", "innerR": "tank370", "tipR": "aim9x" }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "m61a1", "pos_m": [3.2, -0.85, -0.25], "rounds": 511 },
@@ -1992,6 +1997,7 @@
     "jammer": "pod",
     "towed": true,
     "targetingPod": "pod",
+    "refuelling": { "type": "boom", "pos_m": [2.2, 0, -0.72] },
     "datalink": { "name": "Link 16", "range_km": 500 },
     "countermeasures": { "flares": 36, "chaff": 36 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

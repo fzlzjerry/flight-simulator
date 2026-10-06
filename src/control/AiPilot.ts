@@ -6,8 +6,14 @@
  *  - `patrol`: an orbit about its home point at its altitude and cruise speed;
  *  - `chase`: the nearest hostile — lead pursuit, closing fast from afar, matching speed and easing to lag pursuit
  *    when close and overtaking (so it does not fly past).
+ * Tactics (`combat`): inside ~3 km the basic fighter manoeuvres of `Bfm` (break, scissors, high and low yo-yo, lead
+ * turn, two-circle); beyond visual range a pair bracketing one target splits ±30° to come at it from two sides, a long
+ * radar-missile shot is lofted (a pull-up first), the support after it is flown on the crank (the target held near the
+ * radar's gimbal limit), and an incoming missile still far off is dragged (turned cold, descending, full burner) before
+ * the beam and the last-second break.
  * Always: terrain avoidance (it never aims below a climb that clears the ground within a few seconds).
- * Skill (rookie / regular / ace) sets reaction time, missile-break timing, shot pacing and range, and gun discipline.
+ * Skill (rookie / regular / ace) sets reaction time, missile-break timing, shot pacing and range, and gun discipline;
+ * a rookie neither drags nor lofts, and in BFM only breaks and pursues.
  */
 import type { Aircraft } from '../sim/Aircraft';
 import type { AircraftController, AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
@@ -25,6 +31,7 @@ import { AirRecovery, type RecoverySnapshot } from './AirRecovery';
 import type { GroundServiceChoice } from '../sim/service/GroundService';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { CloseCombat, type CloseCombatPhase } from './CloseCombat';
+import { Bfm, type BfmPhase } from './Bfm';
 
 export type AiBehaviour = 'patrol' | 'chase' | 'combat' | 'target';
 export type AiSkill = keyof typeof COMBAT.ai.skill;
@@ -59,6 +66,10 @@ export class AiPilot implements AircraftController {
   readonly recovery = new AirRecovery();
   closeCombatPhase: CloseCombatPhase = 'none';
   private readonly closeCombat = new CloseCombat();
+  /** the basic fighter manoeuvre being flown inside ~3 km */
+  bfmPhase: BfmPhase = 'none';
+  private readonly bfm = new Bfm();
+  private loftUntil = 0;
   private readonly cmd: PilotCommand = neutralCommand();
   private thrInt = 0;
   private readonly tmp = new Vec3();
@@ -87,7 +98,7 @@ export class AiPilot implements AircraftController {
    * seeker loses the target in the clutter and chaff blooms beside it), `break` when it is about to arrive (a max-g
    * turn across its path with a burst of countermeasures).
    */
-  readonly evade = { phase: 'beam' as 'beam' | 'break', missile: -1, direction: new Vec3(), radar: false };
+  readonly evade = { phase: 'beam' as 'drag' | 'beam' | 'break', missile: -1, direction: new Vec3(), radar: false };
   /** where the last hostile was last seen: after a merge the bot turns back toward it instead of resuming its patrol */
   private lastSeen: { target: AircraftEntity; pos: Vec3; vel: Vec3; time: number } | null = null;
   static readonly MEMORY_S = 25;
@@ -110,7 +121,10 @@ export class AiPilot implements AircraftController {
     this.combatState = 'search'; this.decisionReason = 'SEARCHING'; this.lockDirection.set(0, 0, 0);
     this.orders.reset(); this.leaderCue = null; this.resourceReason = '';
     this.recovery.reset(); this.closeCombat.reset(); this.closeCombatPhase = 'none';
+    this.bfm.reset(); this.bfmPhase = 'none'; this.loftUntil = 0;
   }
+  /** skill as a number: 0 rookie, 1 regular, 2 ace */
+  private get skillLevel(): number { return this.opts.skill === 'ace' ? 2 : this.opts.skill === 'rookie' ? 0 : 1; }
 
   configureRecovery(self: AircraftEntity, choice: GroundServiceChoice, catalog: WeaponCatalog): boolean {
     return this.opts.behaviour === 'combat' && this.opts.allowRecovery !== false && self.controller === this && this.recovery.configure(self, choice, catalog);
@@ -190,6 +204,17 @@ export class AiPilot implements AircraftController {
       const tSpeed = this.tVel.length();
       speed = range > 4000 ? Math.max(this.opts.speed_ms, tSpeed + 80) : Math.max(tSpeed + 0.02 * (range - 600), 150);
       if (this.supportingMissileId !== null && ['support', 'caution'].includes(this.combatState) && observation) this.supportRoute(self, observation);
+      if (this.combatState === 'intercept' && observation) {
+        // a bracket: two of us on one target beyond 15 km come at it from either side
+        const partner = range > 15000 && range < 80000 ? world.aircraft.find((f) => f !== self && f.team === self.team && f.alive && f.controller instanceof AiPilot && f.controller.target === t) : undefined;
+        if (partner) {
+          const side = self.id < partner.id ? -1 : 1, c = Math.cos(side * 30 * DEG), s = Math.sin(side * 30 * DEG);
+          this.aim.set(this.aim.x * c - this.aim.y * s, this.aim.x * s + this.aim.y * c, this.aim.z).normalize();
+          this.decisionReason = 'BRACKETING WITH WINGMAN';
+        }
+        // the loft before a long radar-missile shot: ~20° nose up
+        if (world.time < this.loftUntil) { this.aim.z = Math.min(this.aim.z, 0) - 0.36; this.aim.normalize(); this.decisionReason = 'LOFTING FOR A LONG SHOT'; }
+      }
       if (this.combatState === 'disengage') { this.aim.scale(-1); this.aim.z = -0.08; this.aim.normalize(); this.retreatDirection.copy(this.aim); }
     } else if (followingOrder && this.leaderCue && this.supportingMissileId === null && !['defend', 'disengage', 'caution'].includes(this.combatState)) {
       speed = this.followLeader(self, this.leaderCue);
@@ -247,11 +272,27 @@ export class AiPilot implements AircraftController {
       if (this.evade.phase === 'break') {
         if (h > 0.2) { this.tmp.x += 0.5 * d.x / h; this.tmp.y += 0.5 * d.y / h; }
         afterburner = this.evade.radar;
+      } else if (this.evade.phase === 'drag') {
+        // cold: straight away from the missile, a shallow dive into thicker air for it, full burner (a radar missile:
+        // an IR one would see the plume)
+        if (h > 0.2) this.tmp.set(-d.x / h, -d.y / h, 0);
+        this.tmp.z = o.agl > 3000 ? Math.sin(6 * DEG) : 0;
+        afterburner = this.evade.radar;
       } else this.tmp.z = o.agl > 2500 ? Math.sin(8 * DEG) : 0;
       this.aim.copy(this.tmp).normalize();
       speed = Math.max(speed, 250);
     }
-    const closeAllowed = this.opts.behaviour === 'combat' && this.orders.permitsNewAttack && !this.resourceReason && !this.recovery.active
+    let speedbrake = false;
+    const bfmTrack = t && this.opts.behaviour === 'combat' && this.defendFor <= 0 && !this.recovery.active && ['intercept', 'reengage', 'search', 'support'].includes(this.combatState) ? self.sensors.track(t.id) : null;
+    const bfm = bfmTrack && bfmTrack.state === 'tracking' && bfmTrack.quality >= 0.3
+      ? this.bfm.update({ time: world.time, position: p, velocity: this.vel, target: { id: t!.id, position: self.sensors.observationPosition(bfmTrack), velocity: bfmTrack.velocity }, skill: this.skillLevel })
+      : (this.bfm.reset(), null);
+    this.bfmPhase = bfm?.phase ?? 'none';
+    if (bfm) {
+      this.aim.copy(bfm.aim); speed = bfm.speed; this.decisionReason = bfm.reason; speedbrake = bfm.speedbrake;
+      if (bfm.throttle === 'max') afterburner = true;
+    }
+    const closeAllowed = !bfm && this.opts.behaviour === 'combat' && this.orders.permitsNewAttack && !this.resourceReason && !this.recovery.active
       && this.supportingMissileId === null && ['intercept', 'reengage', 'search'].includes(this.combatState)
       && (!followingOrder || t !== null);
     if (closeAllowed) {
@@ -272,7 +313,9 @@ export class AiPilot implements AircraftController {
     const th = ac.data.propulsion.throttle;
     const e = speed - o.V;
     this.thrInt = clamp(this.thrInt + 0.02 * e * dt, 0.15, th.abDetent);
-    const lever = afterburner === true ? th.max : clamp(this.thrInt + 0.03 * e, 0, e > 60 && afterburner === null ? th.max : th.abDetent);
+    const idle = bfm?.throttle === 'idle';
+    if (idle) this.thrInt = Math.min(this.thrInt, 0.3);
+    const lever = idle ? 0 : afterburner === true ? th.max : clamp(this.thrInt + 0.03 * e, 0, e > 60 && afterburner === null ? th.max : th.abDetent);
     const c = this.cmd;
     c.pitch = out.pitch;
     c.roll = out.roll;
@@ -282,7 +325,7 @@ export class AiPilot implements AircraftController {
     c.gearDown = false;
     c.alphaLimiter = true;
     // too fast close behind the target: speedbrake
-    c.speedbrake = t && e < -60 ? 1 : 0;
+    c.speedbrake = t && (e < -60 || speedbrake) ? 1 : 0;
     this.reportOrder(self);
     return c;
   }
@@ -501,6 +544,12 @@ export class AiPilot implements AircraftController {
     // where in the launch zone it shoots: 0 = waits for the no-escape range, 1 = fires at maximum range
     const inZone = solution.range <= solution.rNe + (solution.rMax - solution.rNe) * this.skill.shotZone;
     const identified = solution.target && solution.target.team !== self.team && self.sensors.track(solution.target.id)?.identity.affiliation === 'hostile';
+    // a long radar-missile shot is lofted: pull up first (~20°), launch climbing
+    const long = weapon && weapon.seekerType !== 'ir' && this.skillLevel >= 1 && solution.range > solution.rNe + (solution.rMax - solution.rNe) * 0.6;
+    if (long && this.nextShot <= 0 && solution.ready && inZone && identified && self.ac.obs.gamma < 10 * DEG) {
+      if (world.time >= this.loftUntil + 6) this.loftUntil = world.time + 4;
+      if (world.time < this.loftUntil) return;
+    }
     if (this.nextShot <= 0 && solution.ready && inZone && identified && self.weapons.request(world)) this.nextShot = this.skill.shotInterval_s;
   }
 
@@ -520,7 +569,9 @@ export class AiPilot implements AircraftController {
     const e = this.evade;
     const breakAt = COMBAT.ai.breakTimeToGo_s + this.timingError(self.id, urgent.id) * this.skill.breakTiming_s;
     const breaking = e.phase === 'break' && e.missile === urgent.id && this.defendFor > 0;
-    e.phase = breaking || urgent.estimatedTime === null || urgent.estimatedTime <= breakAt ? 'break' : 'beam';
+    // far off, drag it (a regular or an ace): cold until it is ~12 s out, then the beam, then the break
+    const dragging = this.skillLevel >= 1 && urgent.estimatedTime !== null && urgent.estimatedTime > 12 + this.timingError(self.id + 5, urgent.id) * 2;
+    e.phase = breaking || urgent.estimatedTime === null || urgent.estimatedTime <= breakAt ? 'break' : dragging ? 'drag' : 'beam';
     e.missile = urgent.id; e.direction.copy(urgent.direction);
     e.radar = self.defense.threats.filter((t) => t.state === 'fresh').every((t) => t.kind === 'radar');
     this.defendFor = 1;

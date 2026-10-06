@@ -61,7 +61,7 @@ import { AircraftEffects } from '../render/effects/AircraftEffects';
 import { CombatEffects } from '../render/weapons/CombatEffects';
 import { GroundCombatView } from '../render/weapons/GroundCombatView';
 import { GROUND_RANGE, setupGroundMission } from '../sim/combat/GroundMission';
-import type { GroundPicture } from '../ui/Hud';
+import type { GroundPicture, RefuelPicture } from '../ui/Hud';
 import { COMBAT, missileProfile } from '../sim/combat/tuning';
 import { pilotLook } from '../control/LookCue';
 import { BattleScenario } from '../sim/combat/Scenario';
@@ -75,6 +75,7 @@ import { EngagementPanel, selectEngagementContact } from '../ui/EngagementPanel'
 import { BattleReplayPanel } from '../ui/BattleReplayPanel';
 import { GamepadInput } from '../input/Gamepad';
 import { updateUserControls, userControls } from '../input/userControls';
+import { TankerView } from '../render/aircraft/TankerView';
 import { ParachuteView } from '../render/effects/ParachuteView';
 import { stallTable } from '../sim/stallWarning';
 import { watchDom } from '../i18n';
@@ -138,6 +139,7 @@ export class App {
   /** gamepads, joysticks, throttles (polled each frame) */
   readonly gamepad = new GamepadInput();
   private readonly parachuteView: ParachuteView;
+  private readonly tankerView: TankerView;
   /** the eject key was pressed once: a second press before this time ejects */
   private ejectConfirmUntil = 0;
   /** the weather chosen in the menu */
@@ -341,6 +343,8 @@ export class App {
     this.groundView = new GroundCombatView(this.scene);
     this.parachuteView = new ParachuteView(this.scene);
     this.parachuteView.prepare = (root) => this.prepareObject(root);
+    this.tankerView = new TankerView(this.scene);
+    this.tankerView.prepare = (root) => this.prepareObject(root);
     this.menu.onStart = (c) => {
       // fullscreen needs the click's user gesture: before anything is awaited
       this.enterFullscreen();
@@ -669,6 +673,8 @@ export class App {
     this.battle.scenario = new BattleScenario(c.scenario ?? 'free', c.opponents.seed ?? 1);
     setupGroundMission(this.battle, this.world.terrain, c.scenario ?? 'free', { n: start.n, e: start.e, hdg: start.hdg }, this.weapons, this.world);
     this.groundTargetId = this.battle.ground.targets[0]?.id ?? null;
+    // the tanker 1.5 km ahead, 60 m up, at the player's speed
+    if (c.scenario === 'refuel-training') this.battle.addTanker(0, start.n + 1500 * Math.cos(start.hdg), start.e + 1500 * Math.sin(start.hdg), start.alt + 60, start.hdg, start.V);
     if (c.scenario === 'hmd-training') {
       this.playerEntity.sensors.setRadar(false);
       this.playerEntity.sensors.hmdOn = true;
@@ -1305,6 +1311,7 @@ export class App {
       this.combatEffects.update(this.battle, alpha, this.origin);
       this.groundView.update(this.battle.ground, alpha, this.origin);
       this.parachuteView.update(this.battle, this.origin, this.worldTime);
+      this.tankerView.update(this.battle.tankers, alpha, this.origin);
       this.heard.length = 0;
       this.heard.push({ ac, L: { ...this.hearing(s.pos, this.acVelNed, this.noseDir, rig, dtReal) } });
       for (const e of this.battle.aircraft) {
@@ -1443,6 +1450,7 @@ export class App {
         battleTime: this.battle.time,
         radio: this.wingmanRadio.latest(this.battle.time),
         missionCue: this.missionCue(),
+        refuel: this.refuelPicture(),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
     }
@@ -1573,6 +1581,27 @@ export class App {
       home: { direction: direction(home), range: Math.hypot(offset.x, offset.y), bearing: ((Math.atan2(offset.y, offset.x) / DEG) + 360) % 360 },
       service: p.service.snapshot(),
     };
+  }
+
+  /** the nearest tanker within 30 km and the player's refuelling state with it */
+  private refuelPicture(): RefuelPicture | null {
+    const p = this.playerEntity, fit = p?.ac.data.avionics?.refuelling;
+    if (!p || !fit || fit.type === 'none' || !p.alive) return null;
+    const tanker = this.battle.tankers.filter((t) => t.team === p.team).sort((a, b) => Vec3.sub(a.pos, p.curr.pos).length() - Vec3.sub(b.pos, p.curr.pos).length())[0];
+    const range = tanker ? Vec3.sub(tanker.pos, p.curr.pos).length() : Infinity;
+    if (!tanker || range > 30000) return null;
+    const link = tanker.links.get(p.id), direction = Vec3.sub(tanker.pos, p.curr.pos).normalize();
+    const point = !link ? (fit.type === 'boom' ? 'BOOM' : 'DROGUE') : link.point === 'boom' ? 'BOOM' : link.point === 'left' ? 'DROGUE L' : 'DROGUE R';
+    if (!link) return { direction, range, point, status: 'JOIN BEHIND THE TANKER', contact: false, director: '' };
+    const near = Math.hypot(link.forward, link.right, link.up) < 60;
+    const status = link.state === 'contact' ? `CONTACT · ${Math.round(link.rate * 60)} kg/min · +${Math.round(link.received)} kg`
+      : link.state === 'full' ? `FUEL FULL · +${Math.round(link.total)} kg · DISCONNECT`
+      : link.state === 'disconnect' ? link.reason
+      : near ? link.reason || (link.point === 'boom' ? link.stableFor > 0 ? 'STABILISED · STAND BY FOR CONTACT' : 'PRE-CONTACT' : 'PRE-CONTACT · FLY THE PROBE INTO THE BASKET') : 'CLOSE TO PRE-CONTACT';
+    const cue = (v: number, plus: string, minus: string) => Math.abs(v) < 0.3 ? '' : `${v > 0 ? plus : minus} ${Math.abs(v).toFixed(1)}`;
+    const moves = [cue(link.up, 'UP', 'DOWN'), cue(link.forward, 'FWD', 'AFT'), cue(link.right, 'RIGHT', 'LEFT')].filter(Boolean);
+    const director = near && link.state !== 'full' ? `${moves.length ? `${moves.join(' · ')} m` : 'ON POSITION'} · CLOSURE ${link.closure.toFixed(1)} m/s` : '';
+    return { direction, range, point, status, contact: link.state === 'contact', director };
   }
 
   private missionCue(): { name: string; range: number; bearing: number } | null {

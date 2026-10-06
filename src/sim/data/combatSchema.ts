@@ -32,6 +32,8 @@ export const CombatSystemsS = z.object({
   towed: z.boolean(),
   /** laser designation for guided bombs: an internal electro-optical targeting system, a pod fit (menu), or none */
   targetingPod: z.enum(['internal', 'pod', 'none']).default('none'),
+  /** air-to-air refuelling: a boom receptacle or a probe (its tip, body frame m, extended), or none */
+  refuelling: z.object({ type: z.enum(['boom', 'probe', 'none']), pos_m: z.tuple([z.number(), z.number(), z.number()]) }).optional(),
   /** network datalink (absent = none): teammates' positions and the hostiles their radar/IRST hold, within range_km */
   datalink: z.object({ name: z.string(), range_km: z.number().positive() }).optional(),
   countermeasures: z.object({ flares: z.number().int().nonnegative(), chaff: z.number().int().nonnegative() }),

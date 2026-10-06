@@ -115,9 +115,13 @@ export const GunS = z.object({
 
 export const EquipmentS = z.object({
   $schema: z.string().optional(), id: z.string(), name: z.string(), kind: z.literal('equipment'),
-  role: z.literal('jammer'), mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
+  /** a jammer pod, or an external fuel tank (`fuel_kg` of fuel, fed before the internal tanks, jettisonable) */
+  role: z.enum(['jammer', 'fuel']), mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
   carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
-  source: z.string(), estimated: z.literal(true),
+  fuel_kg: z.number().positive().optional(),
+  /** the carriage load-factor limit it imposes on the aircraft (g) */
+  limit_g: z.number().positive().optional(),
+  source: z.string(), estimated: z.boolean().optional(),
 });
 
 /**

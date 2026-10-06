@@ -10,13 +10,36 @@ import { markShared } from '../dispose';
 
 const equipmentGeometry = new Map<string, THREE.BufferGeometry>();
 const equipmentMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x959e9e, roughness: 0.6, metalness: 0.15 }));
-export function equipmentMesh(data: EquipmentData): THREE.Object3D {
+/** A pod (a capsule) or a drop tank (a lathe of pointed ogive nose and tail with tail fins), on its pylon. */
+export function equipmentMesh(data: EquipmentData, pylon_m?: number): THREE.Object3D {
   let geometry = equipmentGeometry.get(data.id);
+  const r = data.diameter_m / 2, L = data.length_m;
   if (!geometry) {
-    geometry = new THREE.CapsuleGeometry(data.diameter_m / 2, Math.max(0.01, data.length_m - data.diameter_m), 4, 12);
-    geometry.rotateZ(Math.PI / 2); equipmentGeometry.set(data.id, markShared(geometry));
+    if (data.role === 'fuel') {
+      // the profile along x: a long ogive nose (35 %), the parallel middle, a shorter tail cone to a small cap
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 24; i++) {
+        const x = (i / 24) * L, nose = 0.35 * L, tail = 0.28 * L;
+        const radius = x < nose ? r * Math.sqrt(1 - (1 - x / nose) ** 2) : x > L - tail ? r * (0.18 + 0.82 * Math.sqrt(1 - ((x - (L - tail)) / tail) ** 2)) : r;
+        pts.push(new THREE.Vector2(Math.max(radius, 0.005), L / 2 - x));
+      }
+      const body = new THREE.LatheGeometry(pts, 18); body.rotateZ(-Math.PI / 2);
+      const fins = [0, Math.PI / 2].map((a) => { const f = new THREE.BoxGeometry(L * 0.14, r * 2.6, 0.02); f.rotateX(a); f.translate(-L * 0.4, 0, 0); return f; });
+      geometry = merge([body, ...fins]);
+    } else {
+      geometry = new THREE.CapsuleGeometry(r, Math.max(0.01, L - data.diameter_m), 4, 12);
+      geometry.rotateZ(Math.PI / 2);
+    }
+    equipmentGeometry.set(data.id, markShared(geometry));
   }
-  const mesh = new THREE.Mesh(geometry, equipmentMaterial); mesh.name = `equipment:${data.id}`; mesh.castShadow = true; return mesh;
+  const mesh = new THREE.Mesh(geometry, equipmentMaterial); mesh.name = `equipment:${data.id}`; mesh.castShadow = true;
+  if (!pylon_m || pylon_m <= 0) return mesh;
+  const g = new THREE.Group(); g.add(mesh);
+  const key = `${L * 0.45}:${pylon_m}`;
+  let pg = pylonGeometry.get(key);
+  if (!pg) pylonGeometry.set(key, (pg = markShared(new THREE.BoxGeometry(L * 0.45, 0.07, pylon_m))));
+  const py = new THREE.Mesh(pg, pylonMaterial); py.position.set(0.05 * L, 0, -(r + pylon_m / 2)); py.castShadow = true; g.add(py);
+  return g;
 }
 
 type Fin = MissileData['fins']['tail'];

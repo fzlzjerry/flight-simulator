@@ -17,14 +17,23 @@ export function applyCombatData(data: AircraftInput): AircraftInput {
  * Precision air-to-ground stores (anti-radiation and TV missiles, GPS and laser bombs) on the stations that carry them
  * in service, and the loadouts the strike missions preset. Internal bays take only the bombs that fit them.
  */
-const STRIKE: Record<string, { stations: Record<string, string[]>; loadouts: Record<string, Record<string, string>> }> = {
+type NewStation = { id: string; pos_m: [number, number, number]; launch: 'rail' | 'eject'; types: string[]; pylon_m?: number };
+const STRIKE: Record<string, { stations: Record<string, string[]>; newStations?: NewStation[]; loadouts: Record<string, Record<string, string>> }> = {
   f16c: {
     stations: { outerL: ['agm88', 'agm65'], midL: ['gbu12', 'gbu31', 'agm88', 'agm65'], midR: ['gbu12', 'gbu31', 'agm88', 'agm65'], outerR: ['agm88', 'agm65'] },
+    // the wet stations 4 / 6 (370 gal wing tanks) and 5 (300 gal centreline tank or the ECM pod), inserted after station 3
+    newStations: [
+      { id: 'innerL', pos_m: [-0.3, -2, 1.03], launch: 'eject', types: ['tank370'], pylon_m: 0.25 },
+      { id: 'centre', pos_m: [-0.2, 0, 1.2], launch: 'eject', types: ['tank300', 'ecm-pod'], pylon_m: 0.15 },
+      { id: 'innerR', pos_m: [-0.3, 2, 1.03], launch: 'eject', types: ['tank370'], pylon_m: 0.25 },
+    ],
     loadouts: {
-      SEAD: { tipL: 'aim120c', outerL: 'aim9x', midL: 'agm88', midR: 'agm88', outerR: 'aim9x', tipR: 'aim120c' },
-      'laser strike': { tipL: 'aim120c', outerL: 'aim9x', midL: 'gbu12', midR: 'gbu12', outerR: 'aim9x', tipR: 'aim120c' },
-      'JDAM strike': { tipL: 'aim120c', outerL: 'aim9x', midL: 'gbu31', midR: 'gbu31', outerR: 'aim9x', tipR: 'aim120c' },
-      Maverick: { tipL: 'aim120c', outerL: 'agm65', midL: 'agm65', midR: 'agm65', outerR: 'agm65', tipR: 'aim120c' },
+      SEAD: { tipL: 'aim120c', outerL: 'aim9x', midL: 'agm88', innerL: 'tank370', centre: 'ecm-pod', innerR: 'tank370', midR: 'agm88', outerR: 'aim9x', tipR: 'aim120c' },
+      'laser strike': { tipL: 'aim120c', outerL: 'aim9x', midL: 'gbu12', innerL: 'tank370', centre: 'ecm-pod', innerR: 'tank370', midR: 'gbu12', outerR: 'aim9x', tipR: 'aim120c' },
+      'JDAM strike': { tipL: 'aim120c', outerL: 'aim9x', midL: 'gbu31', innerL: 'tank370', centre: 'ecm-pod', innerR: 'tank370', midR: 'gbu31', outerR: 'aim9x', tipR: 'aim120c' },
+      Maverick: { tipL: 'aim120c', outerL: 'agm65', midL: 'agm65', innerL: 'tank370', centre: 'ecm-pod', innerR: 'tank370', midR: 'agm65', outerR: 'agm65', tipR: 'aim120c' },
+      'air-to-air · tanks': { tipL: 'aim120c', outerL: 'aim9x', midL: 'aim120c', innerL: 'tank370', centre: 'ecm-pod', innerR: 'tank370', midR: 'aim120c', outerR: 'aim9x', tipR: 'aim120c' },
+      ferry: { tipL: 'aim9x', innerL: 'tank370', centre: 'tank300', innerR: 'tank370', tipR: 'aim9x' },
     },
   },
   f22a: {
@@ -61,6 +70,10 @@ const STRIKE: Record<string, { stations: Record<string, string[]>; loadouts: Rec
 export function applyStrikeStores(data: AircraftInput): AircraftInput {
   const fit = STRIKE[data.id], stores = data.stores;
   if (!fit || !stores) return data;
+  if (fit.newStations && !stores.stations.some((s) => s.id === fit.newStations![0].id)) {
+    const after = stores.stations.findIndex((s) => s.id === 'midL') + 1;
+    stores.stations.splice(after, 0, ...fit.newStations.map((s) => ({ ...s, types: [...s.types] })));
+  }
   for (const station of stores.stations) for (const type of fit.stations[station.id] ?? []) if (!station.types.includes(type)) station.types.push(type);
   for (const [name, map] of Object.entries(fit.loadouts)) stores.loadouts[name] ??= { ...map };
   return data;

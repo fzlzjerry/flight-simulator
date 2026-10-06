@@ -57,7 +57,8 @@ export class StoresPanel {
       const row = document.createElement('tr');
       const selected = groundMode ? station.id === nextBomb?.id : station.selected;
       row.className = selected ? 'selected' : station.kind === 'empty' ? 'empty' : '';
-      const state = station.pending ? 'QUEUED' : station.kind === 'empty' ? 'EMPTY' : station.kind === 'equipment' ? 'FITTED' : selected ? groundMode ? 'NEXT DROP' : 'SELECTED' : 'LOADED';
+      const tank = station.kind === 'equipment' ? ac.massModel.tanks.find((t) => t.id === `store:${station.id}`) : undefined;
+      const state = station.pending ? 'QUEUED' : station.kind === 'empty' ? 'EMPTY' : tank ? `FUEL ${Math.round(tank.mass)} kg` : station.kind === 'equipment' ? 'FITTED' : selected ? groundMode ? 'NEXT DROP' : 'SELECTED' : 'LOADED';
       const location = station.external ? 'EXT' : `INT ${Math.round((station.bayOpen ?? 0) * 100)}%`;
       for (const text of [station.id, `${station.name || '—'}\n${location}${station.mass_kg ? ` · ${station.mass_kg} kg` : ''}`, state]) {
         const cell = document.createElement('td'); cell.textContent = text; row.append(cell);

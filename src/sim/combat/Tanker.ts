@@ -1,0 +1,224 @@
+/**
+ * An air-to-air refuelling tanker: a KC-135R with the multi-point refuelling system — a centreline flying boom for
+ * receptacle-equipped receivers (F-16, F-22, F-35A) and a probe-and-drogue pod under each wing for probe-equipped ones
+ * (F-35B, Su-57, J-20). It flies a racetrack (straight legs, 25° bank turns, to the right) at a constant height and
+ * true airspeed; it is scripted, not a flight model.
+ *
+ * Refuelling is flown by the receiver; the tanker side follows the real procedure:
+ *  - boom: the receiver holds its receptacle in the boom's envelope (elevation 22–38° below the tanker, azimuth ±12°,
+ *    telescoped 9.5–15.5 m from the pivot), steady (< 1.5 m/s relative) for 1.5 s, and the boom operator plugs it;
+ *    leaving the envelope or a > 3 m/s relative speed is a limits disconnect;
+ *  - drogue: the receiver flies its probe into the basket (within 0.35 m of its centre) closing at 0.5–3.5 m/s; it
+ *    then pushes the hose 1.5–7 m forward of its free trail (the reel takes up the slack; fuel flows from 1.5 m) and
+ *    stays within 3 m of the trail line; dropped back behind the trail or pushed off line, the probe comes out.
+ * Fuel flows while plugged: 1400 kg/min by boom, 900 kg/min from a pod (game estimates under the published offload
+ * rates), to the receiver's tanks pro rata to their space. The tanker's hull is solid: a receiver that flies into the
+ * fuselage, wing or tail is wrecked.
+ */
+import { Quat } from '../math/quat';
+import { Vec3 } from '../math/vec3';
+import { DEG, clamp } from '../units';
+import type { AircraftEntity, Battlespace } from './Battlespace';
+
+export type RefuelPoint = 'boom' | 'left' | 'right';
+export type RefuelState = 'approach' | 'contact' | 'disconnect' | 'full';
+export interface RefuelLink {
+  point: RefuelPoint;
+  state: RefuelState;
+  /** move this far to the ideal contact position (m, tanker frame): forward, right, up */
+  forward: number; right: number; up: number;
+  /** closing speed on the contact point (m/s, positive closing) */
+  closure: number;
+  /** fuel taken on this contact and in all (kg), the current rate (kg/s) */
+  received: number;
+  total: number;
+  rate: number;
+  /** why the last contact ended */
+  reason: string;
+  stableFor: number;
+  disconnectUntil: number;
+}
+
+const BOOM_RATE = 1400 / 60, DROGUE_RATE = 900 / 60;
+
+export class Tanker {
+  readonly pos = new Vec3();
+  readonly vel = new Vec3();
+  readonly quat = new Quat();
+  /** the state before the last step, for drawing between steps */
+  readonly prevPos = new Vec3();
+  readonly prevQuat = new Quat();
+  heading: number;
+  bank = 0;
+  /** the boom as drawn: elevation below the tanker, azimuth, telescoped length (m) */
+  readonly boom = { elevation: 30 * DEG, azimuth: 0, length: 11 };
+  /** drogue centres (world NED) and whether a probe is in each */
+  readonly drogues = { left: { pos: new Vec3(), connected: false }, right: { pos: new Vec3(), connected: false } };
+  readonly links = new Map<number, RefuelLink>();
+  name = 'Tanker';
+  private legLeft: number;
+  private turnLeft = 0;
+  private time = 0;
+  private readonly tmp = new Vec3();
+  private readonly tmp2 = new Vec3();
+
+  static readonly BOOM_PIVOT = new Vec3(-17, 0, 1.6);
+  static readonly PODS = { left: new Vec3(-8, -16.5, 0.9), right: new Vec3(-8, 16.5, 0.9) };
+  /** where the drogue trails behind its pod (tanker frame) */
+  static readonly TRAIL = new Vec3(-21, 0, 3.5);
+  static readonly ENVELOPE = { elMin: 22 * DEG, elMax: 38 * DEG, az: 12 * DEG, lenMin: 9.5, lenMax: 15.5 };
+
+  constructor(readonly id: number, readonly team: number, north: number, east: number, readonly altitude: number, heading: number,
+    readonly speed = 200, readonly leg_m = 40000) {
+    this.heading = heading;
+    this.legLeft = leg_m;
+    this.pos.set(north, east, -altitude);
+    this.orient();
+    this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
+  }
+
+  /** the ideal contact point for a receiver's refuelling point, tanker frame */
+  static contactPoint(point: RefuelPoint, out = new Vec3()): Vec3 {
+    if (point === 'boom') return out.set(-12.5 * Math.cos(30 * DEG), 0, 12.5 * Math.sin(30 * DEG)).add(Tanker.BOOM_PIVOT);
+    return out.copy(Tanker.PODS[point]).add(Tanker.TRAIL).add(new Vec3(3, 0, 0));
+  }
+
+  /** world position → tanker body frame */
+  toLocal(p: Vec3, out = new Vec3()): Vec3 { return this.quat.rotateInverse(Vec3.sub(p, this.pos, out), out); }
+  toWorld(local: Vec3, out = new Vec3()): Vec3 { return this.quat.rotate(local, out).add(this.pos); }
+
+  step(dt: number, world: Battlespace): void {
+    this.time += dt;
+    this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
+    // the racetrack: a leg, a 180° right turn, a leg, a turn …
+    const bankWanted = this.legLeft > 0 ? 0 : 25 * DEG;
+    this.bank += clamp(bankWanted - this.bank, -5 * DEG * dt, 5 * DEG * dt);
+    const rate = (9.81 * Math.tan(this.bank)) / this.speed;
+    this.heading += rate * dt;
+    if (this.legLeft > 0) {
+      this.legLeft -= this.speed * dt;
+      if (this.legLeft <= 0) this.turnLeft = Math.PI;
+    } else {
+      this.turnLeft -= rate * dt;
+      if (this.turnLeft <= 0) this.legLeft = this.leg_m;
+    }
+    this.vel.set(Math.cos(this.heading) * this.speed, Math.sin(this.heading) * this.speed, 0);
+    this.pos.addScaled(this.vel, dt);
+    this.pos.z = -this.altitude;
+    this.orient();
+    this.refuel(dt, world);
+  }
+
+  private orient(): void {
+    // nose up by the cruise α (~3°)
+    Quat.fromEuler(this.heading, 3 * DEG, this.bank, this.quat);
+  }
+
+  private refuel(dt: number, world: Battlespace): void {
+    this.drogues.left.connected = this.drogues.right.connected = false;
+    let boomTracking = false;
+    for (const e of world.aircraft) {
+      const fit = e.ac.data.avionics?.refuelling;
+      if (!fit || fit.type === 'none' || !e.alive || e.team !== this.team) { this.links.delete(e.id); continue; }
+      const probe = e.curr.quat.rotate(Vec3.sub(Vec3.from(fit.pos_m), e.ac.massModel.cg, this.tmp), this.tmp).add(e.curr.pos);
+      const local = this.toLocal(probe, this.tmp2);
+      if (local.lengthSq() > 3000 * 3000) { this.links.delete(e.id); continue; }
+      this.collide(e, world);
+      let link = this.links.get(e.id);
+      if (!link) {
+        const point: RefuelPoint = fit.type === 'boom' ? 'boom' : local.y < 0 ? 'left' : 'right';
+        link = { point, state: 'approach', forward: 0, right: 0, up: 0, closure: 0, received: 0, total: 0, rate: 0, reason: '', stableFor: 0, disconnectUntil: 0 };
+        this.links.set(e.id, link);
+      }
+      // the probe's velocity relative to the tanker, in the tanker frame (rotation of the receiver neglected)
+      const relVel = this.quat.rotateInverse(e.curr.quat.rotate(e.curr.vel).sub(this.vel));
+      if (link.point !== 'boom' && link.state !== 'contact') link.point = local.y < 0 ? 'left' : 'right';
+      const ideal = Tanker.contactPoint(link.point);
+      link.forward = ideal.x - local.x; link.right = ideal.y - local.y; link.up = local.z - ideal.z;
+      link.rate = 0;
+      const full = e.ac.massModel.fuelMass >= e.ac.massModel.fuelCapacity - 1;
+      if (link.point === 'boom') {
+        const r = Vec3.sub(local, Tanker.BOOM_PIVOT), len = r.length();
+        const el = Math.atan2(r.z, -r.x), az = Math.atan2(r.y, -r.x), E = Tanker.ENVELOPE;
+        link.closure = -relVel.x;
+        const margin = link.state === 'contact' ? 1 * DEG : 0, lenMargin = link.state === 'contact' ? 0.3 : 0;
+        const inside = el >= E.elMin - margin && el <= E.elMax + margin && Math.abs(az) <= E.az + margin && len >= E.lenMin - lenMargin && len <= E.lenMax + lenMargin;
+        const speed = relVel.length();
+        // the operator tracks a receiver closing on pre-contact with the boom, within the boom's limits
+        if (len < 40 && link.state !== 'disconnect') {
+          boomTracking = true;
+          this.boom.elevation = clamp(el, E.elMin - 4 * DEG, E.elMax + 4 * DEG); this.boom.azimuth = clamp(az, -E.az - 3 * DEG, E.az + 3 * DEG);
+          this.boom.length = link.state === 'contact' ? clamp(len, E.lenMin, E.lenMax) : clamp(len - 2, 8.5, 12);
+        }
+        if (link.state === 'contact') {
+          if (!inside) this.disconnect(link, 'LIMITS DISCONNECT');
+          else if (speed > 3) this.disconnect(link, 'DISCONNECT · RELATIVE MOTION');
+          else if (full) { link.state = 'full'; link.reason = 'FUEL FULL'; }
+          else link.rate = BOOM_RATE;
+        } else if (link.state === 'approach') {
+          link.stableFor = inside && speed < 1.5 ? link.stableFor + dt : 0;
+          if (link.stableFor >= 1.5 && !full) { link.state = 'contact'; link.received = 0; link.reason = ''; }
+        }
+      } else {
+        const pod = Tanker.PODS[link.point], trail = Vec3.add(pod, Tanker.TRAIL);
+        const d = Vec3.sub(local, trail), offLine = Math.hypot(d.y, d.z);
+        link.closure = relVel.x;
+        if (link.state === 'contact') {
+          const drogue = this.drogues[link.point];
+          drogue.connected = true; this.toWorld(local, drogue.pos);
+          if (d.x < -0.8) this.disconnect(link, 'PROBE OUT · DROPPED BACK');
+          else if (d.x > 7) this.disconnect(link, 'PROBE OUT · HOSE OVERRUN');
+          else if (offLine > 3) this.disconnect(link, 'PROBE OUT · OFF THE HOSE LINE');
+          else if (full) { link.state = 'full'; link.reason = 'FUEL FULL'; }
+          else link.rate = d.x >= 1.5 ? DROGUE_RATE : 0;
+        } else if (link.state === 'approach' && Math.abs(d.x) < 0.6 && offLine < 0.35 && !full) {
+          if (relVel.x >= 0.5 && relVel.x <= 3.5) { link.state = 'contact'; link.received = 0; link.reason = ''; }
+          else if (relVel.x > 3.5) link.reason = 'TOO FAST INTO THE BASKET';
+        }
+      }
+      if (link.state === 'disconnect' && this.time >= link.disconnectUntil) link.state = 'approach';
+      if (link.state === 'full' && !full) link.state = 'approach';
+      if (link.rate > 0) {
+        const added = e.ac.massModel.addFuel(link.rate * dt);
+        link.received += added; link.total += added;
+      }
+    }
+    if (!boomTracking) {
+      // stowed toward the trail position when nobody is near
+      this.boom.elevation += (30 * DEG - this.boom.elevation) * Math.min(1, dt); this.boom.azimuth *= 1 - Math.min(1, dt);
+      this.boom.length += (11 - this.boom.length) * Math.min(1, dt);
+    }
+    for (const side of ['left', 'right'] as const) {
+      const drogue = this.drogues[side];
+      if (drogue.connected) continue;
+      // free trail with a slow wander of a few decimetres
+      const w = this.tmp.copy(Tanker.PODS[side]).add(Tanker.TRAIL);
+      w.y += 0.25 * Math.sin(this.time * 0.9 + (side === 'left' ? 0 : 2)); w.z += 0.2 * Math.sin(this.time * 0.7 + (side === 'left' ? 1 : 3));
+      this.toWorld(w, drogue.pos);
+    }
+  }
+
+  private disconnect(link: RefuelLink, reason: string): void {
+    link.state = 'disconnect'; link.reason = reason; link.stableFor = 0; link.disconnectUntil = this.time + 4;
+  }
+
+  /** a receiver flown into the hull: the fuselage (Ø 3.7 m, 41 m), the swept wing, the tail */
+  private collide(e: AircraftEntity, world: Battlespace): void {
+    if (e.ac.crashed || e.ac.damage.destroyed) return;
+    for (const q of e.ac.damage.modules) {
+      if (q.detached) continue;
+      const c = this.toLocal(e.curr.quat.rotate(Vec3.sub(q.pos, e.ac.massModel.cg)).add(e.curr.pos));
+      const pad = Math.min(q.half.x, q.half.y, q.half.z);
+      const ay = Math.abs(c.y);
+      const fuselage = c.x > -21 - pad && c.x < 20.5 + pad && Math.hypot(c.y, c.z) < 1.9 + pad;
+      const le = 3 - 0.7 * ay, chord = 7.5 - 0.27 * ay;
+      const wing = ay < 20 + pad && c.x < le + pad && c.x > le - chord - pad && Math.abs(c.z - 0.6) < 0.4 + pad;
+      const tail = c.x < -15 && c.x > -21 - pad && (ay < 6.7 + pad && Math.abs(c.z + 0.6) < 0.4 + pad || ay < 0.4 + pad && c.z < -1 && c.z > -8 - pad);
+      if (fuselage || wing || tail) {
+        e.ac.damage.hitModule('fuselage', 1); e.ac.damage.hitModule('cockpit', 1);
+        world.pushEvent({ kind: 'collision', source: e.id, target: this.id, weapon: 'collision', pos: e.curr.pos.toArray(), strength: 1, modules: ['fuselage'] });
+        return;
+      }
+    }
+  }
+}

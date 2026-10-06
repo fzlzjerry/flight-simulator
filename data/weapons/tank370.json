@@ -1,0 +1,18 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "tank370",
+  "name": "370 gal fuel tank",
+  "kind": "equipment",
+  "role": "fuel",
+  "mass_kg": 140,
+  "length_m": 4.9,
+  "diameter_m": 0.66,
+  "carriage": {
+    "dragArea_m2": 0.06,
+    "rcs_m2": 0.8
+  },
+  "fuel_kg": 1120,
+  "limit_g": 7,
+  "source": "F-16 370 US gal wing tank (stations 4 and 6): 1400 L of JP-8 at 0.80 kg/L; 7 g carriage limit; empty mass, size and drag (drag index ~21 with its pylon) estimated",
+  "estimated": true
+}

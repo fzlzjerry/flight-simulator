@@ -2467,6 +2467,7 @@
     "jammer": "pod",
     "towed": false,
     "targetingPod": "pod",
+    "refuelling": { "type": "none", "pos_m": [0, 0, 0] },
     "countermeasures": { "flares": 36, "chaff": 36 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true

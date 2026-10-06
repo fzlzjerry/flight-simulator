@@ -1,7 +1,8 @@
 /**
  * Mass properties: empty airframe + fixed point masses + fuel tanks.
  * Produces total mass, CG (body frame) and the inertia tensor about the CG.
- * Fuel tanks are point masses with an optional distributed inertia per kg (radius-of-gyration model).
+ * Fuel tanks are point masses with an optional distributed inertia per kg (radius-of-gyration model). External tanks
+ * (drop tanks on stations) join the fuel system while carried and feed first; jettisoned, their fuel goes with them.
  */
 import { Vec3 } from '../math/vec3';
 import { Mat3 } from '../math/mat3';
@@ -14,7 +15,11 @@ export interface Tank {
   /** distributed inertia per kg of fuel (kg·m² per kg) */
   inertiaPerKg: Vec3;
   mass: number;
+  /** a drop tank on a station */
+  external?: boolean;
 }
+/** a carried store: a point mass, and the fuel it holds when it is a drop tank */
+export interface StoreMass { id: string; mass: number; pos: Vec3; fuel_kg?: number }
 
 export class MassModel {
   readonly emptyMass: number;
@@ -23,7 +28,7 @@ export class MassModel {
   readonly fixed: { id: string; mass: number; pos: Vec3 }[];
   readonly tanks: Tank[];
   /** carried stores (weapons), point masses */
-  stores: readonly { id: string; mass: number; pos: Vec3 }[] = [];
+  stores: readonly StoreMass[] = [];
   /** outputs */
   mass = 0;
   readonly cg = new Vec3();
@@ -61,23 +66,60 @@ export class MassModel {
     return m;
   }
 
+  /** The internal tanks to a fraction of their capacity; drop tanks are loaded full (a crew fills what it hangs). */
   setFuelFraction(f: number): void {
+    for (const t of this.tanks) t.mass = t.capacity * (t.external ? 1 : Math.min(Math.max(f, 0), 1));
+    this.update();
+  }
+
+  /** Every tank, drop tanks included, to the same fraction (refuelling on the ground to a total). */
+  setTotalFuelFraction(f: number): void {
     for (const t of this.tanks) t.mass = t.capacity * Math.min(Math.max(f, 0), 1);
     this.update();
   }
 
-  /** Remove fuel proportionally from all tanks; returns mass actually removed. */
-  burn(kg: number): number {
-    const total = this.fuelMass;
-    if (total <= 0 || kg <= 0) return 0;
-    const take = Math.min(kg, total);
-    const k = take / total;
-    for (const t of this.tanks) t.mass -= t.mass * k;
+  /** Take on fuel (air-to-air refuelling): every tank fills pro rata to its space; returns the mass taken. */
+  addFuel(kg: number): number {
+    const space = this.fuelCapacity - this.fuelMass;
+    if (kg <= 0 || space <= 0) return 0;
+    const take = Math.min(kg, space), k = take / space;
+    for (const t of this.tanks) t.mass += (t.capacity - t.mass) * k;
     return take;
   }
 
-  setStores(stores: readonly { id: string; mass: number; pos: Vec3 }[]): void {
+  /** fuel in the drop tanks (kg) */
+  get externalFuel(): number {
+    let m = 0;
+    for (const t of this.tanks) if (t.external) m += t.mass;
+    return m;
+  }
+
+  /** Remove fuel: the drop tanks first (proportionally), then the internal tanks proportionally; returns mass removed. */
+  burn(kg: number): number {
+    if (kg <= 0) return 0;
+    let left = kg;
+    for (const external of [true, false]) {
+      let total = 0;
+      for (const t of this.tanks) if (!!t.external === external) total += t.mass;
+      if (total <= 0 || left <= 0) continue;
+      const take = Math.min(left, total), k = take / total;
+      for (const t of this.tanks) if (!!t.external === external) t.mass -= t.mass * k;
+      left -= take;
+    }
+    return kg - left;
+  }
+
+  /** The carried stores; a drop tank among them joins the fuel system (full when newly hung), one gone leaves it. */
+  setStores(stores: readonly StoreMass[]): void {
     this.stores = stores.slice();
+    for (let i = this.tanks.length - 1; i >= 0; i--) {
+      const t = this.tanks[i];
+      if (t.external && !stores.some((s) => `store:${s.id}` === t.id && s.fuel_kg)) this.tanks.splice(i, 1);
+    }
+    for (const s of stores) {
+      if (!s.fuel_kg || this.tanks.some((t) => t.id === `store:${s.id}`)) continue;
+      this.tanks.push({ id: `store:${s.id}`, capacity: s.fuel_kg, pos: s.pos, inertiaPerKg: new Vec3(), mass: s.fuel_kg, external: true });
+    }
     this.update();
   }
 

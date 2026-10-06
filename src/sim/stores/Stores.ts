@@ -8,6 +8,7 @@ import type { BombData, EquipmentData, GunData, MissileData, WeaponCatalog } fro
 import { BASIC_COMBAT_SYSTEMS, type CombatSystems } from '../data/combatSchema';
 import { COMBAT } from '../combat/tuning';
 import { Vec3 } from '../math/vec3';
+import type { StoreMass } from '../body/MassModel';
 
 type StoresData = NonNullable<AircraftData['stores']>;
 
@@ -30,7 +31,7 @@ export interface JettisonedWeapon {
   weaponId: string;
   name: string;
   mass_kg: number;
-  kind: 'missile' | 'bomb';
+  kind: 'missile' | 'bomb' | 'tank';
 }
 export interface StationSnapshot { station: string; weapon: string | null; bomb: string | null; equipment: string | null; }
 
@@ -55,7 +56,7 @@ export class Stores {
   readonly bays: Bay[];
   readonly gun: { readonly type: string; readonly pos: Vec3; readonly capacity: number; data: GunData | null; rounds: number } | null;
   /** point masses for the mass model, and the drag items; rebuilt when the stores change (`version` counts changes) */
-  readonly masses: { id: string; mass: number; pos: Vec3 }[] = [];
+  readonly masses: StoreMass[] = [];
   readonly drag: DragItem[] = [];
   version = 0;
   readonly upgrades: EquipmentFit = { hmd: false, towed: false };
@@ -154,14 +155,15 @@ export class Stores {
     s.bomb = null; this.rebuild(); return bomb;
   }
 
-  /** Emergency removal of external missiles and bombs. Internal stores, equipment and gun ammunition stay fitted. */
+  /** Emergency removal of external missiles, bombs and drop tanks. Internal stores, pods and gun ammunition stay. */
   jettisonExternalWeapons(): JettisonedWeapon[] {
     const removed: JettisonedWeapon[] = [];
     for (const station of this.stations) {
-      const weapon = station.weapon ?? station.bomb;
+      const tank = station.equipment?.role === 'fuel' ? station.equipment : null;
+      const weapon = station.weapon ?? station.bomb ?? tank;
       if (station.bay !== null || !weapon) continue;
-      removed.push({ stationId: station.id, weaponId: weapon.id, name: weapon.name, mass_kg: weapon.mass_kg, kind: weapon.kind });
-      station.weapon = null; station.bomb = null;
+      removed.push({ stationId: station.id, weaponId: weapon.id, name: weapon.name, mass_kg: weapon.mass_kg, kind: weapon.kind === 'equipment' ? 'tank' : weapon.kind });
+      station.weapon = null; station.bomb = null; if (tank) station.equipment = null;
     }
     if (removed.length) this.rebuild();
     return removed;
@@ -202,6 +204,13 @@ export class Stores {
     return moved;
   }
 
+  /** the lowest carriage load-factor limit of what is carried (drop tanks), or Infinity */
+  get limitG(): number {
+    let g = Infinity;
+    for (const s of this.stations) if (s.equipment?.limit_g) g = Math.min(g, s.equipment.limit_g);
+    return g;
+  }
+
   /** radar cross-section added by external stores and open bays (m²) */
   get rcsAdded(): number {
     let r = 0;
@@ -213,7 +222,7 @@ export class Stores {
 
   private rebuild(): void {
     this.masses.length = 0;
-    for (const s of this.stations) if (s.store) this.masses.push({ id: s.id, mass: s.store.mass_kg, pos: s.pos });
+    for (const s of this.stations) if (s.store) this.masses.push({ id: s.id, mass: s.store.mass_kg, pos: s.pos, fuel_kg: s.equipment?.fuel_kg });
     this.gunMass = this.gun?.data ? { id: 'gun-ammunition', mass: this.gun.rounds * this.gun.data.projectileMass_kg * COMBAT.guns.roundMassFactor, pos: this.gun.pos } : null;
     if (this.gunMass) this.masses.push(this.gunMass);
     if (this.upgrades.towed) this.masses.push({ id: 'towed-kit', mass: 18, pos: this.tail });

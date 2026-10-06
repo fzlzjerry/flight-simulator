@@ -101,6 +101,26 @@ then landing and stopping at base. The HUD and
 expanded situation map mark the known base and mission coordinates. Ground events are retained in the battle
 snapshot; the existing shot-by-shot debrief remains for missiles.
 
+**Drop tanks:** the F-16C hangs two 370 gal wing tanks (stations 4 and 6, 1120 kg each) and a 300 gal centreline tank
+(908 kg) — presets `air-to-air · tanks` and `ferry`; its SEAD and strike presets carry the wing tanks. They are hung
+full (the menu's fuel is the internal fuel), feed first, add weight, drag and radar reflection, carry a 7 g carriage
+limit (the HUD warns OVER G — the flight controls still give 9 g, the limit is the pilot's), and go with an emergency
+jettison, fuel and all. The other types carry no drop tanks in service.
+
+**Air-to-air refuelling** (**Training · aerial refuelling**): a KC-135R-style tanker (procedural model) on a racetrack
+at 6 km and ~720 km/h with a flying boom and a drogue pod under each wing. Boom receivers (F-16C, F-22A, F-35A) hold
+the receptacle steady in the boom envelope (22–38° below the tanker, ±12°, 9.5–15.5 m out) and the boom operator plugs
+in after 1.5 s; probe receivers (F-35B, Su-57, J-20) fly the probe into a basket at 0.5–3.5 m/s and push the hose in
+1.5–7 m. The HUD boxes the tanker and gives the state and the moves to the contact position (UP / FWD / RIGHT in
+metres, closure). Fuel flows at 1400 kg/min by boom, 900 kg/min by drogue; flying into the tanker wrecks the jet. The
+Su-27S has no refuelling.
+
+**AI tactics:** inside ~3 km the bots fly basic fighter manoeuvres on what they observe — a break into an attacker on
+their six and the scissors when it overshoots, high and low yo-yos to manage closure behind a turning target, lead and
+lag pursuit, a lead turn before a head-on pass and a two-circle fight after it. Beyond visual range a pair on one
+target brackets it (±30°), a long radar shot is lofted, the support is flown on the crank, and an incoming missile
+still far off is dragged (turned cold) before the beam and the break. Rookies only break and pursue.
+
 **Precision strike and SEAD:** guided air-to-ground stores carried in service. The F-16C, Su-27S, Su-57, J-20, F-22A
 and F-35A/B have strike presets (SEAD, laser strike, JDAM strike, Maverick, strike); internal bays take the bombs that
 fit them (GBU-32 / GBU-12 in an F-35, LS-6 in a J-20) and open for the release.

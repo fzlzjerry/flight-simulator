@@ -2962,6 +2962,7 @@
     "jammer": "standard",
     "towed": false,
     "targetingPod": "internal",
+    "refuelling": { "type": "probe", "pos_m": [-1.8, -0.7, -1.3] },
     "datalink": { "name": "Datalink", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

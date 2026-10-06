@@ -490,7 +490,10 @@
         },
         "role": {
           "type": "string",
-          "const": "jammer"
+          "enum": [
+            "jammer",
+            "fuel"
+          ]
         },
         "mass_kg": {
           "type": "number",
@@ -521,12 +524,19 @@
             "rcs_m2"
           ]
         },
+        "fuel_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "limit_g": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "source": {
           "type": "string"
         },
         "estimated": {
-          "type": "boolean",
-          "const": true
+          "type": "boolean"
         }
       },
       "required": [
@@ -538,8 +548,7 @@
         "length_m",
         "diameter_m",
         "carriage",
-        "source",
-        "estimated"
+        "source"
       ]
     },
     {

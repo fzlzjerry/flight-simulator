@@ -116,7 +116,7 @@ export class WeaponControl {
     };
     if (!this.self.alive) return refuse('disabled', 'JETTISON UNAVAILABLE — AIRCRAFT DISABLED');
     if (this.self.ac.wow > 0) return refuse('ground', 'JETTISON INHIBITED — ON GROUND');
-    if (!stores.stations.some((s) => s.bay === null && (s.weapon || s.bomb))) return refuse('empty', 'NO EXTERNAL ORDNANCE');
+    if (!stores.stations.some((s) => s.bay === null && (s.weapon || s.bomb || s.equipment?.role === 'fuel'))) return refuse('empty', 'NO EXTERNAL ORDNANCE');
     const previousType = this.station?.weapon?.id;
     this.cancel(''); this.disableSeeker();
     if (this.closeBay) { stores.setBay(this.closeBay.id, false); this.closeBay = null; }

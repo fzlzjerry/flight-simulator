@@ -370,7 +370,7 @@ export class AircraftVisual {
     for (const s of ac.stores.stations) {
       if (!s.store) continue;
       const pylon = st.find((x) => x.id === s.id)?.pylon_m;
-      const m = s.weapon ? missileMesh(s.weapon, pylon) : s.bomb ? bombMesh(s.bomb, pylon) : equipmentMesh(s.equipment!);
+      const m = s.weapon ? missileMesh(s.weapon, pylon) : s.bomb ? bombMesh(s.bomb, pylon) : equipmentMesh(s.equipment!, pylon);
       m.position.set(s.pos.x, s.pos.y, s.pos.z);
       this.storesGroup.add(m);
       if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });

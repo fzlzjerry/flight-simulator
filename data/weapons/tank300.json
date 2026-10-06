@@ -1,0 +1,18 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "tank300",
+  "name": "300 gal fuel tank",
+  "kind": "equipment",
+  "role": "fuel",
+  "mass_kg": 110,
+  "length_m": 4.5,
+  "diameter_m": 0.6,
+  "carriage": {
+    "dragArea_m2": 0.045,
+    "rcs_m2": 0.6
+  },
+  "fuel_kg": 908,
+  "limit_g": 7,
+  "source": "F-16 300 US gal centreline tank (station 5): 1136 L of JP-8 at 0.80 kg/L; 7 g carriage limit; empty mass, size and drag estimated",
+  "estimated": true
+}

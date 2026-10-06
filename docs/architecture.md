@@ -380,6 +380,17 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   track and break-locks, reaction time and salvo launches. `emissionAt` feeds the RWR; `warnArm` lets a crew go
   silent. `Battlespace.addSam` places a site; `Scenario` and `GroundMission` build the SEAD and convoy missions.
 
+* **AI tactics (Phase 9):** `Bfm` decides the close-in manoeuvre on the observed geometry (ATA, the target's ATA on
+  us, aspect, range, closure, its smoothed turn rate) and returns an aim, a speed and a throttle/speedbrake request;
+  `AiPilot` flies it before `CloseCombat`'s merge logic, which still handles the pass when BFM has no answer. The
+  missile defence picks drag / beam / break by the reported time to go; a bracket, the loft and the crank are in
+  `AiPilot` around the intercept and the shot.
+* **Drop tanks and refuelling:** a drop tank is `equipment` with `role: 'fuel'`; `Stores.masses` carries its fuel and
+  `MassModel.setStores` keeps an external tank per station (fed first by `burn`, filled full when hung, gone with the
+  store). `Tanker` is a scripted racetrack flyer in `Battlespace.tankers`: each step it evaluates every receiver's
+  refuelling point (`avionics.refuelling`, body frame) in its own frame against the boom envelope or the drogue
+  trail, transfers fuel with `MassModel.addFuel`, and checks the receiver's part boxes against its hull.
+
 For controls and the meaning of the visible cues, see [the combat guide](combat-guide.md).
 
 ## Sound

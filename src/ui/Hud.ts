@@ -82,6 +82,19 @@ export interface HudFrame {
   battleTime?: number;
   radio?: RadioCall | null;
   missionCue?: { name: string; range: number; bearing: number } | null;
+  refuel?: RefuelPicture | null;
+}
+
+/** air-to-air refuelling: where the tanker is, the refuelling point and its state, and the move to the contact position */
+export interface RefuelPicture {
+  direction: Vec3; range: number;
+  /** BOOM, DROGUE L or DROGUE R */
+  point: string;
+  /** e.g. 'PRE-CONTACT', 'CONTACT · 820 kg/min · +640 kg', 'LIMITS DISCONNECT' */
+  status: string;
+  contact: boolean;
+  /** within 60 m: the director cue, e.g. 'UP 2.1 · FWD 4.3 · RIGHT 0.5 m · CLOSURE 0.6 m/s' */
+  director: string;
 }
 
 export interface CombatPicture {
@@ -353,6 +366,9 @@ export class Hud {
     const alphaValid = airData && !(f.ac.wow > 0 && o.V < 40) && !f.ac.fcs.status.hoverMode;
     if (alphaValid && f.ac.fcs.status.alphaLimiting) flags.push(['AOA LIMIT', AMBER]);
     if (f.ac.fcs.status.gLimiting) flags.push(['G LIMIT', AMBER]);
+    // a carriage limit is the pilot's to keep (the F-16's flight controls still give 9 g with its tanks on)
+    const storesG = f.ac.stores.limitG;
+    if (Number.isFinite(storesG) && o.nz > storesG) flags.push([`OVER G · STORES ${storesG} G`, RED]);
     if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
     if (f.paused) flags.push(['PAUSED', AMBER]);
     if (cockpit) g.restore();
@@ -403,6 +419,7 @@ export class Hud {
       }
       lines.forEach((line, i) => g.fillText(line.trimEnd(), 18, top - 57 + i * 14, maxWidth));
     }
+    if (f.refuel) this.refuelCue(f, f.refuel, W, H);
     if (f.missionCue) {
       const cue = f.missionCue;
       g.textAlign = 'center'; g.fillStyle = AMBER; this.font(10);
@@ -411,6 +428,18 @@ export class Hud {
     this.impactFeedback(f, W, H);
     this.flightNotice(f, W, H);
     g.shadowBlur = 0;
+  }
+
+  /** the tanker boxed where it is, the refuelling state and the director cue under the flight-path marker */
+  private refuelCue(f: HudFrame, r: RefuelPicture, W: number, H: number): void {
+    const g = this.g, p = this.project(r.direction, f.camera);
+    g.strokeStyle = g.fillStyle = r.contact ? GREEN : AMBER; g.lineWidth = 1.5; g.textAlign = 'center';
+    if (p && r.range > 150) {
+      g.strokeRect(p[0] - 14, p[1] - 9, 28, 18);
+      this.font(10, 600); g.fillText(`TANKER ${r.range >= 1000 ? `${(r.range / 1000).toFixed(1)} km` : `${Math.round(r.range)} m`}`, p[0], p[1] - 14);
+    }
+    this.font(13, 700); g.fillText(`${r.point} · ${r.status}`, W / 2, H * 0.62);
+    if (r.director) { this.font(12, 600); g.fillText(r.director, W / 2, H * 0.62 + 18); }
   }
 
   private flightNotice(f: HudFrame, W: number, H: number): void {
