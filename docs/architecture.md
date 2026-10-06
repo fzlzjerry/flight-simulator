@@ -283,7 +283,11 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
 * **Preparation and release:** `Weapons` owns selection, mode availability, warmup, acquisition and bay queues
   for both player and AI. NORMAL, BORESIGHT, DATALINK, LOAL and HOJ have separate cue requirements. A request never
   bypasses store, bay or equipment checks. `designatedId` records the intended contact; a direction-only request
-  need not have a target entity. The first launch input on an inactive seeker only prepares it.
+  need not have a target entity. The first launch input on an inactive seeker only prepares it. A tracking seeker
+  head is gyro-stabilised: it keeps its direction in space while the airframe turns about it (within its gimbal), so
+  its track rate goes to the line of sight's own motion. Held in the airframe, a full-rate roll with a radar-locked
+  target 20° off the nose swept the AIM-120's head off it at the airframe's rate and the launch waited for a re-lock,
+  although the radar never let go.
 * **Flight and capture:** `Missile` uses the shared authored curves in `missileFlight` for speed loss, steering
   budget and climbing cue. `LaunchZone` uses the same speed-loss function for its advisory estimates; it is not an
   outcome guarantee. Onboard candidate capture can change independently of the launch designation. Search,

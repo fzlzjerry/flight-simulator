@@ -1,5 +1,6 @@
 import type { AircraftEntity, Battlespace } from './Battlespace';
 import type { JettisonedWeapon, Station } from '../stores/Stores';
+import { Quat } from '../math/quat';
 import { Vec3 } from '../math/vec3';
 import { clamp, DEG } from '../units';
 import { lineOfSight, type Track } from './Sensors';
@@ -64,6 +65,8 @@ export class WeaponControl {
   lockProgress = 0;
   acquired: AircraftEntity | null = null;
   readonly seekerDirection = new Vec3(1, 0, 0);
+  /** the airframe's attitude at the last step (the tracking head is held in space across the jet's rotation) */
+  private readonly headAttitude = new Quat();
   private armedId: string | null = null;
   private activeFor = 0;
   private closeBay: { id: string; left: number } | null = null;
@@ -290,11 +293,7 @@ export class WeaponControl {
   }
   private slaveSeeker(seekerType: string, p: ReturnType<typeof missileProfile>, dt: number): void {
     const { helmet, direction } = this.cueing(seekerType), desired = this.self.curr.quat.rotateInverse(direction);
-    const limit = Math.min(p.gimbal_deg, helmet ? this.self.sensors.config.hmdLimit_deg : p.gimbal_deg) * DEG;
-    if (desired.x < Math.cos(limit)) {
-      const side = Math.hypot(desired.y, desired.z); if (side < 1e-6) return;
-      desired.set(Math.cos(limit), Math.sin(limit) * desired.y / side, Math.sin(limit) * desired.z / side);
-    }
+    if (!toGimbal(desired, Math.min(p.gimbal_deg, helmet ? this.self.sensors.config.hmdLimit_deg : p.gimbal_deg) * DEG)) return;
     slewDirection(this.seekerDirection, desired, p.trackRate_degs * DEG * dt);
   }
   solution(world: Battlespace, station = this.station, target?: AircraftEntity | null, designatedId?: number | null): LaunchSolution {
@@ -339,11 +338,17 @@ export class WeaponControl {
         if (c?.ready && c.target && c.cueDirection) {
           const direction = this.self.curr.quat.rotateInverse(c.cueDirection);
           if (this.acquired !== c.target) { this.lockProgress = 0; this.acquired = c.target; }
+          // a tracking head is gyro-stabilised: it holds its direction in space while the airframe turns about it, and
+          // its track rate goes to the line of sight's own motion. Held in the airframe, the jet's roll swept it off the
+          // target at the airframe's rate — rolling with a radar-locked target 20° off the nose dropped an AIM-120's
+          // lock for the whole roll, and launch waited for the re-lock
+          else toGimbal(this.headAttitude.rotate(this.seekerDirection, this.seekerDirection), profile.gimbal_deg * DEG, this.self.curr.quat);
           slewDirection(this.seekerDirection, direction, profile.trackRate_degs * DEG * dt);
           const inView = this.seekerDirection.dot(direction) >= Math.cos(profile.fov_deg * DEG);
           this.lockProgress = clamp(this.lockProgress + (inView ? dt / profile.lock_s : -dt * 4), 0, 1);
         } else { this.acquired = null; this.lockProgress = 0; this.slaveSeeker(weapon.seekerType, profile, dt); }
       }
+      this.headAttitude.copy(this.self.curr.quat);
     }
     if (this.closeBay) {
       this.closeBay.left -= dt;
@@ -369,4 +374,17 @@ export class WeaponControl {
     this.pending = null;
   }
   private notify(message: string): void { this.message = message; this.messageFor = 2.5; }
+}
+
+/**
+ * A head direction past the gimbal limit put on it (in place). With `attitude`, `dir` is a world direction, brought into
+ * that airframe first. False for a direction straight behind (no side to put it on).
+ */
+function toGimbal(dir: Vec3, limit: number, attitude?: Quat): boolean {
+  if (attitude) attitude.rotateInverse(dir, dir);
+  if (dir.x >= Math.cos(limit)) return true;
+  const side = Math.hypot(dir.y, dir.z);
+  if (side < 1e-6) return false;
+  dir.set(Math.cos(limit), Math.sin(limit) * dir.y / side, Math.sin(limit) * dir.z / side);
+  return true;
 }

@@ -278,3 +278,22 @@ describe('gun, loadout and scenario integration', () => {
     const a = seededRandom(42), c = seededRandom(42); expect(Array.from({ length: 10 }, a)).toEqual(Array.from({ length: 10 }, c));
   });
 });
+
+describe('missile seeker under manoeuvre', () => {
+  it('a radar-locked AIM-120 keeps its seeker lock through full-rate rolls with the target 20° off the nose', () => {
+    // the head is held in space while the airframe rolls about it: held in the airframe, the roll swept it off the target
+    // and the launch waited for a re-lock although the radar never let go
+    const b = new Battlespace(), own = jet(b, 'f22a', 0, 0, 0, 0, 6000), target = jet(b, 'su27', 1, 14000 * Math.cos(20 * DEG), 14000 * Math.sin(20 * DEG), Math.PI, 6000);
+    scan(b); own.sensors.lock = target;
+    own.weapons.select('aim120c');
+    expect(prepare(b, own)).toBe(true);
+    const level = own.controller!.command(own, b, DT);
+    own.controller = { command: () => ({ ...level, roll: 1 }) };
+    let dropped = 0;
+    for (let i = 0; i < 4 / DT; i++) { b.step(DT); if (own.weapons.seekerState !== 'locked') dropped += DT; }
+    expect(Math.abs(own.ac.obs.p)).toBeGreaterThan(90 * DEG);
+    expect(own.sensors.lock).toBe(target);
+    expect(dropped).toBe(0);
+    expect(own.weapons.currentSolution.ready).toBe(true);
+  });
+});
