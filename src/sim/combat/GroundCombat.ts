@@ -22,14 +22,17 @@ export interface GroundTargetSpec {
   route?: [number, number][]; speed_ms?: number;
 }
 const TARGETS: Record<GroundTargetKind, { name: string; half: [number, number, number]; health: number }> = {
-  warehouse: { name: 'Warehouse', half: [15, 10, 6], health: 100 },
-  vehicle: { name: 'Vehicle', half: [4, 2, 1.8], health: 55 },
+  // sizes of the vehicles and building drawn (half length along the heading, half width, half height of the hull):
+  // a five-bay warehouse block 26 × 60 × 10.4 m, the Ural-4320, the ZSU-23-4 Shilka, the 9S18 Snow Drift, the 9A310
+  // TELAR (and the launcher drawn as one), the 9A331 Tor
+  warehouse: { name: 'Warehouse', half: [13.1, 30, 5.2], health: 100 },
+  vehicle: { name: 'Vehicle', half: [3.7, 1.5, 1.6], health: 55 },
   target: { name: 'Range target', half: [3, 3, 2.5], health: 35 },
-  aaa: { name: 'Game air-defence truck', half: [4, 2.2, 2.5], health: 70 },
-  'sam-radar': { name: 'SAM search radar', half: [4.5, 1.6, 2.2], health: 60 },
-  'sam-telar': { name: 'SAM TELAR', half: [4.6, 1.6, 2], health: 70 },
-  'sam-launcher': { name: 'SAM launcher', half: [4.6, 1.6, 2], health: 70 },
-  'sam-tor': { name: 'SAM launcher', half: [3.8, 1.7, 2], health: 65 },
+  aaa: { name: 'Game air-defence truck', half: [3.25, 1.6, 1.3], health: 70 },
+  'sam-radar': { name: 'SAM search radar', half: [4.8, 1.65, 1.6], health: 60 },
+  'sam-telar': { name: 'SAM TELAR', half: [4.75, 1.65, 1.9], health: 70 },
+  'sam-launcher': { name: 'SAM launcher', half: [4.75, 1.65, 1.9], health: 70 },
+  'sam-tor': { name: 'SAM launcher', half: [3.8, 1.7, 1.75], health: 65 },
 };
 export const GROUND_GAME = {
   gravity: 9.81, releaseDownSpeed: 2, minimumClearance: 20, armDelay_s: 0.3, cooldown_s: 0.4,

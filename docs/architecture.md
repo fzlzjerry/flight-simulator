@@ -291,6 +291,15 @@ converging dark duct) and serrated nozzle flaps, and paints panel lines in body 
 superellipse fuselage through the planform stations. Either way the lifting surfaces are NACA-00xx slabs with the
 control surfaces split out on their hinge lines under the standard node names, and the gear retracts. The visual
 root is the body frame at the data datum (state position − R·CG); stowed gear is hidden.
+Personal-use models (`render/privateModels.ts`, files in the gitignored `public/models/private/`, converted by
+`tools/sketchfab/convert-private.py`, see `ASSETS.md`): the SAM vehicles, the Shilka, the Ural, the warehouse, the
+KC-135R, the carrier and the guided bombs and HARM are loaded on first use and swapped in for their procedural
+stand-ins, which stay when a file is absent. The converter writes moving parts as named nodes at their pivots
+(`turret`, `antenna`, `missile_i`), which `GroundCombatView` turns with the sim's headings and hides as missiles go;
+copies share geometry and materials, and a destroyed vehicle recolours its own clones. The physics measures the same
+models (the carrier's deck stations, ramp and islands; the tanker's boom hinge, pods, wing and tail) as plain numbers,
+so a checkout without the files flies identically. The tanker's boom, pods, hoses and drogues are always drawn
+procedurally, driven by the boom operator and the drogue positions.
 HUD (Canvas 2D): pitch ladder projected from world directions (bank and view follow from the projection; a direction
 behind the camera is dropped in camera space — with the reversed depth buffer its projected depth falls inside [−1, 1]
 and the symbol was drawn mirrored through the centre), speed

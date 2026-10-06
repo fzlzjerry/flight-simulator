@@ -18,6 +18,52 @@
 | Terrain detail texture — snow | `public/textures/snow_field_aerial.jpg` (1k) | "Snow Field Aerial" by Rob Tuytel, Poly Haven, https://polyhaven.com/a/snow_field_aerial — file https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_field_aerial/snow_field_aerial_col_1k.jpg, SHA-256 `902e1fef8f1bcc2f158fbb118239e29159978fd7b8e241d2d0f404b8dbecf718` | **CC0** | 80 m tile |
 | Runway markings, sky, terrain base, ocean, effects | generated at runtime | this project | project licence | procedural (canvas textures / shaders / noise) |
 
+## Personal-use models (not in the repository)
+
+The SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R tanker, the Queen Elizabeth carrier and six guided
+stores are drawn from models downloaded from Sketchfab for **personal use only**. Most are **rips from games**: War Thunder,
+Microsoft Flight Simulator, Modern Warships and WARNO. Their uploaders list them as CC BY, but the uploaders do not own them,
+so that licence is not valid and they **must not be redistributed**. The Ural and the warehouse are genuine CC BY 4.0
+uploads, kept with the others for simplicity.
+
+Neither the sources (`vendor/sketchfab/<dir>/`) nor the converted files (`public/models/private/<name>.glb`) are
+committed. `public/models/private/` is gitignored. Each source is checked by SHA-256 and converted by
+`blender -b --factory-startup --python tools/sketchfab/convert-private.py -- [name ...]`. The converter:
+- flattens transforms into the game's frames;
+- decimates and shrinks textures;
+- splits turrets, antennas and launch rails into pivoted nodes;
+- for the tanker, drops the extended landing gear;
+- for the carrier, turns the ship to face its bow forward;
+- writes the measured points to `tools/out/private-models/<name>.json`.
+
+The physics tables measured from these models (the carrier's deck edges, ski-jump and islands in `src/sim/Carrier.ts`; the
+tanker's boom hinge, pods and hull in `src/sim/combat/Tanker.ts`; the ground targets' sizes in
+`src/sim/combat/GroundCombat.ts`) are plain numbers. Without the files, every view falls back to its procedural model,
+built from those same tables.
+
+| name | drawn as | source (Sketchfab) | uploader | real origin | file, SHA-256 |
+|---|---|---|---|---|---|
+| `sam-buk-telar` | SA-11 TELAR (`sam-telar`, `sam-launcher`) | https://sketchfab.com/models/bd006518aaf54e7ebd1cc6996dbdd5fd | KojfDiscord | War Thunder rip | `ussr_9k37_buk_teradar_9a310_war_thunder_af.glb`, `766b76fcf58b0768dad08d114aa6c352b563cdeef3a19210013ed48579a213dc` |
+| `sam-buk-radar` | SA-11 search radar 9S18 (`sam-radar`) | https://sketchfab.com/models/b39e3ee999c2430aa323d9e7ea15431c | KojfDiscord | War Thunder rip | `ussr_9k37_buk_ta__ds_9s18_war_thunder_af.glb`, `d246186ae812911eb0469bbcfd49340a1dcf0ce967d55fa6489ff09356313397` |
+| `sam-tor` | SA-15 Tor-M1 (`sam-tor`) | https://sketchfab.com/models/db7d20f631874bfe9eb967600f286cd1 | KojfDiscord | War Thunder rip | `tor-m1_war_thunder.glb`, `19c974e72dc92c6b4dccf609b1df6f5109cc8961876abf58dd9244faac26ce82` |
+| `aaa-shilka` | ZSU-23-4 (`aaa`) | https://sketchfab.com/models/8aebf018186f46b3a719644818008e6b | KojfDiscord | War Thunder rip | `zsu-23-4_shilka_war_thunder.glb`, `f2efeeaf4574e472eec53d39f1818279a0a166a19ffc810cba3f80cef337ccf1` |
+| `truck-ural` | Ural-4320 (`vehicle`) | https://sketchfab.com/models/f953c51a5dbc4a15949f4dcc0905c4e8 | davidbroutian | the uploader's own work, **CC BY 4.0** | `ural_4320.glb`, `9b0c914526109cb77952df45ea89f889a5db78a5f6e1ddd1898f135a36dc1884` |
+| `warehouse` | warehouse (`warehouse`) | https://sketchfab.com/models/e6e105d35b3f486292c42ffa52f363c0 | 99.Miles | the uploader's own work, **CC BY 4.0** | `warehouses.glb`, `1bb5a264425418cebfbced2c2db0fab4cf57d23aff8f0d817e37ff6f81d1fd19` |
+| `kc135r` | KC-135R tanker | https://sketchfab.com/models/86f1e11310e546db9bf323fa1a62f069 | MirzaArrafiERV_45 | converted from Microsoft Flight Simulator | `boeing_kc-135r_stratotanker.glb`, `ded7ffd6ffc7e6c995fb510c7cd4143866e8c07591f7f38a2eddf761d1ca6cdd` |
+| `queen-elizabeth` | HMS Queen Elizabeth (R08) | https://sketchfab.com/models/b7394547685749ae9e1c48afe29586ab | MirzaArrafiERV_45 | Modern Warships rip | `hms_queen_elizabeth_r08_aircraft_carrier.glb`, `5f72a378de95e6abb239c91309742c156e23505791a25359b1092a660ab21838` |
+| `gbu-12` | GBU-12 | https://sketchfab.com/models/e25425b8a86a439bb7890536fcfc3fb1 | KojfDiscord | War Thunder rip | `us_gbu-12_paveway_ii_guided_bomb_war_thunder.glb`, `90ba975d920ea662bf05a55304d69321905dfe4eab4844cfba6156c58256cf3f` |
+| `gbu-31` | GBU-31 | https://sketchfab.com/models/a9be1567030747859c3cbb73102630bd | KojfDiscord | War Thunder rip | `us_usaf_gbu-31_jdam_guided_bomb_war_thunder.glb`, `ac4b0bee51c04c69a7713dd4037a6978c46a43fb89cfc37a13ddcef27612332f` |
+| `gbu-32` | GBU-32 | https://sketchfab.com/models/056c85637e8e4b37b71c45178e1cce69 | KojfDiscord | War Thunder rip | `us_usaf_gbu-32_jdam_guided_bomb_war_thunder.glb`, `4019e020dd3df87be9e873bb785dc9c92c97620183a1d9d9e7e846800e37ae10` |
+| `kab-500l` | KAB-500L | https://sketchfab.com/models/aecfd0a836d049c48e0517363dd9f077 | KojfDiscord | War Thunder rip | `su_500_kg_kab-500l_bomb_war_thunder.glb`, `44cf2657298d5713d8d0c093c2e3ddfbc37782b9c1d3ac00556d1cae2d4bdf47` |
+| `kab-500kr` | KAB-500Kr (the `kab500s` store) | https://sketchfab.com/models/4e779192f9ba4c3aa0ac8644a8784591 | KojfDiscord | War Thunder rip | `su_kab-500kr_500_kg_bomb_war_thunder.glb`, `916d1b8ddd1ce52acf96a2a5edae3abf141e93543d328010d1a09c1c2e6f8e04` |
+| `agm-88` | AGM-88 HARM | https://sketchfab.com/models/d2dbeed05dd443a6a11714e91c640283 | KojfDiscord | WARNO rip | `missiles_agm_88_harm_warno.glb`, `921acf9041fccb49d89a4a3fb994b8efcaff328a6530e5928e01f0c18c501db3` |
+
+Still procedural, with no model:
+- the tanker's flying boom and its refuelling pods, hoses and drogues (the KC-135R model has neither);
+- the LS-6, AGM-65 and Kh-31P stores;
+- the targeting pod;
+- the drop tanks.
+
 ## Candidate models for manual replacement (download needs a free Sketchfab account; drop as `public/models/<id>.glb` and write a `model.nodes` map)
 | aircraft | candidate | licence |
 |---|---|---|

@@ -117,8 +117,8 @@ weaker and duller with distance).
 
 **Airfields:** besides the home base, Northfield (50 km north, runway 03/21) and Southfield (50 km south, 34/16), each
 with lights, PAPI, ILS and ground service; a runway start can choose any of them.
-**Carrier qualification · F-35B:** a Queen Elizabeth-class carrier (280 m deck 20 m above the sea, 12° ski-jump, two
-islands) steaming at 23 kn. Take off on full afterburner off the ski-jump; land in STOVL mode — near the ship the hover
+**Carrier qualification · F-35B:** a Queen Elizabeth-class carrier (284 m, its ~70 m-wide flight deck 22.3 m above the
+sea, a ski-jump rising 6.4 m over the last 44 m, two islands) steaming at 23 kn. Take off on full afterburner off the ski-jump; land in STOVL mode — near the ship the hover
 holds the ship's speed (HUD: HOVER · SHIP REL) — and stop on the deck. The deck is moving ground for the gear.
 **Landing damage:** over the gear's sink limit the gear is damaged (it stays down until serviced); 1.5× over, or a strut
 driven through, it collapses. The airframe's belly, tail, wingtips and nose scrape the ground instead of exploding: a
@@ -131,7 +131,7 @@ full (the menu's fuel is the internal fuel), feed first, add weight, drag and ra
 limit (the HUD warns OVER G — the flight controls still give 9 g, the limit is the pilot's), and go with an emergency
 jettison, fuel and all. The other types carry no drop tanks in service.
 
-**Air-to-air refuelling** (**Training · aerial refuelling**): a KC-135R-style tanker (procedural model) on a racetrack
+**Air-to-air refuelling** (**Training · aerial refuelling**): a KC-135R tanker on a racetrack
 at 6 km and ~720 km/h with a flying boom and a drogue pod under each wing. Boom receivers (F-16C, F-22A, F-35A) hold
 the receptacle steady in the boom envelope (22–38° below the tanker, ±12°, 9.5–15.5 m out) and the boom operator plugs
 in after 1.5 s; probe receivers (F-35B, Su-57, J-20) fly the probe into a basket at 0.5–3.5 m/s and push the hose in
@@ -365,3 +365,7 @@ See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSE
 3BSM nozzle and lift fan animated), Su-57 from FlightGear (GPL); F-22A: "F22 Raptor FREE" by NLM
 (https://sketchfab.com/NLM-Group), CC BY 4.0; J-20: "Chengdu J-20 fighter" by miopass (https://sketchfab.com/miopass),
 CC BY 4.0 — both converted and modified for this project; details and licence obligations in `ASSETS.md`.
+Personal-use models, not in the repository: the SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R,
+the carrier, the guided bombs and the HARM come from Sketchfab downloads (mostly game rips) converted by
+`tools/sketchfab/convert-private.py` into the gitignored `public/models/private/`; without them every one of these is
+drawn by its procedural stand-in. Sources and hashes are in `ASSETS.md`.

@@ -10,6 +10,30 @@ import { markShared } from '../dispose';
 
 const equipmentGeometry = new Map<string, THREE.BufferGeometry>();
 const equipmentMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x959e9e, roughness: 0.6, metalness: 0.15 }));
+let podGeometry: THREE.BufferGeometry | null = null, podWindow: THREE.BufferGeometry | null = null;
+const podGlass = markShared(new THREE.MeshStandardMaterial({ color: 0x1c2a30, roughness: 0.08, metalness: 0.9 }));
+/**
+ * A targeting pod of the Sniper kind (2.4 m, Ø 0.3 m), centred: the body with its rounded tail, the seeker head at the
+ * nose with its faceted window looking down and ahead, the adapter on top that hangs it from the station.
+ */
+export function targetingPodMesh(): THREE.Object3D {
+  if (!podGeometry || !podWindow) {
+    const lathe = (profile: [number, number][], segments: number) => {
+      const g = new THREE.LatheGeometry(profile.map(([x, r]) => new THREE.Vector2(Math.max(r, 0.005), x)), segments);
+      g.rotateZ(-Math.PI / 2); return g;
+    };
+    const body = lathe([[-1.2, 0.05], [-1.14, 0.12], [-1.02, 0.15], [0.84, 0.15], [0.86, 0.14], [0.88, 0.15], [1.02, 0.15], [1.12, 0.12], [1.19, 0.05]], 18);
+    const adapter = new THREE.BoxGeometry(0.95, 0.12, 0.16).translate(-0.1, 0, -0.22);
+    const fins = [-1, 1].map((s) => new THREE.BoxGeometry(0.3, 0.01, 0.07).translate(-0.95, s * 0.15, -0.04));
+    podGeometry = markShared(merge([body, adapter, ...fins]));
+    podWindow = markShared(new THREE.BoxGeometry(0.15, 0.15, 0.012));
+  }
+  const g = new THREE.Group(); g.name = 'equipment:targeting-pod';
+  const body = new THREE.Mesh(podGeometry, equipmentMaterial); body.castShadow = true; g.add(body);
+  const window = new THREE.Mesh(podWindow, podGlass); window.position.set(1.06, 0, 0.11); window.rotation.y = 0.7; g.add(window);
+  return g;
+}
+
 /** A pod (a capsule) or a drop tank (a lathe of pointed ogive nose and tail with tail fins), on its pylon. */
 export function equipmentMesh(data: EquipmentData, pylon_m?: number): THREE.Object3D {
   let geometry = equipmentGeometry.get(data.id);
@@ -23,7 +47,7 @@ export function equipmentMesh(data: EquipmentData, pylon_m?: number): THREE.Obje
         const radius = x < nose ? r * Math.sqrt(1 - (1 - x / nose) ** 2) : x > L - tail ? r * (0.18 + 0.82 * Math.sqrt(1 - ((x - (L - tail)) / tail) ** 2)) : r;
         pts.push(new THREE.Vector2(Math.max(radius, 0.005), L / 2 - x));
       }
-      const body = new THREE.LatheGeometry(pts, 18); body.rotateZ(-Math.PI / 2);
+      const body = new THREE.LatheGeometry(pts.reverse(), 18); body.rotateZ(-Math.PI / 2); // laid tail to nose: faces out
       const fins = [0, Math.PI / 2].map((a) => { const f = new THREE.BoxGeometry(L * 0.14, r * 2.6, 0.02); f.rotateX(a); f.translate(-L * 0.4, 0, 0); return f; });
       geometry = merge([body, ...fins]);
     } else {

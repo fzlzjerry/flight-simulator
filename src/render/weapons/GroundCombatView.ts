@@ -7,10 +7,26 @@ import type { FloatingOrigin } from '../FloatingOrigin';
 import { bombMesh } from './BombMesh';
 import { disposeObject } from '../dispose';
 import { GROUND_FIRE } from '../../sim/combat/GroundFire';
+import { node, ownMaterials, privateModel, privateModelMissing } from '../privateModels';
+import type { GroundTargetKind } from '../../sim/combat/GroundCombat';
 
-/** Simple readable game props, with all hit state owned by the headless ground system. */
+/** the personal-use model drawn for each kind (absent: the procedural stand-in below) */
+const GROUND_MODELS: Partial<Record<GroundTargetKind, string>> = {
+  'sam-radar': 'sam-buk-radar', 'sam-telar': 'sam-buk-telar', 'sam-launcher': 'sam-buk-telar', 'sam-tor': 'sam-tor',
+  aaa: 'aaa-shilka', vehicle: 'truck-ural', warehouse: 'warehouse',
+};
+interface TargetView {
+  root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[];
+  /** the model swapped in for the procedural props, and its own materials (darkened when destroyed) */
+  model?: THREE.Object3D; modelMaterials?: THREE.MeshStandardMaterial[]; wrecked?: boolean;
+}
+
+/**
+ * Ground targets: the real vehicles and buildings (personal-use models, see privateModels) once loaded, else simple
+ * readable props; all hit state is owned by the headless ground system.
+ */
 export class GroundCombatView {
-  private readonly targets = new Map<GroundTarget, { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[] }>();
+  private readonly targets = new Map<GroundTarget, TargetView>();
   private readonly bombs = new Map<GameBomb, THREE.Object3D>();
   private readonly position = new Vec3();
   private readonly direction = new Vec3();
@@ -42,10 +58,23 @@ export class GroundCombatView {
       if (!view) { view = this.createTarget(target); this.targets.set(target, view); this.scene.add(view.root); }
       origin.place(target.pos.x, target.pos.y, target.pos.z, view.root.position);
       const destroyed = target.destroyed;
-      view.root.scale.y = destroyed ? 0.2 : 1;
-      // Collapse toward the terrain instead of leaving the ruins floating at the former centre height.
-      if (destroyed) view.root.position.y -= target.half.z * 0.8;
-      view.material.color.setHex(destroyed ? 0x282b29 : target.kind === 'vehicle' || target.kind === 'aaa' || target.kind.startsWith('sam-') ? 0x59614b : 0x828078);
+      if (!view.model) this.useModel(target, view);
+      if (view.model) {
+        // a burnt-out hulk a little down at one corner; a building's roof fallen in
+        view.root.rotation.set(0, -target.heading, 0);
+        if (destroyed) {
+          if (target.kind === 'warehouse') view.root.scale.y = 0.35; else { view.root.rotation.z = 0.06; view.root.position.y -= 0.35; }
+        } else view.root.scale.y = 1;
+        if (destroyed !== view.wrecked) {
+          view.wrecked = destroyed;
+          for (const m of view.modelMaterials ?? []) m.color.setHex(m.userData.baseColor as number).multiplyScalar(destroyed ? 0.16 : 1);
+        }
+      } else {
+        view.root.scale.y = destroyed ? 0.2 : 1;
+        // Collapse toward the terrain instead of leaving the ruins floating at the former centre height.
+        if (destroyed) view.root.position.y -= target.half.z * 0.8;
+        view.material.color.setHex(destroyed ? 0x282b29 : target.kind === 'vehicle' || target.kind === 'aaa' || target.kind.startsWith('sam-') ? 0x59614b : 0x828078);
+      }
       // SAM vehicles: the turret on the track, the search antenna turning, the rounds still on the rails
       if (view.turret) view.turret.rotation.y = -(target.aim - target.heading);
       if (view.antenna) view.antenna.rotation.y = -target.spin;
@@ -87,7 +116,25 @@ export class GroundCombatView {
     this.tracers.geometry.setDrawRange(0, 0); this.flashes.clear(); this.lastEvent = 0;
   }
 
-  private createTarget(target: GroundTarget): { root: THREE.Group; material: THREE.MeshStandardMaterial; flash: THREE.Mesh | null; turret?: THREE.Object3D; antenna?: THREE.Object3D; rounds?: THREE.Object3D[] } {
+  /** the target's model, when it has loaded: it replaces the procedural props and takes over turret, antenna, rounds */
+  private useModel(target: GroundTarget, view: TargetView): void {
+    const name = GROUND_MODELS[target.kind];
+    if (!name || privateModelMissing(name)) return;
+    const model = privateModel(name);
+    if (!model) return;
+    for (const c of [...view.root.children]) if (c !== view.flash) { view.root.remove(c); disposeObject(c); }
+    // the model stands on y = 0; the target's origin is its box centre
+    model.position.y = -target.half.z;
+    view.root.add(model); view.root.scale.set(1, 1, 1);
+    view.model = model; view.modelMaterials = ownMaterials(model); view.wrecked = false;
+    view.turret = node(model, 'turret') ?? undefined;
+    view.antenna = node(model, 'antenna') ?? undefined;
+    const rounds: THREE.Object3D[] = [];
+    for (let i = 0; ; i++) { const m = node(model, `missile_${i}`); if (!m) break; rounds.push(m); }
+    view.rounds = rounds.length ? rounds : undefined;
+  }
+
+  private createTarget(target: GroundTarget): TargetView {
     const root = new THREE.Group(); root.name = `ground-target:${target.id}:${target.name}`;
     const material = new THREE.MeshStandardMaterial({ color: 0x828078, roughness: 0.9, metalness: 0.05 });
     const trim = new THREE.MeshStandardMaterial({ color: 0x343b3a, roughness: 0.85 });

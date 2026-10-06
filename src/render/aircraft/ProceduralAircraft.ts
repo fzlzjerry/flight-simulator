@@ -630,7 +630,7 @@ function standIn(data: AircraftData, mat: Materials, obj: THREE.Object3D): void 
     const r = t < 0.2 ? R * Math.sqrt(t / 0.2) : t > 0.85 ? R * (1 - 0.35 * ((t - 0.85) / 0.15)) : R;
     prof.push(new THREE.Vector2(Math.max(r, 0.02), -t * L));
   }
-  const fus = new THREE.LatheGeometry(prof, 24);
+  const fus = new THREE.LatheGeometry(prof.reverse(), 24); // laid tail to nose: faces out
   fus.rotateZ(-Math.PI / 2); // lathe y axis → body x (nose at the datum)
   obj.add(new THREE.Mesh(fus, mat.paint));
   const shape = new THREE.Shape();

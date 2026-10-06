@@ -9,8 +9,9 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { equipmentMesh, missileMesh } from '../weapons/MissileMesh';
+import { equipmentMesh, missileMesh, targetingPodMesh } from '../weapons/MissileMesh';
 import { bombMesh } from '../weapons/BombMesh';
+import { privateModelsVersion } from '../privateModels';
 import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
 import type { BodyState } from '../../sim/body/RigidBody6DOF';
@@ -55,6 +56,7 @@ export class AircraftVisual {
    * has the bay interiors, and a store would otherwise show through the skin where a model's doors do not move) */
   private readonly storesGroup = new THREE.Group();
   private storesVersion = -1;
+  private storesModels = -1;
   private readonly internalStores: { obj: THREE.Object3D; bay: string }[] = [];
   source: 'glb' | 'procedural' = 'procedural';
   missingNodes: string[] = [];
@@ -313,7 +315,7 @@ export class AircraftVisual {
    * frame at the data datum, i.e. at pos − R·cg.
    */
   update(ac: Aircraft, s: Readonly<BodyState>, origin: FloatingOrigin, dt = 1 / 60): void {
-    if (ac.stores.version !== this.storesVersion) this.syncStores(ac);
+    if (ac.stores.version !== this.storesVersion || privateModelsVersion() !== this.storesModels) this.syncStores(ac);
     for (const it of this.internalStores) it.obj.visible = (ac.stores.bays.find((b) => b.id === it.bay)?.open ?? 0) > 0.05;
     origin.place(s.pos.x, s.pos.y, s.pos.z, this.root.position);
     bodyQuatToThree(s.quat, this.root.quaternion);
@@ -363,7 +365,7 @@ export class AircraftVisual {
   /** Drive value: effector deflection in DEGREES, 0..1 for gear/canopy/nozzle area, metres for strut compression. */
   /** the weapons on their stations (rebuilt when the stores change: a loadout, a launch) */
   private syncStores(ac: Aircraft): void {
-    this.storesVersion = ac.stores.version;
+    this.storesVersion = ac.stores.version; this.storesModels = privateModelsVersion();
     this.storesGroup.clear();
     this.internalStores.length = 0;
     const st = ac.data.stores?.stations ?? [];
@@ -374,6 +376,11 @@ export class AircraftVisual {
       m.position.set(s.pos.x, s.pos.y, s.pos.z);
       this.storesGroup.add(m);
       if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });
+    }
+    if (ac.stores.upgrades.tgp) {
+      const pod = targetingPodMesh(), p = ac.stores.podPos;
+      pod.position.set(p.x, p.y, p.z);
+      this.storesGroup.add(pod);
     }
   }
 

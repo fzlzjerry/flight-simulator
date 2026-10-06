@@ -20,11 +20,11 @@ function onDeck(fromBow = 200) {
 }
 
 describe('the carrier', () => {
-  it('is a deck 20 m above the sea, a ski-jump rising to 6.1 m at the bow, islands to starboard; the sea beyond', () => {
+  it('is a deck 22.3 m above the sea, a ski-jump rising 6.4 m at the bow, islands to starboard; the sea beyond', () => {
     const c = new Carrier(1000, 2000, Math.PI / 2), t = new CarrierTerrain(sea); t.carrier = c;
     const at = (x: number, y: number) => { const [n, e] = c.toWorld(x, y); return t.heightAt(n, e); };
-    expect(at(0, 0)).toBe(20); expect(at(Carrier.LENGTH / 2 - 0.01, 0)).toBeCloseTo(26.1, 1);
-    expect(at(30, 25)).toBe(50); expect(at(0, 40)).toBe(0);
+    expect(at(0, 0)).toBeCloseTo(22.34, 6); expect(at(135.9, 0)).toBeCloseTo(22.34 + 6.4, 1);
+    expect(at(50, 25)).toBeCloseTo(22.34 + 25.4, 6); expect(at(-30, 20)).toBeCloseTo(22.34 + 30.7, 6); expect(at(0, 45)).toBe(0);
     const [n, e] = c.toWorld(0, 0);
     expect(t.surfaceAt(n, e)).toBe('runway'); expect(t.surfaceVelocity(n, e)![1]).toBeCloseTo(12, 6);
     c.step(10); expect(c.east).toBeCloseTo(2120, 6);

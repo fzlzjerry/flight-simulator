@@ -10,3 +10,6 @@ tools/out/
 .playwright-cli/
 output/playwright/
 release/
+
+# personal-use models (game rips; not to be distributed — see ASSETS.md)
+public/models/private/

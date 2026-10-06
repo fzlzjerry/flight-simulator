@@ -38,8 +38,16 @@ function setupSam(world: Battlespace, scenario: 'sead' | 'convoy-strike', s: Mis
   // a convoy of four, 60 m apart, crossing the front from left to right at 54 km/h (~15 min to get through), an SA-15
   // over the route
   const route: [number, number][] = [at(s, 30000, 3000), at(s, 32500, 7500)];
+  // its start 5 km left of the route, moved toward it while any of the four would stand in water or on the shore
+  const wet = (right: number) => [0, 1, 2, 3].some((i) => {
+    const [n, e] = at(s, 30000, right - i * 60);
+    return env.terrain.surfaceAt?.(n, e) === 'water' || env.terrain.heightAt(n, e) < 6;
+  });
+  let start = -5000;
+  while (start < 1500 && wet(start)) start += 250;
+  if (start >= 1500) start = -5000; // no dry ground on the way (a flat test world): as planned
   for (let i = 0; i < 4; i++) {
-    const [n, e] = at(s, 30000, -5000 - i * 60);
+    const [n, e] = at(s, 30000, start - i * 60);
     world.ground.addTarget({ kind: 'vehicle', name: `Convoy vehicle ${i + 1}`, team: 1, north: n, east: e, heading: s.hdg + Math.PI / 2, route, speed_ms: 15 }, env.terrain);
   }
   const [n15, e15] = at(s, 31500, 0);

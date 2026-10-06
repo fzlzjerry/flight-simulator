@@ -78,6 +78,7 @@ import { updateUserControls, userControls } from '../input/userControls';
 import { TankerView } from '../render/aircraft/TankerView';
 import { SonicBoomDetector } from '../audio/SonicBoom';
 import { PhotoCamera } from '../render/camera/PhotoCamera';
+import { preloadPrivateModels, setPrivateModelBase } from '../render/privateModels';
 import { Carrier, CarrierTerrain } from '../sim/Carrier';
 import { CarrierView } from '../render/CarrierView';
 import { ReplayMissiles } from '../render/weapons/ReplayMissiles';
@@ -364,6 +365,8 @@ export class App {
     };
     this.menu.refreshGraphics();
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
+    // the personal-use models (absent in a fresh checkout: the procedural ones stay)
+    setPrivateModelBase(import.meta.env.BASE_URL); preloadPrivateModels();
     this.battleView.prepare = (root) => this.prepareObject(root);
     this.combatEffects = new CombatEffects(this.scene);
     this.groundView = new GroundCombatView(this.scene);

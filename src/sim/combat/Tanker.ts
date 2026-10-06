@@ -62,8 +62,18 @@ export class Tanker {
   private readonly tmp = new Vec3();
   private readonly tmp2 = new Vec3();
 
-  static readonly BOOM_PIVOT = new Vec3(-17, 0, 1.6);
-  static readonly PODS = { left: new Vec3(-8, -16.5, 0.9), right: new Vec3(-8, 16.5, 0.9) };
+  /** the KC-135R's layout (measured from the model drawn; body frame, origin on the fuselage axis at mid-length): the
+   *  boom's hinge under the aft fuselage, the refuelling pods under the wings outboard of the outer engines */
+  static readonly BOOM_PIVOT = new Vec3(-12.8, 0, 1.2);
+  static readonly PODS = { left: new Vec3(-5, -19.5, -0.15), right: new Vec3(-5, 19.5, -0.15) };
+  /** the airframe: nose and tail (x), the fuselage's radius about its axis (z = AXIS_Z), the wing's span (the model's) */
+  static readonly NOSE_X = 19.8;
+  static readonly TAIL_X = -21.8;
+  static readonly AXIS_Z = -0.47;
+  static readonly HALF_SPAN = 22.2;
+  /** the wing at `ay` metres from the centreline: leading edge (x), chord, mid-height (z) — 36° of sweep, 7.2 m of chord
+   *  at 6 m tapering to 2.8 m at the tip, 6° of dihedral */
+  static wingAt(ay: number): { le: number; chord: number; z: number } { return { le: 9.96 - 0.72 * ay, chord: 8.85 - 0.275 * ay, z: 0.79 - 0.105 * ay }; }
   /** where the drogue trails behind its pod (tanker frame) */
   static readonly TRAIL = new Vec3(-21, 0, 3.5);
   static readonly ENVELOPE = { elMin: 22 * DEG, elMax: 38 * DEG, az: 12 * DEG, lenMin: 9.5, lenMax: 15.5 };
@@ -75,6 +85,8 @@ export class Tanker {
     this.pos.set(north, east, -altitude);
     this.orient();
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
+    // the drogues trailing from the start (drawn before the first step when the game starts paused)
+    for (const side of ['left', 'right'] as const) this.toWorld(Vec3.add(Tanker.PODS[side], Tanker.TRAIL), this.drogues[side].pos);
   }
 
   /** the ideal contact point for a receiver's refuelling point, tanker frame */
@@ -202,7 +214,7 @@ export class Tanker {
     link.state = 'disconnect'; link.reason = reason; link.stableFor = 0; link.disconnectUntil = this.time + 4;
   }
 
-  /** a receiver flown into the hull: the fuselage (Ø 3.7 m, 41 m), the swept wing, the tail */
+  /** a receiver flown into the hull: the fuselage (Ø 4.5 m, 41.6 m), the swept wing, the tail */
   private collide(e: AircraftEntity, world: Battlespace): void {
     if (e.ac.crashed || e.ac.damage.destroyed) return;
     for (const q of e.ac.damage.modules) {
@@ -210,10 +222,11 @@ export class Tanker {
       const c = this.toLocal(e.curr.quat.rotate(Vec3.sub(q.pos, e.ac.massModel.cg)).add(e.curr.pos));
       const pad = Math.min(q.half.x, q.half.y, q.half.z);
       const ay = Math.abs(c.y);
-      const fuselage = c.x > -21 - pad && c.x < 20.5 + pad && Math.hypot(c.y, c.z) < 1.9 + pad;
-      const le = 3 - 0.7 * ay, chord = 7.5 - 0.27 * ay;
-      const wing = ay < 20 + pad && c.x < le + pad && c.x > le - chord - pad && Math.abs(c.z - 0.6) < 0.4 + pad;
-      const tail = c.x < -15 && c.x > -21 - pad && (ay < 6.7 + pad && Math.abs(c.z + 0.6) < 0.4 + pad || ay < 0.4 + pad && c.z < -1 && c.z > -8 - pad);
+      const fuselage = c.x > Tanker.TAIL_X - pad && c.x < Tanker.NOSE_X + pad && Math.hypot(c.y, c.z - Tanker.AXIS_Z) < 2.25 + pad;
+      const w = Tanker.wingAt(ay);
+      const wing = ay < Tanker.HALF_SPAN + pad && c.x < w.le + pad && c.x > w.le - w.chord - pad && Math.abs(c.z - w.z) < 0.45 + pad;
+      // the tailplane (7.3 m half-span, 2.1 m above the axis) and the fin (to 9.9 m)
+      const tail = c.x < -16 && c.x > Tanker.TAIL_X - pad && (ay < 7.3 + pad && Math.abs(c.z + 2.1) < 0.45 + pad || ay < 0.45 + pad && c.z < -2 && c.z > -9.9 - pad);
       if (fuselage || wing || tail) {
         e.ac.damage.hitModule('fuselage', 1); e.ac.damage.hitModule('cockpit', 1);
         world.pushEvent({ kind: 'collision', source: e.id, target: this.id, weapon: 'collision', pos: e.curr.pos.toArray(), strength: 1, modules: ['fuselage'] });
