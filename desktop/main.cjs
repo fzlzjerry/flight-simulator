@@ -10,13 +10,40 @@
  *   npm run desktop:dev    the Vite dev server's page (start `npm run dev` first): edits reload live
  *   options: --uncapped    no frame-rate cap (benchmarking: frames beyond the display's refresh are never shown)
  */
-const { app, BrowserWindow, Menu, dialog, net, protocol, screen: displays } = require('electron');
+const { app, BrowserWindow, Menu, dialog, net, protocol, ipcMain, screen: displays } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const dev = process.argv.includes('--dev');
 const uncapped = process.argv.includes('--uncapped') || process.env.FLIGHTSIM_UNCAPPED === '1';
 const DIST = path.join(__dirname, '..', 'dist');
+let relay = null;
+let hosting = null;
+let quitting = false;
+
+function trustedRenderer(event) {
+  const url = event.senderFrame?.url ?? '';
+  return event.senderFrame === event.sender.mainFrame && (dev ? url.startsWith('http://localhost:5173/') : url.startsWith('app://game/'));
+}
+async function stopHosting() {
+  if (hosting) await hosting;
+  const server = relay; relay = null;
+  if (server) await server.close();
+}
+ipcMain.handle('flight:host', async (event) => {
+  if (!trustedRenderer(event)) throw new Error('Game window required');
+  const { startRelay, lanAddresses } = require('./relay.cjs');
+  if (!relay && !hosting) {
+    hosting = startRelay(8787).catch((error) => { if (error.code === 'EADDRINUSE') return startRelay(0); throw error; })
+      .then((server) => { relay = server; }).finally(() => { hosting = null; });
+  }
+  if (hosting) await hosting;
+  return { port: relay.port, addresses: lanAddresses() };
+});
+ipcMain.handle('flight:stop-hosting', async (event) => {
+  if (!trustedRenderer(event)) throw new Error('Game window required');
+  await stopHosting();
+});
 
 app.setName('Jet Flight Simulator');
 // a game window: never throttled when covered or in the background, GPU rasterisation of the HUD canvas
@@ -80,7 +107,7 @@ function createWindow() {
     backgroundColor: '#000000',
     title: 'Jet Flight Simulator',
     show: false,
-    webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true },
+    webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.once('ready-to-show', () => {
     win.maximize();
@@ -117,3 +144,8 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', (event) => {
+  if (quitting || !relay && !hosting) return;
+  event.preventDefault(); quitting = true;
+  void stopHosting().finally(() => app.quit());
+});

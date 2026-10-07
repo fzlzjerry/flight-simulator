@@ -300,6 +300,7 @@ export class App {
     container: HTMLElement,
     private readonly aircraftList: AircraftData[],
     private readonly weapons: WeaponCatalog = {},
+    build?: string,
   ) {
     // the scene is drawn into a (multisampled) target and then onto the canvas — the output stage's, or the bloom's
     // HDR one: the canvas itself never needs MSAA
@@ -422,6 +423,7 @@ export class App {
       void start.catch((error) => this.menu.showError(error instanceof Error ? error.message : String(error)));
     };
     this.online = new Online(container, this.menu.onlineBody, {
+      build,
       battle: this.battle, world: this.world, weapons: this.weapons, aircraft: this.aircraftList,
       weather: () => this.weather,
       roomWeather: (w) => this.applyWeather(w ? { ...w, turbulence: Math.round(w.turbulence) as WeatherSettings['turbulence'] } : loadWeather(), false),
@@ -679,6 +681,7 @@ export class App {
 
   /** The flight is over for this machine (joining or leaving a room): an empty world, the menu over it. */
   private leaveFlight(): void {
+    if (document.pointerLockElement) document.exitPointerLock();
     this.stopCombatActions();
     this.closeSortie();
     this.battle.clear();
@@ -1104,7 +1107,10 @@ export class App {
     if (this.sim.locked) {
       // online: the world cannot stop for one player; Enter talks (⇧Enter to everyone), a new aircraft comes from the menu
       if (inp.consume('pause') || inp.consume('photoMode') || inp.consume('replay3d')) this.notifyFlight('NOT AVAILABLE IN AN ONLINE GAME');
-      if (inp.consume('respawn') && !this.combatPanelFrame) { inp.release(); this.online.chat.open(!inp.modifierHeld('Shift')); }
+      if (inp.consume('respawn') && !this.combatPanelFrame) {
+        const team = !inp.pressedWith('respawn', 'Shift');
+        inp.release(); this.online.chat.open(team);
+      }
     } else {
       if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
       if (inp.consume('photoMode')) { this.setPhotoMode(true); inp.endFrame(); return; }

@@ -17,8 +17,12 @@ import { ChatBox, chatLine, type ChatEntry } from '../ui/ChatBox';
 import { escapeHtml } from '../ui/NetPanel';
 import type { SpawnChoice } from '../ui/Menu';
 import { webSocketTransport } from './netTransport';
+import { roomSocketUrl } from '../net/address';
+export { relayUrl } from '../net/address';
 
 export interface OnlineHost {
+  /** Hash of every raw aircraft/combat/weapon file and the combat configuration, computed at startup. */
+  readonly build?: string;
   readonly battle: Battlespace;
   readonly world: World;
   readonly weapons: WeaponCatalog;
@@ -36,20 +40,12 @@ export interface OnlineHost {
   notify(message: string, seconds?: number): void;
 }
 
-/** "192.168.1.5", "host:8787", "wss://relay.example" → a WebSocket URL (the LAN relay's port by default) */
-export function relayUrl(server: string): string {
-  let s = server.trim() || 'localhost';
-  if (!/^wss?:\/\//.test(s)) s = `ws://${s}`;
-  const u = new URL(s);
-  if (!u.port && u.protocol === 'ws:') u.port = '8787';
-  return u.toString();
-}
-
 export class Online {
   session: NetSession | null = null;
   readonly panel: NetPanel;
   readonly scoreboard: Scoreboard;
   readonly chat: ChatBox;
+  private readonly latency: HTMLDivElement;
   private status = '';
   private connecting = false;
   /** network time the player's aircraft was lost (null: flying, or not yet in) */
@@ -70,7 +66,8 @@ export class Online {
     this.panel = new NetPanel(panelEl, `ws://${page}:8787`, host.aircraft.map((a) => ({ id: a.id, name: a.name })));
     this.scoreboard = new Scoreboard(container);
     this.chat = new ChatBox(container);
-    this.hash = contentHash(host.aircraft, host.weapons, COMBAT);
+    this.latency = document.createElement('div'); this.latency.className = 'net-latency'; this.latency.hidden = true; container.appendChild(this.latency);
+    this.hash = host.build ?? contentHash(host.aircraft, host.weapons, COMBAT);
     this.panel.onCreate = (server, name, settings) => void this.connect(server, name, randomRoomCode(), { ...settings, weather: host.weather() });
     this.panel.onJoin = (server, name, code) => {
       if (!validRoomCode(code)) { this.status = 'A room code is 4–6 letters and digits.'; return; }
@@ -89,7 +86,7 @@ export class Online {
     if (this.connecting) return;
     if (this.session) this.leave('');
     let url: string;
-    try { url = relayUrl(server); } catch { this.status = 'Not a server address.'; return; }
+    try { url = roomSocketUrl(server, room); } catch { this.status = 'Not a server address.'; return; }
     this.connecting = true; this.status = `Connecting to ${url} …`;
     this.host.resetBattle();
     const session = new NetSession(webSocketTransport(url), {
@@ -132,6 +129,8 @@ export class Online {
   /** once a frame: the session's clock and pings, what came in, the overlays */
   frame(flying: boolean): void {
     const s = this.session;
+    this.latency.hidden = !s || s.state !== 'open' || !flying;
+    if (s?.state === 'open') this.latency.textContent = `PING ${Math.round(s.clock.rtt)} ms`;
     this.panel.update(s ? {
       state: s.state === 'open' ? 'open' : 'connecting', status: this.status, room: s.room, host: s.isHost, hostSlot: s.host, slot: s.slot,
       settings: s.settings, roster: s.roster, scores: s.scores,

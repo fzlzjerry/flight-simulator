@@ -7,6 +7,11 @@ import type { Dictionary } from './types';
 export const ZH_NET: Dictionary = {
   exact: {
     'Online battle': '联机对战',
+    'Start LAN hosting': '开启局域网托管',
+    'Stop LAN hosting': '停止局域网托管',
+    'LAN hosting stopped.': '局域网托管已停止。',
+    'Cannot start LAN hosting.': '无法开启局域网托管。',
+    'Cannot stop LAN hosting.': '无法停止局域网托管。',
     'Callsign': '呼号',
     'Server': '服务器',
     'New room': '创建房间',
@@ -113,6 +118,8 @@ export const ZH_NET: Dictionary = {
     'THE MISSION GOES ON WITHOUT YOU': '任务在没有你的情况下继续',
   },
   patterns: [
+    [/^PING (\d+) ms$/, '延迟 $1 毫秒'],
+    [/^LAN server: (.+)$/, '局域网服务器：$1'],
     [/^Room ([A-Z2-9]{4,6})$/, '房间 $1'],
     [/^(\d+)\/(\d+) players$/, '$1/$2 名玩家'],
     [/^(\d+) kills to win$/, '击落 $1 架获胜'],

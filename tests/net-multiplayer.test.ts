@@ -137,6 +137,18 @@ describe('replication', () => {
     frames(loop, [a, b], 0.5, () => { if (replica.prev.pos.x === replica.curr.pos.x && replica.curr.pos.x > 2000) jumped = true; });
     expect(jumped).toBe(true);
   });
+  it('a stalled peer stops extrapolating after 200 ms and resumes without sweeping a teleport', async () => {
+    const { loop, a, b } = await pair();
+    loop.dropFrom.add(a.session.slot);
+    frames(loop, [a, b], 0.7);
+    const replica = seen(b, a.jet!.id)!, held = replica.curr.pos.clone();
+    frames(loop, [a, b], 0.5);
+    expect(replica.curr.pos.clone().sub(held).length()).toBeLessThan(0.001);
+    loop.dropFrom.clear();
+    let snapped = false;
+    frames(loop, [a, b], 0.5, () => { if (replica.curr.pos.clone().sub(held).length() > 100 && replica.prev.pos.clone().sub(replica.curr.pos).length() === 0) snapped = true; });
+    expect(snapped).toBe(true);
+  });
   it('a remote aircraft on the runway stands on its wheels here', () => {
     const b = new Battlespace();
     const ac = new Aircraft(loadAircraftData('f16c'));

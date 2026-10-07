@@ -23,6 +23,7 @@ export function startRelay(port = 8787, host = '0.0.0.0'): Promise<RelayServer> 
     res.end('Jet flight simulator relay. Connect the game to ws://<this address>:' + (http.address() as { port: number } | null)?.port + '/\n');
   });
   const wss = new WebSocketServer({ server: http, maxPayload: 64 * 1024 });
+  wss.on('error', () => {}); // the HTTP server's error below rejects a failed bind (e.g. a busy LAN port)
   wss.on('connection', (ws: WebSocket) => {
     const connection = hub.connect({
       send: (data) => { if (ws.readyState === ws.OPEN) ws.send(data); },
@@ -36,7 +37,8 @@ export function startRelay(port = 8787, host = '0.0.0.0'): Promise<RelayServer> 
     ws.on('error', () => connection.close());
   });
   const timer = setInterval(() => hub.tick(), 1000);
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    http.once('error', (error) => { clearInterval(timer); wss.close(); reject(error); });
     http.listen(port, host, () => {
       const actual = (http.address() as { port: number }).port;
       resolve({
@@ -44,7 +46,8 @@ export function startRelay(port = 8787, host = '0.0.0.0'): Promise<RelayServer> 
         close: () => new Promise<void>((done) => {
           clearInterval(timer);
           for (const room of hub.rooms.values()) room.close('THE SERVER IS SHUTTING DOWN');
-          wss.close(); http.close(() => done());
+          const force = setTimeout(() => { for (const socket of wss.clients) socket.terminate(); }, 1000);
+          wss.close(() => { clearTimeout(force); http.close(() => done()); });
         }),
       });
     });
@@ -66,5 +69,5 @@ if (isMain) {
     console.log(`Relay listening on port ${relay.port}`);
     for (const ip of lanAddresses()) console.log(`  players on the LAN: server ws://${ip}:${relay.port}`);
     console.log(`  this machine:       server ws://localhost:${relay.port}`);
-  });
+  }).catch((error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
 }

@@ -16,6 +16,7 @@ export class InputManager {
   /** keys of a ⌘ chord whose ⌘ has come up: their auto-repeat is still the chord's, not the plain key (until pressed again) */
   private readonly staleChords = new Set<string>();
   private readonly pressedQueue = new Set<Action>();
+  private readonly pressedModifiers = new Map<Action, Mods>();
   /** key-downs per action including the auto-repeat (stepped controls such as the radar cue) */
   private readonly repeats = new Map<Action, number>();
   private readonly codeToActions = new Map<string, { action: Action; binding: Binding }[]>();
@@ -89,7 +90,7 @@ export class InputManager {
     if (this.pointerLocked || !this.target.isConnected) return;
     try { void this.target.requestPointerLock?.()?.catch(() => { /* A later click can retry with a fresh user gesture. */ }); } catch { /* Unsupported or inactive document. */ }
   }
-  release(): void { this.held.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null; this.mouseButtons.clear(); this.padHeld.clear(); this.pressedQueue.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
+  release(): void { this.held.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null; this.mouseButtons.clear(); this.padHeld.clear(); this.pressedQueue.clear(); this.pressedModifiers.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = 0; this.onCombatRelease(); }
 
   /** keys typed into form fields (start menu) are not flight controls */
   private static isFormField(t: EventTarget | null): boolean {
@@ -121,7 +122,7 @@ export class InputManager {
       if (!isModifierCode(e.code) && (!e.repeat || !binding.mods.length || this.chordKeys.has(e.code))) this.repeats.set(action, (this.repeats.get(action) ?? 0) + 1);
       if (e.repeat) continue;
       if (isModifierCode(e.code)) this.tap = e.code; // acts on release, if nothing else was pressed
-      else this.pressedQueue.add(action);
+      else { this.pressedQueue.add(action); this.pressedModifiers.set(action, mods); }
     }
     // the page must not act on the game's keys; with ⌘ held, keep ⌘R, ⌘S, ⌘A… from the browser too while flying
     // (⌘W and ⌘Q cannot be held back: leaving a flight asks first)
@@ -179,6 +180,8 @@ export class InputManager {
 
   /** a modifier key is down (⇧Enter: the chat to everyone) */
   modifierHeld(m: Modifier): boolean { return MOD_CODES[m].some((c) => this.held.has(c)); }
+  /** Modifiers on key-down, even if key-up happened before the next frame consumed the action. */
+  pressedWith(action: Action, modifier: Modifier): boolean { return this.pressedModifiers.get(action)?.[modifier] ?? false; }
 
   /** True once per key press (consumes the event). */
   consume(a: Action): boolean {
@@ -215,6 +218,7 @@ export class InputManager {
   /** Drop unconsumed one-shot presses (call at end of frame). */
   endFrame(): void {
     this.pressedQueue.clear();
+    this.pressedModifiers.clear();
     this.repeats.clear();
   }
 }

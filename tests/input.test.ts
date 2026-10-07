@@ -22,8 +22,8 @@ function setup() {
   const canvas = new EventTarget() as unknown as HTMLElement;
   const input = new InputManager(canvas);
   input.pointerLocked = true;
-  const key = (type: 'keydown' | 'keyup', code: string, mods: { meta?: boolean; alt?: boolean } = {}, repeat = false) => {
-    const e = Object.assign(new Event(type, { cancelable: true }), { code, metaKey: !!mods.meta, altKey: !!mods.alt, ctrlKey: false, shiftKey: false, repeat });
+  const key = (type: 'keydown' | 'keyup', code: string, mods: { meta?: boolean; alt?: boolean; shift?: boolean } = {}, repeat = false) => {
+    const e = Object.assign(new Event(type, { cancelable: true }), { code, metaKey: !!mods.meta, altKey: !!mods.alt, ctrlKey: false, shiftKey: !!mods.shift, repeat });
     win.dispatchEvent(e);
     return e;
   };
@@ -32,6 +32,17 @@ function setup() {
 }
 
 describe('War Thunder style bindings', () => {
+  it('Shift+Enter retains its all-chat modifier across a fast key-up, while plain Enter is team chat', () => {
+    const { input, key } = setup();
+    key('keydown', 'ShiftLeft', { shift: true }); key('keydown', 'Enter', { shift: true });
+    key('keyup', 'Enter', { shift: true }); key('keyup', 'ShiftLeft');
+    expect(input.modifierHeld('Shift')).toBe(false);
+    expect(input.consume('respawn')).toBe(true); expect(input.pressedWith('respawn', 'Shift')).toBe(true);
+    input.release();
+    key('keydown', 'Enter'); key('keyup', 'Enter');
+    expect(input.consume('respawn')).toBe(true); expect(input.pressedWith('respawn', 'Shift')).toBe(false);
+    input.endFrame(); expect(input.pressedWith('respawn', 'Shift')).toBe(false);
+  });
   it('target view can be held together with flight keys and contact management has its own chord', () => {
     const { input, key } = setup();
     key('keydown', 'Comma'); key('keydown', 'KeyS');

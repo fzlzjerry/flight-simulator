@@ -32,6 +32,13 @@ interface Peer {
   count: number;
   chatAt: number;
 }
+export type PeerBudget = Pick<Peer, 'window' | 'count' | 'chatAt' | 'ping'>;
+export interface RoomSnapshot {
+  code: string; settings: RoomSettings; createdAt: number; host: number; build: string; match: MatchState;
+  aiKills: number[]; groundLosses: string[]; peers: Omit<Peer, 'socket'>[];
+}
+const encoder = new TextEncoder();
+export function messageBytes(data: string | Uint8Array): number { return typeof data === 'string' ? encoder.encode(data).byteLength : data.byteLength; }
 
 /** seconds between an ended round and the next */
 const ROUND_BREAK_S = 15;
@@ -50,15 +57,32 @@ export class Room {
   /** called when the room has emptied or closed (the hub forgets it) */
   onEmpty: (() => void) | null = null;
 
-  constructor(readonly code: string, settings: RoomSettings, private readonly clock: () => number) {
+  constructor(readonly code: string, settings: RoomSettings, private readonly clock: () => number, createdAt = clock()) {
     this.settings = cleanSettings(settings);
-    this.t0 = clock();
+    this.t0 = createdAt;
     this.startRound();
   }
 
   /** the room clock (ms since it was created) */
   now(): number { return this.clock() - this.t0; }
   get count(): number { return this.peers.filter(Boolean).length; }
+
+  /** Transport-independent checkpoint: no sockets or simulation data. Used when an internet room hibernates. */
+  snapshot(): RoomSnapshot {
+    return { code: this.code, settings: this.settings, createdAt: this.t0, host: this.host, build: this.build, match: this.match,
+      aiKills: [...this.aiKills], groundLosses: [...this.groundLosses],
+      peers: this.peers.flatMap((p) => { if (!p) return []; const { socket: _socket, ...state } = p; return [state]; }) };
+  }
+  static restore(s: RoomSnapshot, sockets: ReadonlyMap<number, Socket>, clock: () => number): Room {
+    const room = new Room(s.code, s.settings, clock, s.createdAt);
+    room.host = s.host; room.build = s.build; room.match = s.match;
+    room.aiKills[0] = s.aiKills[0]; room.aiKills[1] = s.aiKills[1];
+    for (const key of s.groundLosses) room.groundLosses.add(key);
+    for (const p of s.peers) { const socket = sockets.get(p.slot); if (socket) room.peers[p.slot] = { ...p, socket }; }
+    // A sleeping room cannot elect a replacement for the host that owned its world.
+    if (!room.peers[room.host]) room.close('THE HOST LEFT THE GAME');
+    return room;
+  }
 
   join(socket: Socket, hello: Extract<ClientMessage, { t: 'hello' }>): Peer | null {
     const refuse = (reason: string) => { send(socket, { t: 'refused', reason }); socket.close(4000, reason); return null; };
@@ -107,7 +131,7 @@ export class Room {
 
   message(peer: Peer, data: string | Uint8Array): void {
     if (this.peers[peer.slot] !== peer) return;
-    const size = typeof data === 'string' ? data.length : data.byteLength;
+    const size = messageBytes(data);
     if (size > LIMITS.messageBytes) return;
     const second = Math.floor(this.now() / 1000);
     if (peer.window !== second) { peer.window = second; peer.count = 0; }
@@ -122,6 +146,7 @@ export class Room {
     }
     let m: ClientMessage;
     try { m = JSON.parse(data) as ClientMessage; } catch { return; }
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
     switch (m.t) {
       case 'ping':
         if (typeof m.c === 'number') send(peer.socket, { t: 'pong', c: m.c, s: this.now() });
@@ -240,6 +265,7 @@ export class Room {
   tick(): void {
     if (this.closed) return;
     const t = this.now() / 1000;
+    this.broadcast({ t: 'roster', roster: this.roster(), scores: this.scores(), host: this.host });
     if (this.match.state === 'running') this.checkLimits();
     else if (this.match.restartAt !== null && t >= this.match.restartAt) {
       for (const p of this.peers) if (p) p.kills = p.groundKills = p.deaths = p.teamKills = 0;
@@ -273,15 +299,26 @@ export class Connection {
   private peer: Peer | null = null;
   private room: Room | null = null;
   constructor(private readonly hub: Hub, private readonly socket: Socket) {}
+  get identity(): { code: string; slot: number } | null { return this.room && this.peer ? { code: this.room.code, slot: this.peer.slot } : null; }
+  get budget(): PeerBudget | null { const p = this.peer; return p ? { window: p.window, count: p.count, chatAt: p.chatAt, ping: p.ping } : null; }
+  restore(room: Room, slot: number, budget?: PeerBudget): void {
+    const peer = room.peers[slot];
+    if (!peer || peer.socket !== this.socket) throw new Error('No matching room socket');
+    this.room = room; this.peer = peer;
+    if (budget) Object.assign(peer, budget);
+  }
 
   message(data: string | Uint8Array): void {
     if (this.room && this.peer) { this.room.message(this.peer, data); return; }
-    if (typeof data !== 'string' || data.length > LIMITS.messageBytes) return;
+    if (typeof data !== 'string' || messageBytes(data) > LIMITS.messageBytes) return;
     let m: ClientMessage;
     try { m = JSON.parse(data) as ClientMessage; } catch { return; }
+    if (!m || typeof m !== 'object') return;
     if (m.t !== 'hello') return;
     const refuse = (reason: string) => { send(this.socket, { t: 'refused', reason }); this.socket.close(4000, reason); };
     if (m.v !== PROTOCOL_VERSION) return refuse('DIFFERENT GAME VERSION — UPDATE TO PLAY');
+    if (typeof m.build !== 'string' || !m.build || m.build.length > 128) return refuse('DIFFERENT GAME VERSION — UPDATE TO PLAY');
+    if (typeof m.name !== 'string') m.name = 'Pilot';
     const code = String(m.room ?? '').toUpperCase();
     if (!validRoomCode(code)) return refuse('NOT A ROOM CODE');
     let room = this.hub.rooms.get(code);
@@ -306,9 +343,13 @@ export class Hub {
   connect(socket: Socket): Connection { return new Connection(this, socket); }
   create(code: string, settings: RoomSettings): Room {
     const room = new Room(code, settings, this.clock);
-    room.onEmpty = () => { if (this.rooms.get(code) === room) this.rooms.delete(code); };
-    this.rooms.set(code, room);
+    this.adopt(room);
     return room;
+  }
+  adopt(room: Room): void {
+    const code = room.code;
+    room.onEmpty = () => { if (this.rooms.get(code) === room) this.rooms.delete(code); };
+    if (!room.closed) this.rooms.set(code, room);
   }
   tick(): void { for (const room of this.rooms.values()) room.tick(); }
   /** the open rooms (the LAN server lists them) */

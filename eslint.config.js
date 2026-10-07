@@ -23,7 +23,7 @@ const netRestriction = {
 };
 
 export default defineConfig(
-  { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'public/**', 'data/**', 'tmp/**', 'tools/out/**', 'release/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'public/**', 'data/**', 'tmp/**', 'tools/out/**', 'release/**', '.wrangler/**', 'desktop/relay.cjs', 'output/playwright/**'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {

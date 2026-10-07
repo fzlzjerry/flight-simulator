@@ -9,9 +9,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "desktop": "vite build && electron .",
-    "desktop:dev": "electron . --dev",
-    "desktop:pack": "vite build && node desktop/pack.mjs",
+    "desktop": "vite build && npm run desktop:relay && electron .",
+    "desktop:dev": "npm run desktop:relay && electron . --dev",
+    "desktop:pack": "vite build && npm run desktop:relay && node desktop/pack.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
@@ -25,7 +25,11 @@
     "fetch:fg": "tsx tools/fetch-fg.ts",
     "convert:fg": "tsx tools/convert-fg.ts",
     "server": "tsx server/node.ts",
-    "dev:lan": "vite --host --port 5174"
+    "dev:lan": "vite --host --port 5174",
+    "desktop:relay": "node desktop/build-relay.mjs",
+    "relay:dev": "wrangler dev --port 8788",
+    "relay:check": "wrangler deploy --dry-run --outdir tmp/relay-worker",
+    "relay:deploy": "wrangler deploy"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
@@ -34,21 +38,29 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261007.1",
     "@electron/packager": "^20.3.0",
     "@eslint/js": "^10.0.0",
     "@types/node": "^24.0.0",
     "@types/three": "^0.186.0",
     "@types/ws": "^8.18.2",
     "electron": "^44.5.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.11.0",
     "globals": "^16.0.0",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.71.0",
     "vite": "^8.3.2",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "wrangler": "^4.148.0"
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "overrides": {
+    "miniflare": {
+      "sharp": "0.35.5"
+    }
   }
 }

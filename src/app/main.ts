@@ -5,12 +5,15 @@ import { langTag, onLangChange } from '../i18n';
 import { parseAircraft } from '../sim/data/load';
 import type { AircraftData } from '../sim/data/schema';
 import { parseWeapon, type WeaponCatalog } from '../sim/data/weaponSchema';
+import { contentHash } from '../net/protocol';
+import combatSettings from '../../config/combat.json';
 
 // Every data/aircraft/*.json is an aircraft — adding a new one needs no code changes. Each file is its own
 // chunk (the aero tables are most of the download), fetched in parallel at start-up.
 const loaders = import.meta.glob('/data/aircraft/*.json', { import: 'default' }) as Record<string, () => Promise<unknown>>;
 // weapons (missiles, guns) are small: bundled
 const weaponFiles = import.meta.glob('/data/weapons/*.json', { import: 'default', eager: true }) as Record<string, unknown>;
+const combatFiles = import.meta.glob('/data/combat/*.json', { import: 'default', eager: true }) as Record<string, unknown>;
 
 /** a start-up failure shown on the page (it used to leave it blank, the reason only in the console) */
 function fatal(message: string, error?: unknown): void {
@@ -22,10 +25,12 @@ function fatal(message: string, error?: unknown): void {
 }
 
 void (async () => {
+  const aircraftFiles: Record<string, unknown> = {};
   const parsed = await Promise.all(
     Object.entries(loaders).map(async ([path, load]) => {
       try {
-        return parseAircraft(await load(), path);
+        const raw = await load(); aircraftFiles[path] = raw;
+        return parseAircraft(raw, path);
       } catch (e) {
         console.error(e);
         return null;
@@ -53,7 +58,9 @@ void (async () => {
   document.documentElement.lang = langTag();
   onLangChange(() => { document.documentElement.lang = langTag(); });
   try {
-    new App(document.getElementById('app')!, aircraft, weapons);
+    const ordered = (files: Record<string, unknown>) => Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
+    const build = contentHash(ordered(aircraftFiles), ordered(combatFiles), ordered(weaponFiles), combatSettings);
+    new App(document.getElementById('app')!, aircraft, weapons, build);
   } catch (e) {
     fatal(`The simulator could not start: ${e instanceof Error ? e.message : String(e)}. It needs WebGL 2 with hardware acceleration enabled in the browser.`, e);
   }

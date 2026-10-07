@@ -2,8 +2,8 @@
  * Where another machine's aircraft and missiles are, from the states it sends (24 per second, each stamped with the
  * network time it was simulated at). The battle plays them `playbackDelay` behind the network clock, so a state is
  * usually drawn between two that have arrived (cubic Hermite on position with the velocities at both ends, slerp on the
- * attitude); when they stop arriving it is dead-reckoned from the last (acceleration and body rates for 0.25 s, then the
- * velocity alone up to a second, then held). A path that changes under it — a late state, the end of a dead-reckoned
+ * attitude); when they stop arriving it is dead-reckoned for at most 200 ms, then held. A path that changes under it —
+ * a late state, the end of a dead-reckoned
  * stretch — is blended in over ~0.25 s rather than jumped to; only a correction beyond 30 m (or a resynchronised
  * clock) is taken at once, and then reported as a jump.
  */
@@ -17,9 +17,8 @@ import { Quat } from '../sim/math/quat';
 import { FLAG, type AircraftRecord, type MissileRecord } from './codec';
 
 const CHUTE_STATES: ChuteState[] = ['stowed', 'deployed', 'released', 'failed'];
-/** dead reckoning: acceleration and turn rates this long past the last state, then the velocity alone, then hold */
-const DR_FULL_S = 0.25;
-const DR_VELOCITY_S = 1;
+/** A stale peer freezes after this much dead reckoning. */
+const DR_FULL_S = 0.2;
 const BLEND_S = 0.25;
 const SNAP_M = 30;
 /** states kept (s) */
@@ -35,7 +34,7 @@ function poseAt<T extends { t: number; pos: number[]; vel: number[] }>(samples: 
   const a = samples[i];
   if (t <= a.t || i === n - 1) {
     // before the first (hold) or past the last (dead reckoning)
-    const tau = Math.max(0, t - a.t), ta = Math.min(tau, DR_FULL_S), tv = Math.min(tau, DR_VELOCITY_S);
+    const tau = Math.max(0, t - a.t), ta = Math.min(tau, DR_FULL_S), tv = ta;
     const acc = accOf(a), p = [0, 0, 0], v = [0, 0, 0];
     for (let k = 0; k < 3; k++) {
       const ak = acc ? acc[k] : 0;
@@ -129,7 +128,7 @@ export class RemoteAircraftTrack implements RemoteDriver {
     if (!this.samples.length) { e.ac.readState(e.curr); return false; }
     const p = this.pose;
     const near = poseAt(this.samples, t, p, quatOfRecord, (s, out) => out.set(s.omega[0], s.omega[1], s.omega[2]), (s) => s.acc);
-    const jumped = this.blend.apply(p.pos, p.vel, dt, this.snapNext);
+    const jumped = this.blend.apply(p.pos, p.vel, dt, this.snapNext || t - this.latest > DR_FULL_S);
     this.snapNext = false;
     const r = this.remote, st = r.state;
     st.pos.copy(p.pos); st.quat.copy(p.quat); st.omega.copy(p.omega);
@@ -179,11 +178,12 @@ export class GhostMissileTrack implements GhostDriver {
     if (!this.samples.length) { m.age += dt; return; }
     const p = this.pose;
     const near = poseAt(this.samples, t, p, (_s, out) => out.set(1, 0, 0, 0), (_s, out) => out.set(0, 0, 0), () => null);
-    this.blend.apply(p.pos, p.vel, dt, this.snapNext);
+    const jumped = this.blend.apply(p.pos, p.vel, dt, this.snapNext || t - this.latest > DR_FULL_S);
     this.snapNext = false;
     m.pos.copy(p.pos); m.vel.copy(p.vel);
     const speed = p.vel.length();
     if (speed > 1) Quat.fromTo(new Vec3(1, 0, 0), p.vel.clone().scale(1 / speed), m.quat);
+    if (jumped) { m.prevPos.copy(m.pos); m.prevQuat.copy(m.quat); }
     m.age = near.age + (t - near.t);
     m.active = near.active;
     m.seekerDirection.set(near.seeker[0], near.seeker[1], near.seeker[2]);

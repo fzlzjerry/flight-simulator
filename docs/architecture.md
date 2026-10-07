@@ -483,8 +483,8 @@ For controls and the meaning of the visible cues, see [the combat guide](combat-
 * **Time.** The relay's room clock is the network clock; each machine estimates its offset from ping/pong (the quickest
   quarter of the last 12 round trips) and keeps `Battlespace.netTime` on it (slewed; a stall over 0.5 s — a hidden
   tab — is jumped). Remote aircraft and missiles are played 0.12 s behind it: usually between two received states
-  (cubic Hermite on position with both velocities, slerp on attitude), else dead-reckoned (acceleration and body rates
-  0.25 s, velocity up to 1 s). A path change is blended out over 0.25 s; beyond 30 m it is a jump (`prev = curr`, so no
+  (cubic Hermite on position with both velocities, slerp on attitude), else dead-reckoned for at most 200 ms, then held.
+  A path change is blended out over 0.25 s; beyond 30 m it is a jump (`prev = curr`, so no
   fuze or round sweeps across it). Launches, decoys and bursts are replayed at their own moment on that timeline.
 * **Wire.** One WebSocket per player. Binary frames: each machine's aircraft (~170 bytes) and missiles (~70 bytes), 24
   a second in one frame (`net/codec.ts`). JSON: relayed events (spawn, despawn, launch, decoy, events, claims, damage,
@@ -493,6 +493,16 @@ For controls and the meaning of the visible cues, see [the combat guide](combat-
 * **Rooms.** `server/room.ts` is pure (socket and clock injected): slots, host (the creator; the room ends when it
   leaves), teams (FFA: one each, team modes balanced), the score, rounds (score/time limits, 15 s break), chat with
   limits. `server/node.ts` serves it on a LAN; tests run it over an in-memory loopback with latency and jitter.
+  `server/cloudflare.ts` uses the same module in one SQLite Durable Object per `/room/<CODE>` (`idFromName`), plus a
+  directory object serving `/rooms`. It accepts hibernatable sockets (`acceptWebSocket`, `webSocketMessage`,
+  `webSocketClose`), checkpoints room state only when membership/settings/scores/rounds change, and keeps the
+  connection's slot and rate/chat budget in its socket attachment. Re-instantiation restores the original clock
+  origin, host, slots, scores and limits without a new hello. Alarms handle round deadlines and 60-second directory
+  leases; no interval keeps idle objects awake. A missing host ends the room, including after restoration. Ordinary
+  state/relay frames do not write durable storage. Directory writes are private binding calls, never public routes.
+  Incoming frames have UTF-8 byte and rate limits; version and content mismatches are refused on both adapters.
+  Startup hashes every raw `data/aircraft/*.json`, `data/combat/*.json`, `data/weapons/*.json` and `config/combat.json`
+  in a stable path order (including missile guidance profiles), so parsed-away metadata cannot hide a mismatch.
 * **The host's world (Phase 15 part 2).** The host's AI aircraft take ids from the world's range (`worldIdBase`:
   `Battlespace.add` gives one to every controller-flown, non-human aircraft on the host) and are replicated as the
   players' are (`BattleObserver.added`/`removed` announce them); their kills credit nobody on the room's score but count
@@ -522,6 +532,12 @@ For controls and the meaning of the visible cues, see [the combat guide](combat-
 * **App.** `app/Online.ts` (menu section `ui/NetPanel.ts`, `ui/Scoreboard.ts`, `ui/ChatBox.ts`): online the player's
   aircraft enters at the room's air start (`spawnPoint`) without starting the world over (`spawnOnline`), the
   simulation is `locked` (no pause, no time scale), the clouds drift on the network clock, the menu does not pause.
+  Leaving/disconnecting releases pointer lock before returning to the menu. The HUD shows the local clock's RTT;
+  relay ticks refresh roster latency for the scoreboard. `net/address.ts` produces identical room and directory URLs
+  for LAN and internet. The Electron sandboxed preload exposes only `host()` and `stop()`; the main process checks
+  that requests originate in its top-level game frame, then runs the esbuild-bundled Node relay with `ws` included.
+  `app://game` to LAN `ws://` was directly verified on macOS Electron 44; no mixed-content exception or IPC socket bridge
+  is used. Packaging keeps `main.cjs`, `preload.cjs`, `relay.cjs` and the built game, not server dependencies.
 
 ## Sound
 `src/audio`: procedural Web Audio plus optional local English speech. `soundModel.ts` (pure, tested headless) turns the physics state

@@ -5,7 +5,7 @@
  */
 import { packager } from '@electron/packager';
 
-const keep = /^\/(package\.json|desktop|desktop\/main\.cjs|dist(\/.*)?)$/;
+const keep = /^\/(package\.json|desktop|desktop\/(main|preload|relay)\.cjs|dist(\/.*)?)$/;
 const paths = await packager({
   dir: '.',
   name: 'Jet Flight Simulator',

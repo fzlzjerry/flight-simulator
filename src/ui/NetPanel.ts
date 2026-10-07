@@ -3,6 +3,7 @@
  * once in a room, the room's code, rules and players, the teams, and (for its host) the limits.
  */
 import { COOP_MISSIONS, GAME_MODES, cleanName, cleanSettings, teamsOf, type GameMode, type PeerInfo, type RoomSettings, type ScoreLine } from '../net/protocol';
+import { roomsHttpUrl } from '../net/address';
 
 const STORE_KEY = 'flightsim.online';
 interface Stored { name?: string; server?: string; settings?: Partial<RoomSettings>; code?: string }
@@ -39,6 +40,11 @@ export class NetPanel {
       <div class="spawn">
         <label>Callsign <input name="netName" type="text" maxlength="16" value="${escapeHtml(cleanName(stored.name ?? 'Pilot'))}"/></label>
         <label>Server <input name="netServer" type="text" value="${escapeHtml(stored.server ?? defaultServer)}"/></label>
+      </div>
+      <div class="net-desktop" ${window.flightSimHosting ? '' : 'hidden'}>
+        <button class="net-button net-start-hosting" type="button">Start LAN hosting</button>
+        <button class="net-button net-stop-hosting" type="button" hidden>Stop LAN hosting</button>
+        <p class="hint net-hosting-info"></p>
       </div>
       <div class="net-offline">
         <h3>New room</h3>
@@ -92,6 +98,8 @@ export class NetPanel {
     this.q('.net-join').addEventListener('click', () => { this.save(); this.onJoin(this.server, this.name, this.code); });
     this.q('.net-leave').addEventListener('click', () => this.onLeave());
     this.q('.net-list').addEventListener('click', () => void this.listRooms());
+    this.q('.net-start-hosting').addEventListener('click', () => void this.hostLocal());
+    this.q('.net-stop-hosting').addEventListener('click', () => void this.stopLocal());
     this.q('.net-apply').addEventListener('click', () => {
       if (!this.view) return;
       const num = (n: string) => Number(this.q<HTMLInputElement>(`[name="${n}"]`).value);
@@ -101,6 +109,27 @@ export class NetPanel {
   }
 
   private q<T extends HTMLElement = HTMLElement>(sel: string): T { return this.el.querySelector<T>(sel)!; }
+  private async hostLocal(): Promise<void> {
+    const api = window.flightSimHosting;
+    if (!api) return;
+    const button = this.q<HTMLButtonElement>('.net-start-hosting'); button.disabled = true;
+    try {
+      const server = await api.host();
+      this.q<HTMLInputElement>('[name="netServer"]').value = `ws://localhost:${server.port}`;
+      this.q('.net-hosting-info').textContent = `LAN server: ${server.addresses.map((ip) => `ws://${ip}:${server.port}`).join(' · ') || `ws://localhost:${server.port}`}`;
+      button.hidden = true; this.q('.net-stop-hosting').hidden = false;
+    } catch { this.q('.net-hosting-info').textContent = 'Cannot start LAN hosting.'; }
+    finally { button.disabled = false; }
+  }
+  private async stopLocal(): Promise<void> {
+    const button = this.q<HTMLButtonElement>('.net-stop-hosting'); button.disabled = true;
+    try {
+      await window.flightSimHosting?.stop();
+      this.q('.net-hosting-info').textContent = 'LAN hosting stopped.';
+      button.hidden = true; this.q('.net-start-hosting').hidden = false;
+    } catch { this.q('.net-hosting-info').textContent = 'Cannot stop LAN hosting.'; }
+    finally { button.disabled = false; }
+  }
 
   /** the new room's fields its mode uses */
   private modeFields(): void {
@@ -134,8 +163,9 @@ export class NetPanel {
   private async listRooms(): Promise<void> {
     const box = this.q('.net-rooms');
     try {
-      const url = this.server.replace(/^ws/, 'http').replace(/\/?$/, '/rooms');
+      const url = roomsHttpUrl(this.server);
       const res = await fetch(url);
+      if (!res.ok) throw new Error('Room directory unavailable');
       const { rooms } = await res.json() as { rooms: { code: string; mode: string; players: number; max: number; host: string }[] };
       box.innerHTML = rooms.length ? `<table class="keys">${rooms.map((r) => `<tr><td><button class="net-button" data-code="${escapeHtml(r.code)}" type="button">${escapeHtml(r.code)}</button></td><td>${escapeHtml(GAME_MODES.find((m) => m.id === r.mode)?.label ?? r.mode)} · ${r.players}/${r.max} · ${escapeHtml(r.host)}</td></tr>`).join('')}</table>` : '<p class="hint">No open rooms on this server.</p>';
       box.querySelectorAll<HTMLButtonElement>('[data-code]').forEach((b) => b.addEventListener('click', () => { this.q<HTMLInputElement>('[name="netCode"]').value = b.dataset.code!; }));
