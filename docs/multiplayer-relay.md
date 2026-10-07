@@ -15,6 +15,14 @@ npm run dev:lan    # http://<本机局域网 IP>:5174
 
 ## Cloudflare
 
+已部署并通过公网双页面对战验收（2026-10-07）。在游戏「联机对战 → 服务器」填写：
+
+```text
+wss://flight-simulator-relay.moraxc.workers.dev
+```
+
+一人创建房间，其他人使用同一服务器地址和房间号加入，再分别点「联机出击」。每人运行自己的同版本游戏；此地址是中继，不是游戏网页。部署与实测记录见 [第 4 部分报告](reports/phase-15-4.md)。
+
 仓库已准备 `wrangler.toml`：Worker 名称 `flight-simulator-relay`；两个 SQLite Durable Object 类 `RoomRelay`、`RoomDirectory`。配置没有 assets 绑定，不上传网页、飞机数据文件或个人用途模型。
 
 本地验证，不需要部署：
@@ -36,7 +44,7 @@ npx wrangler login
 npm run relay:deploy
 ```
 
-部署成功会给出 `https://flight-simulator-relay.<账号子域>.workers.dev`。玩家在服务器栏填写对应的 **`wss://…workers.dev`**；程序自动连接 `/room/<房间号>`，房间列表读取 `/rooms`。不要把网页服务器的 5174 或 LAN 的 8787 端口加到这个公网地址后。
+以后重新部署时，命令会输出 Worker 的 HTTPS 地址。玩家在服务器栏填写对应的 **`wss://…workers.dev`**；程序自动连接 `/room/<房间号>`，房间列表读取 `/rooms`。不要把网页服务器的 5174 或 LAN 的 8787 端口加到这个公网地址后。
 
 每个玩家运行自己的同版本游戏。服务器不下载、保存或分发战场快照中的资源文件。代码检查房间首次握手的协议版本和游戏数据哈希。
 

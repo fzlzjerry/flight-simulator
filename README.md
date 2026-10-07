@@ -276,7 +276,9 @@ creator hosts it; if the host leaves, the room ends. Online the world cannot pau
 off) and online flights do not count toward the career. `npm run dev:lan` also serves the personal-use models in
 `public/models/private` to the LAN.
 
-For internet play, each pilot runs their own game copy and enters the same **wss://** relay address and room code.
+For internet play, each pilot runs their own game copy and enters **`wss://flight-simulator-relay.moraxc.workers.dev`**
+in **Online battle → Server**, then creates a room or joins the same room code. This public relay was deployed and
+verified with two real game pages on 2026-10-07.
 The Cloudflare Worker routes `/room/<CODE>` to one Durable Object; it hosts only the relay, never the game or models.
 `npm run relay:dev` runs it locally at `ws://localhost:8788`; `npm run relay:check` prepares a deployment without
 uploading it. Account login and deployment are separate: see [relay setup and costs](docs/multiplayer-relay.md).

@@ -1,6 +1,6 @@
 # Phase 15 报告（第 4 部分）— Cloudflare 中继、桌面托管与打包
 
-日期：2026-10-07　｜　状态：开发和本地验收完成，Cloudflare 生产部署待用户确认
+日期：2026-10-07　｜　状态：开发、本地验收、Cloudflare 生产部署及公网双页面验收完成
 
 ## 完成内容
 
@@ -15,6 +15,7 @@
 - 收到的帧按 UTF-8 字节计算 64 KiB 上限，保留每秒 200 条和聊天限频；路径与 hello 的房间号必须一致。
 - 配置使用免费计划支持的 SQLite DO，Worker 名称 `flight-simulator-relay`。没有 assets 绑定，预演产物约 **31 KiB**，只含中继代码，不包含网页、飞机文件或模型。
 - 新命令：`npm run relay:dev`（本地 8788）、`npm run relay:check`（无上传预演）、`npm run relay:deploy`（实际部署）。
+- 用户完成账号登录后，已将 `da0f36a` 的中继部署到 `wss://flight-simulator-relay.moraxc.workers.dev`。生产版本：`5a7dbea3-adc6-4c51-be45-1a133c589b81`。
 
 **桌面版托管**
 
@@ -42,7 +43,7 @@
 
 - `npm test`：**98 个文件、1117 项测试通过**。
 - `npm run lint`、`npm run typecheck`、`npm run build`：通过。
-- `npm run relay:check`：通过；仅本地预演，未部署。
+- `npm run relay:check`：通过。后续获准执行 `npm run relay:deploy`，生产部署成功。
 - `npm run desktop:pack`：通过。检查 ASAR 包确实包含 `desktop/main.cjs`、`desktop/preload.cjs` 和 `desktop/relay.cjs`。
 - `npm audit`：0 个已知漏洞。
 
@@ -69,6 +70,25 @@
 
 ![本地 Cloudflare 适配器上的对战、全体聊天、延迟和比分](img/phase15-cloudflare-local.jpg)
 
+**Cloudflare 生产部署与公网验收**
+
+2026-10-07 11:09 UTC 发布 `flight-simulator-relay`，Worker 上传 30.74 KiB（gzip 8.91 KiB），使用 `RoomRelay` / `RoomDirectory` 两个 Durable Object 绑定；生产地址：
+
+```text
+wss://flight-simulator-relay.moraxc.workers.dev
+```
+
+- `/rooms` 通过公开 HTTPS 正常返回；测试页面从本机加载游戏，两个独立浏览器上下文的 WebSocket 均连接上述公开 `wss://` 地址。
+- 两轮公网对战均能创建/加入房间，双方加载对方的飞机模型、16 个地面单位、2 套 SAM。
+- JDAM 的末段碰撞由脚本布置，房主确认毁伤后两边均为 Bravo 地面摧毁 1；全体聊天跨阵营送达，Tab 计分板和延迟读数正常。
+- 补充空战：脚本将两机置于约 7 km 的迎头位置，Alpha 发射实际 AIM-120；随后导弹完整运行制导与引信，Bravo 收到幽灵导弹及 `incoming()` 告警，并接受命中声明。
+- Bravo 的机体由自身确认毁伤，损伤状态为 `destroyed`，无需脚本强制损伤或弹射。两边随后都显示 Alpha 空战击落 1、Bravo 损失 1，击落提示均为 Alpha → AIM-120 → Bravo。
+- 本次测试的往返延迟约 75–157 ms；第二轮结束时两端分别约 115 ms 和 122 ms。两轮页面异常与控制台错误均为 0。
+- 关闭测试页面后，公开房间目录恢复为空，测试房间已清理。
+
+![公网地面毁伤、全体聊天和计分板](img/phase15-cloudflare-public-ground.jpg)
+![公网 AIM-120 命中并由受害方确认后的击落计分](img/phase15-cloudflare-public-air.jpg)
+
 **真实桌面窗口与打包产物**
 
 - 从「开启局域网托管」启动内置服务器，浏览器加入同一房间并出击；桌面和浏览器各看到 1 架远程飞机。
@@ -79,7 +99,7 @@
 
 ## 局限
 
-- **未进行 Cloudflare 生产部署**，遵守计划中「部署前先询问」的要求。账号登录和授权后，仍需用真实公开 `wss://` 地址做双页面验收；本地 workerd 与 DO shim 不代替公网验证。
+- 公网验收覆盖同一台电脑上的两个独立浏览器上下文，均经真实 Cloudflare 公开中继；尚未覆盖不同地区实机或 8 人满房压力测试。
 - DO 休眠后的实例恢复由保留套接字/存储、重建实例的 shim 验证；真实 Cloudflare 基础设施上的休眠行为待部署后观察。
 - 桌面托管与混合内容实测仅覆盖当前 macOS arm64、Electron 44；没有验证 Windows/Linux 打包或其他网络的系统防火墙行为。
 - 一轮全量检查曾出现未复现的 `handling.test.ts` 操纵差异断言失败；单独复跑和最终全量复跑通过，保留为测试稳定性观察项。
