@@ -86,7 +86,8 @@ describe('dynamic resolution', () => {
   });
 
   describe('driven by the GPU time', () => {
-    /** a 120 Hz display, GPU cost of a Retina window: 1.7 ms + 1.9 ms per ratio² (≈ 9.3 ms at the full ratio 2) */
+    /** a 120 Hz display, GPU cost of a Retina window: 1.7 ms + 1.9 ms per ratio² (≈ 9.3 ms at the full ratio 2; the
+     * ratio that takes 78 % of the period ≈ 1.59) */
     const P = 1000 / 120;
     const gpuCost = (r: number) => 1.7 + 1.9 * r * r;
     function runGpu(ctl: ResolutionController, seconds: number, gpu: (r: number) => number, cpu = 0) {
@@ -110,7 +111,7 @@ describe('dynamic resolution', () => {
         runGpu(ctl, 30, gpuCost);
         expect(ctl.gpuTimed).toBe(true);
         expect(gpuCost(ctl.ratio)).toBeLessThanOrEqual(0.88 * P);
-        expect(gpuCost(ctl.ratio)).toBeGreaterThan(0.62 * P);
+        expect(gpuCost(ctl.ratio)).toBeGreaterThan(0.7 * P);
         expect(ctl.ratio).toBeGreaterThan(1.5);
       }
     });
@@ -148,6 +149,23 @@ describe('dynamic resolution', () => {
       // 0.4 s at twice the cost, every 8 s
       runGpu(ctl, 40, (r) => ((n++ % 960) < 48 ? 2 : 1) * gpuCost(r));
       expect(ctl.ratio).toBeGreaterThan(settled - 0.25);
+    });
+
+    it('does not walk down under noisy readings over a long flight', () => {
+      // readings off by up to ±25 % for ~¾ s at a time (a tile-based GPU's timer, the compositor sharing the GPU,
+      // the view changing), ±10 % frame to frame
+      let seed = 7, n = 0, m = 1;
+      const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+      const ctl = new ResolutionController(1, 2, 2);
+      const { history } = runGpu(ctl, 1200, (r) => {
+        if (n++ % 90 === 0) m = 0.75 + 0.5 * rnd();
+        return gpuCost(r) * m * (0.9 + 0.2 * rnd());
+      });
+      const late = history.slice(history.length / 2);
+      // the noise-free answer is ≈ 1.59 (78 % of the period); it must hover there, not walk down (a narrow lower
+      // band, 62 %, drifted to a mean of 1.54 and falling here)
+      expect(Math.min(...late)).toBeGreaterThan(1.4);
+      expect(late.reduce((a, b) => a + b, 0) / late.length).toBeGreaterThan(1.57);
     });
 
     it('lets a fixed ratio go below the automatic floor', () => {

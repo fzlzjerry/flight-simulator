@@ -17,10 +17,12 @@
  *  - intervals of 100 ms and more (hidden tab, a stall; the app caps its frame step at 100 ms) are ignored.
  *
  * Where the GPU's own time per frame is measured (GpuTimer), that drives the ratio instead (`gpuTimed`), every half
- * second from a low quantile (30 %) of the frames:
- *  - above 88 % of the period for a second (or 130 % at once) → down to where it would take 78 %, assuming the time
- *    goes with the pixel count (6–30 % per step);
- *  - below 62 % for two seconds → up the same way (2–15 % per step), so it climbs back as soon as there is room;
+ * second from a low quantile (30 %) of the frames, smoothed over the windows (the readings are noisy):
+ *  - above 88 % of the period for a second (or one window above 130 %) → down to where it would take 78 %, assuming
+ *    the time goes with the pixel count (6–30 % per step);
+ *  - below 70 % for two seconds → up the same way (2–15 % per step), so it climbs back as soon as there is room. The
+ *    band is about as wide on either side of the 78 % target: noise then moves the ratio both ways, where a narrow
+ *    side would let it only ever step down, a little at a time, over a long flight;
  *  - a step down that did not save at least a third of what it should have (the frame was not held up by the pixels:
  *    a timer that also counts the GPU waiting for the simulation, say) is undone, and the ratio is not lowered again
  *    for 30 s unless the GPU time grows by a quarter;
@@ -31,7 +33,7 @@ const BACKOFF_S = 15;
 /** GPU-timed control: evaluation window (s), thresholds and target as fractions of the refresh period */
 const GPU_WINDOW_S = 0.5;
 const GPU_HIGH = 0.88;
-const GPU_LOW = 0.62;
+const GPU_LOW = 0.7;
 const GPU_TARGET = 0.78;
 const NO_GAIN_S = 30;
 /** the lowest ratio a fixed choice may set (`min` is the automatic floor) */
@@ -70,6 +72,8 @@ export class ResolutionController {
   private gpuClock = 0;
   private overStreak = 0;
   private underStreak = 0;
+  /** the windows' GPU times smoothed (ms; 0 = none since the last change) */
+  private gpuSmooth = 0;
   private lastDrop: { from: number; to: number; gpu: number } | null = null;
   private noGainUntil = 0;
   private noGainGpu = Infinity;
@@ -205,7 +209,9 @@ export class ResolutionController {
     // a low quantile: a frame's measured time can only be inflated (by the GPU waiting on the CPU, or on the
     // compositor), so the cheaper frames tell the GPU's own cost best; a GPU-bound load raises them all
     const g = s[Math.floor(s.length * 0.3)], P = this.period;
-    this.gpuMs = g;
+    this.gpuSmooth = this.gpuSmooth > 0 ? this.gpuSmooth + 0.4 * (g - this.gpuSmooth) : g;
+    const gs = this.gpuSmooth;
+    this.gpuMs = gs;
     // the step down just made: did it pay? (the saving it should have made if the time went with the pixel count)
     const drop = this.lastDrop;
     if (drop) {
@@ -217,12 +223,12 @@ export class ResolutionController {
         return this.change(drop.from);
       }
     }
-    this.overStreak = g > GPU_HIGH * P ? this.overStreak + 1 : 0;
-    this.underStreak = g < GPU_LOW * P ? this.underStreak + 1 : 0;
-    const want = Math.sqrt((GPU_TARGET * P) / g);
-    if ((this.overStreak >= 2 || g > 1.3 * P) && this.ratio > this.min + 1e-3 && !(this.clock < this.noGainUntil && g < this.noGainGpu)) {
-      const to = Math.max(this.min, this.ratio * clamp(want, 0.7, 0.94));
-      this.lastDrop = { from: this.ratio, to, gpu: g };
+    this.overStreak = gs > GPU_HIGH * P ? this.overStreak + 1 : 0;
+    this.underStreak = gs < GPU_LOW * P ? this.underStreak + 1 : 0;
+    const want = Math.sqrt((GPU_TARGET * P) / gs);
+    if ((this.overStreak >= 2 || g > 1.3 * P) && this.ratio > this.min + 1e-3 && !(this.clock < this.noGainUntil && gs < this.noGainGpu)) {
+      const to = Math.max(this.min, this.ratio * clamp(Math.sqrt((GPU_TARGET * P) / Math.max(g, gs)), 0.7, 0.94));
+      this.lastDrop = { from: this.ratio, to, gpu: gs };
       return this.change(to);
     }
     if (this.underStreak >= 4 && this.ratio < this.max - 1e-3) return this.change(Math.min(this.max, this.ratio * clamp(want, 1.02, 1.15)));
@@ -235,6 +241,7 @@ export class ResolutionController {
     this.stableFor = 0;
     this.overStreak = 0;
     this.underStreak = 0;
+    this.gpuSmooth = 0;
     this.settle = 0.5;
     const changed = Math.abs(r - this.ratio) > 1e-3;
     this.ratio = r;

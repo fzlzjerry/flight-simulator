@@ -587,8 +587,9 @@ centred at 1–4 kHz — the sound of a vacuum cleaner more than a jet.
   of its own. With bloom the composer path is used as before (its own HDR target, bilinear output).
 * **Dynamic resolution** (`ResolutionController`, `GpuTimer`): where `EXT_disjoint_timer_query_webgl2` exists the
   GPU time of each frame (sky, clouds, scene, output pass) drives the render ratio: the 30 % quantile of each
-  half-second window against the refresh period — above 88 % for a second (130 % at once) it steps down to where
-  it would take 78 %, below 62 % for two seconds it steps up the same way; a step down that did not save a third of
+  half-second window, smoothed over windows, against the refresh period — above 88 % for a second (one window above
+  130 %) it steps down to where it would take 78 %, below 70 % for two seconds it steps up the same way (a band about
+  as wide on either side of the target, so noise does not walk the ratio down); a step down that did not save a third of
   what the pixel count promised is undone and not retried for 30 s (a timer can include the GPU waiting on the
   CPU). Frames late for other reasons leave the ratio alone. The automatic floor is one pixel per CSS pixel (a fixed
   choice may go to 0.5). Without the timer, the interval-based control below applies with the same floor.
