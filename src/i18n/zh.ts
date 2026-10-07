@@ -1,4 +1,4 @@
-/** 简体中文: the fragments by area (menu & missions, HUD & combat status, panels, radio & voice, flight systems, air-to-ground strike, refuelling and tactics, career, photo mode and the rest of Phase 10, brakes, airfields and the ground war). */
+/** 简体中文: the fragments by area (menu & missions, HUD & combat status, panels, radio & voice, flight systems, air-to-ground strike, refuelling and tactics, career, photo mode and the rest of Phase 10, brakes, airfields and the ground war, image quality). */
 import type { Replacement } from './types';
 import { ZH_MENU } from './zh-menu';
 import { ZH_HUD } from './zh-hud';
@@ -8,7 +8,8 @@ import { ZH_STRIKE } from './zh-strike';
 import { ZH_TANKER } from './zh-tanker';
 import { ZH_PHASE10 } from './zh-phase10';
 import { ZH_PHASE12 } from './zh-phase12';
+import { ZH_PHASE14 } from './zh-phase14';
 
-const parts = [ZH_MENU, ZH_HUD, ZH_PANELS, ZH_FLIGHT, ZH_STRIKE, ZH_TANKER, ZH_PHASE10, ZH_PHASE12];
+const parts = [ZH_MENU, ZH_HUD, ZH_PANELS, ZH_FLIGHT, ZH_STRIKE, ZH_TANKER, ZH_PHASE10, ZH_PHASE12, ZH_PHASE14];
 export const ZH_EXACT: Record<string, string> = Object.assign({}, ...parts.map((p) => p.exact));
 export const ZH_PATTERNS: [RegExp, Replacement][] = parts.flatMap((p) => p.patterns);

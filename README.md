@@ -25,6 +25,14 @@ Off for engine contrails and wingtip ribbons. High-angle-of-attack, transonic an
 drive coordinated rumble and subtle camera buffet. **Graphics → Camera buffet** disables the visual vibration;
 its initial default respects Reduced Motion. These are sensory effects driven by flight state.
 
+The picture is drawn at a render resolution and put on a canvas that has every device pixel, through contrast-adaptive
+sharpening (AMD's CAS, in its upscaling form; **Graphics → Sharpening**: Off, Light, Normal, Strong). The automatic
+resolution is driven by the GPU's own time per frame: it lowers the resolution only when the graphics card is what
+holds the frame rate back (not for frames late on the simulation or the browser), never below one pixel per CSS pixel,
+and climbs back as soon as there is room. Textures use the GPU's strongest anisotropic filtering, the F-22 its source's
+2k skin maps, the cloud layer a bicubic upsampling of its ray march; runways and aprons carry ground-anchored surface
+detail and the terrain a mid-range layer of the aerial textures out to ~30 km.
+
 Air combat combines noisy, swept sensor observations, helmet cueing, nine game missile profiles, cannons and
 spatial aircraft damage. Contacts can be **unknown**, friendly or hostile: the display uses identification evidence
 and mission briefings, not an automatic enemy-team colour. Search returns are probabilistic near the game detection

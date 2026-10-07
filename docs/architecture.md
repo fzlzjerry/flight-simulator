@@ -574,10 +574,27 @@ centred at 1–4 kHz — the sound of a vacuum cleaner more than a jet.
   scales (one rotated) to break tiling, fading out by ~5 km. Texture coordinates use the origin reduced modulo
   each tile size in double precision on the CPU (no float32 jitter far from the world origin). (Phase 4: the tile
   is also sampled rotated 90° and shifted — an integer-period transform, seamless with the origin offset — and
-  blended by world-space noise; fade 200 m → 1.5 km; forests get their own crown/stand pattern instead.)
+  blended by world-space noise; fade 200 m → 1.5 km; forests get their own crown/stand pattern instead.) Phase 14:
+  a mid-range layer — the grass photograph at 530 m per tile and the rock one turned 90° at 2270 m, as luminance
+  only — from ~0.4–1.5 km out to 15–40 km, where the land had only its procedural albedo. Runway and apron paint
+  (`groundPaint`) carries ground-anchored value noise at ~0.3 m, ~2 m and ~15 m, each faded below a pixel; runway
+  asphalt is weathered grey (reflectance ≈ 0.09), rubber in soft bands along the main-wheel tracks.
+* **Output stage** (`render/OutputStage.ts`, Phase 14): the scene is drawn into an 8-bit target at the render
+  ratio (4× MSAA there; flagged as an XR target so three.js tone-maps and sRGB-encodes into it as for the canvas,
+  with an explicit RGBA8 format so nothing is encoded twice), and one pass puts it on the canvas, which always has
+  every device pixel (DPR ≤ 2): AMD CAS in its upscaling form — the four source texels round each canvas pixel
+  sharpened against their own neighbours, then interpolated (Graphics → Sharpening, 0 … 1). The canvas has no MSAA
+  of its own. With bloom the composer path is used as before (its own HDR target, bilinear output).
+* **Dynamic resolution** (`ResolutionController`, `GpuTimer`): where `EXT_disjoint_timer_query_webgl2` exists the
+  GPU time of each frame (sky, clouds, scene, output pass) drives the render ratio: the 30 % quantile of each
+  half-second window against the refresh period — above 88 % for a second (130 % at once) it steps down to where
+  it would take 78 %, below 62 % for two seconds it steps up the same way; a step down that did not save a third of
+  what the pixel count promised is undone and not retried for 30 s (a timer can include the GPU waiting on the
+  CPU). Frames late for other reasons leave the ratio alone. The automatic floor is one pixel per CSS pixel (a fixed
+  choice may go to 0.5). Without the timer, the interval-based control below applies with the same floor.
 * **Performance**: aircraft data files are separate chunks fetched in parallel at start-up (main bundle
-  1.25 MB / 361 kB gzip); a dynamic-resolution fallback lowers the drawing-buffer scale (down to 0.6×) when frames
-  stay above ~19 ms and restores it when they are back at the refresh rate; `app.benchmark(n)` measures full
+  1.25 MB / 361 kB gzip); without a GPU timer the dynamic resolution steps down when more than 12 % of a second's
+  frames are late and probes back up after quiet seconds; `app.benchmark(n)` measures full
   frames including GPU completion. A bot's model is compiled (`compileAsync`, its hidden effect meshes included) and
   its textures uploaded before it is added to the scene; the player's in `start()` — the first frames used to compile
   and upload inside one frame (0.1–2 s). The sky's prefiltered environment is re-rendered into the same target.

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { RUNWAY, type Airfield } from '../../world/runway';
 import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
-import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
+import { CURVATURE_GLSL, NOISE_GLSL } from '../terrain/TerrainMaterial';
 import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
 import type { Sky } from '../sky/Sky';
 import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
@@ -64,7 +64,8 @@ function drawMiddle(): HTMLCanvasElement {
 }
 
 function asphalt(g: CanvasRenderingContext2D, w: number, h: number) {
-  g.fillStyle = '#2b2c2e';
+  // weathered asphalt, reflectance ≈ 0.09 (fresh 0.05, aged 0.10–0.15): grey seen from the air, not black
+  g.fillStyle = '#545557';
   g.fillRect(0, 0, w, h);
   // grain
   const img = g.getImageData(0, 0, w, h);
@@ -75,9 +76,11 @@ function asphalt(g: CanvasRenderingContext2D, w: number, h: number) {
     img.data[i + 2] += n;
   }
   g.putImageData(img, 0, 0);
-  // tyre marks near the centre
-  g.fillStyle = 'rgba(10,10,10,0.25)';
-  g.fillRect(w * 0.38, 0, w * 0.24, h);
+  // rubber from the main wheels, either side of the centreline (the tracks ~2–4 m out), fading to the edges
+  const rubber = g.createLinearGradient(0, 0, w, 0);
+  for (const [x, a] of [[0.3, 0], [0.4, 0.2], [0.47, 0.12], [0.5, 0.08], [0.53, 0.12], [0.6, 0.2], [0.7, 0]] as const) rubber.addColorStop(x, `rgba(12,12,12,${a})`);
+  g.fillStyle = rubber;
+  g.fillRect(0, 0, w, h);
 }
 
 function edges(g: CanvasRenderingContext2D, w: number, h: number) {
@@ -94,10 +97,13 @@ function centreline(g: CanvasRenderingContext2D, w: number, h: number, start: nu
 /**
  * The material paint on the ground is drawn with (the runway, taxiways, aprons): its map lit by the sun and sky, under
  * the cloud shadows and the shadow map, seen through the aerial perspective, following the visual earth curvature.
+ * Over the map, surface detail anchored to the ground (`fieldRel`: the camera's north/east from the field's
+ * threshold, m, kept up to date by the owner): the aggregate and binder at ~0.3 m, patching and wear at ~2 m and
+ * weathering at ~15 m, each faded out as it shrinks below a pixel — the canvas maps alone are smooth up close.
  */
-export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, elevation: number): THREE.ShaderMaterial {
+export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, elevation: number, fieldRel: THREE.IUniform<THREE.Vector2>): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map } },
+    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map }, uFieldRel: fieldRel },
     lights: true,
     vertexShader: /* glsl */ `
       #include <common>
@@ -120,13 +126,21 @@ export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, el
       #include <logdepthbuf_pars_fragment>
       ${SKY_SAMPLE_GLSL}
       ${CLOUD_COMMON_GLSL}
+      ${NOISE_GLSL}
       uniform sampler2D uMap;
+      uniform vec2 uFieldRel;
       ${SHADOW_FRAGMENT_PARS}
       varying vec2 vUv;
       varying vec3 vRel;
       void main() {
         #include <logdepthbuf_fragment>
         vec3 albedo = texture2D(uMap, vUv).rgb;
+        vec2 p = vec2(-vRel.z, vRel.x) + uFieldRel;
+        float fp = max(fwidth(p.x) + fwidth(p.y), 1e-3);
+        float g = (vnoise(p * 3.1) - 0.5) * 0.34 * (1.0 - smoothstep(0.12, 0.45, fp))
+                + (vnoise(p * 0.47 + 7.1) - 0.5) * 0.30 * (1.0 - smoothstep(0.8, 3.0, fp))
+                + (vnoise(p * 0.065 + 3.3) - 0.5) * 0.36 * (1.0 - smoothstep(6.0, 30.0, fp));
+        albedo *= 1.0 + g;
         vec3 N = vec3(0.0, 1.0, 0.0);
         float ndl = max(dot(N, uSunDir), 0.0);
         vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), ${elevation.toFixed(1)}) + uAmbientUp);
@@ -147,6 +161,8 @@ export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, el
 export class RunwayMesh {
   readonly group = new THREE.Group();
   private readonly materials: THREE.ShaderMaterial[] = [];
+  /** the camera's north/east from the threshold, for the ground-anchored surface detail */
+  private readonly fieldRel = { value: new THREE.Vector2() };
 
   constructor(sky: Sky, clouds: CloudField, renderer: THREE.WebGLRenderer, readonly field: Airfield = RUNWAY) {
     const aniso = renderer.capabilities.getMaxAnisotropy();
@@ -188,13 +204,14 @@ export class RunwayMesh {
   }
 
   private makeMaterial(sky: Sky, clouds: CloudField, map: THREE.Texture): THREE.ShaderMaterial {
-    const m = groundPaint(sky, clouds, map, this.field.elevation);
+    const m = groundPaint(sky, clouds, map, this.field.elevation, this.fieldRel);
     this.materials.push(m);
     return m;
   }
 
   /** Position the runway segments relative to the floating origin. */
   update(originN: number, originE: number, originD: number): void {
+    this.fieldRel.value.set(originN - this.field.north0, originE - this.field.east0);
     const c = Math.cos(this.field.heading),
       s = Math.sin(this.field.heading);
     for (const mesh of this.group.children) {

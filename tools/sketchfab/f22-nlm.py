@@ -21,7 +21,8 @@ rigid motion between two sampled frames. What the conversion does:
   * gear struts lengthened to the data's stance; the right side-bay launcher given the left one's motion, mirrored;
   * materials renamed by role (paint_*, glass, canopy_frame, metal_*, gear, tyre, interior) so the renderer
     classifies them; the paint made a matte dielectric (the source's maps read semi-metallic) and its base colour scaled to the F-22's grey (FS 36170, linear reflectance ≈ 0.15 —
-    the source texture averages 0.20); textures re-encoded as JPEG at 0.5-2k (59 MB of PNG).
+    the source texture averages 0.20); textures re-encoded as JPEG — the skin, glazing and exhaust maps at the
+    source's 2k, the rest at 0.5-1k (59 MB of PNG).
 """
 import bpy, bmesh, sys, os, json, math, hashlib
 import numpy as np
@@ -587,14 +588,25 @@ for m in used:
 report['skin_texture_linear_mean'] = round(skin, 3)
 report['paint_scale'] = round(k, 3)
 
-# textures: paint and normal maps of the big skins at 2k, everything else at 1k (512 for gear)
+# textures: every map of the painted skin, the glazing, its frame and the exhaust (what the chase view shows close up)
+# kept at the source's 2k, everything else at 1k (512 for the gear). The images are named Image_0… in the source,
+# so the size follows the role of the materials that sample them.
+SKIN_ROLES = ('paint_', 'glass', 'canopy_frame', 'metal_exhaust')
+side_of = {}
+for m in used:
+    if not m.use_nodes:
+        continue
+    side = 2048 if m.name.startswith(SKIN_ROLES) else 512 if m.name.startswith(('tyre', 'gear_')) else 1024
+    for n in m.node_tree.nodes:
+        if n.type == 'TEX_IMAGE' and n.image is not None:
+            side_of[n.image.name] = max(side_of.get(n.image.name, 0), side)
 for img in list(bpy.data.images):
     if img.users == 0 or img.size[0] == 0:
         continue
-    big = any(s in img.name for s in ('Body_(1)', 'Body_Body_', 'Body__'))
-    side = 2048 if big else 512 if any(s in img.name for s in ('Chassis', 'Tyre', 'White_disk')) else 1024
+    side = side_of.get(img.name, 1024)
     if max(img.size) > side:
         img.scale(side, side)
+report['texture_sides'] = {k: v for k, v in sorted(side_of.items())}
 
 # ------------------------------------------------------------------ report (body frame, metres)
 def bbox(name):

@@ -15,8 +15,27 @@
  *    failed probe (15 s … 10 min);
  *  - half a second after each change is ignored (resizing the buffers costs a hitch);
  *  - intervals of 100 ms and more (hidden tab, a stall; the app caps its frame step at 100 ms) are ignored.
+ *
+ * Where the GPU's own time per frame is measured (GpuTimer), that drives the ratio instead (`gpuTimed`), every half
+ * second from a low quantile (30 %) of the frames:
+ *  - above 88 % of the period for a second (or 130 % at once) → down to where it would take 78 %, assuming the time
+ *    goes with the pixel count (6–30 % per step);
+ *  - below 62 % for two seconds → up the same way (2–15 % per step), so it climbs back as soon as there is room;
+ *  - a step down that did not save at least a third of what it should have (the frame was not held up by the pixels:
+ *    a timer that also counts the GPU waiting for the simulation, say) is undone, and the ratio is not lowered again
+ *    for 30 s unless the GPU time grows by a quarter;
+ *  - frames late for any other reason — the simulation, a garbage collection, the browser — leave it alone: a lower
+ *    resolution would not bring them back, it would only make the picture soft.
  */
 const BACKOFF_S = 15;
+/** GPU-timed control: evaluation window (s), thresholds and target as fractions of the refresh period */
+const GPU_WINDOW_S = 0.5;
+const GPU_HIGH = 0.88;
+const GPU_LOW = 0.62;
+const GPU_TARGET = 0.78;
+const NO_GAIN_S = 30;
+/** the lowest ratio a fixed choice may set (`min` is the automatic floor) */
+const FIXED_MIN = 0.5;
 const MAX_BACKOFF_S = 600;
 /** intervals measured while probing the refresh period */
 const PROBE_FRAMES = 24;
@@ -43,8 +62,20 @@ export class ResolutionController {
   private backoff = BACKOFF_S;
   private lastProbeAt = -Infinity;
   private probeFrom = 0;
+  /** GPU-timed control (true once the first GPU frame time has come in) */
+  gpuTimed = false;
+  /** the GPU time (ms, 30 % quantile) of the last evaluated window, for the readouts */
+  gpuMs = 0;
+  private gpuSamples: number[] = [];
+  private gpuClock = 0;
+  private overStreak = 0;
+  private underStreak = 0;
+  private lastDrop: { from: number; to: number; gpu: number } | null = null;
+  private noGainUntil = 0;
+  private noGainGpu = Infinity;
 
   constructor(
+    /** the automatic floor */
     public min: number,
     public max: number,
     start: number,
@@ -78,7 +109,7 @@ export class ResolutionController {
   setLimits(min: number, max: number): boolean {
     this.min = min;
     this.max = max;
-    const r = clamp(this.fixed ?? this.ratio, min, max);
+    const r = this.fixed !== null ? clamp(this.fixed, FIXED_MIN, max) : clamp(this.ratio, min, max);
     const changed = Math.abs(r - this.ratio) > 1e-3;
     this.ratio = r;
     return changed;
@@ -87,7 +118,8 @@ export class ResolutionController {
   /** Fix the ratio (null = back to automatic); returns true if the ratio moved. */
   setFixed(r: number | null): boolean {
     this.fixed = r;
-    const next = r === null ? this.ratio : clamp(r, this.min, this.max);
+    // (a ratio the player picks may go below the automatic floor)
+    const next = r === null ? clamp(this.ratio, this.min, this.max) : clamp(r, FIXED_MIN, this.max);
     const changed = Math.abs(next - this.ratio) > 1e-3;
     this.ratio = next;
     this.quiet = 0;
@@ -96,11 +128,16 @@ export class ResolutionController {
     return changed;
   }
 
-  /** One frame interval (ms) of a rendered frame; returns true when the ratio changed. */
-  frame(dtMs: number): boolean {
+  /**
+   * One frame interval (ms) of a rendered frame, with the GPU frame times (ms) that came in since the last frame
+   * (none where they are not measured); returns true when the ratio changed.
+   */
+  frame(dtMs: number, gpuMs: readonly number[] = []): boolean {
+    if (gpuMs.length > 0) this.gpuTimed = true;
     if (this.probing || this.fixed !== null || !(dtMs > 0) || dtMs >= 100) return false;
     const dt = dtMs / 1000;
     this.clock += dt;
+    if (this.gpuTimed) return this.gpuFrame(dt, gpuMs);
     if (this.settle > 0) {
       this.settle -= dt;
       return false;
@@ -149,9 +186,55 @@ export class ResolutionController {
     return this.change(target);
   }
 
+  private gpuFrame(dt: number, gpuMs: readonly number[]): boolean {
+    if (this.settle > 0) {
+      // the frames around a change (new buffers, results still from the old size) are not counted
+      this.settle -= dt;
+      this.gpuSamples.length = 0;
+      this.gpuClock = 0;
+      return false;
+    }
+    for (const g of gpuMs) if (g > 0 && g < 100) this.gpuSamples.push(g);
+    this.gpuClock += dt;
+    if (this.gpuClock < GPU_WINDOW_S) return false;
+    const window = this.gpuClock;
+    this.gpuClock = 0;
+    const s = this.gpuSamples.sort((a, b) => a - b);
+    this.gpuSamples = [];
+    if (s.length < 8) return false;
+    // a low quantile: a frame's measured time can only be inflated (by the GPU waiting on the CPU, or on the
+    // compositor), so the cheaper frames tell the GPU's own cost best; a GPU-bound load raises them all
+    const g = s[Math.floor(s.length * 0.3)], P = this.period;
+    this.gpuMs = g;
+    // the step down just made: did it pay? (the saving it should have made if the time went with the pixel count)
+    const drop = this.lastDrop;
+    if (drop) {
+      this.lastDrop = null;
+      const expected = drop.gpu * (1 - (drop.to / drop.from) ** 2);
+      if (drop.gpu - g < expected / 3) {
+        this.noGainUntil = this.clock + NO_GAIN_S;
+        this.noGainGpu = drop.gpu * 1.25;
+        return this.change(drop.from);
+      }
+    }
+    this.overStreak = g > GPU_HIGH * P ? this.overStreak + 1 : 0;
+    this.underStreak = g < GPU_LOW * P ? this.underStreak + 1 : 0;
+    const want = Math.sqrt((GPU_TARGET * P) / g);
+    if ((this.overStreak >= 2 || g > 1.3 * P) && this.ratio > this.min + 1e-3 && !(this.clock < this.noGainUntil && g < this.noGainGpu)) {
+      const to = Math.max(this.min, this.ratio * clamp(want, 0.7, 0.94));
+      this.lastDrop = { from: this.ratio, to, gpu: g };
+      return this.change(to);
+    }
+    if (this.underStreak >= 4 && this.ratio < this.max - 1e-3) return this.change(Math.min(this.max, this.ratio * clamp(want, 1.02, 1.15)));
+    if (this.overStreak === 0) this.stableFor += window;
+    return false;
+  }
+
   private change(r: number): boolean {
     this.quiet = 0;
     this.stableFor = 0;
+    this.overStreak = 0;
+    this.underStreak = 0;
     this.settle = 0.5;
     const changed = Math.abs(r - this.ratio) > 1e-3;
     this.ratio = r;

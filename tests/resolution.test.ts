@@ -84,4 +84,78 @@ describe('dynamic resolution', () => {
     ctl.reprobe();
     expect(ctl.stableFor).toBe(0);
   });
+
+  describe('driven by the GPU time', () => {
+    /** a 120 Hz display, GPU cost of a Retina window: 1.7 ms + 1.9 ms per ratio² (≈ 9.3 ms at the full ratio 2) */
+    const P = 1000 / 120;
+    const gpuCost = (r: number) => 1.7 + 1.9 * r * r;
+    function runGpu(ctl: ResolutionController, seconds: number, gpu: (r: number) => number, cpu = 0) {
+      const history: number[] = [];
+      let t = 0, changes = 0;
+      while (t < seconds * 1000) {
+        // the frame is shown when both the simulation and the GPU are done
+        const g = gpu(ctl.ratio);
+        const dt = interval(Math.max(g, cpu), P);
+        t += dt;
+        if (ctl.probing) ctl.probe(P);
+        else if (ctl.frame(dt, [g])) changes++;
+        history.push(ctl.ratio);
+      }
+      return { changes, history };
+    }
+
+    it('settles at the highest ratio the GPU draws in time, from above or below', () => {
+      for (const start of [1, 2]) {
+        const ctl = new ResolutionController(1, 2, start);
+        runGpu(ctl, 30, gpuCost);
+        expect(ctl.gpuTimed).toBe(true);
+        expect(gpuCost(ctl.ratio)).toBeLessThanOrEqual(0.88 * P);
+        expect(gpuCost(ctl.ratio)).toBeGreaterThan(0.62 * P);
+        expect(ctl.ratio).toBeGreaterThan(1.5);
+      }
+    });
+
+    it('does not lower the resolution for frames late on the CPU', () => {
+      const ctl = new ResolutionController(1, 2, 2);
+      // the simulation takes 12 ms: every frame misses the 120 Hz vsync, but the GPU has room
+      runGpu(ctl, 30, () => 5, 12);
+      expect(ctl.ratio).toBe(2);
+    });
+
+    it('undoes a step down that saved nothing (the timer counting the GPU waiting for the simulation)', () => {
+      const ctl = new ResolutionController(1, 2, 2);
+      // the measured time never falls below the 9 ms the simulation takes to feed the GPU
+      const { history } = runGpu(ctl, 120, (r) => Math.max(9, gpuCost(r) * 0.6), 9);
+      const low = history.filter((r) => r < 1.9).length / history.length;
+      expect(low).toBeLessThan(0.05);
+      expect(ctl.ratio).toBe(2);
+    });
+
+    it('never goes below the floor, and climbs back when the load goes', () => {
+      const ctl = new ResolutionController(1, 2, 2);
+      // a load that does not fit even at the floor (the time goes with the pixels)
+      runGpu(ctl, 20, (r) => 9 * r * r);
+      expect(ctl.ratio).toBe(1);
+      runGpu(ctl, 30, gpuCost);
+      expect(ctl.ratio).toBeGreaterThan(1.5);
+    });
+
+    it('rides out a brief spike (an explosion filling the screen for half a second)', () => {
+      const ctl = new ResolutionController(1, 2, 1.6);
+      runGpu(ctl, 10, gpuCost);
+      const settled = ctl.ratio;
+      let n = 0;
+      // 0.4 s at twice the cost, every 8 s
+      runGpu(ctl, 40, (r) => ((n++ % 960) < 48 ? 2 : 1) * gpuCost(r));
+      expect(ctl.ratio).toBeGreaterThan(settled - 0.25);
+    });
+
+    it('lets a fixed ratio go below the automatic floor', () => {
+      const ctl = new ResolutionController(1, 2, 1.5);
+      ctl.setFixed(0.75);
+      expect(ctl.ratio).toBe(0.75);
+      ctl.setFixed(null);
+      expect(ctl.ratio).toBe(1);
+    });
+  });
 });

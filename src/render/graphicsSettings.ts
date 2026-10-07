@@ -1,7 +1,9 @@
 /**
  * Graphics settings chosen in the menu, kept in localStorage (absent or unreadable storage = defaults).
  *  - resolution: 'auto' (dynamic, keeps up with the display's refresh rate) or a fixed drawing-buffer pixel ratio;
- *  - msaa: 4× multisampling of the canvas — a WebGL context attribute, so a change applies on the next page load;
+ *  - msaa: 4× multisampling of the scene's render target — made with the target, so a change applies on the next
+ *    page load;
+ *  - sharpen: contrast-adaptive sharpening in the pass that upscales the scene onto the canvas (0 off … 1 strong);
  *  - bloom: the scene is drawn to a high-dynamic-range target and what is far brighter than daylit surfaces
  *    (afterburner flames, the sun, explosions, glints) glows before tone mapping; applies on the next page load.
  *    Off by default: at 3440×1300 (M3 Max) it adds ~2.9 ms to an ~8.3 ms frame with MSAA (half the half-float
@@ -13,6 +15,7 @@
 export interface GraphicsSettings {
   resolution: 'auto' | number;
   msaa: boolean;
+  sharpen: number;
   bloom: boolean;
   fullscreen: boolean;
   trails: 'off' | 'low' | 'high';
@@ -20,6 +23,9 @@ export interface GraphicsSettings {
 }
 
 const KEY = 'flightsim.graphics';
+/** the sharpening levels the menu offers (off, light, normal, strong) and the default */
+export const SHARPEN_LEVELS = [0, 0.4, 0.7, 1] as const;
+export const SHARPEN_DEFAULT = 0.7;
 
 /** running in the desktop app (Electron): every key reaches the game there, no keyboard lock is needed */
 export const DESKTOP = typeof navigator !== 'undefined' && /Electron\//.test(navigator.userAgent);
@@ -27,11 +33,12 @@ const AUTO_KEY = 'flightsim.autoRatio.';
 
 export function loadGraphics(): GraphicsSettings {
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const g: GraphicsSettings = { resolution: 'auto', msaa: true, bloom: false, fullscreen: !DESKTOP, trails: 'high', cameraBuffet: !reducedMotion };
+  const g: GraphicsSettings = { resolution: 'auto', msaa: true, sharpen: SHARPEN_DEFAULT, bloom: false, fullscreen: !DESKTOP, trails: 'high', cameraBuffet: !reducedMotion };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<GraphicsSettings>;
     if (typeof s.resolution === 'number' && s.resolution > 0) g.resolution = s.resolution;
     if (typeof s.msaa === 'boolean') g.msaa = s.msaa;
+    if (typeof s.sharpen === 'number' && s.sharpen >= 0 && s.sharpen <= 1) g.sharpen = s.sharpen;
     if (typeof s.bloom === 'boolean') g.bloom = s.bloom;
     if (typeof s.fullscreen === 'boolean') g.fullscreen = s.fullscreen;
     if (s.trails === 'off' || s.trails === 'low' || s.trails === 'high') g.trails = s.trails;

@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { markShared } from './dispose';
+import { filterMaps } from './textureQuality';
 
 const loaded = new Map<string, THREE.Object3D | null>();
 let version = 0;
@@ -34,8 +35,9 @@ export function loadPrivateModel(name: string): Promise<THREE.Object3D | null> {
         mesh.castShadow = mesh.receiveShadow = true;
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           markShared(m);
+          filterMaps(m);
           const map = (m as THREE.MeshStandardMaterial).map;
-          if (map) { map.anisotropy = 8; markShared(map); }
+          if (map) markShared(map);
         }
       });
       gltf.scene.name = `private:${name}`;

@@ -9,6 +9,7 @@ import type { Sky } from '../sky/Sky';
 import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms } from '../shadowGlsl';
 import { TERRAIN_TEXTURES } from './terrainTextures';
 import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
+import { TEXTURE_QUALITY } from '../textureQuality';
 
 export const NOISE_GLSL = /* glsl */ `
 float hash12(vec2 p) {
@@ -127,12 +128,13 @@ function detailUniforms(baseUrl: string) {
     uTexOff: { value: TERRAIN_TEXTURES.map(() => new THREE.Vector2()) },
     uTexOff2: { value: TERRAIN_TEXTURES.map(() => new THREE.Vector2()) },
     uTexTile: { value: new THREE.Vector4(...TERRAIN_TEXTURES.map((t) => t.tile_m)) },
+    uMacroOff: { value: new THREE.Vector4() },
   };
   TERRAIN_TEXTURES.forEach((t, i) => {
     const tex = loader.load(baseUrl + t.file);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 8;
+    tex.anisotropy = TEXTURE_QUALITY.anisotropy;
     u[`uTex${i}`] = { value: tex };
   });
   return u;
@@ -140,6 +142,9 @@ function detailUniforms(baseUrl: string) {
 
 /** scale of the second (anti-tiling) detail layer relative to the texture's own tile */
 const DETAIL_SCALE2 = 3.3;
+/** the mid-range layer's tiles (m): the grass photograph, and the rock one turned 90° (incommensurate sizes) */
+const MACRO_TILE_A = 530;
+const MACRO_TILE_B = 2270;
 
 /**
  * Texture coordinates of the detail textures stay precise far from the world origin: the origin's position is
@@ -149,6 +154,8 @@ export function updateTerrainDetail(material: THREE.ShaderMaterial, originN: num
   const off = material.uniforms.uTexOff?.value as THREE.Vector2[] | undefined;
   const off2 = material.uniforms.uTexOff2?.value as THREE.Vector2[] | undefined;
   if (!off || !off2) return;
+  const md = (x: number, tile: number) => x - Math.floor(x / tile) * tile;
+  (material.uniforms.uMacroOff.value as THREE.Vector4).set(md(originN, MACRO_TILE_A), md(originE, MACRO_TILE_A), md(originE, MACRO_TILE_B), md(-originN, MACRO_TILE_B));
   TERRAIN_TEXTURES.forEach((t, i) => {
     const m = (x: number, tile: number) => x - Math.floor(x / tile) * tile;
     off[i].set(m(originN, t.tile_m), m(originE, t.tile_m));
@@ -198,6 +205,7 @@ export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/
       uniform vec2 uTexOff[4];
       uniform vec2 uTexOff2[4];
       uniform vec4 uTexTile;
+      uniform vec4 uMacroOff;
       varying vec3 vRel;
       varying vec3 vNormal;
       varying float vHeight;
@@ -270,6 +278,16 @@ export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/
           wd = vec4(0.0, 0.0, 1.0, 0.0);
         }
         col *= 0.82 + 0.36 * nd;
+        // mid range: the aerial photographs again at hundreds of metres per tile, as the light-and-dark texture of
+        // the land (scrub, bare patches, field margins, stands) the procedural albedo lacks between the near detail
+        // and the haze; luminance only, so the land cover keeps its colours
+        float fadeM = smoothstep(400.0, 1500.0, dist) * (1.0 - smoothstep(15000.0, 40000.0, dist)) * step(0.0, h);
+        if (fadeM > 0.0) {
+          vec3 ma = texture2D(uTex0, (vRelNE + uMacroOff.xy) / ${MACRO_TILE_A.toFixed(1)}).rgb / max(textureLod(uTex0, vec2(0.5), 10.0).rgb, vec3(0.03));
+          vec3 mb = texture2D(uTex1, (vec2(vRelNE.y, -vRelNE.x) + uMacroOff.zw) / ${MACRO_TILE_B.toFixed(1)}).rgb / max(textureLod(uTex1, vec2(0.5), 10.0).rgb, vec3(0.03));
+          float lum = dot(0.55 * ma + 0.45 * mb, vec3(0.3, 0.59, 0.11));
+          col *= mix(1.0, clamp(lum, 0.55, 1.5), 0.6 * fadeM * (1.0 - 0.5 * tSnow));
+        }
         // near range: real CC0 surface detail (fades out by 1.5 km where the tiles would only repeat or alias);
         // the forest has its own canopy pattern, so grass detail only on open ground
         wd.x *= 1.0 - (tForest + 0.6 * tFarm) * (1.0 - tRock);

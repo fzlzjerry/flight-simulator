@@ -14,7 +14,7 @@ import { SCENARIOS, scenarioDefinition, type ScenarioId } from '../sim/combat/Sc
 import { AIRFIELDS } from '../world/runway';
 import { CAMPAIGN, hoursMinutes, nextStage, stageOpen, type CareerRecord } from '../app/career';
 import { isAirMissionId } from '../sim/combat/AirMission';
-import { DESKTOP, type GraphicsSettings } from '../render/graphicsSettings';
+import { DESKTOP, SHARPEN_LEVELS, type GraphicsSettings } from '../render/graphicsSettings';
 import { COMBAT, missileProfile } from '../sim/combat/tuning';
 import type { ShotRecord } from '../sim/combat/Battlespace';
 import { BINGO_FUEL_PERCENTAGES, START_FUEL_PERCENTAGES, fuelLoadSummary, resolveFuelSelection, type FuelSelection } from '../sim/FuelStatus';
@@ -211,11 +211,13 @@ export class Menu {
             <div class="spawn">
               <label>Resolution <select name="resolution"></select></label>
               <label>Anti-aliasing <select name="msaa"><option value="1">MSAA 4×</option><option value="0">Off</option></select></label>
+              <label>Sharpening <select name="sharpen"><option value="0">Off</option><option value="0.4">Light</option><option value="0.7">Normal</option><option value="1">Strong</option></select></label>
               <label>Bloom <select name="bloom"><option value="0">Off</option><option value="1">On (costs frame rate, most with MSAA)</option></select></label>
               <label>Fullscreen <select name="fullscreen"><option value="1">On Fly (keys locked)</option><option value="0">Off</option></select></label>
               <label>Persistent trails <select name="trails"><option value="high">High</option><option value="low">Low</option><option value="off">Off</option></select></label>
               <label>Camera buffet <select name="cameraBuffet"><option value="1">On</option><option value="0">Off</option></select></label>
             </div>
+            <p class="hint">Auto lowers the resolution only when the graphics card is what holds the frame rate back, and never below one pixel per CSS pixel; below the full ratio the picture is upscaled with contrast-adaptive sharpening.</p>
             <p class="hint graphics-note"></p>
             </details>
             <details class="audio-options"><summary>Sound &amp; voice</summary>
@@ -301,11 +303,11 @@ export class Menu {
     const graphicsChanged = () => {
       if (!this.graphics) return;
       const r = this.el.querySelector<HTMLSelectElement>('select[name="resolution"]')!.value;
-      this.graphics.apply({ resolution: r === 'auto' ? 'auto' : Number(r), msaa: this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value === '1', bloom: this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value === '1', fullscreen: this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value === '1',
+      this.graphics.apply({ resolution: r === 'auto' ? 'auto' : Number(r), msaa: this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value === '1', sharpen: Number(this.el.querySelector<HTMLSelectElement>('select[name="sharpen"]')!.value), bloom: this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value === '1', fullscreen: this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value === '1',
         trails: this.el.querySelector<HTMLSelectElement>('select[name="trails"]')!.value as GraphicsSettings['trails'], cameraBuffet: this.el.querySelector<HTMLSelectElement>('select[name="cameraBuffet"]')!.value === '1' });
       this.refreshGraphics();
     };
-    this.el.querySelectorAll('select[name="resolution"], select[name="msaa"], select[name="bloom"], select[name="fullscreen"], select[name="trails"], select[name="cameraBuffet"]').forEach((e) => e.addEventListener('change', graphicsChanged));
+    this.el.querySelectorAll('select[name="resolution"], select[name="msaa"], select[name="sharpen"], select[name="bloom"], select[name="fullscreen"], select[name="trails"], select[name="cameraBuffet"]').forEach((e) => e.addEventListener('change', graphicsChanged));
   }
 
   /** The weather section from the current weather. */
@@ -363,6 +365,9 @@ export class Menu {
     select.innerHTML = `<option value="auto">Auto — keeps up with the display (now ${size(ratio)})</option>${ratios.map((r) => `<option value="${r}">${size(r)} (${r}×)</option>`).join('')}`;
     select.value = String(current);
     this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value = g.settings.msaa ? '1' : '0';
+    const sharpen = this.el.querySelector<HTMLSelectElement>('select[name="sharpen"]')!;
+    sharpen.value = String(SHARPEN_LEVELS.reduce((a, b) => (Math.abs(b - g.settings.sharpen) < Math.abs(a - g.settings.sharpen) ? b : a)));
+    sharpen.disabled = bloomActive;
     this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value = g.settings.fullscreen ? '1' : '0';
     this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value = g.settings.bloom ? '1' : '0';
     this.el.querySelector<HTMLSelectElement>('select[name="trails"]')!.value = g.settings.trails;

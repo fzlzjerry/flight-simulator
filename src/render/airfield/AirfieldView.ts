@@ -234,6 +234,8 @@ export class AirfieldView {
   private current = -1;
   /** materials that glow at night, and how bright at full dark */
   private readonly glows: { m: THREE.MeshStandardMaterial; k: number }[] = [];
+  /** the camera's north/east from the threshold, for the paving's ground-anchored surface detail */
+  private readonly fieldRel = { value: new THREE.Vector2() };
   private seenRuins = -1;
   private radarIndex = -1;
 
@@ -252,6 +254,7 @@ export class AirfieldView {
    */
   update(origin: FloatingOrigin, camN: number, camE: number, dt: number, windFrom: number, windSpeed: number, night = 0): void {
     const f = this.layout.field;
+    this.fieldRel.value.set(camN - f.north0, camE - f.east0);
     const [cu, cv] = f.toFrame(camN, camE);
     const d = Math.hypot(Math.max(0, Math.abs(cu - f.length / 2) - f.length / 2), Math.max(0, Math.abs(cv - 150) - 300));
     if (!this.built && d < BUILD_M) this.build();
@@ -304,8 +307,8 @@ export class AirfieldView {
     this.built = true;
     const l = this.layout, f = l.field, M = new THREE.Matrix4();
     // ---- paving and paint (the runway's own shader: lit, shadowed, hazed, curved with the earth)
-    const pave = this.mat('pave', () => { const t = this.tex(concrete()); return groundPaint(this.sky, this.clouds, t, f.elevation); });
-    const yellow = this.mat('yellow', () => groundPaint(this.sky, this.clouds, this.tex(paint('#d9b52a')), f.elevation));
+    const pave = this.mat('pave', () => { const t = this.tex(concrete()); return groundPaint(this.sky, this.clouds, t, f.elevation, this.fieldRel); });
+    const yellow = this.mat('yellow', () => groundPaint(this.sky, this.clouds, this.tex(paint('#d9b52a')), f.elevation, this.fieldRel));
     const pg: THREE.BufferGeometry[] = [], yg: THREE.BufferGeometry[] = [];
     for (const s of l.strips) {
       pg.push(stripQuad(s.a, s.b, s.width, 0.03, 40));

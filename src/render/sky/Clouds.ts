@@ -349,10 +349,28 @@ export class CloudField {
         uniform float uKeepClear;
         uniform mat4 projectionMatrix;
         varying vec3 vPos;
+        // the half-resolution march brought up to the screen with a Catmull–Rom (bicubic) filter from five bilinear
+        // taps — a cloud's edge stays about a third narrower than with a bilinear stretch — clamped to the four
+        // nearest texels so it does not ring (a dark or bright rim on the sky)
+        vec4 cloudAt(vec2 uv) {
+          vec2 size = vec2(textureSize(uCloudTex, 0));
+          vec2 pos = uv * size, c = floor(pos - 0.5) + 0.5, f = pos - c;
+          vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+          vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+          vec2 w12 = w1 + w2;
+          vec2 t0 = (c - 1.0) / size, t3 = (c + 2.0) / size, t12 = (c + w2 / w12) / size;
+          float a = w12.x * w0.y, b = w0.x * w12.y, m = w12.x * w12.y, d = w3.x * w12.y, e = w12.x * w3.y;
+          vec4 col = (texture2D(uCloudTex, vec2(t12.x, t0.y)) * a + texture2D(uCloudTex, vec2(t0.x, t12.y)) * b + texture2D(uCloudTex, t12) * m
+            + texture2D(uCloudTex, vec2(t3.x, t12.y)) * d + texture2D(uCloudTex, vec2(t12.x, t3.y)) * e) / (a + b + m + d + e);
+          ivec2 p = ivec2(c - 0.5), hi = ivec2(size) - 1;
+          vec4 q0 = texelFetch(uCloudTex, clamp(p, ivec2(0), hi), 0), q1 = texelFetch(uCloudTex, clamp(p + ivec2(1, 0), ivec2(0), hi), 0);
+          vec4 q2 = texelFetch(uCloudTex, clamp(p + ivec2(0, 1), ivec2(0), hi), 0), q3 = texelFetch(uCloudTex, clamp(p + ivec2(1, 1), ivec2(0), hi), 0);
+          return clamp(col, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+        }
         void main() {
           #include <logdepthbuf_fragment>
           vec2 uv = gl_FragCoord.xy * uInvBuf;
-          vec4 c = texture2D(uCloudTex, uv);
+          vec4 c = cloudAt(uv);
           if (c.a < 0.004) discard;
           // the depth of the cloud itself rather than of the slab face, so terrain and sea occlude it (and it them)
           // where they really are: the nearest cloud of the 2×2 march texels, as a soft edge may have missed the
@@ -467,15 +485,17 @@ export class CloudField {
 
   /**
    * Ray-march the layer at half resolution and accumulate it over frames; call after `update` and before rendering
-   * the scene, whose slab composites the result (bilinear upsampling, depth-tested at the cloud's distance).
-   * `keepClear` (m): nothing nearer than this is ever hidden by cloud (the player's aircraft).
+   * the scene, whose slab composites the result (bicubic upsampling, depth-tested at the cloud's distance).
+   * `keepClear` (m): nothing nearer than this is ever hidden by cloud (the player's aircraft). `size`: the device
+   * pixels the scene is drawn at (the drawing buffer's by default).
    */
-  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, keepClear = 0): void {
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, keepClear = 0, size?: THREE.Vector2): void {
     if (!this.mesh.visible) {
       this.historyValid = false;
       return;
     }
-    renderer.getDrawingBufferSize(this.bufSize);
+    if (size) this.bufSize.copy(size);
+    else renderer.getDrawingBufferSize(this.bufSize);
     const w = Math.max(1, Math.floor(this.bufSize.x * this.marchScale)),
       h = Math.max(1, Math.floor(this.bufSize.y * this.marchScale));
     if (!this.march || this.march.width !== w || this.march.height !== h) {

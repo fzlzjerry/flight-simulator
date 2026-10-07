@@ -36,6 +36,9 @@ import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAi
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
 import { ResolutionController } from '../render/ResolutionController';
+import { OutputStage } from '../render/OutputStage';
+import { GpuTimer } from '../render/GpuTimer';
+import { TEXTURE_QUALITY } from '../render/textureQuality';
 import { BloomOutputPass, GlowPass } from '../render/Bloom';
 import { displayKey, loadAutoRatio, loadGraphics, saveAutoRatio, saveGraphics, type GraphicsSettings } from '../render/graphicsSettings';
 import { Sky } from '../render/sky/Sky';
@@ -255,9 +258,14 @@ export class App {
   private fps = 60;
   private frameTimes: number[] = [];
   private statsFrame = 0;
-  /** drawing-buffer pixel ratio: automatic (keeps up with the display's refresh rate) or fixed in the menu */
+  /** render pixel ratio: automatic (keeps up with the display's refresh rate) or fixed in the menu */
   readonly graphics: GraphicsSettings = loadGraphics();
   private readonly res: ResolutionController;
+  /** the scene at the render resolution, upscaled and sharpened onto the canvas (null with bloom) */
+  private readonly output: OutputStage | null;
+  /** the GPU's time per frame, which drives the automatic resolution (null where the browser does not measure it) */
+  private readonly gpuTimer: GpuTimer | null;
+  private readonly gpuTimes: number[] = [];
   /** post-processing (bloom setting) */
   private composer: EffectComposer | null = null;
   /** the MSAA setting the bloom target was made with */
@@ -267,6 +275,7 @@ export class App {
   private savedRatio = 0;
   private lastT = performance.now();
   private readonly interp = newBodyState();
+  private readonly bufSize = new THREE.Vector2();
   /** the ejected pilot as the camera's subject */
   private readonly chuteState = newBodyState();
   private readonly aimDir = new Vec3();
@@ -283,14 +292,18 @@ export class App {
     private readonly aircraftList: AircraftData[],
     private readonly weapons: WeaponCatalog = {},
   ) {
-    // with bloom the scene is drawn to a multisampled HDR target: the canvas itself needs no MSAA then
-    const antialias = this.graphics.msaa && !this.graphics.bloom;
-    let renderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance', reversedDepthBuffer: true });
+    // the scene is drawn into a (multisampled) target and then onto the canvas — the output stage's, or the bloom's
+    // HDR one: the canvas itself never needs MSAA
+    let renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
     if (!renderer.capabilities.reversedDepthBuffer) {
       renderer.dispose();
-      renderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+      renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
     }
     this.renderer = renderer;
+    TEXTURE_QUALITY.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    this.output = this.graphics.bloom ? null : new OutputStage(this.graphics.msaa ? 4 : 0);
+    if (this.output) this.output.sharpness = this.graphics.sharpen;
+    this.gpuTimer = GpuTimer.create(renderer.getContext() as WebGL2RenderingContext);
     // per-material clipping: the exterior model is cut away inside the cockpit in the cockpit view
     renderer.localClippingEnabled = true;
     // automatic resolution starts where it settled last time on this display, else at ~8 megapixels (4K)
@@ -299,8 +312,7 @@ export class App {
     this.res = new ResolutionController(minRatio, maxRatio, start);
     if (this.graphics.resolution !== 'auto') this.res.setFixed(this.graphics.resolution);
     this.stats.pixelRatio = this.res.ratio;
-    renderer.setPixelRatio(this.res.ratio);
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    this.sizeBuffers();
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // an 18 % grey card in full sun comes out near mid-grey (0.5 left paint, grass and cloud tops washed out)
@@ -459,15 +471,37 @@ export class App {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.checkDisplay();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    this.sizeBuffers();
     this.menu.refreshGraphics();
   }
 
-  /** drawing-buffer pixel ratio limits: device pixels (at most 2) down to 0.75 of a CSS pixel */
+  /**
+   * render pixel ratio limits: device pixels (at most 2) down to one per CSS pixel — the automatic resolution never
+   * draws fewer pixels than the page has (on a Retina display that is already a 2× upscale); a fixed ratio may go lower
+   */
   private static ratioLimits(): [number, number] {
     const max = Math.min(window.devicePixelRatio || 1, 2);
-    return [Math.min(0.75, max), max];
+    return [Math.min(1, max), max];
+  }
+
+  /** the canvas at every device pixel (at most 2 per CSS pixel); the scene's target at the render ratio */
+  private sizeBuffers(): void {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (this.output) {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setSize(w, h);
+      this.output.setSize(Math.floor(w * this.res.ratio), Math.floor(h * this.res.ratio));
+    } else {
+      this.renderer.setPixelRatio(this.res.ratio);
+      this.renderer.setSize(w, h);
+      this.composer?.setPixelRatio(this.res.ratio);
+      this.composer?.setSize(w, h);
+    }
+  }
+
+  /** the size (device pixels) the scene is drawn at */
+  private renderSize(out = new THREE.Vector2()): THREE.Vector2 {
+    return this.output ? out.set(this.output.target.width, this.output.target.height) : this.renderer.getDrawingBufferSize(out);
   }
 
   /** the window moved to another display (or its scaling changed): new limits, measure the refresh rate again */
@@ -486,10 +520,7 @@ export class App {
   }
 
   private applyPixelRatio(): void {
-    this.renderer.setPixelRatio(this.res.ratio);
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer?.setPixelRatio(this.res.ratio);
-    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    this.sizeBuffers();
     this.stats.pixelRatio = this.res.ratio;
   }
 
@@ -519,6 +550,11 @@ export class App {
   setGraphics(g: GraphicsSettings): void {
     Object.assign(this.graphics, g);
     saveGraphics(this.graphics);
+    if (this.output) {
+      this.output.sharpness = this.graphics.sharpen;
+      // the MSAA of the scene's target changes at once (only the bloom's needs a reload)
+      this.output.setSamples(this.graphics.msaa ? 4 : 0);
+    }
     if (this.res.setFixed(g.resolution === 'auto' ? null : g.resolution)) this.applyPixelRatio();
   }
 
@@ -527,7 +563,7 @@ export class App {
     const [, max] = App.ratioLimits();
     const size = (r: number) => `${Math.round(window.innerWidth * r)}×${Math.round(window.innerHeight * r)}`;
     // MSAA is active on the canvas or, with bloom, on its HDR target
-    const msaaActive = this.composer ? this.bloomMsaa : (this.renderer.getContextAttributes()?.antialias ?? false);
+    const msaaActive = this.composer ? this.bloomMsaa : (this.output?.target.samples ?? 0) > 0;
     return { ratio: this.res.ratio, max, size, msaaActive, bloomActive: this.composer !== null };
   }
 
@@ -1531,6 +1567,8 @@ export class App {
       this.camera.updateMatrixWorld(true);
     }
     const camAlt = -this.origin.d;
+    // the GPU time of everything drawn from here to the canvas
+    this.gpuTimer?.begin();
     this.sky.update(this.renderer, this.camera, camAlt, dtReal);
     this.adaptExposure(dtReal);
     if (this.skyEnv.update(this.renderer, camAlt, this.sky.shared.uSunDir.value, dtReal)) this.scene.environment = this.skyEnv.texture;
@@ -1540,7 +1578,7 @@ export class App {
       updateTerrainDetail(this.terrain.material, this.origin.n, this.origin.e);
     }
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
-    this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
+    this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderSize(this.bufSize).y);
     for (const r of this.runways) r.update(this.origin.n, this.origin.e, this.origin.d);
     const wx = this.weather;
     // the buildings' windows light up as the sun goes down (fully lit 6° below the horizon)
@@ -1551,11 +1589,13 @@ export class App {
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
     const g = this.ac?.data.geometry;
     const keepClear = this.missileCamera.active ? 22 : this.visual && g ? this.visual.root.position.length() + 0.6 * Math.max(g.length_m, g.span_m) : 0;
-    this.clouds.render(this.renderer, this.camera, keepClear);
+    this.clouds.render(this.renderer, this.camera, keepClear, this.renderSize(this.bufSize));
     if (this.composer) this.composer.render(dtReal);
+    else if (this.output) this.output.render(this.renderer, this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
+    this.gpuTimer?.end();
     if (this.captureNext) { this.captureNext = false; this.savePicture(); }
-    const info = this.renderer.info.render;
+    const info = this.output ?? this.renderer.info.render;
     this.stats.drawCalls = info.calls;
     this.stats.triangles = info.triangles;
     this.stats.terrainChunks = this.terrain.visibleCount;
@@ -2157,11 +2197,14 @@ export class App {
   }
 
   /**
-   * Dynamic resolution (ResolutionController): fed the real frame intervals; the ratio it settles on is remembered
-   * for this display once it has held for 10 s. Moving the window to another display is noticed within a second.
+   * Dynamic resolution (ResolutionController): fed the real frame intervals and the GPU's frame times; the ratio it
+   * settles on is remembered for this display once it has held for 10 s. Moving the window to another display is
+   * noticed within a second.
    */
   adaptResolution(dt: number): void {
-    if (this.res.frame(dt * 1000)) {
+    this.gpuTimes.length = 0;
+    this.gpuTimer?.poll(this.gpuTimes);
+    if (this.res.frame(dt * 1000, this.gpuTimes)) {
       this.applyPixelRatio();
       this.menu.refreshGraphics();
     }
