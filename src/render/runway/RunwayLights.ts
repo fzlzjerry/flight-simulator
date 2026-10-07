@@ -13,13 +13,14 @@ import { papiUnits } from '../../world/ils';
 import { layoutOf } from '../../world/airfieldLayout';
 import type { FloatingOrigin } from '../FloatingOrigin';
 
-interface Light { n: number; e: number; color: [number, number, number]; size: number }
+interface Light { n: number; e: number; color: [number, number, number]; size: number; radiance?: number; height?: number }
 
 const WHITE: [number, number, number] = [1, 0.95, 0.85];
 const AMBER: [number, number, number] = [1, 0.7, 0.25];
 const GREEN: [number, number, number] = [0.25, 1, 0.45];
 const RED: [number, number, number] = [1, 0.12, 0.08];
 const BLUE: [number, number, number] = [0.25, 0.4, 1];
+const FLOOD: [number, number, number] = [1, 0.86, 0.62];
 /** radiance of an ordinary airfield light / a PAPI unit (sky units) */
 const EDGE = 0.05, PAPI = 3;
 
@@ -44,8 +45,12 @@ export class RunwayLights {
       for (let d = 30; d <= 900; d += 30) for (let k = -2; k <= 2; k++) at(uThr + dir * d, k * 1.05, WHITE, 3.5);
       for (let v = -15; v <= 15; v += 1.5) at(uThr + dir * 300, v, WHITE, 3.5);
     }
-    // the taxiways' blue edge lights
+    // the taxiways' blue edge lights, the apron floodlights on their masts
     for (const [u, v] of layoutOf(field).lights) at(u, v, BLUE, 2.5);
+    for (const p of layoutOf(field).props) if (p.kind === 'floodlight') for (const dv of [-0.8, 0.8]) {
+      at(p.u + dv, p.v, FLOOD, 8);
+      Object.assign(this.lights[this.lights.length - 1], { radiance: 0.5, height: 20 });
+    }
     this.papiStart = this.lights.length;
     for (const p of this.papi) this.lights.push({ n: p.n, e: p.e, color: RED, size: 6 });
     const n = this.lights.length;
@@ -53,7 +58,7 @@ export class RunwayLights {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('aColor', new THREE.BufferAttribute(this.col, 4));
-    this.lights.forEach((l, i) => this.paint(i, l.color, i >= this.papiStart ? PAPI : EDGE, l.size));
+    this.lights.forEach((l, i) => this.paint(i, l.color, i >= this.papiStart ? PAPI : l.radiance ?? EDGE, l.size));
     const material = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
         attribute vec4 aColor;
@@ -92,7 +97,7 @@ export class RunwayLights {
   /** Per frame: positions relative to the floating origin, and the PAPI colours as seen from the camera. */
   update(origin: FloatingOrigin, camN: number, camE: number, camAlt: number, pixelRatio: number): void {
     const v = new THREE.Vector3();
-    this.lights.forEach((l, i) => { origin.place(l.n, l.e, -this.field.elevation - 0.4, v); this.pos.set([v.x, v.y, v.z], i * 3); });
+    this.lights.forEach((l, i) => { origin.place(l.n, l.e, -this.field.elevation - (l.height ?? 0.4), v); this.pos.set([v.x, v.y, v.z], i * 3); });
     this.papi.forEach((p, k) => {
       const d = Math.hypot(camN - p.n, camE - p.e);
       const angle = (Math.atan2(camAlt - this.field.elevation, Math.max(d, 1)) * 180) / Math.PI;

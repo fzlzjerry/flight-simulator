@@ -345,7 +345,8 @@ export class Battlespace {
     for (const event of this.ground.events) {
       if (event.id <= this.lastGroundEvent) continue;
       this.lastGroundEvent = event.id;
-      if (event.kind === 'release-rejected') continue;
+      // a store refused, or the ground war's own artillery (nothing to do with the aircraft)
+      if (event.kind === 'release-rejected' || event.kind === 'artillery' || event.artillery) continue;
       if (event.kind === 'air-hit') {
         const target = this.aircraft.find((aircraft) => aircraft.id === event.target);
         const source = this.ground.targets.find((ground) => ground.id === event.source);

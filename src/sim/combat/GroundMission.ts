@@ -57,15 +57,16 @@ function setupSam(world: Battlespace, scenario: 'sead' | 'convoy-strike', s: Mis
 
 /**
  * Close air support: a mechanised battalion's column on the move toward the front (three tanks leading, the BMPs, a
- * Shilka, three more tanks, the BTRs, the trucks at the tail, 45 m apart at 25 km/h), and behind it the battery firing
- * over it (three 2S19 and three BM-21 in two lines, two command bunkers), under three ZU-23 gun pits and an SA-15.
+ * Shilka, three more tanks, the BTRs, the trucks at the tail, 45 m apart at 25 km/h) at the friendly line (three dug-in
+ * positions, four trucks), and behind it the battery shelling that line (three 2S19 and three BM-21 in two lines, two
+ * command bunkers — see Artillery), under three ZU-23 gun pits and an SA-15.
  * The whole layout is slid sideways off water and the shore.
  */
 function setupCas(world: Battlespace, s0: MissionStart, catalog: WeaponCatalog, env: World): void {
   const sa15 = catalog['9m331'] as MissileData | undefined;
   const dry = (n: number, e: number) => env.terrain.surfaceAt?.(n, e) !== 'water' && env.terrain.heightAt(n, e) >= 6;
   // the first sideways offset where the column's route and the battery stand on dry ground
-  const probe = (s: MissionStart) => [[42000, -3500], [40000, -3000], [36000, -1500], [31000, 0], [46000, -2000], [47200, -1600]].every(([a, r]) => dry(...at(s, a, r)));
+  const probe = (s: MissionStart) => [[42000, -3500], [40000, -3000], [36000, -1500], [31000, 0], [29500, 0], [29300, -380], [29450, 420], [46000, -2000], [47200, -1600]].every(([a, r]) => dry(...at(s, a, r)));
   let s = s0;
   for (const off of [0, 2000, -2000, 4000, -4000, 6000, -6000]) {
     const c = at(s0, 0, off), cand = { n: c[0], e: c[1], hdg: s0.hdg };
@@ -86,9 +87,15 @@ function setupCas(world: Battlespace, s0: MissionStart, catalog: WeaponCatalog, 
   order.forEach((v, i) => {
     world.ground.addTarget({ kind: v.kind, variant: v.variant, name: v.name, team: 1, north: rn - un * 45 * i, east: re - ue * 45 * i, heading, route, speed_ms: 7 }, env.terrain);
   });
-  // ---- the battery behind it, facing the front, with its command bunkers
-  for (let i = 0; i < 3; i++) world.ground.addTarget({ kind: 'spg', name: `Howitzer ${i + 1}`, team: 1, north: at(s, 46000, -2600 + i * 90)[0], east: at(s, 46000, -2600 + i * 90)[1], heading: back }, env.terrain);
-  for (let i = 0; i < 3; i++) world.ground.addTarget({ kind: 'mlrs', name: `Grad ${i + 1}`, team: 1, north: at(s, 46600, -1100 + i * 70)[0], east: at(s, 46600, -1100 + i * 70)[1], heading: back }, env.terrain);
+  // ---- the friendly line the column is driving at: dug-in positions and their trucks, under the battery's fire
+  const line = at(s, 29500, 0);
+  for (const [a, r, kind, name] of [[29600, -250, 'bunker', 'Friendly position 1'], [29550, 120, 'bunker', 'Friendly position 2'], [29450, 420, 'bunker', 'Friendly position 3'],
+    [29300, -120, 'vehicle', 'Friendly truck 1'], [29280, 60, 'vehicle', 'Friendly truck 2'], [29250, 250, 'vehicle', 'Friendly truck 3'], [29320, -380, 'vehicle', 'Friendly truck 4']] as const) {
+    world.ground.addTarget({ kind, name, team: 0, north: at(s, a, r)[0], east: at(s, a, r)[1], heading: s.hdg }, env.terrain);
+  }
+  // ---- the battery behind the column, facing the front, shelling the friendly line, with its command bunkers
+  for (let i = 0; i < 3; i++) world.ground.addTarget({ kind: 'spg', name: `Howitzer ${i + 1}`, team: 1, north: at(s, 46000, -2600 + i * 90)[0], east: at(s, 46000, -2600 + i * 90)[1], heading: back, fireAt: line }, env.terrain);
+  for (let i = 0; i < 3; i++) world.ground.addTarget({ kind: 'mlrs', name: `Grad ${i + 1}`, team: 1, north: at(s, 46600, -1100 + i * 70)[0], east: at(s, 46600, -1100 + i * 70)[1], heading: back, fireAt: line }, env.terrain);
   for (const [a, r] of [[47200, -1900], [47250, -1500]]) world.ground.addTarget({ kind: 'bunker', name: 'Command bunker', team: 1, north: at(s, a, r)[0], east: at(s, a, r)[1], heading: back }, env.terrain);
   // ---- air defence: gun pits round the battery, an SA-15 between it and the column
   for (const [a, r] of [[45400, -3300], [45500, 300], [47100, -700]]) world.ground.addTarget({ kind: 'aaa-gun', name: 'ZU-23', team: 1, north: at(s, a, r)[0], east: at(s, a, r)[1], heading: back }, env.terrain);

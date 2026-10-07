@@ -13,7 +13,10 @@ describe('close air support mission', () => {
     const world = new Battlespace();
     const player = jet(world, 'f16c', 0, -12000, 0, 0, 5000);
     setupGroundMission(world, terrain, 'cas', { n: -12000, e: 0, hdg: 0 }, catalog, { terrain } as unknown as World);
-    const kinds = world.ground.targets.reduce<Record<string, number>>((m, t) => ({ ...m, [t.kind]: (m[t.kind] ?? 0) + 1 }), {});
+    const kinds = world.ground.targets.filter((t) => t.team === 1).reduce<Record<string, number>>((m, t) => ({ ...m, [t.kind]: (m[t.kind] ?? 0) + 1 }), {});
+    const friends = world.ground.targets.filter((t) => t.team === 0);
+    expect(friends.length).toBe(7);
+    for (const t of world.ground.targets.filter((x) => x.kind === 'spg' || x.kind === 'mlrs')) expect(t.fireAt).not.toBeNull();
     expect(kinds.tank).toBe(6); expect(kinds.ifv).toBe(4); expect(kinds.apc).toBe(2);
     expect(kinds.spg).toBe(3); expect(kinds.mlrs).toBe(3); expect(kinds['aaa-gun']).toBe(3); expect(kinds.bunker).toBe(2);
     for (const t of world.ground.targets) {
@@ -30,7 +33,7 @@ describe('close air support mission', () => {
     const scenario = new BattleScenario('cas');
     scenario.step(0.1, world, player);
     expect(scenario.state).toBe('running');
-    const armour = world.ground.targets.filter((t) => ['tank', 'ifv', 'apc'].includes(t.kind)), guns = world.ground.targets.filter((t) => t.kind === 'spg' || t.kind === 'mlrs');
+    const armour = world.ground.targets.filter((t) => t.team === 1 && ['tank', 'ifv', 'apc'].includes(t.kind)), guns = world.ground.targets.filter((t) => t.kind === 'spg' || t.kind === 'mlrs');
     for (const t of armour.slice(0, 8)) t.health = 0;
     for (const t of guns.slice(0, 3)) t.health = 0;
     scenario.step(0.1, world, player);
@@ -38,5 +41,16 @@ describe('close air support mission', () => {
     guns[3].health = 0;
     scenario.step(0.1, world, player);
     expect(scenario.state).toBe('complete');
+  });
+
+  it('fails when the battery destroys the whole friendly line', () => {
+    const world = new Battlespace();
+    const player = jet(world, 'f16c', 0, -12000, 0, 0, 5000);
+    setupGroundMission(world, terrain, 'cas', { n: -12000, e: 0, hdg: 0 }, catalog, { terrain } as unknown as World);
+    const scenario = new BattleScenario('cas');
+    for (const t of world.ground.targets.filter((x) => x.team === 0)) t.health = 0;
+    scenario.step(0.1, world, player);
+    expect(scenario.state).toBe('failed');
+    expect(scenario.progress).toBe('THE FRIENDLY LINE HAS BEEN DESTROYED');
   });
 });

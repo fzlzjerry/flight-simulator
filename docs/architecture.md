@@ -307,6 +307,10 @@ so they are solid without entering the rendered terrain mesh. `render/airfield/A
 is within 25 km: paving and paint with the runway's own ground shader (`groundPaint`), buildings from canvas-textured
 procedural geometry merged per material and patched to follow the earth's curvature (`render/curvature.ts`), props from
 the personal-use models.
+Parked jets (`render/airfield/ParkedAircraft.ts`): each type's model is posed once on its gear (a throwaway live visual,
+ground trim) and baked per material into a few static meshes in the body frame; copies stand on the layout's spots.
+Night lighting: the facades' emissive window maps and the tower cab glow follow the sun's depression; the apron
+floodlights are lamps in `RunwayLights` at mast height.
 Ground war presentation (`render/effects/GroundEffects.ts`): one instanced billboard particle system (additive flames
 and flashes; smoke and dust lit by the sky uniforms and sorted back to front) driven by the ground events — bursts sized
 by the warhead's charge with craters, gun strikes, burning wrecks with smoke columns and cook-offs — and by the
@@ -383,6 +387,17 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   fragments for soft and light targets; a shaped charge penetrates any vehicle it strikes; cannon damage is scaled by
   calibre against the class. Stores without a charge (the fictional GB-250) keep the plain hit-point radius. The ZU-23
   (`aaa-gun`) fires with its own profile in `GroundFire` (970 m/s, full gravity, flight-time lead, optical reaction).
+* **Artillery (`combat/Artillery.ts`):** a howitzer or rocket launcher with a fire mission (`GroundTarget.fireAt`)
+  fires on its cadence (2S19 every 8–12 s; BM-21 forty rockets 0.5 s apart, then a 7-minute reload); each round is a
+  ballistic arc fitted to a realistic time of flight to a seeded-scatter aim point, bursting on the terrain through the
+  explosive model with no kill credit. Its events are marked `artillery` and stay out of the air-combat event stream.
+* **Turrets:** `GroundTarget.turn` slews `aim` toward `aimWant` at the vehicle's traverse rate (AAA fire control, fire
+  missions), else a moving column scans about its bow; the converter splits the turret (and the gun on its bore line) at
+  the ring's pivot for the view.
+* **Airfield buildings (`combat/AirfieldStructures.ts`):** every burst damages the layout's buildings by the explosive
+  model against their construction (hardened shelters, ordinary structures, soft tanks, radar and parked jets);
+  a ruin enters `airfieldLayout.RUINED`, so `structureTop` returns its rubble height, the view re-merges with rubble
+  in its place and the effects set it burning.
 * **Drag chute (`gear/DragChute.ts`):** streamed when braking on the main wheels below its limit speed, inflating over
   ~1 s; torn away above the limit, dropped at taxi speed or on a go-around, repacked by ground service; its C_D·S acts at
   the risers' attachment like the stores' drag.

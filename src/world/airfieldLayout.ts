@@ -15,11 +15,15 @@ import { AIRFIELDS, type Airfield } from './runway';
 /** a paved strip along a centreline, or a paved rectangle (runway frame, m) */
 export interface Strip { a: [number, number]; b: [number, number]; width: number; kind: 'taxiway' | 'spur' }
 export interface Pad { u0: number; u1: number; v0: number; v1: number; kind: 'apron' | 'pad' | 'runup' }
-export type BuildingKind = 'has' | 'hangar' | 'tower' | 'ops' | 'fire' | 'tank' | 'radar' | 'berm';
+export type BuildingKind = 'has' | 'hangar' | 'tower' | 'ops' | 'fire' | 'tank' | 'radar' | 'berm' | 'parked';
 /** a building's footprint (runway frame, axis-aligned), its height, and which side its doors face (−1: toward the runway) */
-export interface Building { kind: BuildingKind; u0: number; u1: number; v0: number; v1: number; height: number; door: -1 | 1 | 0 }
+export interface Building {
+  kind: BuildingKind; u0: number; u1: number; v0: number; v1: number; height: number; door: -1 | 1 | 0;
+  /** a parked jet: its aircraft id and which way its nose points (rad, from the runway's heading) */
+  type?: string; nose?: number;
+}
 /** props placed on the field (models when present, else simple stand-ins): position, heading in the runway frame (rad) */
-export interface Prop { kind: 'jbd' | 'fuel-truck' | 'windsock' | 'aaa-site' | 'crates'; u: number; v: number; yaw: number }
+export interface Prop { kind: 'jbd' | 'fuel-truck' | 'windsock' | 'aaa-site' | 'crates' | 'floodlight'; u: number; v: number; yaw: number }
 
 export interface AirfieldLayout {
   field: Airfield;
@@ -57,6 +61,14 @@ function layout(f: Airfield): AirfieldLayout {
   pads.push({ u0: a0, u1: a1, v0: apronV, v1: apronV + 130, kind: 'apron' });
   for (const c of [0.445, 0.555]) buildings.push({ kind: 'hangar', u0: c * L - 32, u1: c * L + 32, v0: apronV + 132, v1: apronV + 190, height: 17, door: -1 });
   props.push({ kind: 'fuel-truck', u: a0 + 60, v: apronV + 40, yaw: 0.3 }, { kind: 'fuel-truck', u: a1 - 80, v: apronV + 95, yaw: -1.2 });
+  // jets on the four stands, noses at the stop bars (a box of their size for the physics)
+  const stands = ['f16c', 'f16c', 'f35a', 'f22a'];
+  stands.forEach((type, k) => {
+    const u = a0 + (a1 - a0) * (0.2 + k * 0.2);
+    buildings.push({ kind: 'parked', type, nose: Math.PI / 2, u0: u - 5.5, u1: u + 5.5, v0: apronV + 69, v1: apronV + 85, height: 4.5, door: 0 });
+  });
+  // floodlight masts along the back of the apron, between the hangars
+  for (const f of [0.02, 0.5, 0.98]) props.push({ kind: 'floodlight', u: a0 + (a1 - a0) * f, v: apronV + 127, yaw: 0 });
   // ---- hardened aircraft shelters: six on spurs off the parallel taxiway (37 m deep, 22 m wide, 9.5 m arch)
   for (let i = 0; i < 6; i++) {
     const u = 0.1 * L + i * 75;
@@ -64,6 +76,8 @@ function layout(f: Airfield): AirfieldLayout {
     pads.push({ u0: u - 18, u1: u + 18, v0: apronV + 50, v1: apronV + 80, kind: 'pad' });
     buildings.push({ kind: 'has', u0: u - 12, u1: u + 12, v0: apronV + 80, v1: apronV + 118, height: 9.5, door: -1 });
     if (i % 2 === 0) props.push({ kind: 'crates', u: u + 15, v: apronV + 120, yaw: 0 });
+    // two jets out on their shelters' pads, noses toward the taxiway
+    if (i === 1 || i === 4) buildings.push({ kind: 'parked', type: 'f16c', nose: -Math.PI / 2, u0: u - 5.5, u1: u + 5.5, v0: apronV + 52, v1: apronV + 68, height: 4.5, door: 0 });
   }
   // ---- tower, operations block, fire station
   const tu = 0.68 * L;
@@ -137,16 +151,31 @@ export function roofHeight(b: Building, u: number, v: number): number {
   return b.height;
 }
 
-/** the top of whatever building stands at (n, e), MSL (m), or null where none does */
+/** a building's key: `<field id>:<index in its layout>` */
+export const buildingKey = (l: AirfieldLayout, i: number): string => `${l.field.id}:${i}`;
+/**
+ * The buildings bombed flat (the game's state, kept here so the solid ground follows it; the sim's AirfieldStructures
+ * owns it) and a counter of changes for the views.
+ */
+export const RUINED = new Set<string>();
+let ruinedVersion = 0;
+export const ruinsVersion = (): number => ruinedVersion;
+export function setRuined(key: string, on: boolean): void { if (on ? !RUINED.has(key) : RUINED.has(key)) { if (on) RUINED.add(key); else RUINED.delete(key); ruinedVersion++; } }
+export function clearRuins(): void { if (RUINED.size) { RUINED.clear(); ruinedVersion++; } }
+/** what is left standing of a ruined building (m above the field): a heap of rubble, a collapsed arch */
+export const rubbleHeight = (b: Building): number => (b.kind === 'has' ? b.height * 0.4 : Math.min(3, b.height * 0.25));
+
+/** the top of whatever building (or its ruin) stands at (n, e), MSL (m), or null where none does */
 export function structureTop(n: number, e: number): number | null {
   for (const l of LAYOUTS) {
     const [u, v] = l.field.toFrame(n, e), [u0, u1, v0, v1] = l.site;
     if (u < u0 || u > u1 || v < v0 || v > v1) continue;
     let top = 0;
-    for (const b of l.buildings) {
-      if (b.kind === 'berm' || u < b.u0 || u > b.u1 || v < b.v0 || v > b.v1) continue;
-      top = Math.max(top, roofHeight(b, u, v));
-    }
+    l.buildings.forEach((b, i) => {
+      if (b.kind === 'berm' || u < b.u0 || u > b.u1 || v < b.v0 || v > b.v1) return;
+      const h = roofHeight(b, u, v);
+      top = Math.max(top, RUINED.size && RUINED.has(buildingKey(l, i)) ? Math.min(h, rubbleHeight(b)) : h);
+    });
     return top > 0 ? l.field.elevation + top : null;
   }
   return null;

@@ -93,7 +93,9 @@ import { PilotPhysiology } from '../sim/PilotPhysiology';
 import { VisionOverlay } from '../ui/VisionOverlay';
 import { RunwayLights } from '../render/runway/RunwayLights';
 import { AirfieldView } from '../render/airfield/AirfieldView';
+import { parkedType } from '../render/airfield/ParkedAircraft';
 import { GroundEffects } from '../render/effects/GroundEffects';
+import { artilleryCharge } from '../sim/combat/Artillery';
 import { LAYOUTS } from '../world/airfieldLayout';
 import { ilsReading } from '../world/ils';
 
@@ -223,6 +225,8 @@ export class App {
   private readonly groundView: GroundCombatView;
   /** explosions, craters, burning wrecks and the battery's fire */
   private readonly groundEffects: GroundEffects;
+  /** how many airfield-building falls the effects have seen */
+  private structureEventsSeen = 0;
   groundMode = false;
   private groundTargetId: number | null = null;
   /** the air-to-ground store type selected in A/G mode (Z cycles), a release waiting for its bay, the pod's laser */
@@ -327,7 +331,8 @@ export class App {
     for (const lights of this.runwayLights) this.scene.add(lights.points);
     this.scene.add(this.clouds.mesh);
     for (const r of this.runways) this.scene.add(r.group);
-    this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy()));
+    const parked = (id: string) => { const d = this.aircraftList.find((a) => a.id === id); return d ? parkedType(d, import.meta.env.BASE_URL) : Promise.resolve(null); };
+    this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy(), parked));
     for (const v of this.airfieldViews) this.scene.add(v.group);
     // the land and sea, with a carrier's deck on it when a mission has one
     this.seaTerrain = new CarrierTerrain({ heightAt: groundHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
@@ -381,7 +386,7 @@ export class App {
     this.groundView = new GroundCombatView(this.scene);
     this.groundEffects = new GroundEffects(this.scene, this.sky.shared, (id) => {
       const w = this.weapons[id];
-      return w && w.kind === 'bomb' ? w.gameplay.charge_kg ?? 50 : 50;
+      return artilleryCharge(id) ?? (w && w.kind === 'bomb' ? w.gameplay.charge_kg ?? 50 : 50);
     }, surfaceHeight);
     this.parachuteView = new ParachuteView(this.scene);
     this.parachuteView.prepare = (root) => this.prepareObject(root);
@@ -765,6 +770,7 @@ export class App {
     this.combatEffects.clear();
     this.groundView.clear();
     this.groundEffects.clear();
+    this.structureEventsSeen = 0;
     this.lastCombatSound = 0;
     this.playerEntity = this.battle.add(ac, 0, 'player', null);
     this.playerEntity.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
@@ -1439,7 +1445,13 @@ export class App {
       this.replayMissiles.update(this.replay3d ? this.battle.flight.missileTrails(this.replay3d.time) : null, this.origin);
       this.groundView.update(this.battle.ground, alpha, this.origin);
       const wind = this.world.windNED ?? [0, 0, 0];
-      this.groundEffects.update(this.battle.ground, this.sim?.paused ? 0 : dtReal, this.origin, [wind[0] * 0.6, wind[1] * 0.6], this.origin.n, this.origin.e);
+      // the airfield buildings brought down since last frame
+      const fallen = this.battle.ground.structures.events;
+      for (; this.structureEventsSeen < fallen.length; this.structureEventsSeen++) {
+        const ev = fallen[this.structureEventsSeen], f = AIRFIELDS.find((x) => x.id === ev.field)!;
+        this.groundEffects.structureDown(ev.key, ev.kind, ev.pos[0], ev.pos[1], -ev.pos[2], f.elevation);
+      }
+      this.groundEffects.update(this.battle.ground, this.sim?.paused ? 0 : dtReal, this.origin, [wind[0] * 0.6, wind[1] * 0.6]);
       this.parachuteView.update(this.battle, this.origin, this.worldTime);
       this.tankerView.update(this.battle.tankers, alpha, this.origin);
       this.carrierView.update(this.battle.carrier, this.origin);
@@ -1531,7 +1543,9 @@ export class App {
     this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderer.domElement.height);
     for (const r of this.runways) r.update(this.origin.n, this.origin.e, this.origin.d);
     const wx = this.weather;
-    for (const v of this.airfieldViews) v.update(this.origin, this.origin.n, this.origin.e, dtReal, ((wx?.windFrom_deg ?? 0) * Math.PI) / 180, wx?.windSpeed_ms ?? 0);
+    // the buildings' windows light up as the sun goes down (fully lit 6° below the horizon)
+    const night = Math.min(1, Math.max(0, (0.05 - this.sky.sunElevation) / 0.155));
+    for (const v of this.airfieldViews) v.update(this.origin, this.origin.n, this.origin.e, dtReal, ((wx?.windFrom_deg ?? 0) * Math.PI) / 180, wx?.windSpeed_ms ?? 0, night);
     for (const lights of this.runwayLights) lights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
     this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.battle.time : this.time);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)

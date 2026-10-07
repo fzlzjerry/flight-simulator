@@ -55,21 +55,21 @@ SPECS = {
         frame='ship', length=284.0, tex=2048, flip=True),
     # the ground war (yaw: the turn that brings the source's front to three's −z — a front along glTF +Z needs none)
     'tank-t72b3': dict(src='t72b3-mirzaarrafi', sha='b306078c6a8a5dad20bc2a6b58474c7297772b8bcc8ac48cece9d0a39d8ad9bd',
-        frame='vehicle', yaw=180, length=9.53, tris=30000, tex=1024),
+        frame='vehicle', yaw=180, length=9.53, tris=30000, tex=1024, turret=dict(above=1.55, cz=1.4, radius=2.0, gun=(1.45, 2.0))),
     'tank-t90am': dict(src='t90am-mirzaarrafi', sha='6a17c3834d117f754e76fa7c2912613dc6c6969885e412c263cdd2151930d197',
-        frame='vehicle', yaw=-90, length=9.63, tris=30000, tex=1024),
+        frame='vehicle', yaw=-90, length=9.63, tris=30000, tex=1024, turret=dict(above=1.6, cz=1.2, radius=1.9, gun=(1.3, 1.9))),
     'tank-t80u': dict(src='t80u-42manako', sha='8c96cfcd8941a722cc5339f5011c10cd0af9d8479526a8e21272f197d0a8a476',
-        frame='vehicle', yaw=90, length=9.65, tex=1024),
+        frame='vehicle', yaw=90, length=9.65, tex=1024, turret=dict(above=1.75, cz=1.6, radius=2.0, gun=(1.5, 2.0))),
     'ifv-bmp2': dict(src='bmp2-42manako', sha='1ee1ac0be2488dab5b1eb043893fb9472671d0b330cad6ae0120df569452c529',
-        frame='vehicle', yaw=90, length=6.9, tris=30000, tex=1024),
+        frame='vehicle', yaw=90, length=6.9, tris=30000, tex=1024, turret=dict(above=1.85, cz=1.0, radius=1.3, gun=(1.9, 2.5))),
     'apc-btr82a': dict(src='btr82a-42manako', sha='a7cb118f40fed7ebec794eac5a51fb759071ce8d8d5dee79a41787b40ecb9331',
-        frame='vehicle', yaw=-90, length=7.65, tris=30000, tex=1024),
+        frame='vehicle', yaw=-90, length=7.65, tris=30000, tex=1024, turret=dict(above=2.15, cz=-0.5, radius=1.2, gun=(2.25, 2.75))),
     'spg-2s19': dict(src='2s19-mirzaarrafi', sha='935af47a83b3b1483635db7b0bc3fed8254fed45204713544f2f58b8e42201ea',
-        frame='vehicle', yaw=180, length=11.92, tris=30000, tex=1024),
+        frame='vehicle', yaw=180, length=11.92, tris=30000, tex=1024, turret=dict(above=1.6, cz=2.6, radius=2.8, gun=(2.4, 3.5))),
     'mlrs-bm21': dict(src='bm21-hsupeige', sha='b38087f7cd30a84b4a30e4c203d44de0421a630477db640c269395f11209ff39',
         frame='vehicle', length=7.35, tris=30000, tex=512),
     'aaa-zu23': dict(src='zu23-luckyskink', sha='f04f3e513dcef9802d33b82fc45596e3b497dfae385947af73e55651b526f9f6',
-        frame='vehicle', yaw=-90, length=4.6, tris=15000, tex=1024, merge=True),
+        frame='vehicle', yaw=-90, length=4.6, tris=15000, tex=1024, merge=True, turret=dict(above=0.55, cz=0.2, radius=1.1, gun=(0.65, 1.3))),
     'truck-typhoon': dict(src='kamaz-typhoon-42manako', sha='8db26cb694c0b749d8adede557637a128b1baaf00241fb77c21b85953c5cc86e',
         frame='vehicle', length=8.99, tex=1024),
     # airfield equipment and the field-fortification kit
@@ -308,16 +308,22 @@ def convert(name, spec):
         if 'objects' in t:
             parts = [by_name[n] for n in t['objects'] if n in by_name and n not in (spec.get('missiles') or {}).get('objects', [])]
         else:
-            parts = []
+            parts, guns = [], []
             for o in list(hull):
                 if spec.get('antenna', {}).get('objects') and o.name in spec['antenna']['objects']: continue
                 if spec.get('missiles') and o.name in spec['missiles']['objects']: continue
                 sep = split_components(o, lambda c, sz, t=t: c.y > t['above'] and math.hypot(c.x, c.z - t.get('cz', 0)) < t['radius'])
                 if sep: parts.append(sep)
-        turret = join(parts, 'turret_body')
+                if 'gun' in t:
+                    # the gun: whatever lies on the bore line ahead of the turret ring, in the gun's height band
+                    lo, hi = t['gun']
+                    g = split_components(o, lambda c, sz, t=t, lo=lo, hi=hi: lo < c.y < hi and abs(c.x) < 0.45 and c.z < t.get('cz', 0) - t['radius'] * 0.5)
+                    if g: guns.append(g)
+        turret = join(parts + guns, 'turret_body')
         if turret:
             tlo, thi = bounds([turret])
-            piv = Vector(((tlo.x + thi.x) / 2, tlo.y, (tlo.z + thi.z) / 2))
+            # the pivot: the turret ring's centre when given (a long gun would drag the bounds' centre forward)
+            piv = Vector((0.0, t['above'], t['cz'])) if 'gun' in t else Vector(((tlo.x + thi.x) / 2, tlo.y, (tlo.z + thi.z) / 2))
             nodes['turret'] = pivot_node('turret', turret, piv)
             report['turretPivot'] = list(piv)
     mi = spec.get('missiles')

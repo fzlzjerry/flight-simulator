@@ -18,11 +18,13 @@ gl_Position = projectionMatrix * mvPosition;
 
 /** patch a (standard) material's vertex stage with the curvature drop; returns it */
 export function curved<M extends THREE.Material>(m: M): M {
-  const prev = m.onBeforeCompile;
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', CURVED_PROJECT);
   };
-  m.customProgramCacheKey = () => 'curved';
+  // the program differs from the uncurved one, and from other materials' own patches (their keys kept)
+  const key = `${prevKey()}|curved`;
+  m.customProgramCacheKey = () => key;
   return m;
 }

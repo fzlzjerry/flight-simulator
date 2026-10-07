@@ -6,8 +6,8 @@
  *  - cannon rounds kicking up dust, sparks on steel;
  *  - a destroyed vehicle burning — flames at the hull and a black smoke column for minutes, a vehicle with
  *    ammunition aboard cooking off in sudden secondary blasts for the first half-minute; a building burning bigger;
- *  - the battery behind the front firing: a howitzer's muzzle blast and dust, a Grad's ripple of rockets climbing
- *    out on their smoke trails.
+ *  - the battery firing (the sim's own rounds, Artillery): a howitzer's muzzle blast and dust, a Grad's launch and
+ *    each rocket climbing out on its motor and smoke trail, the bursts where they land.
  * One particle system (camera-facing quads, instanced; the flames and flashes added, the smoke and dust lit by the
  * sky's sun and ambient light and drawn back to front), following the earth's curvature like the terrain.
  */
@@ -26,7 +26,7 @@ interface Particle {
   /** m/s² down; drag per second; how much the wind carries it (0..1); rests on the ground (debris) */
   gravity: number; drag: number; wind: number; ground: number | null;
 }
-interface Wreck { target: GroundTarget; n: number; e: number; top: number; scale: number; since: number; smokeFor: number; nextSmoke: number; nextFire: number; cookOffs: number[] }
+interface Wreck { n: number; e: number; top: number; scale: number; since: number; smokeFor: number; nextSmoke: number; nextFire: number; cookOffs: number[] }
 interface Crater { mesh: THREE.Mesh; n: number; e: number; d: number; born: number }
 
 const MAX_ADD = 1600, MAX_SMOKE = 3200, MAX_CRATERS = 90, CRATER_S = 420;
@@ -90,11 +90,15 @@ function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<str
       attribute vec2 iRotTex;
       varying vec2 vUv;
       varying vec4 vColor;
+      varying vec2 vSph;
       void main() {
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         float c = cos(iRotTex.x), s = sin(iRotTex.x);
-        vec2 p = vec2(c * position.x - s * position.y, s * position.x + c * position.y) * iPosSize.w;
+        vec2 corner = vec2(c * position.x - s * position.y, s * position.x + c * position.y);
+        // where on the puff, as seen: a ball's normal follows it (screen right, up)
+        vSph = corner * 2.0;
+        vec2 p = corner * iPosSize.w;
         vec3 wp = iPosSize.xyz + right * p.x + up * p.y;
         wp.y -= (wp.x * wp.x + wp.z * wp.z) / (2.0 * 6371000.0);
         vUv = vec2((uv.x + iRotTex.y) / 3.0, uv.y);
@@ -111,6 +115,7 @@ function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<str
       uniform vec3 uSunDir;
       varying vec2 vUv;
       varying vec4 vColor;
+      varying vec2 vSph;
       void main() {
         #include <logdepthbuf_fragment>
         vec4 t = texture2D(uMap, vUv);
@@ -118,7 +123,12 @@ function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<str
         if (a < 0.004) discard;
         ${additive
           ? 'gl_FragColor = vec4(vColor.rgb * a, 1.0);'
-          : 'vec3 light = uSunColor * (0.45 + 0.55 * max(uSunDir.y, 0.0)) + uAmbientUp; gl_FragColor = vec4(vColor.rgb * light, a);'}
+          : `// a puff lit as a soft ball: its sunlit side bright, the far side in the sky's light
+             vec3 n = vec3(vSph, sqrt(max(0.0, 1.0 - dot(vSph, vSph))));
+             vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+             vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+             vec3 light = uSunColor * (0.18 + 0.82 * max(dot(n, sunV), 0.0)) + uAmbientUp * (0.7 + 0.3 * dot(n, upV));
+             gl_FragColor = vec4(vColor.rgb * light, a);`}
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -150,13 +160,12 @@ class Batch {
 
 export class GroundEffects {
   private readonly particles: Particle[] = [];
-  private readonly wrecks = new Map<GroundTarget, Wreck>();
+  /** burning wrecks, by the target or the building (key) they were */
+  private readonly wrecks = new Map<GroundTarget | string, Wreck>();
   private readonly craters: Crater[] = [];
   private readonly add: Batch;
   private readonly smoke: Batch;
-  private readonly craterGeom = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly craterMat: THREE.MeshStandardMaterial;
-  private readonly guns = new Map<GroundTarget, { next: number; ripple: number; rippleLeft: number }>();
   private lastEvent = 0;
   private time = 0;
   private readonly v = new THREE.Vector3();
@@ -171,20 +180,21 @@ export class GroundEffects {
   }
 
   clear(): void {
-    this.particles.length = 0; this.wrecks.clear(); this.guns.clear(); this.lastEvent = 0;
-    for (const c of this.craters) c.mesh.removeFromParent();
+    this.particles.length = 0; this.wrecks.clear(); this.lastEvent = 0;
+    for (const c of this.craters) { c.mesh.removeFromParent(); c.mesh.geometry.dispose(); }
     this.craters.length = 0; this.add.commit(0); this.smoke.commit(0);
   }
 
-  /** `dt` 0 freezes everything (a pause); `wind` north/east (m/s); `camN/E` for the battery's activity range */
-  update(ground: GroundCombat, dt: number, origin: FloatingOrigin, wind: [number, number], camN: number, camE: number): void {
+  /** `dt` 0 freezes everything (a pause); `wind` north/east (m/s) */
+  update(ground: GroundCombat, dt: number, origin: FloatingOrigin, wind: [number, number]): void {
     this.time += dt;
     for (const ev of ground.events) {
       if (ev.id <= this.lastEvent) continue;
       this.lastEvent = ev.id;
       const [n, e, d] = ev.pos;
       if (ev.kind === 'detonation') this.explosion(n, e, d, this.chargeOf(ev.weapon), ev.target === null);
-      else if (ev.kind === 'hit' && ev.bomb === null) this.bulletHit(n, e, d, ev.damage > 0);
+      else if (ev.kind === 'artillery') { const t = ground.targets.find((x) => x.id === ev.source); if (t) this.launch(t, n, e, d); }
+      else if (ev.kind === 'hit' && ev.bomb === null && !ev.artillery) this.bulletHit(n, e, d, ev.damage > 0);
       else if (ev.kind === 'destroyed' && ev.target !== null) {
         const t = ground.targets.find((x) => x.id === ev.target);
         if (t && !this.wrecks.has(t)) this.startWreck(t);
@@ -192,14 +202,14 @@ export class GroundEffects {
     }
     if (dt > 0) {
       this.updateWrecks(dt);
-      this.updateGuns(ground, dt, camN, camE);
+      this.rockets(ground, dt);
       this.step(dt, wind);
     }
     this.draw(origin);
     // craters: placed each frame (floating origin), the oldest gone first
     for (let i = this.craters.length - 1; i >= 0; i--) {
       const c = this.craters[i];
-      if (this.time - c.born > CRATER_S) { c.mesh.removeFromParent(); this.craters.splice(i, 1); continue; }
+      if (this.time - c.born > CRATER_S) { c.mesh.removeFromParent(); c.mesh.geometry.dispose(); this.craters.splice(i, 1); continue; }
       origin.place(c.n, c.e, c.d, c.mesh.position);
     }
   }
@@ -245,12 +255,31 @@ export class GroundEffects {
     if (surface && onGround) this.crater(n, e, ground, 0.85 * k);
   }
 
+  /** the crater: a small grid draped over the ground it was blown in (so a slope does not cut through it) */
   private crater(n: number, e: number, ground: number, radius: number): void {
-    if (this.craters.length >= MAX_CRATERS) { const old = this.craters.shift()!; old.mesh.removeFromParent(); }
-    const mesh = new THREE.Mesh(this.craterGeom, this.craterMat);
-    mesh.scale.set(radius * 3.2, 1, radius * 3.2); mesh.rotation.y = rnd() * 6.28; mesh.receiveShadow = true; mesh.renderOrder = 1;
+    if (this.craters.length >= MAX_CRATERS) { const old = this.craters.shift()!; old.mesh.removeFromParent(); old.mesh.geometry.dispose(); }
+    const N = 8, half = radius * 1.6, turn = rnd() * 6.28, c = Math.cos(turn), sn = Math.sin(turn);
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+      const a = (i / N) * 2 - 1, b = (j / N) * 2 - 1, x = (a * c - b * sn) * half, z = (a * sn + b * c) * half;
+      // three x = east, z = −north
+      const h = this.groundAt(n - z, e + x) - ground + 0.07;
+      pos.push(x, h, z); uv.push(i / N, j / N);
+    }
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const k = i * (N + 1) + j;
+      idx.push(k, k + 1, k + N + 1, k + 1, k + N + 2, k + N + 1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    // face up whichever way the grid wound
+    const nrm = g.getAttribute('normal') as THREE.BufferAttribute;
+    if (nrm.getY(0) < 0) { for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
+    const mesh = new THREE.Mesh(g, this.craterMat);
+    mesh.receiveShadow = true; mesh.renderOrder = 1;
     this.scene.add(mesh);
-    this.craters.push({ mesh, n, e, d: -ground - 0.06, born: this.time });
+    this.craters.push({ mesh, n, e, d: -ground, born: this.time });
   }
 
   private bulletHit(n: number, e: number, d: number, steel: boolean): void {
@@ -264,14 +293,36 @@ export class GroundEffects {
   private startWreck(t: GroundTarget): void {
     const big = t.kind === 'warehouse', scale = big ? 3 : t.armour === 'hardened' ? 1.4 : 1;
     const cook = AMMO.has(t.kind) ? Array.from({ length: Math.floor(rr(2, 6)) }, () => this.time + rr(1.5, 28)).sort((a, b) => a - b) : [];
-    this.wrecks.set(t, { target: t, n: t.pos.x, e: t.pos.y, top: -(t.pos.z - t.half.z), scale, since: this.time, smokeFor: big ? 420 : rr(180, 300), nextSmoke: this.time, nextFire: this.time, cookOffs: cook });
+    this.wrecks.set(t, { n: t.pos.x, e: t.pos.y, top: -(t.pos.z - t.half.z), scale, since: this.time, smokeFor: big ? 420 : rr(180, 300), nextSmoke: this.time, nextFire: this.time, cookOffs: cook });
+  }
+
+  /**
+   * An airfield building brought down: the collapse throws up a cloud of dust, then it burns; a fuel tank goes up in
+   * a fireball and burns black for a long time; the shelter's and hangar's stores cook off.
+   */
+  structureDown(key: string, kind: string, n: number, e: number, top: number, groundTop: number): void {
+    if (this.wrecks.has(key)) return;
+    const fuel = kind === 'tank' || kind === 'parked', scale = kind === 'tank' ? 2.4 : kind === 'parked' ? 1.3 : kind === 'hangar' ? 3 : kind === 'has' ? 2 : 1.6;
+    if (fuel) {
+      for (let i = 0; i < 26; i++) {
+        const a = rnd() * 6.28, r = rr(0, 8);
+        this.spawn({ n: n + Math.cos(a) * r, e: e + Math.sin(a) * r, d: -top + rr(0, 6), vn: Math.cos(a) * rr(4, 12), ve: Math.sin(a) * rr(4, 12), vd: -rr(10, 30), size: rr(6, 10), grow: rr(6, 10), life: rr(1.5, 3), c0: [6, 3, 0.8], c1: [1, 0.25, 0.04], tex: 1, additive: true, drag: 1.2, wind: 0.3 });
+      }
+    }
+    // the collapse's dust
+    for (let i = 0; i < 20; i++) {
+      const a = rnd() * 6.28, r = rr(0, 12 * scale / 2);
+      this.spawn({ n: n + Math.cos(a) * r, e: e + Math.sin(a) * r, d: -groundTop - rr(0, 6), vn: Math.cos(a) * rr(2, 8), ve: Math.sin(a) * rr(2, 8), vd: -rr(1, 5), size: rr(5, 9), grow: rr(1.5, 3), life: rr(8, 16), c0: [0.24, 0.22, 0.2], alpha: 0.6, tex: 0, drag: 0.8 });
+    }
+    const cook = kind === 'has' || kind === 'hangar' ? Array.from({ length: 4 }, () => this.time + rr(2, 40)).sort((a, b) => a - b) : [];
+    this.wrecks.set(key, { n, e, top: groundTop + 2, scale, since: this.time, smokeFor: kind === 'tank' ? 900 : rr(300, 480), nextSmoke: this.time, nextFire: this.time, cookOffs: cook });
   }
 
   private updateWrecks(dt: number): void {
     void dt;
-    for (const [t, w] of this.wrecks) {
+    for (const [key, w] of this.wrecks) {
       const age = this.time - w.since;
-      if (age > w.smokeFor) { this.wrecks.delete(t); continue; }
+      if (age > w.smokeFor) { this.wrecks.delete(key); continue; }
       const fade = Math.max(0.15, 1 - age / w.smokeFor), s = w.scale;
       // flames licking at the hull (fewer as it burns down)
       if (this.time >= w.nextFire && age < w.smokeFor * 0.6) {
@@ -294,41 +345,27 @@ export class GroundEffects {
     }
   }
 
-  /** the battery's own fire: howitzers every few seconds, Grads in ripples (only when someone is near enough to see) */
-  private updateGuns(ground: GroundCombat, dt: number, camN: number, camE: number): void {
-    void dt;
-    for (const t of ground.targets) {
-      if ((t.kind !== 'spg' && t.kind !== 'mlrs') || t.destroyed || t.team === 0) continue;
-      if (Math.hypot(t.pos.x - camN, t.pos.y - camE) > 30000) continue;
-      let g = this.guns.get(t);
-      if (!g) { g = { next: this.time + rr(1, 9), ripple: this.time + rr(5, 40), rippleLeft: 0 }; this.guns.set(t, g); }
-      const fn = Math.cos(t.heading), fe = Math.sin(t.heading), top = -(t.pos.z - t.half.z);
-      if (t.kind === 'spg' && this.time >= g.next) {
-        g.next = this.time + rr(6, 12);
-        const mn = t.pos.x + fn * 7.5, me = t.pos.y + fe * 7.5, md = -(top + 1.5);
-        this.spawn({ n: mn, e: me, d: md, size: 6, life: 0.12, c0: [40, 30, 14], tex: 1, additive: true, drag: 0, wind: 0 });
-        for (let i = 0; i < 14; i++) this.spawn({ n: mn, e: me, d: md, vn: fn * rr(10, 30) + rr(-4, 4), ve: fe * rr(10, 30) + rr(-4, 4), vd: -rr(0, 4), size: rr(2, 3.5), grow: 1.8, life: rr(4, 8), c0: [0.3, 0.28, 0.25], alpha: 0.7, tex: 0, drag: 1.6 });
-        // the blast kicking up the dust in front of the muzzle
-        for (let i = 0; i < 6; i++) this.spawn({ n: mn + fn * 3, e: me + fe * 3, d: -top + 0.5, vn: fn * rr(4, 12) + rr(-5, 5), ve: fe * rr(4, 12) + rr(-5, 5), vd: -rr(0.5, 2), size: rr(2, 3), grow: 1.2, life: rr(3, 5), c0: [0.36, 0.31, 0.25], alpha: 0.4, tex: 0, drag: 1.3 });
-      }
-      if (t.kind === 'mlrs') {
-        if (g.rippleLeft === 0 && this.time >= g.ripple) { g.rippleLeft = 40; g.next = this.time; }
-        if (g.rippleLeft > 0 && this.time >= g.next) {
-          g.rippleLeft--; g.next = this.time + 0.5;
-          if (g.rippleLeft === 0) g.ripple = this.time + rr(90, 150);
-          const sn = t.pos.x - fn * 2, se = t.pos.y - fe * 2, sd = -(top + 0.5);
-          // the rocket climbs out at 50° along the launcher's heading, its motor burning ~1.8 s, a smoke trail behind it
-          const sp = 420, el = 0.87;
-          this.spawn({ n: sn, e: se, d: sd, size: 3, life: 0.15, c0: [30, 22, 10], tex: 1, additive: true, drag: 0, wind: 0 });
-          for (let k = 0; k < 18; k++) {
-            const tt = k * 0.1, dist = sp * tt * 0.6;
-            this.spawn({ n: sn + fn * dist * Math.cos(el), e: se + fe * dist * Math.cos(el), d: sd - dist * Math.sin(el), size: rr(1.2, 1.8), grow: 1.1, life: rr(6, 10), c0: [0.55, 0.53, 0.5], alpha: 0.5, tex: 0, drag: 0.3, wind: 1, age: -tt });
-          }
-          this.spawn({ n: sn, e: se, d: sd, vn: fn * sp * Math.cos(el), ve: fe * sp * Math.cos(el), vd: -sp * Math.sin(el), size: 1.6, life: 1.8, c0: [20, 12, 4], tex: 1, additive: true, drag: 0, wind: 0 });
-        }
-      }
+  /** a round fired (the sim's artillery event): a howitzer's muzzle blast and the dust it raises, a Grad's launch flash */
+  private launch(t: GroundTarget, n: number, e: number, d: number): void {
+    const fn = Math.cos(t.aim), fe = Math.sin(t.aim), groundD = t.pos.z + t.half.z;
+    if (t.kind === 'spg') {
+      this.spawn({ n, e, d, size: 6, life: 0.12, c0: [40, 30, 14], tex: 1, additive: true, drag: 0, wind: 0 });
+      for (let i = 0; i < 14; i++) this.spawn({ n, e, d, vn: fn * rr(10, 30) + rr(-4, 4), ve: fe * rr(10, 30) + rr(-4, 4), vd: -rr(0, 4), size: rr(2, 3.5), grow: 1.8, life: rr(4, 8), c0: [0.3, 0.28, 0.25], alpha: 0.7, tex: 0, drag: 1.6 });
+      // the blast kicking up the dust in front of the muzzle
+      for (let i = 0; i < 6; i++) this.spawn({ n: n + fn * 3, e: e + fe * 3, d: groundD - 0.5, vn: fn * rr(4, 12) + rr(-5, 5), ve: fe * rr(4, 12) + rr(-5, 5), vd: -rr(0.5, 2), size: rr(2, 3), grow: 1.2, life: rr(3, 5), c0: [0.26, 0.22, 0.18], alpha: 0.45, tex: 0, drag: 1.3 });
+    } else {
+      this.spawn({ n, e, d, size: 3, life: 0.15, c0: [30, 22, 10], tex: 1, additive: true, drag: 0, wind: 0 });
+      for (let i = 0; i < 5; i++) this.spawn({ n, e, d, vn: -fn * rr(5, 15), ve: -fe * rr(5, 15), vd: -rr(0, 3), size: rr(2, 3), grow: 1.5, life: rr(3, 6), c0: [0.5, 0.48, 0.45], alpha: 0.55, tex: 0, drag: 1.4 });
     }
-    for (const t of this.guns.keys()) if (t.destroyed || !ground.targets.includes(t)) this.guns.delete(t);
+  }
+
+  /** the Grad rockets in flight: the motor's glow and its smoke trail while it burns (~2 s) */
+  private rockets(ground: GroundCombat, dt: number): void {
+    for (const s of ground.shells) {
+      if (s.weapon !== 'rocket-122' || s.age > 2.2) continue;
+      this.spawn({ n: s.pos.x, e: s.pos.y, d: s.pos.z, size: 2.2, life: Math.max(dt, 0.05), c0: [16, 9, 3], tex: 1, additive: true, drag: 0, wind: 0 });
+      this.spawn({ n: s.pos.x, e: s.pos.y, d: s.pos.z, size: rr(1.4, 2), grow: 1.1, life: rr(7, 11), c0: [0.55, 0.53, 0.5], alpha: 0.5, tex: 0, drag: 0.3, wind: 1 });
+    }
   }
 
   // ---------------------------------------------------------------- simulation and drawing

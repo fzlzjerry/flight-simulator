@@ -11,13 +11,14 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { AirfieldLayout, Building, Prop } from '../../world/airfieldLayout';
+import { RUINED, buildingKey, ruinsVersion, rubbleHeight, type AirfieldLayout, type Building, type Prop } from '../../world/airfieldLayout';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import type { Sky } from '../sky/Sky';
 import type { CloudField } from '../sky/Clouds';
 import { groundPaint } from '../runway/RunwayMesh';
 import { curved } from '../curvature';
 import { privateModel, privateModelMissing } from '../privateModels';
+import { ParkedJet, type ParkedType } from './ParkedAircraft';
 import { sandbagTint } from '../weapons/GroundCombatView';
 
 const BUILD_M = 25000, HIDE_M = 30000;
@@ -116,6 +117,17 @@ const fireFront = () => canvas(256, 68, (g) => {
   }
   g.fillStyle = '#2f3d47'; for (let x = 10; x < 250; x += 16) g.fillRect(x, 6, 9, 9);
 });
+/** the night: which windows are lit (the same grids as the facades), warm, else black */
+const facadeGlow = (seed: number) => canvas(256, 106, (g) => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 256, 106);
+  let r = seed * 7919;
+  for (let f = 0; f < 3; f++) for (let x = 8; x < 250; x += 21) {
+    r = (r * 16807) % 2147483647;
+    if (r / 2147483647 < 0.55) { g.fillStyle = r % 3 ? '#ffd9a0' : '#d8e6ff'; g.fillRect(x, 8 + f * 33, 14, 17); }
+  }
+});
+const fireGlow = () => canvas(256, 68, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, 256, 68); g.fillStyle = '#ffd9a0'; for (let x = 10; x < 250; x += 16) g.fillRect(x, 6, 9, 9); });
+const hangarGlow = () => canvas(512, 104, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, 512, 104); g.fillStyle = '#fff1d6'; for (let x = 20; x < 492; x += 14) g.fillRect(x, 8, 10, 10); });
 const roofGravel = () => canvas(128, 128, (g) => { g.fillStyle = '#55524c'; g.fillRect(0, 0, 128, 128); grain(g, 128, 128, 30, 19); });
 const tankSkin = () => canvas(256, 128, (g) => {
   g.fillStyle = '#c9c7bd'; g.fillRect(0, 0, 256, 128); grain(g, 256, 128, 10, 23);
@@ -215,21 +227,42 @@ export class AirfieldView {
   private readonly socks: THREE.Object3D[] = [];
   private readonly models: { name: string; place: (o: THREE.Object3D) => void; done: boolean }[] = [];
   private readonly mats = new Map<string, THREE.Material>();
-  private readonly geoms = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  /** every static piece, kept unmerged (with the building it belongs to, −1 none) so a ruin can be taken out */
+  private readonly pieces: { mat: THREE.Material; geom: THREE.BufferGeometry; building: number }[] = [];
+  private readonly merged: THREE.Mesh[] = [];
+  /** the building the pieces being added belong to */
+  private current = -1;
+  /** materials that glow at night, and how bright at full dark */
+  private readonly glows: { m: THREE.MeshStandardMaterial; k: number }[] = [];
+  private seenRuins = -1;
+  private radarIndex = -1;
 
-  constructor(readonly layout: AirfieldLayout, private readonly sky: Sky, private readonly clouds: CloudField, private readonly aniso: number) {
+  /** the jets parked on the stands and pads, by the index of their building (spot) */
+  private readonly jets = new Map<number, ParkedJet>();
+
+  constructor(readonly layout: AirfieldLayout, private readonly sky: Sky, private readonly clouds: CloudField, private readonly aniso: number,
+    private readonly parkedType: (id: string) => Promise<ParkedType | null> = async () => null) {
     this.group.name = `airfield:${layout.field.id}`;
     this.group.visible = false;
   }
 
-  /** place the field and turn the radar and windsocks; `windFrom` is the wind's direction of origin (rad, true) */
-  update(origin: FloatingOrigin, camN: number, camE: number, dt: number, windFrom: number, windSpeed: number): void {
+  /**
+   * place the field and turn the radar and windsocks; `windFrom` is the wind's direction of origin (rad, true);
+   * `night` 0 (day) … 1 (dark): the lit windows and the tower cab
+   */
+  update(origin: FloatingOrigin, camN: number, camE: number, dt: number, windFrom: number, windSpeed: number, night = 0): void {
     const f = this.layout.field;
     const [cu, cv] = f.toFrame(camN, camE);
     const d = Math.hypot(Math.max(0, Math.abs(cu - f.length / 2) - f.length / 2), Math.max(0, Math.abs(cv - 150) - 300));
     if (!this.built && d < BUILD_M) this.build();
     this.group.visible = this.built && d < HIDE_M;
-    if (!this.group.visible) return;
+    if (!this.group.visible) { for (const j of this.jets.values()) j.object.visible = false; return; }
+    if (ruinsVersion() !== this.seenRuins) this.merge();
+    for (const g of this.glows) g.m.emissiveIntensity = night * g.k;
+    for (const [i, j] of this.jets) {
+      j.object.visible = !RUINED.has(buildingKey(this.layout, i));
+      if (j.object.visible) j.place(origin);
+    }
     origin.place(f.north0, f.east0, -f.elevation, this.group.position);
     this.group.rotation.y = -f.heading;
     if (this.radar) this.radar.rotation.y -= dt * (2 * Math.PI / 4.8); // 12.5 rpm
@@ -254,11 +287,17 @@ export class AirfieldView {
   private std(key: string, c: HTMLCanvasElement, rough = 0.85, metal = 0.05, extra: THREE.MeshStandardMaterialParameters = {}): THREE.Material {
     return this.mat(key, () => curved(new THREE.MeshStandardMaterial({ map: this.tex(c), roughness: rough, metalness: metal, ...extra })));
   }
+  /** a material whose windows light up at night (`glow`: the lit windows, the emissive map) */
+  private lit(key: string, c: HTMLCanvasElement, glow: HTMLCanvasElement, rough = 0.85, metal = 0.05): THREE.Material {
+    return this.mat(key, () => {
+      const m = curved(new THREE.MeshStandardMaterial({ map: this.tex(c), roughness: rough, metalness: metal, emissive: 0xffffff, emissiveMap: this.tex(glow), emissiveIntensity: 0 }));
+      this.glows.push({ m, k: 0.45 });
+      return m;
+    });
+  }
   private add(m: THREE.Material, g: THREE.BufferGeometry, matrix?: THREE.Matrix4): void {
     if (matrix) g.applyMatrix4(matrix);
-    let list = this.geoms.get(m);
-    if (!list) { list = []; this.geoms.set(m, list); }
-    list.push(g);
+    this.pieces.push({ mat: m, geom: g.index ? g.toNonIndexed() : g, building: this.current });
   }
 
   private build(): void {
@@ -296,23 +335,76 @@ export class AirfieldView {
     for (const g of pg) this.add(pave, g);
     for (const g of yg) this.add(yellow, g);
     // ---- buildings
-    for (const b of l.buildings) this.building(b, M);
+    l.buildings.forEach((b, i) => {
+      this.current = i; this.building(b, M);
+      if (b.kind === 'radar') this.radarIndex = i;
+      if (b.kind === 'parked' && b.type) {
+        // the jet, once its type is baked, set down on the spot with its nose where the layout says
+        const [n, e] = f.point((b.u0 + b.u1) / 2, (b.v0 + b.v1) / 2), heading = f.heading + (b.nose ?? 0);
+        void this.parkedType(b.type).then((t) => {
+          if (!t || !this.group.parent) return;
+          const j = new ParkedJet(t, n, e, f.elevation, heading);
+          j.object.visible = false; this.group.parent.add(j.object); this.jets.set(i, j);
+        });
+      }
+    });
+    this.current = -1;
     // ---- the fence: posts every 3 m round the site, three strands
     this.fence();
     // ---- props
     for (const p of l.props) this.prop(p);
-    // merge per material
-    for (const [m, list] of this.geoms) {
-      const merged = mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)), false);
-      for (const g of list) g.dispose();
-      if (!merged) continue;
-      merged.computeBoundingSphere();
-      const mesh = new THREE.Mesh(merged, m);
+    this.merge();
+  }
+
+  /** (re)merge the static pieces per material: the standing buildings, and the ruins' rubble in place of the fallen */
+  private merge(): void {
+    this.seenRuins = ruinsVersion();
+    for (const m of this.merged) { m.removeFromParent(); m.geometry.dispose(); }
+    this.merged.length = 0;
+    const ruined = (i: number) => i >= 0 && RUINED.has(buildingKey(this.layout, i));
+    const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const put = (m: THREE.Material, g: THREE.BufferGeometry) => { let a = byMat.get(m); if (!a) byMat.set(m, (a = [])); a.push(g); };
+    for (const p of this.pieces) if (!ruined(p.building)) put(p.mat, p.geom);
+    const rubble: THREE.BufferGeometry[] = [];
+    this.layout.buildings.forEach((b, i) => { if (ruined(i)) for (const [m, g] of this.ruin(b, i)) { put(m, g); rubble.push(g); } });
+    for (const [m, list] of byMat) {
+      const g = mergeGeometries(list, false);
+      if (!g) continue;
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, m);
       const ground = m instanceof THREE.ShaderMaterial;
       mesh.castShadow = !ground; mesh.receiveShadow = true;
-      this.group.add(mesh);
+      this.group.add(mesh); this.merged.push(mesh);
     }
-    this.geoms.clear();
+    for (const g of rubble) g.dispose();
+    if (this.radar) this.radar.visible = !ruined(this.radarIndex);
+  }
+
+  /** what a fallen building leaves: concrete chunks heaped to the rubble height, the ground scorched; a shelter's arch
+   * slumped, a tank burst open */
+  private ruin(b: Building, i: number): [THREE.Material, THREE.BufferGeometry][] {
+    const out: [THREE.Material, THREE.BufferGeometry][] = [];
+    const rub = this.mat('rubble', () => curved(new THREE.MeshStandardMaterial({ color: 0x55524c, roughness: 1 })));
+    const char = this.mat('char', () => curved(new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 1 })));
+    const uc = (b.u0 + b.u1) / 2, vc = (b.v0 + b.v1) / 2, lu = b.u1 - b.u0, lv = b.v1 - b.v0, h = rubbleHeight(b);
+    let r = 1000 + i * 977;
+    const rnd = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
+    // the scorched ground under it
+    out.push([char, new THREE.BoxGeometry(lv * 1.25, 0.08, lu * 1.25).toNonIndexed().translate(...at(uc, vc, 0.04).toArray())]);
+    if (b.kind === 'has') {
+      const m = new THREE.Matrix4().makeRotationY(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(...at(uc, b.v0).toArray()));
+      out.push([rub, arch(lu * 1.08, h, lv, 0).applyMatrix4(m)]);
+    } else if (b.kind === 'tank') {
+      out.push([char, cylinder(lu / 2, 2, 20, 10, 10).translate(...at(uc, vc).toArray())]);
+    }
+    const n = b.kind === 'tower' ? 10 : b.kind === 'tank' ? 6 : 18;
+    for (let k = 0; k < n; k++) {
+      const w = 1 + rnd() * Math.min(5, lu / 4), d = 1 + rnd() * Math.min(5, lv / 4), hh = 0.6 + rnd() * h;
+      const g = new THREE.BoxGeometry(d, hh, w).toNonIndexed();
+      g.rotateY(rnd() * 3).rotateX((rnd() - 0.5) * 0.6).translate(...at(uc + (rnd() - 0.5) * lu * 0.9, vc + (rnd() - 0.5) * lv * 0.9, hh * 0.4).toArray());
+      out.push([rnd() < 0.3 ? char : rub, g]);
+    }
+    return out;
   }
 
   private building(b: Building, M: THREE.Matrix4): void {
@@ -354,7 +446,7 @@ export class AirfieldView {
         const wall = this.std('clad', cladding([150, 156, 145]), 0.7, 0.3);
         const roof = this.std('roof', roofGravel(), 0.95);
         const n = 1 + Math.round(uc / 700);
-        const doors = this.mat(`hdoor${n}`, () => curved(new THREE.MeshStandardMaterial({ map: this.tex(hangarDoors(n)), roughness: 0.65, metalness: 0.3 })));
+        const doors = this.lit(`hdoor${n}`, hangarDoors(n), hangarGlow(), 0.65, 0.3);
         const H = b.height - 4;
         box(wall, lu, H, lv, 8);
         // a barrel roof, 4 m rise, curving across the width (u) and running back along v
@@ -365,9 +457,14 @@ export class AirfieldView {
         break;
       }
       case 'tower': {
-        const fac = this.std('fac', facade('#c8c1b0', 31));
+        const fac = this.lit('fac', facade('#c8c1b0', 31), facadeGlow(31));
         const conc = this.std('has', shelterConcrete(), 0.9);
-        const gl = this.mat('glass', () => curved(new THREE.MeshStandardMaterial({ map: this.tex(glass()), roughness: 0.08, metalness: 0.6 })));
+        const gl = this.mat('glass', () => {
+          // the cab at night: the consoles' green-white glow through the glass
+          const m = curved(new THREE.MeshStandardMaterial({ map: this.tex(glass()), roughness: 0.08, metalness: 0.6, emissive: 0x7fd8a0, emissiveIntensity: 0 }));
+          this.glows.push({ m, k: 0.16 });
+          return m;
+        });
         const roof = this.std('roof', roofGravel(), 0.95);
         box(fac, 14, 8, 14, 24);
         box(conc, 6, 13, 6, 10, 0, 8);
@@ -383,8 +480,8 @@ export class AirfieldView {
         break;
       }
       case 'ops': case 'fire': {
-        const fac = b.kind === 'fire' ? this.std('firefront', fireFront()) : this.std('fac', facade('#c8c1b0', 31));
-        const side = this.std('facb', facade('#bdb5a2', 37));
+        const fac = b.kind === 'fire' ? this.lit('firefront', fireFront(), fireGlow()) : this.lit('fac', facade('#c8c1b0', 31), facadeGlow(31));
+        const side = this.lit('facb', facade('#bdb5a2', 37), facadeGlow(37));
         const roof = this.std('roof', roofGravel(), 0.95);
         box(side, lu, b.height, lv, b.kind === 'fire' ? 30 : 24);
         // the front (toward −v) carries its own facade
@@ -467,6 +564,13 @@ export class AirfieldView {
       o.position.set(pos.x + du * c + dv * s, pos.y, pos.z - du * s + dv * c); o.rotation.y = yaw + turn; this.group.add(o);
     };
     switch (p.kind) {
+      case 'floodlight': {
+        // a 20 m apron floodlight mast with its lamp head (the lamps are drawn with the airfield lights)
+        const steel = this.mat('steel', () => curved(new THREE.MeshStandardMaterial({ color: 0x8a8f8a, roughness: 0.5, metalness: 0.6 })));
+        this.add(steel, cylinder(0.22, 20, 8, 1, 1).translate(pos.x, 0, pos.z));
+        this.add(steel, new THREE.BoxGeometry(2.6, 0.8, 0.5).toNonIndexed().translate(pos.x, 20.2, pos.z));
+        break;
+      }
       case 'windsock': {
         const steel = this.mat('steel', () => curved(new THREE.MeshStandardMaterial({ color: 0x8a8f8a, roughness: 0.5, metalness: 0.6 })));
         const pole = new THREE.Mesh(cylinder(0.08, 7, 6, 1, 1), steel);

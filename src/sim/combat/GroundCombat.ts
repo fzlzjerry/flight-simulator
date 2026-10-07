@@ -14,6 +14,8 @@ import { sweptBox, boxDistance } from './Missile';
 import { GroundFire } from './GroundFire';
 import { isa } from '../atmosphere';
 import { blastDamage, gunEffect, type Armour } from './blast';
+import { Artillery } from './Artillery';
+import { AirfieldStructures } from './AirfieldStructures';
 export { GameGroundProjectile } from './GroundFire';
 
 export type GroundTargetKind = 'warehouse' | 'vehicle' | 'target' | 'aaa' | 'sam-radar' | 'sam-telar' | 'sam-launcher' | 'sam-tor'
@@ -22,6 +24,8 @@ export interface GroundTargetSpec {
   kind: GroundTargetKind; north: number; east: number; name?: string; team?: number; heading?: number;
   /** which model of the kind (a tank: 't72b3', 't90am', 't80u'); the view's choice when absent */
   variant?: string;
+  /** a howitzer's or rocket launcher's fire mission: the point (north, east) it shells */
+  fireAt?: [number, number];
   /** a vehicle driving: waypoints (north, east, m) it follows from its start, at `speed_ms`, stopping at the last */
   route?: [number, number][]; speed_ms?: number;
 }
@@ -49,6 +53,9 @@ const TARGETS: Record<GroundTargetKind, { name: string; half: [number, number, n
   bunker: { name: 'Command bunker', half: [5, 4, 1.4], health: 100, armour: 'hardened' },
 };
 export const targetArmour = (kind: GroundTargetKind): Armour => TARGETS[kind].armour;
+/** turret traverse rates (rad/s): a T-72's ~24°/s to a T-90's ~40°/s, the BMP's and BTR's power traverse, the 2S19's
+ * slow turret, the Shilka's 70°/s, the ZU-23 swung by hand */
+const TRAVERSE: Partial<Record<GroundTargetKind, number>> = { tank: 0.55, ifv: 0.6, apc: 0.6, spg: 0.25, aaa: 1.2, 'aaa-gun': 1.5 };
 export const GROUND_GAME = {
   gravity: 9.81, releaseDownSpeed: 2, minimumClearance: 20, armDelay_s: 0.3, cooldown_s: 0.4,
   maxTargets: 64, maxBombs: 48, maxEvents: 512, predictionStep_s: 0.15, predictionSteps: 1200,
@@ -76,15 +83,30 @@ export class GroundTarget {
   readonly armour: Armour;
   /** which model of its kind is drawn ('' when the view chooses) */
   readonly variant: string;
+  /** its fire mission's aim point (artillery), or null */
+  readonly fireAt: [number, number] | null;
   constructor(readonly id: number, readonly kind: GroundTargetKind, spec: GroundTargetSpec, groundHeight: number, readonly terrain: Terrain) {
     const profile = TARGETS[kind];
-    this.armour = profile.armour; this.variant = spec.variant ?? '';
+    this.armour = profile.armour; this.variant = spec.variant ?? ''; this.fireAt = spec.fireAt ?? null;
     this.half = Vec3.from(profile.half); this.name = spec.name ?? profile.name; this.team = spec.team ?? 1;
     this.maxHealth = this.health = profile.health;
     this.heading = spec.heading ?? (kind === 'aaa' ? Math.PI : 0);
     this.aim = this.heading; // a turret at rest faces over the bow
     this.pos.set(spec.north, spec.east, -groundHeight - this.half.z);
     this.route = spec.route ?? []; this.speed = spec.speed_ms ?? 0;
+  }
+  /** where the crew wants the turret (rad, true) — set by whoever engages (the AAA's fire control, the battery's fire
+   * orders); null: a vehicle on the move scans about its bow, a halted one keeps it over the bow */
+  aimWant: number | null = null;
+  /** Lay the turret toward `aimWant` at the vehicle's traverse rate (the SAM parts are laid by their site). */
+  turn(dt: number, time: number): void {
+    const rate = TRAVERSE[this.kind];
+    if (!rate || this.destroyed) return;
+    const moving = this.speed > 0 && !this.arrived;
+    const scan = this.kind === 'tank' ? 0.7 : 0.9;
+    const want = this.aimWant ?? (moving && (this.kind === 'tank' || this.kind === 'ifv' || this.kind === 'apc') ? this.heading + scan * Math.sin(0.12 * time + this.id * 1.7) : this.heading);
+    const d = Math.atan2(Math.sin(want - this.aim), Math.cos(want - this.aim)), step = rate * dt;
+    this.aim += Math.abs(d) <= step ? d : Math.sign(d) * step;
   }
   /** it has driven its whole route (a convoy that got through) */
   get arrived(): boolean { return this.route.length > 0 && this.leg >= this.route.length; }
@@ -128,10 +150,12 @@ export interface GroundRelease { ok: boolean; reason: string; bomb: GameBomb | n
 export interface GroundImpactPrediction { pos: Vec3; time_s: number; steps: number; }
 export interface GroundEvent {
   id: number; time: number;
-  kind: 'release' | 'detonation' | 'hit' | 'destroyed' | 'expired' | 'release-rejected' | 'ground-fire' | 'air-hit';
+  kind: 'release' | 'detonation' | 'hit' | 'destroyed' | 'expired' | 'release-rejected' | 'ground-fire' | 'air-hit' | 'artillery';
   source: number; target: number | null; bomb: number | null; weapon: string;
   pos: [number, number, number]; damage: number; reason?: string;
   projectile?: number; module?: string;
+  /** the ground war's own (a battery's round fired, bursting, hitting): no aircraft involved */
+  artillery?: boolean;
 }
 
 export class GroundCombat {
@@ -140,6 +164,11 @@ export class GroundCombat {
   readonly events: GroundEvent[] = [];
   private readonly fire = new GroundFire();
   readonly projectiles = this.fire.projectiles;
+  private readonly artillery = new Artillery();
+  /** the battery's rounds in flight */
+  readonly shells = this.artillery.shells;
+  /** the airfields' buildings, damaged by any burst near them */
+  readonly structures = new AirfieldStructures();
   reason = '';
   time = 0;
   private nextTarget = 1_000_000;
@@ -158,6 +187,8 @@ export class GroundCombat {
     this.targets.length = this.bombs.length = this.events.length = 0;
     this.cooldownUntil.clear(); this.kills.clear(); this.lasers.clear(); this.time = 0; this.reason = '';
     this.fire.reset();
+    this.artillery.reset();
+    this.structures.reset();
     this.nextTarget = 1_000_000; this.nextBomb = 2_000_000; this.nextEvent = 1;
   }
   addTarget(spec: GroundTargetSpec, terrain: Terrain): GroundTarget {
@@ -257,7 +288,22 @@ export class GroundCombat {
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.time += dt;
     for (const [owner, until] of this.cooldownUntil) if (until <= this.time) this.cooldownUntil.delete(owner);
-    for (const t of this.targets) t.drive(dt);
+    for (const t of this.targets) { t.drive(dt); t.turn(dt, this.time); }
+    this.artillery.step(dt, this.time, this.targets, seed, {
+      fired: (t, weapon, muzzle) => { this.emit('artillery', t.id, weapon, muzzle, null, null, 0).artillery = true; },
+      burst: (shell, at) => {
+        this.emit('detonation', shell.source.id, shell.weapon, at, null, null, 0).artillery = true;
+        this.structures.burst(at, shell.charge, 'blast-frag', this.time);
+        const reach = 12 * Math.cbrt(shell.charge);
+        for (const target of this.targets) {
+          if (target.destroyed) continue;
+          const distance = boxDistance(at, target.pos, target.half);
+          if (distance >= reach || !surfaceLineOfSight(shell.source.terrain, at, target.pos)) continue;
+          const share = blastDamage(distance, shell.charge, target.armour);
+          if (share > 1e-3) this.shellDamage(target, shell.source.id, shell.weapon, at, share * target.maxHealth);
+        }
+      },
+    });
     for (const bomb of this.bombs) {
       if (bomb.dead) continue;
       bomb.prevPos.copy(bomb.pos); bomb.prevQuat.copy(bomb.quat);
@@ -365,10 +411,18 @@ export class GroundCombat {
     }
     return true;
   }
+  /** an artillery round's damage: no aircraft to credit, the events marked as the ground war's */
+  private shellDamage(target: GroundTarget, source: number, weapon: string, pos: Vec3, points: number): void {
+    if (!finiteVector(pos) || !Number.isFinite(points) || points <= 0) return;
+    const applied = Math.min(points, target.health); target.health = Math.max(0, target.health - applied);
+    this.emit('hit', source, weapon, pos, target.id, null, applied).artillery = true;
+    if (target.destroyed) this.emit('destroyed', source, weapon, target.pos, target.id, null, applied).artillery = true;
+  }
   private areaDamage(bomb: GameBomb, direct: GroundTarget | null = null): void {
     const g = bomb.data.gameplay;
     if (g.charge_kg !== undefined) {
       // the explosive model (blast.ts): overpressure and fragments against each target's protection
+      this.structures.burst(bomb.pos, g.charge_kg, g.warhead, this.time);
       const reach = 12 * Math.cbrt(g.charge_kg);
       for (const target of this.targets) {
         if (target.destroyed) continue;

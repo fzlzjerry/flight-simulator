@@ -125,7 +125,10 @@ with lights, PAPI, ILS and ground service; a runway start can choose any of them
 taxiway with high-speed exits and hold-short bars, run-up pads with blast deflectors, an apron with marked stands and two
 maintenance hangars, six hardened aircraft shelters on spurs, the control tower, operations blocks and fire station, a
 fuel farm in its berm, a turning surveillance radar, windsocks, sandbagged gun pits and a perimeter fence, blue taxiway
-lights. Taxiways and aprons are pavement for the wheels; the buildings are solid.
+lights. Taxiways and aprons are pavement for the wheels; the buildings are solid. Jets stand parked on the stands and
+before two shelters. At night the offices' windows, the tower cab and the apron floodlights light up. Bombs and shells
+bring the buildings down (a hardened shelter needs a 2000 lb direct hit or four 500 lb ones; a parked jet or a fuel tank
+goes up in flames): rubble, fire and smoke, and the ruin is what an aircraft then meets.
 **Carrier qualification · F-35B:** a Queen Elizabeth-class carrier (284 m, its ~70 m-wide flight deck 22.3 m above the
 sea, a ski-jump rising 6.4 m over the last 44 m, two islands) steaming at 23 kn. Take off on full afterburner off the ski-jump; land in STOVL mode — near the ship the hover
 holds the ship's speed (HUD: HOVER · SHIP REL) — and stop on the deck. The deck is moving ground for the gear.
@@ -174,7 +177,11 @@ anti-radiation missile, a crew may shut its radars down for 25–45 s. The RWR s
 through) use these. **Close air support · stop the breakthrough** puts a mechanised battalion on the move ~35 km ahead
 (T-72B3, T-90AM and T-80U tanks, BMP-2s, BTR-82As, a Shilka, trucks) with a battery firing behind it (2S19s and BM-21s
 in sandbagged and HESCO-walled positions, command bunkers) under ZU-23 gun pits — optically laid 23 mm, 970 m/s — and an
-SA-15: destroy eight armoured vehicles and four guns before the column breaks through.
+SA-15: destroy eight armoured vehicles and four guns before the column breaks through. The battery really fires: 152 mm
+rounds and Grad ripples fly ballistic arcs onto the friendly line the column is driving at, scattered about their aim,
+and hurt what they land beside — lose the whole line and the mission fails. Turrets traverse at their real rates: the
+column's scan about the bow, the howitzers lay on their target, the ZU-23 and the Shilka swing onto the aircraft they
+engage.
 
 The cockpit MFDs use the same picture. Bottom right: RWR emitters and threat directions. **Sound & voice** in the
 menu controls volume and local English voice calls, including urgent threats and low/empty countermeasures.

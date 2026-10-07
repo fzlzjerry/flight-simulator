@@ -1,0 +1,58 @@
+/**
+ * The airfields' buildings under fire: every burst near one (a bomb, a missile, an artillery round) damages it by the
+ * explosive model (blast.ts) against its construction — a hardened aircraft shelter is built to take a near miss and
+ * falls only to a heavy direct hit; hangars, the tower, the offices and the fire station are ordinary structures (one
+ * 500 lb bomb wrecks part of one, a 2000 lb bomb the whole); a fuel tank, the radar or a parked jet is soft. A building brought to
+ * nothing is a ruin: its rubble is what the physics meets from then on (airfieldLayout.RUINED), and the view and the
+ * effects learn of it from `events`. Headless.
+ */
+import type { Vec3 } from '../math/vec3';
+import { LAYOUTS, buildingKey, setRuined, clearRuins, type Building } from '../../world/airfieldLayout';
+import { blastDamage, type Armour, type Warhead } from './blast';
+
+const PROTECTION: Record<Building['kind'], Armour | null> = {
+  has: 'hardened', hangar: 'structure', tower: 'structure', ops: 'structure', fire: 'structure', tank: 'soft', radar: 'soft', berm: null, parked: 'soft',
+};
+
+export interface StructureEvent { key: string; time: number; field: string; index: number; pos: [number, number, number]; kind: Building['kind'] }
+
+export class AirfieldStructures {
+  /** the remaining strength (0..1) of each damaged building, by key */
+  private readonly health = new Map<string, number>();
+  readonly events: StructureEvent[] = [];
+
+  reset(): void { this.health.clear(); this.events.length = 0; clearRuins(); }
+
+  /** a burst of `charge` kg TNT at `pos` (NED); returns the keys of the buildings it brought down */
+  burst(pos: Vec3, charge: number, warhead: Warhead, time: number): string[] {
+    const down: string[] = [];
+    const reach = 12 * Math.cbrt(charge);
+    for (const l of LAYOUTS) {
+      const [u, v] = l.field.toFrame(pos.x, pos.y), [u0, u1, v0, v1] = l.site;
+      if (u < u0 - reach || u > u1 + reach || v < v0 - reach || v > v1 + reach) continue;
+      const alt = -pos.z - l.field.elevation;
+      l.buildings.forEach((b, i) => {
+        const armour = PROTECTION[b.kind], key = buildingKey(l, i);
+        if (!armour || (this.health.get(key) ?? 1) <= 0) return;
+        const du = u < b.u0 ? b.u0 - u : u > b.u1 ? u - b.u1 : 0, dv = v < b.v0 ? b.v0 - v : v > b.v1 ? v - b.v1 : 0;
+        const dh = alt > b.height ? alt - b.height : alt < 0 ? -alt : 0;
+        const distance = Math.hypot(du, dv, dh);
+        if (distance >= reach) return;
+        // a shelter was built to take a 500 lb bomb on its roof: one direct hit takes a quarter of it, a 2000 lb one all
+        const share = Math.min(blastDamage(distance, charge, armour, warhead, distance < 0.5), b.kind === 'has' ? charge / 400 : 1);
+        if (share < 1e-3) return;
+        const left = Math.max(0, (this.health.get(key) ?? 1) - share);
+        this.health.set(key, left);
+        if (left <= 0) {
+          setRuined(key, true); down.push(key);
+          const [n, e] = l.field.point((b.u0 + b.u1) / 2, (b.v0 + b.v1) / 2);
+          this.events.push({ key, time, field: l.field.id, index: i, pos: [n, e, -(l.field.elevation + b.height)], kind: b.kind });
+        }
+      });
+    }
+    return down;
+  }
+
+  /** the strength left in a building (1 untouched, 0 a ruin) */
+  strength(key: string): number { return this.health.get(key) ?? 1; }
+}

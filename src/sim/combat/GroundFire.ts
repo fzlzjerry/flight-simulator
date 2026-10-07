@@ -81,6 +81,9 @@ export class GroundFire {
         if (state.observation?.targetId !== previousId || !state.observation) {
           state.acquiredAt = time; state.remaining = 0;
         }
+        // the mount swings onto what it sees (the turret is laid at its own traverse rate, see GroundTarget.turn)
+        const o = state.observation;
+        target.aimWant = o ? Math.atan2(o.position.y - target.pos.y, o.position.x - target.pos.x) : null;
       }
       const observation = state.observation;
       if (!observation || time - observation.at > P.memory_s) { state.remaining = 0; continue; }
