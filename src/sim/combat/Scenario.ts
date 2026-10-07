@@ -1,6 +1,6 @@
 import type { AircraftEntity, Battlespace, CombatEvent } from './Battlespace';
 import { RUNWAY } from '../../world/runway';
-import { AirMission, isAirMissionId } from './AirMission';
+import { AirMission, isAirMissionId, type AirMissionSnapshot } from './AirMission';
 import { isRadar } from './GroundCombat';
 
 export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'sead' | 'convoy-strike' | 'cas' | 'refuel-training' | 'carrier-ops';
@@ -51,12 +51,22 @@ export class BattleScenario {
   private awarenessTarget: number | null = null;
   private carrierAirborne = false;
   readonly airMission: AirMission | null;
+  /** multiplayer co-op: the room's humans fly it together (it fails when every one of them is lost) */
+  coop = false;
+  /** multiplayer: another machine (the host) runs it; this one shows what it reports */
+  remote = false;
   constructor(readonly id: ScenarioId = 'free', readonly seed = 1) { this.airMission = isAirMissionId(id) ? new AirMission(id, seed) : null; }
   get definition(): ScenarioDefinition { return scenarioDefinition(this.id); }
+  /** Multiplayer: the host's report of the mission. */
+  applyRemote(state: BattleScenario['state'], progress: string, air: AirMissionSnapshot | null): void {
+    this.remote = true; this.state = state; this.progress = progress;
+    if (this.airMission && air) this.airMission.applyRemote(air);
+  }
   step(dt: number, world: Battlespace, player: AircraftEntity | undefined): void {
-    if (!player || this.state !== 'running' || this.id === 'free') return;
-    if (this.airMission) { this.airMission.step(dt, world, player); this.state = this.airMission.state; this.progress = this.airMission.progress; return; }
-    if (!player.alive) { this.state = 'failed'; this.progress = 'AIRCRAFT LOST'; return; }
+    if (!player || this.state !== 'running' || this.id === 'free' || this.remote) return;
+    const humans = this.coop ? world.humans() : null;
+    if (this.airMission) { this.airMission.step(dt, world, player, humans); this.state = this.airMission.state; this.progress = this.airMission.progress; return; }
+    if (humans ? !humans.some((h) => h.alive) : !player.alive) { this.state = 'failed'; this.progress = humans ? 'ALL PLAYERS LOST' : 'AIRCRAFT LOST'; return; }
     if (this.id === 'ground-training' || this.id === 'ground-strike') {
       const targets = world.ground.targets.filter((target) => target.team !== player.team);
       const destroyed = targets.filter((target) => target.destroyed).length;

@@ -493,6 +493,19 @@ For controls and the meaning of the visible cues, see [the combat guide](combat-
 * **Rooms.** `server/room.ts` is pure (socket and clock injected): slots, host (the creator; the room ends when it
   leaves), teams (FFA: one each, team modes balanced), the score, rounds (score/time limits, 15 s break), chat with
   limits. `server/node.ts` serves it on a LAN; tests run it over an in-memory loopback with latency and jitter.
+* **The host's world (Phase 15 part 2).** The host's AI aircraft take ids from the world's range (`worldIdBase`:
+  `Battlespace.add` gives one to every controller-flown, non-human aircraft on the host) and are replicated as the
+  players' are (`BattleObserver.added`/`removed` announce them); their kills credit nobody on the room's score but count
+  for their team (the victim's `died` names the AI and its team), their losses credit the player who downed them (the
+  host's `aiLost`). `app/OnlineWorld.ts` keeps each team at the room's number of AI aircraft in team games and, in
+  co-op, starts a run of the room's mission when the host enters while none runs: the authored waves
+  (`setupAirMission`) or opponents for the plain encounters, laid out ahead of the players' start (`COOP_START`).
+  `BattleScenario.coop` and `AirMission.step(…, humans)` make it fail only when every human is lost (the airspace
+  defence area: every pilot still flying outside); the host reports the mission twice a second and the others show it
+  (`applyRemote`; `snapshot` returns the report). One aircraft each per run: a lost player waits for the next run.
+* **Datalink between machines.** Each machine reports its aircraft's own radar and IRST tracks once a second; the
+  replica's `SensorSuite.applyRemoteTracks` holds them with their ages on its own (never advanced) clock, so a
+  teammate's `updateDatalink` here reads them as it reads a local donor's.
 * **App.** `app/Online.ts` (menu section `ui/NetPanel.ts`, `ui/Scoreboard.ts`, `ui/ChatBox.ts`): online the player's
   aircraft enters at the room's air start (`spawnPoint`) without starting the world over (`spawnOnline`), the
   simulation is `locked` (no pause, no time scale), the clouds drift on the network clock, the menu does not pause.

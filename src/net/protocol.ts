@@ -13,6 +13,7 @@ import type { DamageSnapshot } from '../sim/combat/Damage';
 import type { EquipmentFit, StationSnapshot } from '../sim/stores/Stores';
 import type { DecoyKind } from '../sim/combat/Countermeasures';
 import type { LaunchMode } from '../sim/combat/Missile';
+import type { AirMissionSnapshot } from '../sim/combat/AirMission';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_PLAYERS = 8;
@@ -59,12 +60,31 @@ export interface RoomSettings {
   /** air start altitude (m) */
   altitude_m: number;
   weather: NetWeather;
+  /** team modes: AI aircraft the host adds to each team (respawned after the respawn delay) */
+  bots: number;
+  /** AI skill and aircraft ('random': any allowed type) */
+  botSkill: 'rookie' | 'regular' | 'ace';
+  botType: string;
+  /** co-op: the mission the players fly together (the host runs it) */
+  mission: CoopMission;
 }
+
+/** the missions a room can fly together (the host's machine runs them) */
+export type CoopMission = 'dogfight' | 'intercept' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept';
+export const COOP_MISSIONS: { id: CoopMission; label: string }[] = [
+  { id: 'airspace-defense', label: 'Airspace defense · two waves' },
+  { id: 'escort', label: 'Escort · protect the mission aircraft' },
+  { id: 'border-intercept', label: 'Border intercept · stop the raiders' },
+  { id: 'wingman-combat', label: 'Flight against flight' },
+  { id: 'intercept', label: 'Beyond visual range' },
+  { id: 'dogfight', label: 'Dogfight' },
+];
 
 export const DEFAULT_SETTINGS: RoomSettings = {
   mode: 'ffa', maxPlayers: 8, scoreLimit: 10, timeLimit_min: 15, respawn_s: 5, aircraft: null, weapons: 'all',
   identification: 'briefed', altitude_m: 6000,
   weather: { hour: 14.5, clouds: 'scattered', cloudBase_m: 1500, windSpeed_ms: 0, windFrom_deg: 270, turbulence: 0 },
+  bots: 0, botSkill: 'regular', botType: 'random', mission: 'airspace-defense',
 };
 
 export interface PeerInfo { slot: number; name: string; team: number; ping: number }
@@ -79,7 +99,8 @@ export interface MatchState {
   restartAt: number | null;
   round: number;
 }
-export interface KillFeedLine { killer: number | null; victim: number; weapon: string; teamKill: boolean; time: number }
+/** `killer`/`victim`: a slot, -1 for an AI aircraft (then its name), null for none (a crash) */
+export interface KillFeedLine { killer: number | null; victim: number; weapon: string; teamKill: boolean; time: number; killerName?: string; victimName?: string }
 
 /** relayed between the players (the relay does not read them) */
 export type NetEvent =
@@ -93,7 +114,11 @@ export type NetEvent =
   | { k: 'det'; c: DetonationClaim }
   | { k: 'gun'; c: GunHitClaim }
   | { k: 'damage'; id: number; d: DamageSnapshot }
-  | { k: 'stores'; id: number; s: StationSnapshot[]; u: EquipmentFit };
+  | { k: 'stores'; id: number; s: StationSnapshot[]; u: EquipmentFit }
+  /** the host's mission, twice a second (the others show it) */
+  | { k: 'scenario'; id: string; state: 'running' | 'complete' | 'failed'; progress: string; air: AirMissionSnapshot | null; run: number }
+  /** a player's own radar and IRST tracks, once a second, for its team's datalink */
+  | { k: 'tracks'; id: number; list: { target: number; pos: [number, number, number]; vel: [number, number, number]; age: number; quality: number; affiliation: 'unknown' | 'friendly' | 'hostile'; radar: boolean }[] };
 
 export type ClientMessage =
   | { t: 'hello'; v: number; build: string; name: string; room: string; create?: RoomSettings }
@@ -102,8 +127,10 @@ export type ClientMessage =
   /** to a slot, the host, or everyone else */
   | { t: 'relay'; to?: number | 'host'; list: NetEvent[] }
   | { t: 'chat'; text: string; team: boolean }
-  /** the sender's aircraft is lost: who gets the kill (an entity id), and with what */
-  | { t: 'died'; killer: number | null; weapon: string }
+  /** the sender's aircraft is lost: who gets the kill (an entity id; its name and team for an AI aircraft), and with what */
+  | { t: 'died'; killer: number | null; weapon: string; killerName?: string; killerTeam?: number }
+  /** the host: one of its AI aircraft is lost (a kill for the player who downed it) */
+  | { t: 'aiLost'; killer: number | null; weapon: string; name: string; team: number }
   | { t: 'settings'; settings: RoomSettings }
   | { t: 'team'; team: number };
 
@@ -114,8 +141,9 @@ export type ServerMessage =
   | { t: 'roster'; roster: PeerInfo[]; scores: ScoreLine[]; host: number; joined?: number; left?: number }
   | { t: 'relay'; from: number; list: NetEvent[] }
   | { t: 'chat'; from: number; name: string; text: string; team: boolean }
-  | { t: 'score'; scores: ScoreLine[]; feed?: KillFeedLine }
-  | { t: 'match'; match: MatchState; scores: ScoreLine[] }
+  /** `teams`: the team totals (players' and AI kills) in team modes */
+  | { t: 'score'; scores: ScoreLine[]; teams: number[]; feed?: KillFeedLine }
+  | { t: 'match'; match: MatchState; scores: ScoreLine[]; teams: number[] }
   | { t: 'settings'; settings: RoomSettings }
   | { t: 'closed'; reason: string };
 
@@ -147,6 +175,10 @@ export function cleanSettings(s: Partial<RoomSettings> | undefined): RoomSetting
     maxPlayers: Math.round(num(s?.maxPlayers, 2, mode.maxPlayers, mode.maxPlayers)),
     scoreLimit: Math.round(num(s?.scoreLimit, 0, 999, d.scoreLimit)),
     timeLimit_min: num(s?.timeLimit_min, 0, 240, d.timeLimit_min),
+    bots: Math.round(num(s?.bots, 0, 4, d.bots)),
+    botSkill: s?.botSkill === 'rookie' || s?.botSkill === 'ace' ? s.botSkill : 'regular',
+    botType: typeof s?.botType === 'string' && /^[a-z0-9-]{1,16}$/.test(s.botType) ? s.botType : 'random',
+    mission: COOP_MISSIONS.find((m) => m.id === s?.mission)?.id ?? d.mission,
     respawn_s: num(s?.respawn_s, 0, 120, d.respawn_s),
     aircraft: Array.isArray(s?.aircraft) ? s.aircraft.filter((a): a is string => typeof a === 'string').slice(0, 32) : null,
     weapons: s?.weapons === 'ir' || s?.weapons === 'guns' ? s.weapons : 'all',
@@ -176,8 +208,15 @@ export function contentHash(...parts: unknown[]): string {
 /** where a player's aircraft enters the room: an air start over the arena between the home base and Northfield */
 export interface SpawnPoint { n: number; e: number; alt: number; heading: number; V: number }
 export const ARENA = { n: 25000, e: 0 };
+/** co-op: the players' start, the mission laid out ahead of it (north) */
+export const COOP_START = { n: 10000, e: 0, heading: 0 };
 export function spawnPoint(settings: RoomSettings, team: number, slot: number, teamIndex: number): SpawnPoint {
   const V = 250, alt = settings.altitude_m + (slot % 2 ? 300 : -300) * Math.min(1, settings.altitude_m / 3000);
+  if (settings.mode === 'coop') {
+    // a loose line abreast on the mission's start, the first player in the middle
+    const side = teamIndex % 2 ? 1 : -1, k = Math.ceil(teamIndex / 2);
+    return { n: COOP_START.n - 300 * k, e: COOP_START.e + side * 1500 * k, alt: settings.altitude_m + side * 150 * k, heading: COOP_START.heading, V };
+  }
   if (settings.mode === 'duel') {
     const side = slot % 2 ? 1 : -1;
     return { n: ARENA.n + side * 12000, e: ARENA.e, alt, heading: side > 0 ? Math.PI : 0, V };

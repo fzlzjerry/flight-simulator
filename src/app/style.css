@@ -137,6 +137,7 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .scoreboard .blue, .chatbox .blue { color: #6ad0ff; }
 .scoreboard .red, .chatbox .red { color: #ff7a6a; }
 .chatbox .me { color: var(--accent); }
+.chatbox .ai { color: #c9b8ff; }
 .chatbox { position: fixed; inset: 0; pointer-events: none; font: 12px/1.45 ui-monospace, Menlo, monospace; }
 .chatbox .killfeed { position: absolute; top: 54px; right: 18px; text-align: right; }
 .chatbox .killfeed p, .chatbox .chatlog p { margin: 2px 0; padding: 2px 8px; background: rgba(7,17,22,.55); border-radius: 4px; display: table; }
@@ -151,3 +152,4 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .chatbox .chatform[hidden] { display: none; }
 .chatbox .chatform input { flex: 1; min-width: 0; background: rgba(7,17,22,.85); color: var(--ink); border: 1px solid rgba(255,255,255,.25); border-radius: 4px; padding: 5px 8px; font: inherit; }
 .chatbox .chatto { color: var(--accent); }
+.menu .spawn label[hidden] { display: none; }

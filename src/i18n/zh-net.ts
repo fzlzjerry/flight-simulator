@@ -91,6 +91,22 @@ export const ZH_NET: Dictionary = {
     '(TEAM)': '（友军）',
     '[TEAM]': '[队伍]',
     '[ALL]': '[全体]',
+    // Part 2: AI aircraft, co-op
+    'Co-op mission': '合作任务',
+    'AI aircraft per team': '每队 AI 飞机',
+    'AI skill': 'AI 水平',
+    'AI aircraft': 'AI 机型',
+    'Flight against flight': '编队对编队',
+    "Everyone flies on one side against the host's AI. One aircraft each per mission run; the mission fails when every player is lost. When it ends, the host flies again to start the next run.":
+      '所有玩家同一阵营，对抗房主电脑上的 AI。每轮任务每人一架飞机，全部玩家损失即任务失败。任务结束后，房主再次出击开始下一轮。',
+    "Blue starts from the home base's side, red from Northfield's. The host's machine flies the AI aircraft.": '蓝队从本场一侧进场，红队从北场一侧进场。AI 飞机由房主的电脑驾驶。',
+    'The mission is still running: the others fly on. Fly again when it ends.': '任务仍在进行，其他玩家还在飞。任务结束后再出击。',
+    'The mission is still running: you can fly again when it ends (the host starts the next run).': '任务仍在进行：结束后才能再次出击（由房主开始下一轮）。',
+    'ALL PLAYERS LOST': '全部玩家损失',
+    'MISSION COMPLETE': '任务完成',
+    'MISSION FAILED': '任务失败',
+    'AI': 'AI',
+    'THE MISSION GOES ON WITHOUT YOU': '任务在没有你的情况下继续',
   },
   patterns: [
     [/^Room ([A-Z2-9]{4,6})$/, '房间 $1'],
@@ -114,5 +130,7 @@ export const ZH_NET: Dictionary = {
     [/^Joined room ([A-Z2-9]{4,6})\.$/, '已加入房间 $1。'],
     [/^Respawn in (\d+) s\.$/, '$1 秒后可以重生。'],
     [/^This room does not allow the (.+)\.$/, '本房间不允许使用 $1。'],
+    [/^(\d) AI a side$/, '每方 $1 架 AI'],
+    [/^AI (\S+) (\d+)$/, 'AI $1 $2'],
   ],
 };

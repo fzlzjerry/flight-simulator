@@ -51,8 +51,15 @@ export class AirMission {
   private noticeUntil = 0;
   private noticeSerial = 0;
   private escort: AircraftEntity | null = null;
+  /** multiplayer: the host's report (this machine does not run the mission) */
+  private remote: AirMissionSnapshot | null = null;
 
   constructor(readonly id: AirMissionId, readonly seed = 1) {}
+
+  /** Multiplayer: what the host's mission reports; `snapshot` returns it. */
+  applyRemote(s: AirMissionSnapshot): void {
+    this.remote = s; this.state = s.state; this.phase = s.phase; this.progress = s.progress;
+  }
 
   /** Set up once for this encounter. A respawn creates a new BattleScenario/AirMission. */
   start(world: Battlespace, player: AircraftEntity, start: AirMissionStart, spawn: (request: AirMissionSpawn) => AircraftEntity): void {
@@ -71,15 +78,23 @@ export class AirMission {
     this.releaseWave(); this.updateProgress();
   }
 
-  step(dt: number, world: Battlespace, player: AircraftEntity): void {
+  /** `humans`: co-op (multiplayer) — the room's pilots fly it together; it fails when every one of them is lost */
+  step(dt: number, world: Battlespace, player: AircraftEntity, humans: AircraftEntity[] | null = null): void {
     if (this.state !== 'running' || !this.player || !Number.isFinite(dt) || dt <= 0) return;
-    if (world !== this.world || player !== this.player || !world.aircraft.includes(this.player)) { this.fail('MISSION ENCOUNTER REPLACED'); return; }
-    if (!player.alive) { this.fail('PLAYER AIRCRAFT LOST'); return; }
+    if (humans) {
+      if (world !== this.world) { this.fail('MISSION ENCOUNTER REPLACED'); return; }
+      if (!humans.some((h) => h.alive)) { this.fail('ALL PLAYERS LOST'); return; }
+    } else {
+      if (world !== this.world || player !== this.player || !world.aircraft.includes(this.player)) { this.fail('MISSION ENCOUNTER REPLACED'); return; }
+      if (!player.alive) { this.fail('PLAYER AIRCRAFT LOST'); return; }
+    }
     if (this.escort && (!this.escort.alive || !world.aircraft.includes(this.escort))) { this.fail('ESCORT AIRCRAFT LOST'); return; }
     if (this.id === 'border-intercept' && this.actors.some((actor) => actor.role === 'raider' && actor.entity.alive
       && world.aircraft.includes(actor.entity) && this.along(actor.entity.curr.pos) <= 2000)) { this.fail('RAIDER CROSSED THE BOUNDARY'); return; }
     if (this.id === 'airspace-defense') {
-      this.outsideFor = Math.hypot(player.curr.pos.x - this.origin.x, player.curr.pos.y - this.origin.y) > 25000 ? this.outsideFor + dt : 0;
+      // co-op: abandoned only when every pilot still flying is outside
+      const pilots = humans ? humans.filter((h) => h.alive) : [player];
+      this.outsideFor = pilots.every((p) => Math.hypot(p.curr.pos.x - this.origin.x, p.curr.pos.y - this.origin.y) > 25000) ? this.outsideFor + dt : 0;
       if (this.outsideFor >= 12) { this.fail('DEFENSE AREA ABANDONED'); return; }
     }
     this.elapsed += dt;
@@ -99,6 +114,7 @@ export class AirMission {
   }
 
   snapshot(): AirMissionSnapshot {
+    if (this.remote) return { ...this.remote, markers: this.remote.markers.map((m) => ({ ...m, position: [...m.position] })) };
     const rules = AIR_MISSION_RULES[this.id];
     const primary = this.primaryActors();
     return { id: this.id, state: this.state, phase: this.phase, progress: this.progress,

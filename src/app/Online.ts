@@ -56,6 +56,8 @@ export class Online {
   lostAt: number | null = null;
   /** the menu has been brought up for the respawn after this loss */
   respawnOffered = false;
+  /** co-op: the mission run this player last entered */
+  private flewRun = -2;
   private readonly hash: string;
   private readonly chatEntries: ChatEntry[] = [];
   private readonly feedEntries: ChatEntry[] = [];
@@ -65,7 +67,7 @@ export class Online {
 
   constructor(container: HTMLElement, panelEl: HTMLElement, private readonly host: OnlineHost) {
     const page = typeof location !== 'undefined' && location.hostname ? location.hostname : 'localhost';
-    this.panel = new NetPanel(panelEl, `ws://${page}:8787`);
+    this.panel = new NetPanel(panelEl, `ws://${page}:8787`, host.aircraft.map((a) => ({ id: a.id, name: a.name })));
     this.scoreboard = new Scoreboard(container);
     this.chat = new ChatBox(container);
     this.hash = contentHash(host.aircraft, host.weapons, COMBAT);
@@ -143,17 +145,20 @@ export class Online {
     for (const c of fresh(s.chat, s.chatCount, this.chatSeen)) this.chatEntries.push({ key: `c${this.chatEntries.length}`, html: chatLine(c.name, c.text, c.team, cls(c.from)), time: now });
     for (const f of fresh(s.feed, s.feedCount, this.feedSeen)) {
       const weapon = this.host.weapons[f.weapon]?.name ?? f.weapon;
-      const victim = `<span class="${cls(f.victim)}">${escapeHtml(name(f.victim))}</span>`;
+      const who = (slot: number | null, ai?: string) => slot === -1 ? `<span class="ai">${escapeHtml(ai ?? 'AI')}</span>` : `<span class="${cls(slot)}">${escapeHtml(name(slot))}</span>`;
+      const victim = who(f.victim, f.victimName);
       this.feedEntries.push({ key: `k${this.feedSeen}`, time: now, html: f.killer === null
         ? `${victim}<span class="what">${f.weapon === 'ejected' ? 'ejected' : 'crashed'}</span>`
-        : `<span class="${cls(f.killer)}">${escapeHtml(name(f.killer))}</span> <span class="weapon">${escapeHtml(weapon.toUpperCase())}</span>${f.teamKill ? ' (TEAM)' : ''} ${victim}` });
+        : `${who(f.killer, f.killerName)}<span class="weapon">${escapeHtml(weapon.toUpperCase())}</span>${f.teamKill ? '<span class="what">(TEAM)</span>' : ''}${victim}` });
     }
     for (const n of fresh(s.notices, s.noticeCount, this.noticeSeen)) this.host.notify(n, 4);
     this.chatSeen = s.chatCount; this.feedSeen = s.feedCount; this.noticeSeen = s.noticeCount;
     if (this.chatEntries.length > 50) this.chatEntries.splice(0, this.chatEntries.length - 50);
     if (this.feedEntries.length > 20) this.feedEntries.splice(0, this.feedEntries.length - 20);
     this.chat.update(this.chatEntries, this.feedEntries, now);
-    this.scoreboard.update(s.room, s.settings, s.scores, s.roster, s.match, s.slot, now);
+    const sc = this.host.battle.scenario;
+    this.scoreboard.update(s.room, s.settings, s.scores, s.roster, s.match, s.slot, now, s.teamScores,
+      s.settings.mode === 'coop' && sc.id !== 'free' ? `${sc.definition.name.toUpperCase()} · ${sc.state === 'running' ? sc.progress : sc.state === 'complete' ? `MISSION COMPLETE · ${sc.progress}` : `MISSION FAILED · ${sc.progress}`}` : '');
     // the player's loss starts the respawn clock
     const me = s.player;
     if (flying && me && !me.alive && this.lostAt === null) { this.lostAt = now; this.respawnOffered = false; }
@@ -187,9 +192,18 @@ export class Online {
     const wait = this.respawnIn();
     if (wait > 0) throw new Error(`Respawn in ${Math.ceil(wait)} s.`);
     const me = s.player;
+    const blocked = this.missionBlocks();
+    if (blocked) throw new Error(blocked);
     if (me?.alive && !(me.ac.wow > 0 && me.ac.obs.V < 3)) throw new Error('You can take another aircraft once yours is lost, or stopped on the ground.');
   }
 
+  /** co-op: one aircraft each per mission run (the host starts the next run once this one is over) — why not now, or null */
+  missionBlocks(): string | null {
+    const s = this.session, me = s?.player;
+    if (!s || s.settings.mode !== 'coop' || !me || me.alive || this.host.battle.scenario.state !== 'running' || this.flewRun !== s.currentRun) return null;
+    return s.isHost ? 'The mission is still running: the others fly on. Fly again when it ends.' : 'The mission is still running: you can fly again when it ends (the host starts the next run).';
+  }
+
   /** a new aircraft has entered: the respawn clock stops */
-  spawned(): void { this.lostAt = null; this.respawnOffered = false; }
+  spawned(): void { this.lostAt = null; this.respawnOffered = false; this.flewRun = this.session?.currentRun ?? -2; }
 }

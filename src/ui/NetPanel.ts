@@ -2,7 +2,7 @@
  * The menu's Online section: a callsign and a relay server, then either a new room (its rules) or a room code to join;
  * once in a room, the room's code, rules and players, the teams, and (for its host) the limits.
  */
-import { GAME_MODES, cleanName, cleanSettings, teamsOf, type GameMode, type PeerInfo, type RoomSettings, type ScoreLine } from '../net/protocol';
+import { COOP_MISSIONS, GAME_MODES, cleanName, cleanSettings, teamsOf, type GameMode, type PeerInfo, type RoomSettings, type ScoreLine } from '../net/protocol';
 
 const STORE_KEY = 'flightsim.online';
 interface Stored { name?: string; server?: string; settings?: Partial<RoomSettings>; code?: string }
@@ -21,7 +21,7 @@ export interface NetPanelView {
 }
 
 /** modes this version plays (the others come with the host-run world) */
-const PLAYABLE: GameMode[] = ['ffa', 'duel', 'tdm'];
+const PLAYABLE: GameMode[] = ['ffa', 'duel', 'tdm', 'coop'];
 
 export class NetPanel {
   onCreate: (server: string, name: string, settings: RoomSettings) => void = () => {};
@@ -31,7 +31,7 @@ export class NetPanel {
   onSettings: (settings: RoomSettings) => void = () => {};
   private last = '';
 
-  constructor(private readonly el: HTMLElement, defaultServer: string) {
+  constructor(private readonly el: HTMLElement, defaultServer: string, aircraft: { id: string; name: string }[] = []) {
     let stored: Stored = {};
     try { stored = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') as Stored; } catch { /* defaults */ }
     const s = cleanSettings(stored.settings);
@@ -51,7 +51,12 @@ export class NetPanel {
           <label>Identification <select name="netIdent"><option value="briefed">Briefed (hostiles known)</option><option value="realistic">Realistic (IFF, eyes, attacks)</option></select></label>
           <label>Start altitude (m) <input name="netAlt" type="number" min="300" max="15000" step="500"/></label>
           <label>Respawn delay (s) <input name="netRespawn" type="number" min="0" max="120" step="1"/></label>
+          <label class="net-coop">Co-op mission <select name="netMission">${COOP_MISSIONS.map((m) => `<option value="${m.id}">${m.label}</option>`).join('')}</select></label>
+          <label class="net-bots">AI aircraft per team <select name="netBots">${[0, 1, 2, 3, 4].map((n) => `<option value="${n}">${n || 'None'}</option>`).join('')}</select></label>
+          <label class="net-ai">AI skill <select name="netBotSkill"><option value="rookie">Rookie</option><option value="regular">Regular</option><option value="ace">Ace</option></select></label>
+          <label class="net-ai">AI aircraft <select name="netBotType"><option value="random">Random</option>${aircraft.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></label>
         </div>
+        <p class="hint net-mode-note"></p>
         <p class="hint">The room flies in the weather and time of day set under Weather &amp; time. The room's creator hosts it: if the host leaves, the room ends.</p>
         <button class="net-button net-create" type="button">Create room</button>
         <h3>Join a room</h3>
@@ -80,6 +85,9 @@ export class NetPanel {
     set('netMode', PLAYABLE.includes(s.mode) ? s.mode : 'ffa'); set('netMax', [2, 4, 6, 8].includes(s.maxPlayers) ? s.maxPlayers : 8);
     set('netScore', s.scoreLimit); set('netTime', s.timeLimit_min); set('netWeapons', s.weapons); set('netIdent', s.identification);
     set('netAlt', s.altitude_m); set('netRespawn', s.respawn_s);
+    set('netMission', s.mission); set('netBots', s.bots); set('netBotSkill', s.botSkill); set('netBotType', aircraft.some((a) => a.id === s.botType) ? s.botType : 'random');
+    this.q('[name="netMode"]').addEventListener('change', () => this.modeFields());
+    this.modeFields();
     this.q('.net-create').addEventListener('click', () => { this.save(); this.onCreate(this.server, this.name, this.newSettings()); });
     this.q('.net-join').addEventListener('click', () => { this.save(); this.onJoin(this.server, this.name, this.code); });
     this.q('.net-leave').addEventListener('click', () => this.onLeave());
@@ -93,6 +101,17 @@ export class NetPanel {
   }
 
   private q<T extends HTMLElement = HTMLElement>(sel: string): T { return this.el.querySelector<T>(sel)!; }
+
+  /** the new room's fields its mode uses */
+  private modeFields(): void {
+    const mode = this.q<HTMLSelectElement>('[name="netMode"]').value as GameMode;
+    this.el.querySelectorAll<HTMLElement>('.net-coop').forEach((e) => { e.hidden = mode !== 'coop'; });
+    this.el.querySelectorAll<HTMLElement>('.net-bots').forEach((e) => { e.hidden = mode !== 'tdm'; });
+    this.el.querySelectorAll<HTMLElement>('.net-ai').forEach((e) => { e.hidden = mode !== 'tdm' && mode !== 'coop'; });
+    this.q('.net-mode-note').textContent = mode === 'coop'
+      ? 'Everyone flies on one side against the host\'s AI. One aircraft each per mission run; the mission fails when every player is lost. When it ends, the host flies again to start the next run.'
+      : mode === 'tdm' ? 'Blue starts from the home base\'s side, red from Northfield\'s. The host\'s machine flies the AI aircraft.' : '';
+  }
   get name(): string { return cleanName(this.q<HTMLInputElement>('[name="netName"]').value); }
   get server(): string { return this.q<HTMLInputElement>('[name="netServer"]').value.trim(); }
   get code(): string { return this.q<HTMLInputElement>('[name="netCode"]').value.trim().toUpperCase(); }
@@ -102,7 +121,8 @@ export class NetPanel {
     const v = (n: string) => this.q<HTMLInputElement | HTMLSelectElement>(`[name="${n}"]`).value;
     const mode = v('netMode') as GameMode;
     return cleanSettings({ mode, maxPlayers: mode === 'duel' ? 2 : Number(v('netMax')), scoreLimit: Number(v('netScore')), timeLimit_min: Number(v('netTime')),
-      weapons: v('netWeapons') as RoomSettings['weapons'], identification: v('netIdent') as RoomSettings['identification'], altitude_m: Number(v('netAlt')), respawn_s: Number(v('netRespawn')) });
+      weapons: v('netWeapons') as RoomSettings['weapons'], identification: v('netIdent') as RoomSettings['identification'], altitude_m: Number(v('netAlt')), respawn_s: Number(v('netRespawn')),
+      mission: v('netMission') as RoomSettings['mission'], bots: Number(v('netBots')), botSkill: v('netBotSkill') as RoomSettings['botSkill'], botType: v('netBotType') });
   }
 
   private save(): void {
@@ -134,7 +154,9 @@ export class NetPanel {
     this.q<HTMLButtonElement>('.net-create').disabled = this.q<HTMLButtonElement>('.net-join').disabled = view.state === 'connecting';
     if (!open) return;
     const s = view.settings, mode = GAME_MODES.find((m) => m.id === s.mode);
-    this.q('.net-room').textContent = `Room ${view.room} · ${mode?.label ?? s.mode} · ${view.roster.length}/${s.maxPlayers} players · ${s.scoreLimit ? `${s.scoreLimit} kills to win` : 'no kill limit'} · ${s.timeLimit_min ? `${s.timeLimit_min} min` : 'no time limit'} · ${s.weapons === 'all' ? 'all weapons' : s.weapons === 'ir' ? 'IR missiles and cannon' : 'cannon only'}`;
+    const extra = s.mode === 'coop' ? COOP_MISSIONS.find((m) => m.id === s.mission)?.label ?? s.mission
+      : `${s.scoreLimit ? `${s.scoreLimit} kills to win` : 'no kill limit'} · ${s.timeLimit_min ? `${s.timeLimit_min} min` : 'no time limit'}${s.mode === 'tdm' && s.bots ? ` · ${s.bots} AI a side` : ''}`;
+    this.q('.net-room').textContent = `Room ${view.room} · ${mode?.label ?? s.mode} · ${view.roster.length}/${s.maxPlayers} players · ${extra} · ${s.weapons === 'all' ? 'all weapons' : s.weapons === 'ir' ? 'IR missiles and cannon' : 'cannon only'}`;
     this.q('.net-teams').hidden = !teamsOf(s.mode) || s.mode === 'coop';
     const score = new Map(view.scores.map((x) => [x.slot, x]));
     this.q('.net-roster').innerHTML = `<tr><td>Pilot</td><td>Team</td><td>Kills</td><td>Deaths</td><td>Ping</td></tr>` + view.roster.map((p) =>

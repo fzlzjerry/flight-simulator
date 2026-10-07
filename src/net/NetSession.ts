@@ -20,8 +20,9 @@ import type { Station } from '../sim/stores/Stores';
 import type { Decoy } from '../sim/combat/Countermeasures';
 import { Vec3 } from '../sim/math/vec3';
 import { Quat } from '../sim/math/quat';
+import { BattleScenario, type ScenarioId } from '../sim/combat/Scenario';
 import {
-  DEFAULT_SETTINGS, PROTOCOL_VERSION, idBaseFor, ownerOfId,
+  DEFAULT_SETTINGS, PROTOCOL_VERSION, WORLD_ID_BASE, idBaseFor, ownerOfId,
   type ClientMessage, type KillFeedLine, type MatchState, type NetEvent, type PeerInfo, type RoomSettings, type ScoreLine, type ServerMessage,
 } from './protocol';
 import { decodeStates, encodeStates, FLAG, type AircraftRecord, type StateRecord } from './codec';
@@ -31,6 +32,9 @@ import type { Transport } from './transport';
 
 /** physics steps between state frames (24 a second at 240 Hz) */
 export const SEND_EVERY = 10;
+/** state frames between the host's mission reports (2 a second) and between a player's track reports (1 a second) */
+const SCENARIO_EVERY = 12;
+const TRACKS_EVERY = 24;
 const CHUTE_INDEX = { stowed: 0, deployed: 1, released: 2, failed: 3 } as const;
 
 export interface SessionDeps {
@@ -56,6 +60,8 @@ export class NetSession implements ClaimSink, BattleObserver {
   settings: RoomSettings = DEFAULT_SETTINGS;
   roster: PeerInfo[] = [];
   scores: ScoreLine[] = [];
+  /** team modes: each team's total (players' and AI kills) */
+  teamScores = [0, 0];
   match: MatchState = { state: 'running', endsAt: null, winner: null, restartAt: null, round: 1 };
   readonly clock = new NetClock();
   /** the latest chat lines and kill-feed lines (kept short); the counts are of all that came */
@@ -85,6 +91,11 @@ export class NetSession implements ClaimSink, BattleObserver {
   private readonly sent = new Map<number, { damage: number; stores: number; burningAt: number }>();
   private readonly lastVel = new Map<number, { v: Vec3; t: number }>();
   private readonly launches = new Map<number, { station: string; options: MissileLaunchOptions }>();
+  private ticks = 0;
+  /** the mission run the host last reported (a new run: a new mission here) */
+  private scenarioRun = -1;
+  /** host: its mission runs (counted, so the others start a new one too) */
+  missionRun = 0;
   private pingAt = -Infinity;
   private pings = 0;
   private helloAt = 0;
@@ -101,6 +112,8 @@ export class NetSession implements ClaimSink, BattleObserver {
   get team(): number { return this.roster.find((p) => p.slot === this.slot)?.team ?? this.slot + 1; }
   get name(): string { return this.roster.find((p) => p.slot === this.slot)?.name ?? ''; }
   get player(): AircraftEntity | null { return this.own; }
+  /** co-op: the mission run under way (the host's count; elsewhere the last the host reported) */
+  get currentRun(): number { return this.isHost ? this.missionRun : this.scenarioRun; }
 
   /** Join a room (or create it with `create`); resolves once the room has welcomed this player. */
   join(name: string, room: string, create?: RoomSettings): Promise<void> {
@@ -122,7 +135,7 @@ export class NetSession implements ClaimSink, BattleObserver {
     const b = this.battle;
     if (b.claims === this) b.claims = null;
     if (b.observer === this) b.observer = null;
-    b.idBase = 0; b.worldAuthority = true;
+    b.idBase = 0; b.worldAuthority = true; b.worldIdBase = 0;
   }
 
   // ----------------------------------------------------------------------------------------------- the player
@@ -184,6 +197,18 @@ export class NetSession implements ClaimSink, BattleObserver {
     if (++this.steps % SEND_EVERY === 0) this.sendTick();
   }
 
+  /** the host's AI aircraft enter and leave the game as its player's do */
+  added(e: AircraftEntity): void {
+    if (e.human || e.driver || !this.mine(e.id)) return;
+    this.outbox.push(this.spawnEvent(e, e.name));
+    this.sent.set(e.id, { damage: e.ac.damage.version, stores: e.ac.stores.version, burningAt: -Infinity });
+  }
+  removed(e: AircraftEntity): void {
+    if (e.human || e.driver || !this.mine(e.id)) return;
+    this.outbox.push({ k: 'despawn', id: e.id });
+    this.sent.delete(e.id); this.lastVel.delete(e.id);
+  }
+
   launched(m: Missile, station: Station, options: MissileLaunchOptions): void {
     if (this.mine(m.id)) this.launches.set(m.id, { station: station.id, options });
   }
@@ -207,7 +232,12 @@ export class NetSession implements ClaimSink, BattleObserver {
     }
     if ((e.kind === 'detonation' || e.kind === 'expired') && e.missile !== undefined && this.mine(e.missile)) { this.outbox.push({ k: 'ev', e: ev, t: this.battle.netTime }); return; }
     // what happened to this machine's own aircraft (the victim's machine decides): hit, critical, severe, lost
-    if (['hit', 'critical', 'severe', 'kill'].includes(e.kind) && e.target !== null && this.mine(e.target)) this.outbox.push({ k: 'ev', e: ev, t: this.battle.netTime });
+    if (['hit', 'critical', 'severe', 'kill'].includes(e.kind) && e.target !== null && this.mine(e.target)) {
+      this.outbox.push({ k: 'ev', e: ev, t: this.battle.netTime });
+      // the host's AI aircraft lost: the room's score credits whoever downed it
+      const victim = e.kind === 'kill' ? this.battle.aircraft.find((x) => x.id === e.target) : undefined;
+      if (victim && !victim.human) this.sendJson({ t: 'aiLost', killer: e.source, weapon: e.weapon, name: victim.name, team: victim.team });
+    }
   }
 
   detonation(c: DetonationClaim): void { this.claim(c.target, { k: 'det', c }); }
@@ -239,10 +269,10 @@ export class NetSession implements ClaimSink, BattleObserver {
         if (this.chat.length > 50) this.chat.shift();
         break;
       case 'score':
-        this.scores = m.scores;
+        this.scores = m.scores; this.teamScores = m.teams ?? this.teamScores;
         if (m.feed) { this.feed.push(m.feed); this.feedCount++; if (this.feed.length > 20) this.feed.shift(); }
         break;
-      case 'match': this.match = m.match; this.scores = m.scores; this.onMatch?.(m.match); break;
+      case 'match': this.match = m.match; this.scores = m.scores; this.teamScores = m.teams ?? this.teamScores; this.onMatch?.(m.match); break;
       case 'settings': this.settings = m.settings; this.refreshIdentities(); this.onSettings?.(m.settings); break;
       case 'closed': this.lost(m.reason); break;
       default: break;
@@ -257,6 +287,7 @@ export class NetSession implements ClaimSink, BattleObserver {
     const b = this.battle;
     b.idBase = idBaseFor(m.slot); b.claims = this; b.observer = this;
     b.worldAuthority = m.slot === m.host;
+    b.worldIdBase = m.slot === m.host ? WORLD_ID_BASE : 0;
     b.netTime = this.clock.now(this.deps.now()) / 1000;
     this.joinWait?.resolve(); this.joinWait = null;
   }
@@ -324,6 +355,13 @@ export class NetSession implements ClaimSink, BattleObserver {
         else { const s = this.spawns.get(ev.id); if (s) s.damage = ev.d; }
         break;
       }
+      case 'scenario': if (from === this.host && !this.isHost) this.remoteScenario(ev); break;
+      case 'tracks': {
+        if (this.ownerSlot(ev.id) !== from) return;
+        const e = b.aircraft.find((x) => x.id === ev.id);
+        if (e?.driver) e.sensors.applyRemoteTracks(ev.list, b.aircraft);
+        break;
+      }
       case 'stores': {
         if (this.ownerSlot(ev.id) !== from) return;
         const e = b.aircraft.find((x) => x.id === ev.id);
@@ -387,6 +425,16 @@ export class NetSession implements ClaimSink, BattleObserver {
     }
   }
 
+  /** the host's mission, shown here (a new run starts a new one) */
+  private remoteScenario(ev: Extract<NetEvent, { k: 'scenario' }>): void {
+    const b = this.battle;
+    if (ev.run !== this.scenarioRun || b.scenario.id !== ev.id) {
+      this.scenarioRun = ev.run;
+      b.scenario = new BattleScenario(ev.id as ScenarioId);
+    }
+    b.scenario.applyRemote(ev.state, ev.progress, ev.air);
+  }
+
   /** another machine's aircraft enters this battle once both its spawn and a first state are here */
   private materialize(id: number, first?: AircraftRecord): void {
     const b = this.battle, s = this.spawns.get(id), track = this.tracks.get(id);
@@ -413,10 +461,11 @@ export class NetSession implements ClaimSink, BattleObserver {
     this.battle.knownHostiles.delete(id);
   }
 
-  /** 'briefed' rooms: the other side's aircraft are known hostiles (FFA: everyone else) */
+  /** 'briefed' rooms: the other side's aircraft are known hostiles (FFA: everyone else; co-op: the mission's briefing names every aircraft, the AI's view of the players included) */
   private briefIdentity(e: AircraftEntity): void {
     if (!e.driver) return;
-    if (this.settings.identification === 'briefed' && e.team !== this.team) this.battle.knownHostiles.add(e.id);
+    // the briefing is a list of every aircraft in the game; an observer of the same team still sees a friend (IFF first)
+    if (this.settings.mode === 'coop' || this.settings.identification === 'briefed') this.battle.knownHostiles.add(e.id);
     else this.battle.knownHostiles.delete(e.id);
   }
   private refreshIdentities(): void { for (const e of this.battle.aircraft) this.briefIdentity(e); }
@@ -438,7 +487,9 @@ export class NetSession implements ClaimSink, BattleObserver {
     if (!own) return;
     if (this.ownAlive && !own.alive) {
       const kill = [...this.battle.events].reverse().find((ev) => ev.kind === 'kill' && ev.target === own.id);
-      this.sendJson({ t: 'died', killer: kill ? kill.source : null, weapon: kill?.weapon ?? (own.ejected ? 'ejected' : 'crash') });
+      const killer = kill ? this.battle.aircraft.find((x) => x.id === kill.source) : undefined;
+      this.sendJson({ t: 'died', killer: kill ? kill.source : null, weapon: kill?.weapon ?? (own.ejected ? 'ejected' : 'crash'),
+        ...(killer && !killer.human ? { killerName: killer.name, killerTeam: killer.team } : {}) });
     }
     this.ownAlive = own.alive;
   }
@@ -467,6 +518,21 @@ export class NetSession implements ClaimSink, BattleObserver {
       records.push({ kind: 'missile', id: m.id, t, pos: m.pos.toArray(), vel: m.vel.toArray(), seeker: m.seekerDirection.toArray(), age: m.age, active: m.active, target: m.target?.id ?? 0 });
     }
     if (records.length && this.state === 'open') this.transport.send(encodeStates(records));
+    this.ticks++;
+    // the host's mission, twice a second
+    const sc = b.scenario;
+    if (this.isHost && sc.id !== 'free' && this.ticks % SCENARIO_EVERY === 0) {
+      this.outbox.push({ k: 'scenario', id: sc.id, state: sc.state, progress: sc.progress, air: sc.airMission?.snapshot() ?? null, run: this.missionRun });
+    }
+    // this machine's aircraft's own tracks (the player's, the host's AI's) for their teammates' datalink, once a second
+    if (this.ticks % TRACKS_EVERY === 0) for (const e of b.aircraft) {
+      if (e.driver || !e.alive || !e.sensors.config.datalink || !this.mine(e.id)) continue;
+      const list = e.sensors.tracks.filter((tr) => tr.radar || tr.irst).flatMap((tr) => {
+        const o = tr.radar ? tr.radarObservation : tr.irstObservation;
+        return o ? [{ target: tr.targetId, pos: o.position.toArray(), vel: o.velocity.toArray(), age: e.sensors.time - o.time, quality: o.quality, affiliation: tr.identity.affiliation, radar: tr.radar }] : [];
+      }).slice(0, 24);
+      this.outbox.push({ k: 'tracks', id: e.id, list });
+    }
     this.flush();
   }
 

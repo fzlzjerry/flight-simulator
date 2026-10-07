@@ -250,7 +250,8 @@ See [the combat controls and training guide (中文)](docs/combat-guide.md).
 ### Online battles (multiplayer)
 
 Up to 8 players fly against each other: free-for-all, a 1 v 1 duel, or team deathmatch (blue from the home base's
-side, red from Northfield's). Every machine flies its own aircraft and its own missiles and rounds; a hit on someone
+side, red from Northfield's; the host's machine can fill each side with AI aircraft) — or together against the host's
+AI in a co-op mission (airspace defence, escort, border intercept, flight against flight, BVR, dogfight). Every machine flies its own aircraft and its own missiles and rounds; a hit on someone
 else's aircraft is sent to that player's machine, which checks it against where its aircraft really was and applies
 the damage, so every machine shows the same damage and credits the same kills. A small relay keeps the room, the score
 and the chat.

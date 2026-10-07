@@ -102,6 +102,7 @@ import { artilleryCharge } from '../sim/combat/Artillery';
 import { LAYOUTS } from '../world/airfieldLayout';
 import { ilsReading } from '../world/ils';
 import { Online } from './Online';
+import { OnlineWorld } from './OnlineWorld';
 
 type Mode = 'mouseAim' | 'fullReal';
 
@@ -225,6 +226,8 @@ export class App {
   readonly battle = new Battlespace();
   /** the multiplayer game (the menu's Online section, the scoreboard, the chat) */
   readonly online: Online;
+  /** the host's part of it: the co-op mission, the AI aircraft in team games */
+  private readonly onlineWorld: OnlineWorld;
   /** Tab went down at this app time (online: held, the scoreboard; a tap, the situation map) */
   private tabDown: number | null = null;
   private battleView!: BattleView;
@@ -426,6 +429,7 @@ export class App {
       ended: (reason) => { this.leaveFlight(); this.menu.setOnline(null); this.menu.openOnline(); if (!this.menu.visible) this.menu.show(); if (reason) this.notifyFlight(reason, 6); },
       notify: (message, seconds) => this.notifyFlight(message, seconds),
     });
+    this.onlineWorld = new OnlineWorld({ battle: this.battle, battleView: this.battleView, aircraft: this.aircraftList, world: this.world, weapons: this.weapons });
     // in fullscreen the keyboard is locked: browser shortcuts (⌘W closes the tab, ⌘T, ⌘N…) reach the game; holding Esc
     // leaves fullscreen
     document.addEventListener('fullscreenchange', () => {
@@ -660,6 +664,8 @@ export class App {
     e.sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
     if (COMBAT.player.helmetSight && e.sensors.hmdAvailable) e.sensors.hmdOn = true;
     session.attachPlayer(e, session.name);
+    // co-op: the host entering while no mission runs starts the next run of the room's mission
+    if (session.isHost && session.settings.mode === 'coop' && (this.battle.scenario.id === 'free' || this.battle.scenario.state !== 'running')) this.onlineWorld.startMission(session, e);
     this.online.spawned();
     // what happened before this aircraft entered is not its own
     const latest = this.battle.events.at(-1)?.id ?? 0;
@@ -1768,7 +1774,7 @@ export class App {
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',
         gMax: this.gMax,
-        message: sim.locked && this.playerEntity && !this.playerEntity.alive ? (this.online.respawnIn() > 0 ? `AIRCRAFT LOST — NEW AIRCRAFT IN ${Math.ceil(this.online.respawnIn())} s` : `AIRCRAFT LOST — ${actionKey('menu')}: CHOOSE AN AIRCRAFT AND RESPAWN`)
+        message: sim.locked && this.playerEntity && !this.playerEntity.alive ? (this.online.missionBlocks() ? 'AIRCRAFT LOST — THE MISSION GOES ON WITHOUT YOU' : this.online.respawnIn() > 0 ? `AIRCRAFT LOST — NEW AIRCRAFT IN ${Math.ceil(this.online.respawnIn())} s` : `AIRCRAFT LOST — ${actionKey('menu')}: CHOOSE AN AIRCRAFT AND RESPAWN`)
           : this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.ditched ? `DITCHED · PILOT SURVIVED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
         coach: this.coachLine.text,
@@ -1800,8 +1806,9 @@ export class App {
     if (!online.open) { online.scoreboard.visible = false; return; }
     const ended = online.session?.match.state === 'ended';
     online.scoreboard.visible = (this.tabDown !== null && this.time - this.tabDown >= 0.25) || ended;
+    if (online.session?.isHost && this.sim?.locked) this.onlineWorld.updateBots(online.session);
     const p = this.playerEntity;
-    if (p && !p.alive && this.sim?.locked && online.respawnIn() === 0 && !online.respawnOffered && !this.menu.visible) {
+    if (p && !p.alive && this.sim?.locked && online.respawnIn() === 0 && !online.respawnOffered && !this.menu.visible && !online.missionBlocks()) {
       online.respawnOffered = true;
       this.toggleMenu();
     }

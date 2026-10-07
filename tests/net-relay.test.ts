@@ -36,7 +36,7 @@ describe('the LAN relay (Node, real WebSockets)', () => {
   it('two players: rooms listed, states and spawns through the relay, the room ends with its host', async () => {
     const a = session(), b = session();
     await a.s.join('Alpha', 'LANAB', { mode: 'ffa', maxPlayers: 8, scoreLimit: 5, timeLimit_min: 10, respawn_s: 3, aircraft: null, weapons: 'all', identification: 'briefed', altitude_m: 5000,
-      weather: { hour: 12, clouds: 'few', cloudBase_m: 2000, windSpeed_ms: 5, windFrom_deg: 90, turbulence: 0 } });
+      weather: { hour: 12, clouds: 'few', cloudBase_m: 2000, windSpeed_ms: 5, windFrom_deg: 90, turbulence: 0 }, bots: 0, botSkill: 'regular', botType: 'random', mission: 'airspace-defense' });
     await b.s.join('Bravo', 'LANAB');
     const rooms = await (await fetch(`http://127.0.0.1:${relay.port}/rooms`)).json() as { rooms: { code: string; players: number }[] };
     expect(rooms.rooms).toEqual([expect.objectContaining({ code: 'LANAB', players: 2 })]);

@@ -41,6 +41,8 @@ export class Room {
   settings: RoomSettings;
   match: MatchState = { state: 'running', endsAt: null, winner: null, restartAt: null, round: 1 };
   closed = false;
+  /** kills by each team's AI aircraft (team modes: they count for the team) */
+  private readonly aiKills = [0, 0];
   private readonly t0: number;
   private build = '';
   /** called when the room has emptied or closed (the hub forgets it) */
@@ -142,7 +144,8 @@ export class Room {
         for (const p of this.peers) if (p && (!team || p.team === peer.team)) send(p.socket, out);
         break;
       }
-      case 'died': this.died(peer, typeof m.killer === 'number' ? m.killer : null, String(m.weapon ?? '').slice(0, 40)); break;
+      case 'died': this.died(peer, typeof m.killer === 'number' ? m.killer : null, String(m.weapon ?? '').slice(0, 40), cleanAiName(m.killerName), m.killerTeam); break;
+      case 'aiLost': if (peer.slot === this.host) this.aiLost(typeof m.killer === 'number' ? m.killer : null, String(m.weapon ?? '').slice(0, 40), cleanAiName(m.name), m.team); break;
       case 'settings':
         if (peer.slot !== this.host) return;
         this.settings = cleanSettings({ ...m.settings, mode: this.settings.mode });
@@ -159,7 +162,7 @@ export class Room {
   }
 
   /** a player's aircraft is lost: the kill to whoever its pilot's machine says hit it last (none for a crash) */
-  private died(victim: Peer, killerId: number | null, weapon: string): void {
+  private died(victim: Peer, killerId: number | null, weapon: string, killerName?: string, killerTeam?: unknown): void {
     if (this.match.state !== 'running') return;
     victim.deaths++;
     const owner = killerId === null ? null : ownerOfId(killerId);
@@ -169,8 +172,26 @@ export class Room {
       teamKill = killer.team === victim.team;
       if (teamKill) killer.teamKills++; else killer.kills++;
     }
-    const feed: KillFeedLine = { killer: killer && killer !== victim ? killer.slot : owner === 'world' ? -1 : null, victim: victim.slot, weapon, teamKill, time: this.now() / 1000 };
-    this.broadcast({ t: 'score', scores: this.scores(), feed });
+    // an AI aircraft's kill counts for its team (team modes)
+    const ai = owner === 'world';
+    if (ai && (killerTeam === 0 || killerTeam === 1) && killerTeam !== victim.team) this.aiKills[killerTeam]++;
+    const feed: KillFeedLine = { killer: killer && killer !== victim ? killer.slot : ai ? -1 : null, victim: victim.slot, weapon, teamKill, time: this.now() / 1000, ...(ai && killerName ? { killerName } : {}) };
+    this.broadcast({ t: 'score', scores: this.scores(), teams: this.teamTotals(), feed });
+    this.checkLimits();
+  }
+
+  /** the host's AI aircraft is lost: a kill for the player who downed it (its own team's: a team kill) */
+  private aiLost(killerId: number | null, weapon: string, name: string, team: unknown): void {
+    if (this.match.state !== 'running') return;
+    const owner = killerId === null ? null : ownerOfId(killerId);
+    const killer = typeof owner === 'number' ? this.peers[owner] ?? null : null;
+    let teamKill = false;
+    if (killer) {
+      teamKill = teamsOf(this.settings.mode) && killer.team === team;
+      if (teamKill) killer.teamKills++; else killer.kills++;
+    } else if (owner === 'world' && (team === 0 || team === 1)) this.aiKills[1 - team]++;
+    const feed: KillFeedLine = { killer: killer ? killer.slot : owner === 'world' ? -1 : null, victim: -1, victimName: name, weapon, teamKill, time: this.now() / 1000 };
+    this.broadcast({ t: 'score', scores: this.scores(), teams: this.teamTotals(), feed });
     this.checkLimits();
   }
 
@@ -179,10 +200,15 @@ export class Room {
     this.match = { state: 'running', endsAt: this.settings.timeLimit_min > 0 ? t + this.settings.timeLimit_min * 60 : null, winner: null, restartAt: null, round: this.match.round };
   }
 
+  /** each team's kills: its players' (less team kills) and its AI aircraft's */
+  teamTotals(): number[] {
+    return [0, 1].map((id) => this.aiKills[id] + this.scores().filter((s) => s.team === id).reduce((a, s) => a + s.kills - s.teamKills, 0));
+  }
+
   /** a team's score in team modes, a player's otherwise */
   private standings(): { id: number; score: number }[] {
     if (teamsOf(this.settings.mode)) {
-      const team = [0, 1].map((id) => ({ id, score: this.scores().filter((s) => s.team === id).reduce((a, s) => a + s.kills - s.teamKills, 0) }));
+      const team = this.teamTotals().map((score, id) => ({ id, score }));
       return team.sort((a, b) => b.score - a.score);
     }
     return this.scores().map((s) => ({ id: s.slot, score: s.score })).sort((a, b) => b.score - a.score);
@@ -196,7 +222,7 @@ export class Room {
     if (!byScore && !byTime) return;
     const draw = standings.length > 1 && standings[0].score === standings[1].score;
     this.match = { ...this.match, state: 'ended', winner: draw ? null : standings[0]?.id ?? null, restartAt: t + ROUND_BREAK_S };
-    this.broadcast({ t: 'match', match: this.match, scores: this.scores() });
+    this.broadcast({ t: 'match', match: this.match, scores: this.scores(), teams: this.teamTotals() });
   }
 
   /** about once a second: the time limit, the next round */
@@ -206,9 +232,10 @@ export class Room {
     if (this.match.state === 'running') this.checkLimits();
     else if (this.match.restartAt !== null && t >= this.match.restartAt) {
       for (const p of this.peers) if (p) p.kills = p.deaths = p.teamKills = 0;
+      this.aiKills[0] = this.aiKills[1] = 0;
       this.match.round++;
       this.startRound();
-      this.broadcast({ t: 'match', match: this.match, scores: this.scores() });
+      this.broadcast({ t: 'match', match: this.match, scores: this.scores(), teams: this.teamTotals() });
     }
   }
 
@@ -223,6 +250,8 @@ export class Room {
 }
 
 function send(socket: Socket, m: ServerMessage): void { socket.send(JSON.stringify(m)); }
+/** an AI aircraft's name as a player's machine reported it */
+function cleanAiName(name: unknown): string { return typeof name === 'string' ? cleanName(name).slice(0, 24) : 'AI'; }
 
 /** One connection: its first message must be a hello naming the room (to create, or to join). */
 export class Connection {

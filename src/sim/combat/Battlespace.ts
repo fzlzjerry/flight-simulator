@@ -73,6 +73,8 @@ export interface ClaimSink {
 }
 /** What the network layer needs to hear of as it happens (it never changes the battle through these). */
 export interface BattleObserver {
+  added?(e: AircraftEntity): void;
+  removed?(e: AircraftEntity): void;
   launched?(m: Missile, station: Station, options: MissileLaunchOptions): void;
   decoy?(d: Decoy): void;
   event?(e: CombatEvent): void;
@@ -312,6 +314,9 @@ export class Battlespace {
   worldAuthority = true;
   /** entity ids are allocated from here (multiplayer: each machine its own range, so ids never collide) */
   idBase = 0;
+  /** multiplayer, the host: its AI aircraft take ids from the world's range (their kills are nobody's) */
+  worldIdBase = 0;
+  private nextWorldId = 1;
   private readonly history = new Map<AircraftEntity, StateRing>();
   private nextId = 1;
   private nextEventId = 1;
@@ -331,16 +336,19 @@ export class Battlespace {
   private readonly partEnd = new Vec3();
 
   add(ac: Aircraft, team: number, name: string, controller: AircraftController | null, options: { id?: number; driver?: RemoteDriver; human?: boolean } = {}): AircraftEntity {
-    const e = new AircraftEntity(options.id ?? this.newId(), team, name, ac, controller);
+    // the host's AI aircraft (never a human's) take the world's ids
+    const id = options.id ?? (controller && !options.human && this.worldIdBase ? this.worldIdBase + this.nextWorldId++ : this.newId());
+    const e = new AircraftEntity(id, team, name, ac, controller);
     e.driver = options.driver ?? null;
     e.human = options.human ?? false;
     this.aircraft.push(e);
+    this.observer?.added?.(e);
     return e;
   }
 
   remove(e: AircraftEntity): void {
     const i = this.aircraft.indexOf(e);
-    if (i >= 0) this.aircraft.splice(i, 1);
+    if (i >= 0) { this.aircraft.splice(i, 1); this.observer?.removed?.(e); }
     this.history.delete(e);
     if (this.player === e) this.player = null;
   }
@@ -384,7 +392,7 @@ export class Battlespace {
     this.knownHostiles.clear();
     this.scenario = new BattleScenario();
     this.sensorClock = 0;
-    this.nextId = this.nextEventId = 1;
+    this.nextId = this.nextEventId = this.nextWorldId = 1;
     this.player = null;
     this.history.clear();
   }

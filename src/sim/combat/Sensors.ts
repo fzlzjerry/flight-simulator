@@ -200,6 +200,23 @@ export class SensorSuite {
     this.emittedAt.clear();
     if (radarOn) for (const id of illuminated) this.emittedAt.add(id);
   }
+  /**
+   * Multiplayer: another machine's player's own radar and IRST tracks, as its machine reports them once a second (ages
+   * on this suite's clock, which another machine's aircraft never advances) — what this machine's teammates' datalink
+   * reads from it. Contacts not in this battle are left out.
+   */
+  applyRemoteTracks(list: readonly { target: number; pos: [number, number, number]; vel: [number, number, number]; age: number; quality: number; affiliation: ContactIdentity['affiliation']; radar: boolean }[], aircraft: readonly AircraftEntity[]): void {
+    this.tracks.length = 0;
+    for (const r of list) {
+      const target = aircraft.find((e) => e.id === r.target);
+      if (!target || target === this.self) continue;
+      const o: Observation = { position: Vec3.from(r.pos), velocity: Vec3.from(r.vel), time: this.clock - Math.max(0, r.age), source: r.radar ? 'radar' : 'irst', quality: r.quality };
+      const t = this.newTrack(target);
+      t.identity = { affiliation: r.affiliation, source: r.affiliation === 'unknown' ? 'none' : 'datalink', time: this.clock };
+      if (r.radar) { t.radar = true; t.radarAt = o.time; t.radarObservation = o; } else { t.irst = true; t.irstAt = o.time; t.irstObservation = o; }
+      t.position.copy(o.position); t.velocity.copy(o.velocity); t.lastSeen = o.time; t.quality = r.quality;
+    }
+  }
   /** the aircraft the last sample's beam swept (sent to the other machines in a multiplayer game) */
   get emitted(): ReadonlySet<number> { return this.emittedAt; }
   /** This receiver was inside the emitted search/acquisition/track beam during the last sensor sample. */
