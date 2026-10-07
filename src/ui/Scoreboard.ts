@@ -21,8 +21,9 @@ export class Scoreboard {
     const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     const ping = new Map(roster.map((p) => [p.slot, p.ping]));
     const teams = teamsOf(settings.mode);
-    const row = (s: ScoreLine) => `<tr class="${s.slot === me ? 'me' : ''} ${teams ? (s.team === 0 ? 'blue' : 'red') : ''}"><td>${escapeHtml(s.name)}</td><td>${s.kills}</td><td>${s.deaths}</td>${teams ? `<td>${s.teamKills}</td>` : ''}<td>${s.score}</td><td>${ping.get(s.slot) ?? 0}</td></tr>`;
-    const head = `<tr><th>Pilot</th><th>Kills</th><th>Losses</th>${teams ? '<th>Team kills</th>' : ''}<th>Score</th><th>Ping</th></tr>`;
+    const ground = settings.mode === 'pvp-ground' || settings.mode === 'coop';
+    const row = (s: ScoreLine) => `<tr class="${s.slot === me ? 'me' : ''} ${teams ? (s.team === 0 ? 'blue' : 'red') : ''}"><td>${escapeHtml(s.name)}</td><td>${s.kills}</td>${ground ? `<td>${s.groundKills}</td>` : ''}<td>${s.deaths}</td>${teams ? `<td>${s.teamKills}</td>` : ''}<td>${s.score}</td><td>${ping.get(s.slot) ?? 0}</td></tr>`;
+    const head = `<tr><th>Pilot</th><th>Kills</th>${ground ? '<th>Ground targets</th>' : ''}<th>Losses</th>${teams ? '<th>Team kills</th>' : ''}<th>Score</th><th>Ping</th></tr>`;
     const sorted = [...scores].sort((a, b) => b.score - a.score || a.deaths - b.deaths);
     let body: string;
     if (teams) {

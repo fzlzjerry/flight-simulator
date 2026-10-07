@@ -91,6 +91,10 @@ export const ZH_NET: Dictionary = {
     '(TEAM)': '（友军）',
     '[TEAM]': '[队伍]',
     '[ALL]': '[全体]',
+    'Ground targets': '地面摧毁',
+    'Custom encounter': '自定义遭遇战',
+    'Close air support': '近距空中支援',
+    'Blue defends Southfield, red defends Northfield. Destroy enemy aircraft, columns and airfield buildings to score. Both sides have SAM and AAA cover.': '蓝队保卫南场，红队保卫北场。击落敌机、摧毁敌方地面纵队和机场建筑可得分。双方均有防空导弹与高炮掩护。',
     // Part 2: AI aircraft, co-op
     'Co-op mission': '合作任务',
     'AI aircraft per team': '每队 AI 飞机',

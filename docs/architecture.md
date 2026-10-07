@@ -401,7 +401,7 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   the ring's pivot for the view.
 * **Airfield buildings (`combat/AirfieldStructures.ts`):** every burst damages the layout's buildings by the explosive
   model against their construction (hardened shelters, ordinary structures, soft tanks, radar and parked jets);
-  a ruin enters `airfieldLayout.RUINED`, so `structureTop` returns its rubble height, the view re-merges with rubble
+  a ruin enters that world's `AirfieldStructures.ruins`, so `structureTop` returns its rubble height, the view re-merges with rubble
   in its place and the effects set it burning.
 * **Drag chute (`gear/DragChute.ts`):** streamed when braking on the main wheels below its limit speed, inflating over
   ~1 s; torn away above the limit, dropped at taxi speed or on a go-around, repacked by ground service; its C_D·S acts at
@@ -506,6 +506,19 @@ For controls and the meaning of the visible cues, see [the combat guide](combat-
 * **Datalink between machines.** Each machine reports its aircraft's own radar and IRST tracks once a second; the
   replica's `SensorSuite.applyRemoteTracks` holds them with their ages on its own (never advanced) clock, so a
   teammate's `updateDatalink` here reads them as it reads a local donor's.
+* **Ground world (part 3).** `net/WorldReplication.ts` sends a manifest when the world changes and on late join: target
+  specifications and ids, SAMs with their original part ids, tankers, scenario seed and building health. At 10 Hz,
+  target poses/turrets/health, SAM emission/track/magazine state, tanker pose/boom/drogues and ruins follow. Replicas are
+  concrete objects used by seekers, targeting and RWR; position playback is delayed 120 ms with at most 200 ms of
+  extrapolation. `GroundCombat.mode = 'replica'` stops driving, turrets, fire control and ground damage there. The
+  shooter's own bombs still fly; replicas of other bombs, AAA rounds and artillery are cosmetic. Reliable events feed
+  the normal effects and combat logs. Non-host bomb bursts and cannon strikes go to the host; only its confirmed
+  destruction reports update ground scores. AAA against a remote aircraft uses the aircraft owner's gun-claim path;
+  host SAM launches build ghost missiles whose owner is the replicated site. ARM releases warn the host's site.
+  Ruins are per-world and injected into both terrain and `AirfieldView`, with no process-global destruction state.
+  Ground targets keep ids 1,000,000–1,999,999 (host-owned); bombs use their firing client's allocator, while unreplicated
+  cannon shells have a separate negative counter. Co-op ground mission resets retain event sequence numbers and
+  repair the replicated world without clearing any human aircraft. Ground battle rebuilds its objectives each round.
 * **App.** `app/Online.ts` (menu section `ui/NetPanel.ts`, `ui/Scoreboard.ts`, `ui/ChatBox.ts`): online the player's
   aircraft enters at the room's air start (`spawnPoint`) without starting the world over (`spawnOnline`), the
   simulation is `locked` (no pause, no time scale), the clouds drift on the network clock, the menu does not pause.

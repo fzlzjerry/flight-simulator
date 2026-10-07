@@ -238,6 +238,7 @@ export class App {
   private readonly groundEffects: GroundEffects;
   /** how many airfield-building falls the effects have seen */
   private structureEventsSeen = 0;
+  private groundGenerationSeen = -1;
   groundMode = false;
   private groundTargetId: number | null = null;
   /** the air-to-ground store type selected in A/G mode (Z cycles), a release waiting for its bay, the pod's laser */
@@ -352,10 +353,10 @@ export class App {
     this.scene.add(this.clouds.mesh);
     for (const r of this.runways) this.scene.add(r.group);
     const parked = (id: string) => { const d = this.aircraftList.find((a) => a.id === id); return d ? parkedType(d, import.meta.env.BASE_URL) : Promise.resolve(null); };
-    this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy(), parked));
+    this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy(), parked, this.battle.ground.structures.ruins));
     for (const v of this.airfieldViews) this.scene.add(v.group);
     // the land and sea, with a carrier's deck on it when a mission has one
-    this.seaTerrain = new CarrierTerrain({ heightAt: groundHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
+    this.seaTerrain = new CarrierTerrain({ heightAt: (n, e) => groundHeight(n, e, this.battle.ground.structures.ruins), surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
     this.world = defaultWorld(this.seaTerrain);
     const cloudSettings = this.clouds.uniforms;
     this.world.clouds = { get base_m() { return cloudSettings.uCloudBase.value; }, get thickness_m() { return cloudSettings.uCloudThick.value; },
@@ -644,7 +645,7 @@ export class App {
     if (this.playerEntity) { session.detachPlayer(); this.battle.remove(this.playerEntity); this.playerEntity = null; }
     this.closeSortie();
     this.resetPlayerState();
-    this.groundMode = false;
+    this.groundMode = session.settings.mode === 'pvp-ground' || session.settings.mode === 'coop' && ['cas', 'sead', 'convoy-strike'].includes(session.settings.mission);
     this.arm(ac, c);
     ac.damage.reset();
     const fuelFraction = c.fuelFraction ?? ac.data.mass.defaultFuelFraction;
@@ -664,6 +665,7 @@ export class App {
     e.sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
     if (COMBAT.player.helmetSight && e.sensors.hmdAvailable) e.sensors.hmdOn = true;
     session.attachPlayer(e, session.name);
+    if (session.isHost) this.onlineWorld.ensureGround(session);
     // co-op: the host entering while no mission runs starts the next run of the room's mission
     if (session.isHost && session.settings.mode === 'coop' && (this.battle.scenario.id === 'free' || this.battle.scenario.state !== 'running')) this.onlineWorld.startMission(session, e);
     this.online.spawned();
@@ -1614,6 +1616,10 @@ export class App {
       this.combatEffects.setVisible(!replayStates);
       this.combatEffects.update(this.battle, alpha, this.origin);
       this.replayMissiles.update(this.replay3d ? this.battle.flight.missileTrails(this.replay3d.time) : null, this.origin);
+      if (this.groundGenerationSeen !== this.battle.ground.generation) {
+        this.groundGenerationSeen = this.battle.ground.generation;
+        this.groundView.clear(); this.groundEffects.clear(); this.structureEventsSeen = 0;
+      }
       this.groundView.update(this.battle.ground, alpha, this.origin);
       const wind = this.world.windNED ?? [0, 0, 0];
       // the airfield buildings brought down since last frame

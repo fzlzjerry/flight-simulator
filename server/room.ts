@@ -24,6 +24,7 @@ interface Peer {
   build: string;
   ping: number;
   kills: number;
+  groundKills: number;
   deaths: number;
   teamKills: number;
   /** rate limiting: messages in the current second, and when chat was last accepted */
@@ -43,6 +44,7 @@ export class Room {
   closed = false;
   /** kills by each team's AI aircraft (team modes: they count for the team) */
   private readonly aiKills = [0, 0];
+  private readonly groundLosses = new Set<string>();
   private readonly t0: number;
   private build = '';
   /** called when the room has emptied or closed (the hub forgets it) */
@@ -66,10 +68,10 @@ export class Room {
     const slot = this.peers.findIndex((p) => !p);
     let name = cleanName(hello.name);
     for (let k = 2; this.peers.some((p) => p?.name === name); k++) name = `${cleanName(hello.name).slice(0, LIMITS.nameChars - 2)}-${k}`;
-    const peer: Peer = { slot, name, team: this.teamFor(slot), socket, build: hello.build, ping: 0, kills: 0, deaths: 0, teamKills: 0, window: 0, count: 0, chatAt: -Infinity };
+    const peer: Peer = { slot, name, team: this.teamFor(slot), socket, build: hello.build, ping: 0, kills: 0, groundKills: 0, deaths: 0, teamKills: 0, window: 0, count: 0, chatAt: -Infinity };
     this.peers[slot] = peer;
     if (this.host < 0) { this.host = slot; this.build = hello.build; }
-    send(socket, { t: 'welcome', slot, room: this.code, host: this.host, settings: this.settings, roster: this.roster(), scores: this.scores(), match: this.match, now: this.now() });
+    send(socket, { t: 'welcome', slot, room: this.code, host: this.host, settings: this.settings, roster: this.roster(), scores: this.scores(), teams: this.teamTotals(), match: this.match, now: this.now() });
     this.broadcast({ t: 'roster', roster: this.roster(), scores: this.scores(), host: this.host, joined: slot }, slot);
     return peer;
   }
@@ -146,6 +148,15 @@ export class Room {
       }
       case 'died': this.died(peer, typeof m.killer === 'number' ? m.killer : null, String(m.weapon ?? '').slice(0, 40), cleanAiName(m.killerName), m.killerTeam); break;
       case 'aiLost': if (peer.slot === this.host) this.aiLost(typeof m.killer === 'number' ? m.killer : null, String(m.weapon ?? '').slice(0, 40), cleanAiName(m.name), m.team); break;
+      case 'groundLost':
+        if (peer.slot === this.host && (this.settings.mode === 'pvp-ground' || this.settings.mode === 'coop')) {
+          const key = `${m.run}:${m.target}`;
+          if (!this.groundLosses.has(key) && this.groundLosses.size < 4096) {
+            this.groundLosses.add(key);
+            this.aiLost(m.killer, String(m.weapon ?? '').slice(0, 40), cleanAiName(m.name), m.team, true);
+          }
+        }
+        break;
       case 'settings':
         if (peer.slot !== this.host) return;
         this.settings = cleanSettings({ ...m.settings, mode: this.settings.mode });
@@ -181,14 +192,14 @@ export class Room {
   }
 
   /** the host's AI aircraft is lost: a kill for the player who downed it (its own team's: a team kill) */
-  private aiLost(killerId: number | null, weapon: string, name: string, team: unknown): void {
+  private aiLost(killerId: number | null, weapon: string, name: string, team: unknown, ground = false): void {
     if (this.match.state !== 'running') return;
     const owner = killerId === null ? null : ownerOfId(killerId);
     const killer = typeof owner === 'number' ? this.peers[owner] ?? null : null;
     let teamKill = false;
     if (killer) {
       teamKill = teamsOf(this.settings.mode) && killer.team === team;
-      if (teamKill) killer.teamKills++; else killer.kills++;
+      if (teamKill) killer.teamKills++; else if (ground) killer.groundKills++; else killer.kills++;
     } else if (owner === 'world' && (team === 0 || team === 1)) this.aiKills[1 - team]++;
     const feed: KillFeedLine = { killer: killer ? killer.slot : owner === 'world' ? -1 : null, victim: -1, victimName: name, weapon, teamKill, time: this.now() / 1000 };
     this.broadcast({ t: 'score', scores: this.scores(), teams: this.teamTotals(), feed });
@@ -202,7 +213,7 @@ export class Room {
 
   /** each team's kills: its players' (less team kills) and its AI aircraft's */
   teamTotals(): number[] {
-    return [0, 1].map((id) => this.aiKills[id] + this.scores().filter((s) => s.team === id).reduce((a, s) => a + s.kills - s.teamKills, 0));
+    return [0, 1].map((id) => this.aiKills[id] + this.scores().filter((s) => s.team === id).reduce((a, s) => a + s.score, 0));
   }
 
   /** a team's score in team modes, a player's otherwise */
@@ -231,7 +242,8 @@ export class Room {
     const t = this.now() / 1000;
     if (this.match.state === 'running') this.checkLimits();
     else if (this.match.restartAt !== null && t >= this.match.restartAt) {
-      for (const p of this.peers) if (p) p.kills = p.deaths = p.teamKills = 0;
+      for (const p of this.peers) if (p) p.kills = p.groundKills = p.deaths = p.teamKills = 0;
+      this.groundLosses.clear();
       this.aiKills[0] = this.aiKills[1] = 0;
       this.match.round++;
       this.startRound();
@@ -241,7 +253,7 @@ export class Room {
 
   roster(): PeerInfo[] { return this.peers.filter((p): p is Peer => !!p).map((p) => ({ slot: p.slot, name: p.name, team: p.team, ping: p.ping })); }
   scores(): ScoreLine[] {
-    return this.peers.filter((p): p is Peer => !!p).map((p) => ({ slot: p.slot, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, teamKills: p.teamKills, score: p.kills - p.teamKills }));
+    return this.peers.filter((p): p is Peer => !!p).map((p) => ({ slot: p.slot, name: p.name, team: p.team, kills: p.kills, groundKills: p.groundKills, deaths: p.deaths, teamKills: p.teamKills, score: p.kills + p.groundKills - p.teamKills }));
   }
   private broadcast(m: ServerMessage, except = -1): void {
     const out = JSON.stringify(m);
@@ -251,7 +263,10 @@ export class Room {
 
 function send(socket: Socket, m: ServerMessage): void { socket.send(JSON.stringify(m)); }
 /** an AI aircraft's name as a player's machine reported it */
-function cleanAiName(name: unknown): string { return typeof name === 'string' ? cleanName(name).slice(0, 24) : 'AI'; }
+function cleanAiName(name: unknown): string {
+  // eslint-disable-next-line no-control-regex
+  return typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 48) || 'AI' : 'AI';
+}
 
 /** One connection: its first message must be a hello naming the room (to create, or to join). */
 export class Connection {

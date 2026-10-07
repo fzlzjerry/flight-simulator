@@ -2,6 +2,24 @@ import type { Battlespace } from './Battlespace';
 import type { Terrain, World } from '../World';
 import type { ScenarioId } from './Scenario';
 import type { MissileData, WeaponCatalog } from '../data/weaponSchema';
+import { NORTHFIELD, SOUTHFIELD } from '../../world/runway';
+
+/** Two airfields, each with a defended column. Humans enter 10 km in front of their own field, already airborne. */
+export function setupGroundBattle(battle: Battlespace, env: World, catalog: WeaponCatalog): void {
+  battle.ground.reset(); battle.sams.length = 0;
+  for (const [team, field] of [[0, SOUTHFIELD], [1, NORTHFIELD]] as const) {
+    battle.ground.structures.teams.set(field.id, team);
+    const [n, e] = field.point(field.length / 2), direction = team === 0 ? 1 : -1, heading = team === 0 ? 0 : Math.PI;
+    const missile = catalog['9m331'];
+    if (missile?.kind === 'missile') battle.addSam('sa15', team, n + direction * 2000, e + 1200, heading, missile, env);
+    for (const side of [-1, 1]) battle.ground.addTarget({ kind: 'aaa-gun', name: `${field.name} AAA`, north: n + direction * 1200, east: e + side * 650, team, heading }, env.terrain);
+    const route: [number, number][] = [[n + direction * 20000, e + 2000], [direction * -10000, e + 4000]];
+    for (const [i, kind] of (['tank', 'ifv', 'apc', 'truck-armoured', 'aaa'] as const).entries()) {
+      battle.ground.addTarget({ kind, name: `${field.name} column ${i + 1}`, north: n + direction * (7000 - i * 60), east: e + 2000,
+        team, heading, route, speed_ms: 7, variant: kind === 'tank' ? 't72b3' : undefined }, env.terrain);
+    }
+  }
+}
 
 /** Authored game range, away from the friendly runway. Coordinates are shared by briefing and spawn. */
 export const GROUND_RANGE = { north: -5000, east: 2500, approachNorth: -8500, approachEast: 2500 } as const;

@@ -10,6 +10,7 @@ import type { World } from '../sim/World';
 import type { AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
 import { BattleScenario, scenarioDefinition, seededRandom } from '../sim/combat/Scenario';
 import { isAirMissionId } from '../sim/combat/AirMission';
+import { setupGroundMission, setupGroundBattle } from '../sim/combat/GroundMission';
 import { trimLevel } from '../sim/trim';
 import { AiPilot } from '../control/AiPilot';
 import { surfaceHeight } from '../world/terrainHeight';
@@ -42,6 +43,7 @@ export class OnlineWorld {
   private readonly lostAt = [-Infinity, -Infinity];
   private readonly lostSeen = new Set<number>();
   private count = 0;
+  private groundRound = '';
   constructor(private readonly host: WorldHost) {}
 
   private type(settings: RoomSettings, random: () => number): AircraftData {
@@ -67,6 +69,7 @@ export class OnlineWorld {
   startMission(session: NetSession, player: AircraftEntity): void {
     const { battle, battleView, aircraft, world } = this.host, settings = session.settings;
     this.clear();
+    battle.ground.reset(); battle.sams.length = 0; battle.tankers.length = 0;
     session.missionRun++;
     const seed = 1 + session.missionRun;
     const scenario = new BattleScenario(settings.mission, seed);
@@ -75,7 +78,9 @@ export class OnlineWorld {
     const alt = Math.max(settings.altitude_m, surfaceHeight(COOP_START.n, COOP_START.e) + 500);
     const start = { n: COOP_START.n, e: COOP_START.e, alt, hdg: COOP_START.heading, V: 250 };
     const random = seededRandom(seed);
-    if (isAirMissionId(settings.mission)) {
+    if (settings.mission === 'cas' || settings.mission === 'sead' || settings.mission === 'convoy-strike') {
+      setupGroundMission(battle, world.terrain, settings.mission, start, this.host.weapons, world);
+    } else if (isAirMissionId(settings.mission)) {
       battleView.setupAirMission(battle, player, aircraft, world, start, (ac) => this.arm(ac, settings), this.type(settings, random).id, settings.botSkill);
     } else {
       const def = scenarioDefinition(settings.mission);
@@ -92,6 +97,7 @@ export class OnlineWorld {
   updateBots(session: NetSession): void {
     const settings = session.settings, b = this.host.battle;
     if (!teamsOf(settings.mode) || settings.mode === 'coop' || session.match.state !== 'running') return;
+    this.ensureGround(session);
     for (const e of b.aircraft) if (e.controller && !e.driver && !e.alive && !this.lostSeen.has(e.id)) {
       this.lostSeen.add(e.id); if (e.team === 0 || e.team === 1) this.lostAt[e.team] = b.netTime;
     }
@@ -101,6 +107,14 @@ export class OnlineWorld {
       this.spawnBot(session, team, alive);
       break; // one a frame: their models load in turn
     }
+  }
+
+  ensureGround(session: NetSession): void {
+    if (session.settings.mode !== 'pvp-ground') return;
+    const key = `${session.room}:${session.match.round}`;
+    if (this.groundRound === key && this.host.battle.ground.targets.length) return;
+    this.groundRound = key;
+    setupGroundBattle(this.host.battle, this.host.world, this.host.weapons);
   }
 
   private spawnBot(session: NetSession, team: number, index: number): void {

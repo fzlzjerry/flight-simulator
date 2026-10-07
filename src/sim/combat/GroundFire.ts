@@ -31,8 +31,10 @@ const profile = (target: GroundTarget): FireProfile => (target.kind === 'aaa-gun
 
 export interface GroundFireEvent {
   kind: 'ground-fire' | 'air-hit'; source: number; target: number; pos: Vec3; damage: number;
-  projectile: number; module?: string;
+  projectile: number; module?: string; velocity?: [number, number, number];
 }
+/** Remote targets confirm this hit on their owning machine. */
+export type GroundAirHit = (source: GroundTarget, target: AircraftEntity, weapon: string, pos: Vec3, part: string, dose: number) => void;
 interface Observation { targetId: number; position: Vec3; velocity: Vec3; at: number; }
 interface DefenderState {
   nextSample: number; sampleIndex: number; observation: Observation | null; acquiredAt: number;
@@ -61,8 +63,8 @@ export class GroundFire {
 
   reset(): void { this.projectiles.length = 0; this.states.clear(); this.nextProjectile = 3_000_000; }
 
-  step(dt: number, time: number, targets: readonly GroundTarget[], aircraft: readonly AircraftEntity[], seed: number, emit: (event: GroundFireEvent) => void): void {
-    for (const projectile of this.projectiles) this.advance(projectile, dt, aircraft, emit);
+  step(dt: number, time: number, targets: readonly GroundTarget[], aircraft: readonly AircraftEntity[], seed: number, emit: (event: GroundFireEvent) => void, hit?: GroundAirHit): void {
+    for (const projectile of this.projectiles) this.advance(projectile, dt, aircraft, emit, hit);
     for (let i = this.projectiles.length - 1; i >= 0; i--) if (this.projectiles[i].dead) this.projectiles.splice(i, 1);
     for (const target of this.states.keys()) if (!targets.includes(target) || target.destroyed) this.states.delete(target);
     for (const target of targets) {
@@ -107,7 +109,7 @@ export class GroundFire {
       if (protectedSegment(muzzle, far) !== null) continue;
       const projectile = new GameGroundProjectile(this.nextProjectile++, target, observation.targetId, muzzle, direction.scale(P.speed_ms));
       this.projectiles.push(projectile);
-      emit({ kind: 'ground-fire', source: target.id, target: observation.targetId, pos: muzzle.clone(), damage: 0, projectile: projectile.id });
+      emit({ kind: 'ground-fire', source: target.id, target: observation.targetId, pos: muzzle.clone(), damage: 0, projectile: projectile.id, velocity: projectile.vel.toArray() });
     }
   }
 
@@ -146,7 +148,7 @@ export class GroundFire {
     return { targetId: picked.id, position: picked.curr.pos.clone().add(new Vec3(jitter('n') * 6, jitter('e') * 6, jitter('d') * 3)), velocity: picked.curr.quat.rotate(picked.curr.vel), at: time };
   }
 
-  private advance(projectile: GameGroundProjectile, dt: number, aircraft: readonly AircraftEntity[], emit: (event: GroundFireEvent) => void): void {
+  private advance(projectile: GameGroundProjectile, dt: number, aircraft: readonly AircraftEntity[], emit: (event: GroundFireEvent) => void, claim?: GroundAirHit): void {
     if (projectile.dead) return;
     projectile.prevPos.copy(projectile.pos);
     const P = profile(projectile.source);
@@ -175,10 +177,22 @@ export class GroundFire {
       projectile.pos.copy(Vec3.lerp(projectile.prevPos, projectile.pos, first)); projectile.dead = true;
       if (hit && module) {
         const part = hit.ac.damage.module(module), damage = P.damage / part.resistance;
-        if (hit.ac.damage.hitModule(module, damage)) emit({ kind: 'air-hit', source: projectile.sourceId, target: hit.id, pos: projectile.pos.clone(), damage, projectile: projectile.id, module });
+        if (hit.driver) claim?.(projectile.source, hit, 'game-aa', projectile.pos, module, damage);
+        else if (hit.ac.damage.hitModule(module, damage)) emit({ kind: 'air-hit', source: projectile.sourceId, target: hit.id, pos: projectile.pos.clone(), damage, projectile: projectile.id, module });
       }
     }
     if (projectile.age >= P.life_s) projectile.dead = true;
+  }
+
+  /** Replicas fly visible rounds only; no fire control or collision damage. */
+  cosmeticStep(dt: number): void {
+    for (const p of this.projectiles) {
+      p.prevPos.copy(p.pos);
+      const P = profile(p.source);
+      p.pos.addScaled(p.vel, dt); p.pos.z += 0.5 * P.gravity * dt * dt; p.vel.z += P.gravity * dt; p.age += dt;
+      if (p.age >= P.life_s || -p.pos.z <= p.source.terrain.heightAt(p.pos.x, p.pos.y)) p.dead = true;
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) if (this.projectiles[i].dead) this.projectiles.splice(i, 1);
   }
 }
 

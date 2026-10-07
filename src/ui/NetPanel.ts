@@ -21,7 +21,7 @@ export interface NetPanelView {
 }
 
 /** modes this version plays (the others come with the host-run world) */
-const PLAYABLE: GameMode[] = ['ffa', 'duel', 'tdm', 'coop'];
+const PLAYABLE: GameMode[] = ['ffa', 'duel', 'tdm', 'coop', 'pvp-ground'];
 
 export class NetPanel {
   onCreate: (server: string, name: string, settings: RoomSettings) => void = () => {};
@@ -106,10 +106,11 @@ export class NetPanel {
   private modeFields(): void {
     const mode = this.q<HTMLSelectElement>('[name="netMode"]').value as GameMode;
     this.el.querySelectorAll<HTMLElement>('.net-coop').forEach((e) => { e.hidden = mode !== 'coop'; });
-    this.el.querySelectorAll<HTMLElement>('.net-bots').forEach((e) => { e.hidden = mode !== 'tdm'; });
-    this.el.querySelectorAll<HTMLElement>('.net-ai').forEach((e) => { e.hidden = mode !== 'tdm' && mode !== 'coop'; });
+    this.el.querySelectorAll<HTMLElement>('.net-bots').forEach((e) => { e.hidden = mode !== 'tdm' && mode !== 'pvp-ground'; });
+    this.el.querySelectorAll<HTMLElement>('.net-ai').forEach((e) => { e.hidden = mode !== 'tdm' && mode !== 'coop' && mode !== 'pvp-ground'; });
     this.q('.net-mode-note').textContent = mode === 'coop'
       ? 'Everyone flies on one side against the host\'s AI. One aircraft each per mission run; the mission fails when every player is lost. When it ends, the host flies again to start the next run.'
+      : mode === 'pvp-ground' ? 'Blue defends Southfield, red defends Northfield. Destroy enemy aircraft, columns and airfield buildings to score. Both sides have SAM and AAA cover.'
       : mode === 'tdm' ? 'Blue starts from the home base\'s side, red from Northfield\'s. The host\'s machine flies the AI aircraft.' : '';
   }
   get name(): string { return cleanName(this.q<HTMLInputElement>('[name="netName"]').value); }
@@ -155,7 +156,7 @@ export class NetPanel {
     if (!open) return;
     const s = view.settings, mode = GAME_MODES.find((m) => m.id === s.mode);
     const extra = s.mode === 'coop' ? COOP_MISSIONS.find((m) => m.id === s.mission)?.label ?? s.mission
-      : `${s.scoreLimit ? `${s.scoreLimit} kills to win` : 'no kill limit'} · ${s.timeLimit_min ? `${s.timeLimit_min} min` : 'no time limit'}${s.mode === 'tdm' && s.bots ? ` · ${s.bots} AI a side` : ''}`;
+      : `${s.scoreLimit ? `${s.scoreLimit} kills to win` : 'no kill limit'} · ${s.timeLimit_min ? `${s.timeLimit_min} min` : 'no time limit'}${(s.mode === 'tdm' || s.mode === 'pvp-ground') && s.bots ? ` · ${s.bots} AI a side` : ''}`;
     this.q('.net-room').textContent = `Room ${view.room} · ${mode?.label ?? s.mode} · ${view.roster.length}/${s.maxPlayers} players · ${extra} · ${s.weapons === 'all' ? 'all weapons' : s.weapons === 'ir' ? 'IR missiles and cannon' : 'cannon only'}`;
     this.q('.net-teams').hidden = !teamsOf(s.mode) || s.mode === 'coop';
     const score = new Map(view.scores.map((x) => [x.slot, x]));

@@ -14,8 +14,12 @@ import type { EquipmentFit, StationSnapshot } from '../sim/stores/Stores';
 import type { DecoyKind } from '../sim/combat/Countermeasures';
 import type { LaunchMode } from '../sim/combat/Missile';
 import type { AirMissionSnapshot } from '../sim/combat/AirMission';
+import type { GroundBurstClaim, GroundGunClaim, GroundEvent } from '../sim/combat/GroundCombat';
+import type { StructureEvent } from '../sim/combat/AirfieldStructures';
+import type { WorldManifest, WorldFrame, BombFrame } from './WorldReplication';
+import { NORTHFIELD, SOUTHFIELD } from '../world/runway';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const MAX_PLAYERS = 8;
 /** each player's entity ids: (slot + 1)·2²⁴ … — the host's world (bots, sites) uses 2²³ … 2²⁴ */
 export const SLOT_ID_RANGE = 2 ** 24;
@@ -23,17 +27,18 @@ export const WORLD_ID_BASE = 2 ** 23;
 export const idBaseFor = (slot: number): number => (slot + 1) * SLOT_ID_RANGE;
 /** whose entity an id is: a player's slot, 'world' (the host's), or null (a local-only id) */
 export function ownerOfId(id: number): number | 'world' | null {
+  if (id >= 1_000_000 && id < 2_000_000) return 'world'; // ground vehicles keep their original range
   if (id >= SLOT_ID_RANGE) { const slot = Math.floor(id / SLOT_ID_RANGE) - 1; return slot < MAX_PLAYERS ? slot : null; }
   return id >= WORLD_ID_BASE ? 'world' : null;
 }
 
-export type GameMode = 'ffa' | 'duel' | 'tdm' | 'coop' | 'ground';
+export type GameMode = 'ffa' | 'duel' | 'tdm' | 'coop' | 'pvp-ground';
 export const GAME_MODES: { id: GameMode; label: string; maxPlayers: number; teams: boolean }[] = [
   { id: 'ffa', label: 'Free-for-all', maxPlayers: 8, teams: false },
   { id: 'duel', label: '1 v 1 duel', maxPlayers: 2, teams: false },
   { id: 'tdm', label: 'Team deathmatch', maxPlayers: 8, teams: true },
   { id: 'coop', label: 'Co-op vs AI', maxPlayers: 8, teams: true },
-  { id: 'ground', label: 'Air & ground battle', maxPlayers: 8, teams: true },
+  { id: 'pvp-ground', label: 'Air & ground battle', maxPlayers: 8, teams: true },
 ];
 
 /** the room's weather and time of day, as the host's menu sets it (app/weather.ts's shape) */
@@ -70,7 +75,7 @@ export interface RoomSettings {
 }
 
 /** the missions a room can fly together (the host's machine runs them) */
-export type CoopMission = 'dogfight' | 'intercept' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept';
+export type CoopMission = 'dogfight' | 'intercept' | 'custom' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'cas' | 'sead' | 'convoy-strike';
 export const COOP_MISSIONS: { id: CoopMission; label: string }[] = [
   { id: 'airspace-defense', label: 'Airspace defense · two waves' },
   { id: 'escort', label: 'Escort · protect the mission aircraft' },
@@ -78,6 +83,10 @@ export const COOP_MISSIONS: { id: CoopMission; label: string }[] = [
   { id: 'wingman-combat', label: 'Flight against flight' },
   { id: 'intercept', label: 'Beyond visual range' },
   { id: 'dogfight', label: 'Dogfight' },
+  { id: 'custom', label: 'Custom encounter' },
+  { id: 'cas', label: 'Close air support' },
+  { id: 'sead', label: 'SEAD · open the corridor' },
+  { id: 'convoy-strike', label: 'Strike · stop the convoy' },
 ];
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -88,7 +97,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
 };
 
 export interface PeerInfo { slot: number; name: string; team: number; ping: number }
-export interface ScoreLine { slot: number; name: string; team: number; kills: number; deaths: number; teamKills: number; score: number }
+export interface ScoreLine { slot: number; name: string; team: number; kills: number; groundKills: number; deaths: number; teamKills: number; score: number }
 export interface MatchState {
   state: 'running' | 'ended';
   /** room clock (s) when it ends (null: no time limit) */
@@ -104,6 +113,14 @@ export interface KillFeedLine { killer: number | null; victim: number; weapon: s
 
 /** relayed between the players (the relay does not read them) */
 export type NetEvent =
+  | { k: 'world-manifest'; manifest: WorldManifest }
+  | { k: 'world-state'; frame: WorldFrame }
+  | { k: 'ground-burst'; c: GroundBurstClaim }
+  | { k: 'ground-gun'; c: GroundGunClaim }
+  | { k: 'ground-event'; e: GroundEvent; t: number }
+  | { k: 'building'; e: StructureEvent }
+  | { k: 'arm-warning'; target: number; bomb: number }
+  | { k: 'bombs'; list: BombFrame[]; t: number }
   /** an aircraft enters the game (sent again for a player who joins later) */
   | { k: 'spawn'; id: number; type: string; name: string; team: number; human: boolean; stores: StationSnapshot[]; upgrades: EquipmentFit; t: number }
   | { k: 'despawn'; id: number }
@@ -131,11 +148,13 @@ export type ClientMessage =
   | { t: 'died'; killer: number | null; weapon: string; killerName?: string; killerTeam?: number }
   /** the host: one of its AI aircraft is lost (a kill for the player who downed it) */
   | { t: 'aiLost'; killer: number | null; weapon: string; name: string; team: number }
+  /** Only the host confirms a ground target or assigned airfield building destroyed. */
+  | { t: 'groundLost'; killer: number; weapon: string; name: string; team: number; target: string; run: number }
   | { t: 'settings'; settings: RoomSettings }
   | { t: 'team'; team: number };
 
 export type ServerMessage =
-  | { t: 'welcome'; slot: number; room: string; host: number; settings: RoomSettings; roster: PeerInfo[]; scores: ScoreLine[]; match: MatchState; now: number }
+  | { t: 'welcome'; slot: number; room: string; host: number; settings: RoomSettings; roster: PeerInfo[]; scores: ScoreLine[]; teams: number[]; match: MatchState; now: number }
   | { t: 'refused'; reason: string }
   | { t: 'pong'; c: number; s: number }
   | { t: 'roster'; roster: PeerInfo[]; scores: ScoreLine[]; host: number; joined?: number; left?: number }
@@ -220,6 +239,12 @@ export function spawnPoint(settings: RoomSettings, team: number, slot: number, t
   if (settings.mode === 'duel') {
     const side = slot % 2 ? 1 : -1;
     return { n: ARENA.n + side * 12000, e: ARENA.e, alt, heading: side > 0 ? Math.PI : 0, V };
+  }
+  if (settings.mode === 'pvp-ground') {
+    const field = team === 0 ? SOUTHFIELD : NORTHFIELD, other = team === 0 ? NORTHFIELD : SOUTHFIELD;
+    const [n, e] = field.point(field.length / 2), [on, oe] = other.point(other.length / 2);
+    const heading = Math.atan2(oe - e, on - n), across = (teamIndex % 2 ? 1 : -1) * Math.ceil(teamIndex / 2) * 1000;
+    return { n: n + Math.cos(heading) * 10000 - Math.sin(heading) * across, e: e + Math.sin(heading) * 10000 + Math.cos(heading) * across, heading, alt, V };
   }
   if (teamsOf(settings.mode)) {
     // blue from the home base's side, red from Northfield's: line abreast 1 km apart, facing the other side

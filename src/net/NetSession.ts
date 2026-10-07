@@ -29,6 +29,7 @@ import { decodeStates, encodeStates, FLAG, type AircraftRecord, type StateRecord
 import { NetClock } from './clock';
 import { GhostMissileTrack, RemoteAircraftTrack } from './RemoteTrack';
 import type { Transport } from './transport';
+import { WorldReplication } from './WorldReplication';
 
 /** physics steps between state frames (24 a second at 240 Hz) */
 export const SEND_EVERY = 10;
@@ -52,6 +53,7 @@ type SpawnEvent = Extract<NetEvent, { k: 'spawn' }>;
 type Stripped = Omit<CombatEvent, 'id' | 'time'>;
 
 export class NetSession implements ClaimSink, BattleObserver {
+  readonly worldReplication: WorldReplication;
   state: 'connecting' | 'open' | 'closed' = 'connecting';
   closedReason = '';
   slot = -1;
@@ -102,6 +104,14 @@ export class NetSession implements ClaimSink, BattleObserver {
   private joinWait: { resolve: () => void; reject: (e: Error) => void } | null = null;
 
   constructor(private readonly transport: Transport, private readonly deps: SessionDeps) {
+    this.worldReplication = new WorldReplication(deps.battle, deps.world, deps.catalog, {
+      send: (ev, to) => {
+        if (to === undefined) this.outbox.push(ev);
+        else this.direct.set(to, [...(this.direct.get(to) ?? []), ev]);
+      },
+      schedule: (t, apply) => this.schedule(t, apply), mine: (id) => this.mine(id), ownerSlot: (id) => this.ownerSlot(id), host: () => this.host,
+      destroyed: (killer, weapon, name, team, target, run) => this.sendJson({ t: 'groundLost', killer, weapon, name, team, target, run }),
+    });
     transport.onmessage = (d) => this.receive(d);
     transport.onclose = (reason) => this.lost(reason);
   }
@@ -132,6 +142,7 @@ export class NetSession implements ClaimSink, BattleObserver {
   }
 
   private detach(): void {
+    this.worldReplication.disconnect();
     const b = this.battle;
     if (b.claims === this) b.claims = null;
     if (b.observer === this) b.observer = null;
@@ -193,6 +204,7 @@ export class NetSession implements ClaimSink, BattleObserver {
 
   stepped(): void {
     this.applyTimeline();
+    this.worldReplication.step();
     this.watchPlayer();
     if (++this.steps % SEND_EVERY === 0) this.sendTick();
   }
@@ -232,7 +244,7 @@ export class NetSession implements ClaimSink, BattleObserver {
     }
     if ((e.kind === 'detonation' || e.kind === 'expired') && e.missile !== undefined && this.mine(e.missile)) { this.outbox.push({ k: 'ev', e: ev, t: this.battle.netTime }); return; }
     // what happened to this machine's own aircraft (the victim's machine decides): hit, critical, severe, lost
-    if (['hit', 'critical', 'severe', 'kill'].includes(e.kind) && e.target !== null && this.mine(e.target)) {
+    if (['hit', 'critical', 'severe', 'kill'].includes(e.kind) && e.target !== null && this.mine(e.target) && this.battle.aircraft.some((x) => x.id === e.target)) {
       this.outbox.push({ k: 'ev', e: ev, t: this.battle.netTime });
       // the host's AI aircraft lost: the room's score credits whoever downed it
       const victim = e.kind === 'kill' ? this.battle.aircraft.find((x) => x.id === e.target) : undefined;
@@ -242,6 +254,9 @@ export class NetSession implements ClaimSink, BattleObserver {
 
   detonation(c: DetonationClaim): void { this.claim(c.target, { k: 'det', c }); }
   gunHit(c: GunHitClaim): void { this.claim(c.target, { k: 'gun', c }); }
+  armWarning(target: number, bomb: number): void {
+    this.direct.set(this.host, [...(this.direct.get(this.host) ?? []), { k: 'arm-warning', target, bomb }]);
+  }
   private claim(target: number, ev: NetEvent): void {
     const to = this.ownerSlot(target);
     if (to < 0 || to === this.slot) return;
@@ -281,12 +296,13 @@ export class NetSession implements ClaimSink, BattleObserver {
 
   private welcome(m: Extract<ServerMessage, { t: 'welcome' }>): void {
     this.slot = m.slot; this.room = m.room; this.host = m.host; this.settings = m.settings;
-    this.roster = m.roster; this.scores = m.scores; this.match = m.match;
+    this.roster = m.roster; this.scores = m.scores; this.teamScores = m.teams; this.match = m.match;
     this.state = 'open';
     this.clock.add(this.helloAt, this.deps.now(), m.now);
     const b = this.battle;
     b.idBase = idBaseFor(m.slot); b.claims = this; b.observer = this;
     b.worldAuthority = m.slot === m.host;
+    this.worldReplication.connect(b.worldAuthority);
     b.worldIdBase = m.slot === m.host ? WORLD_ID_BASE : 0;
     b.netTime = this.clock.now(this.deps.now()) / 1000;
     this.joinWait?.resolve(); this.joinWait = null;
@@ -311,6 +327,8 @@ export class NetSession implements ClaimSink, BattleObserver {
     if (m.left !== undefined) {
       this.notice(`PLAYER LEFT: ${before.get(m.left)?.name ?? '?'}`);
       for (const e of [...this.battle.aircraft]) if (e.driver && ownerOfId(e.id) === m.left) this.removeEntity(e.id);
+      for (const missile of this.battle.missiles) if (missile.ghost && ownerOfId(missile.id) === m.left) missile.dead = true;
+      this.worldReplication.removePeer(m.left);
     }
     this.refreshIdentities();
   }
@@ -319,6 +337,7 @@ export class NetSession implements ClaimSink, BattleObserver {
 
   /** a player joined after this machine's aircraft entered: tell it what is here */
   private resendTo(slot: number): void {
+    this.worldReplication.resend(slot);
     const list: NetEvent[] = [];
     for (const e of this.battle.aircraft) {
       if (e.driver || !this.mine(e.id)) continue;
@@ -329,6 +348,7 @@ export class NetSession implements ClaimSink, BattleObserver {
   }
 
   private handle(from: number, ev: NetEvent): void {
+    if (this.worldReplication.receive(from, ev)) return;
     const b = this.battle;
     switch (ev.k) {
       case 'spawn':
@@ -346,8 +366,8 @@ export class NetSession implements ClaimSink, BattleObserver {
         });
         break;
       case 'ev': this.remoteEvent(from, ev); break;
-      case 'det': if (!b.applyDetonationClaim(ev.c)) this.refusedClaims++; break;
-      case 'gun': if (!b.applyGunHitClaim(ev.c)) this.refusedClaims++; break;
+      case 'det': if (this.ownerSlot(ev.c.owner) !== from || !b.applyDetonationClaim(ev.c)) this.refusedClaims++; break;
+      case 'gun': if (this.ownerSlot(ev.c.owner) !== from || !b.applyGunHitClaim(ev.c)) this.refusedClaims++; break;
       case 'damage': {
         if (this.ownerSlot(ev.id) !== from) return;
         const e = b.aircraft.find((x) => x.id === ev.id);
@@ -395,15 +415,18 @@ export class NetSession implements ClaimSink, BattleObserver {
   private ghostLaunch(ev: Extract<NetEvent, { k: 'launch' }>): void {
     const b = this.battle;
     if (b.missiles.some((m) => m.id === ev.id)) return;
-    const owner = b.aircraft.find((x) => x.id === ev.owner);
+    const aircraft = b.aircraft.find((x) => x.id === ev.owner);
+    const owner = aircraft ?? b.sams.find((s) => s.id === ev.owner);
     const data = this.deps.catalog[ev.weapon];
     if (!owner || !data || data.kind !== 'missile') return;
-    const station = owner.ac.stores.stations.find((s) => s.id === ev.station) ?? owner.ac.stores.stations[0];
+    const station = aircraft ? aircraft.ac.stores.stations.find((s) => s.id === ev.station) ?? aircraft.ac.stores.stations[0]
+      : { id: ev.station, pos: new Vec3(), launch: 'rail' } as Station;
     if (!station) return;
     const target = ev.target !== null ? b.aircraft.find((x) => x.id === ev.target) ?? null : null;
     let track = this.ghosts.get(ev.id);
     if (!track) this.ghosts.set(ev.id, track = new GhostMissileTrack(b));
-    b.addGhostMissile(ev.id, owner, target, data, station, { mode: ev.mode, designatedId: ev.designated, cueDirection: ev.cue ? Vec3.from(ev.cue) : undefined }, track);
+    const missile = b.addGhostMissile(ev.id, owner, target, data, station, { mode: ev.mode, designatedId: ev.designated, cueDirection: ev.cue ? Vec3.from(ev.cue) : undefined }, track);
+    missile.pos.set(...ev.event.pos); missile.prevPos.copy(missile.pos);
     b.injectEvent(ev.event);
   }
 
@@ -487,9 +510,9 @@ export class NetSession implements ClaimSink, BattleObserver {
     if (!own) return;
     if (this.ownAlive && !own.alive) {
       const kill = [...this.battle.events].reverse().find((ev) => ev.kind === 'kill' && ev.target === own.id);
-      const killer = kill ? this.battle.aircraft.find((x) => x.id === kill.source) : undefined;
+      const killer = kill ? this.battle.ownerById(kill.source) : undefined;
       this.sendJson({ t: 'died', killer: kill ? kill.source : null, weapon: kill?.weapon ?? (own.ejected ? 'ejected' : 'crash'),
-        ...(killer && !killer.human ? { killerName: killer.name, killerTeam: killer.team } : {}) });
+        ...(killer && ownerOfId(killer.id) === 'world' ? { killerName: killer.name, killerTeam: killer.team } : {}) });
     }
     this.ownAlive = own.alive;
   }

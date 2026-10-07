@@ -81,6 +81,10 @@ export const SAM_SYSTEMS: Record<SamSystemId, SamSystem> = {
 /** 4/3 Earth radius: the radar horizon of a refracted beam */
 const EARTH_EFFECTIVE_M = 6.371e6 * (4 / 3);
 const DETECTION_BAND = 0.15;
+export interface SamRemoteState {
+  track: number | null; silent: boolean; searchOn: boolean; trackOn: boolean; held: boolean; clock: number;
+  pos: [number, number, number]; vel: [number, number, number]; rounds: number[];
+}
 
 export class SamSite implements MissileOwner {
   readonly curr: BodyState = newBodyState();
@@ -105,12 +109,13 @@ export class SamSite implements MissileOwner {
   /** silent (all radars off) until then: an anti-radiation missile was seen coming */
   emconUntil = -Infinity;
   private readonly los = new Vec3();
+  private remote: SamRemoteState | null = null;
 
-  constructor(readonly id: number, readonly team: number, readonly system: SamSystem, readonly missile: MissileData, north: number, east: number, readonly heading: number, ground: GroundCombat, world: World) {
+  constructor(readonly id: number, readonly team: number, readonly system: SamSystem, readonly missile: MissileData, readonly north: number, readonly east: number, readonly heading: number, ground: GroundCombat, world: World, partIds?: number[]) {
     this.ac = { world, massModel: { cg: new Vec3() } };
     const c = Math.cos(heading), s = Math.sin(heading);
-    for (const p of system.parts) {
-      const target = ground.addTarget({ kind: p.kind, north: north + p.along * c - p.across * s, east: east + p.along * s + p.across * c, name: p.name, team, heading }, world.terrain);
+    for (const [i, p] of system.parts.entries()) {
+      const target = ground.targets.find((t) => t.id === partIds?.[i]) ?? ground.addTarget({ kind: p.kind, north: north + p.along * c - p.across * s, east: east + p.along * s + p.across * c, name: p.name, team, heading }, world.terrain, partIds?.[i]);
       this.parts.push({ target, search: !!p.search, track: !!p.track, rounds: p.rounds ?? 0 });
     }
     this.sensors = Object.defineProperties({ guidanceSupport: (targetId: number) => this.support(targetId), config: { radar: { beam_deg: system.trackBeam_deg } } }, {
@@ -127,11 +132,22 @@ export class SamSite implements MissileOwner {
   get alive(): boolean { return this.trackPart !== null; }
   get destroyed(): boolean { return this.parts.every((p) => p.target.destroyed); }
   get rounds(): number { return this.parts.reduce((n, p) => n + (p.target.destroyed ? 0 : p.rounds), 0); }
-  get silent(): boolean { return this.clock < this.emconUntil; }
+  get silent(): boolean { return this.remote?.silent ?? this.clock < this.emconUntil; }
   /** the search radar (or, without it, a TELAR searching its sector) is transmitting */
-  get searchRadarOn(): boolean { return !this.silent && (this.searchPart !== null || this.trackPart !== null); }
-  get trackRadarOn(): boolean { return !this.silent && this.trackPart !== null && this.track !== null; }
-  get trackHeld(): boolean { return this.trackRadarOn && this.clock - this.trackSeen <= 0.6; }
+  get searchRadarOn(): boolean { return this.remote?.searchOn ?? (!this.silent && (this.searchPart !== null || this.trackPart !== null)); }
+  get trackRadarOn(): boolean { return this.remote?.trackOn ?? (!this.silent && this.trackPart !== null && this.track !== null); }
+  get trackHeld(): boolean { return this.remote?.held ?? (this.trackRadarOn && this.clock - this.trackSeen <= 0.6); }
+  remoteState(): SamRemoteState {
+    return { track: this.track?.id ?? null, silent: this.silent, searchOn: this.searchRadarOn, trackOn: this.trackRadarOn, held: this.trackHeld,
+      clock: this.clock, pos: this.trackPos.toArray(), vel: this.trackVel.toArray(), rounds: this.parts.map((p) => p.rounds) };
+  }
+  applyRemote(s: SamRemoteState, aircraft: readonly AircraftEntity[]): void {
+    this.remote = s; this.clock = s.clock;
+    this.track = aircraft.find((e) => e.id === s.track) ?? null;
+    this.trackSeen = s.clock;
+    this.trackPos.set(...s.pos); this.trackVel.set(...s.vel);
+    this.parts.forEach((p, i) => { p.rounds = s.rounds[i] ?? 0; });
+  }
   /** this vehicle's radar is transmitting now (the search radar sweeping; the tracking radar on a target or searching) */
   isEmitting(target: GroundTarget): boolean {
     const part = this.parts.find((p) => p.target === target);

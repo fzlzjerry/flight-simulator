@@ -7,7 +7,7 @@
  */
 import { Simplex2 } from './noise';
 import { RUNWAY, airfieldAt, runwayDistance } from './runway';
-import { LAYOUTS, pavedAt, siteDistance, structureTop } from './airfieldLayout';
+import { LAYOUTS, pavedAt, siteDistance, structureTop, type Ruins } from './airfieldLayout';
 
 const N = new Simplex2(20261002);
 const N2 = new Simplex2(77);
@@ -82,7 +82,7 @@ export function surfaceType(n: number, e: number): SurfaceType {
 }
 
 /** The solid ground the physics meets: the surface, raised by the airfield buildings (they are drawn, not in the terrain mesh). */
-export function groundHeight(n: number, e: number): number {
-  const s = surfaceHeight(n, e), b = structureTop(n, e);
+export function groundHeight(n: number, e: number, ruins?: Ruins): number {
+  const s = surfaceHeight(n, e), b = structureTop(n, e, ruins);
   return b !== null && b > s ? b : s;
 }

@@ -70,6 +70,7 @@ export interface GunHitClaim {
 export interface ClaimSink {
   detonation(claim: DetonationClaim): void;
   gunHit(claim: GunHitClaim): void;
+  armWarning?(target: number, bomb: number): void;
 }
 /** What the network layer needs to hear of as it happens (it never changes the battle through these). */
 export interface BattleObserver {
@@ -273,6 +274,10 @@ export class Battlespace {
   private readonly groundLinks = (() => {
     this.ground.emitting = (t) => this.sams.some((s) => s.isEmitting(t));
     this.ground.onRelease = (bomb) => {
+      if (!this.worldAuthority) {
+        if (bomb.data.guidance?.type === 'arm' && bomb.locked) this.claims?.armWarning?.(bomb.locked.id, bomb.id);
+        return;
+      }
       if (bomb.data.guidance?.type !== 'arm' || !bomb.locked) return;
       for (const s of this.sams) if (s.parts.some((p) => p.target === bomb.locked)) s.warnArm(this, bomb.id);
     };
@@ -319,6 +324,7 @@ export class Battlespace {
   private nextWorldId = 1;
   private readonly history = new Map<AircraftEntity, StateRing>();
   private nextId = 1;
+  private nextShellId = 1;
   private nextEventId = 1;
   /** sensors run at 10 Hz */
   private sensorClock = 0;
@@ -355,6 +361,7 @@ export class Battlespace {
 
   /** a new entity id from this machine's range */
   newId(): number { return this.idBase + this.nextId++; }
+  newWorldId(): number { return this.worldIdBase ? this.worldIdBase + this.nextWorldId++ : this.newId(); }
 
   /** the player: the aircraft the Simulation steps */
   get playerEntity(): AircraftEntity | null {
@@ -366,7 +373,8 @@ export class Battlespace {
 
   /** whoever fired with this id: an aircraft or a SAM site still here, else a stand-in that keeps the kill credit */
   ownerById(id: number, team = -1, name = ''): MissileOwner {
-    return this.aircraft.find((e) => e.id === id) ?? this.sams.find((s) => s.id === id) ?? departedOwner(id, team, name, this.player?.ac.world ?? this.aircraft[0]?.ac.world);
+    const ground = this.ground.targets.find((t) => t.id === id);
+    return this.aircraft.find((e) => e.id === id) ?? this.sams.find((s) => s.id === id) ?? departedOwner(id, ground?.team ?? team, ground?.name ?? name, this.player?.ac.world ?? this.aircraft[0]?.ac.world);
   }
 
   clear(): void {
@@ -507,7 +515,9 @@ export class Battlespace {
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) if (this.missiles[i].dead) this.missiles.splice(i, 1);
     this.collisions();
-    for (const tanker of this.tankers) tanker.step(dt, this);
+    for (const tanker of this.tankers) {
+      if (this.worldAuthority) tanker.step(dt, this); else tanker.stepReplica(dt, this);
+    }
     this.carrier?.step(dt);
     for (const shell of this.shells) shell.step(dt, this);
     for (let i = this.shells.length - 1; i >= 0; i--) if (this.shells[i].dead) { this.shellPool.push(this.shells[i]); this.shells.splice(i, 1); }
@@ -528,7 +538,7 @@ export class Battlespace {
       }
       this.pushEvent({ kind: event.kind === 'release' ? 'launch' : event.kind === 'destroyed' ? 'kill' : event.kind === 'air-hit' ? 'hit' : event.kind,
         source: event.source, target: event.target, weapon: event.weapon, pos: event.pos,
-        strength: event.kind === 'detonation' ? 1 : event.damage, modules: event.module ? [event.module] : [], weaponKind: event.bomb !== null ? 'bomb' : 'gun', bomb: event.bomb ?? undefined });
+        strength: event.kind === 'detonation' ? 1 : event.damage, modules: event.module ? [event.module] : [], weaponKind: event.bomb !== null ? 'bomb' : 'gun', bomb: event.bomb ?? undefined, net: event.net });
     }
     this.damageEvents();
     const player = this.playerEntity ?? undefined;
@@ -553,13 +563,13 @@ export class Battlespace {
   /** Place a SAM site (its vehicles become ground targets on `team`); `missile` is the catalogue entry it fires. */
   /** A tanker on a racetrack from (north, east) along `heading`, at `altitude` and a true airspeed (m/s). */
   addTanker(team: number, north: number, east: number, altitude: number, heading: number, speed = 200): Tanker {
-    const t = new Tanker(this.newId(), team, north, east, altitude, heading, speed);
+    const t = new Tanker(this.newWorldId(), team, north, east, altitude, heading, speed);
     this.tankers.push(t);
     return t;
   }
 
   addSam(system: SamSystemId, team: number, north: number, east: number, heading: number, missile: MissileData, world: World): SamSite {
-    const site = new SamSite(this.newId(), team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
+    const site = new SamSite(this.newWorldId(), team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
     this.sams.push(site);
     return site;
   }
@@ -601,7 +611,7 @@ export class Battlespace {
   /** `cosmetic`: another machine's gun firing — tracers to see, nothing they hit counts here */
   fireShell(owner: AircraftEntity, data: GunData, sequence: number, cosmetic = false): void {
     if (this.shells.length >= COMBAT.guns.maxShells) return;
-    const shell = (this.shellPool.pop() ?? new Shell()).reset(this.newId(), owner, data, sequence);
+    const shell = (this.shellPool.pop() ?? new Shell()).reset(-this.nextShellId++, owner, data, sequence);
     shell.cosmetic = cosmetic;
     this.shells.push(shell);
   }

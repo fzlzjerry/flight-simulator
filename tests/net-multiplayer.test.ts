@@ -51,7 +51,7 @@ describe('wire format', () => {
     expect(ownerOfId(idBaseFor(0) + 5)).toBe(0);
     expect(ownerOfId(idBaseFor(7) + SLOT_ID_RANGE - 1)).toBe(7);
     expect(ownerOfId(WORLD_ID_BASE + 3)).toBe('world');
-    expect(ownerOfId(1_000_005)).toBeNull(); // ground targets keep their own local range
+    expect(ownerOfId(1_000_005)).toBe('world'); // ground targets keep their own local range
   });
   it('the clock takes the quickest round trips', () => {
     const c = new NetClock();

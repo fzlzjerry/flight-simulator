@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RUINED, buildingKey, ruinsVersion, rubbleHeight, type AirfieldLayout, type Building, type Prop } from '../../world/airfieldLayout';
+import { Ruins, buildingKey, rubbleHeight, type AirfieldLayout, type Building, type Prop } from '../../world/airfieldLayout';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import type { Sky } from '../sky/Sky';
 import type { CloudField } from '../sky/Clouds';
@@ -243,7 +243,7 @@ export class AirfieldView {
   private readonly jets = new Map<number, ParkedJet>();
 
   constructor(readonly layout: AirfieldLayout, private readonly sky: Sky, private readonly clouds: CloudField, private readonly aniso: number,
-    private readonly parkedType: (id: string) => Promise<ParkedType | null> = async () => null) {
+    private readonly parkedType: (id: string) => Promise<ParkedType | null> = async () => null, private readonly ruins = new Ruins()) {
     this.group.name = `airfield:${layout.field.id}`;
     this.group.visible = false;
   }
@@ -260,10 +260,10 @@ export class AirfieldView {
     if (!this.built && d < BUILD_M) this.build();
     this.group.visible = this.built && d < HIDE_M;
     if (!this.group.visible) { for (const j of this.jets.values()) j.object.visible = false; return; }
-    if (ruinsVersion() !== this.seenRuins) this.merge();
+    if (this.ruins.version !== this.seenRuins) this.merge();
     for (const g of this.glows) g.m.emissiveIntensity = night * g.k;
     for (const [i, j] of this.jets) {
-      j.object.visible = !RUINED.has(buildingKey(this.layout, i));
+      j.object.visible = !this.ruins.keys.has(buildingKey(this.layout, i));
       if (j.object.visible) j.place(origin);
     }
     origin.place(f.north0, f.east0, -f.elevation, this.group.position);
@@ -361,10 +361,10 @@ export class AirfieldView {
 
   /** (re)merge the static pieces per material: the standing buildings, and the ruins' rubble in place of the fallen */
   private merge(): void {
-    this.seenRuins = ruinsVersion();
+    this.seenRuins = this.ruins.version;
     for (const m of this.merged) { m.removeFromParent(); m.geometry.dispose(); }
     this.merged.length = 0;
-    const ruined = (i: number) => i >= 0 && RUINED.has(buildingKey(this.layout, i));
+    const ruined = (i: number) => i >= 0 && this.ruins.keys.has(buildingKey(this.layout, i));
     const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
     const put = (m: THREE.Material, g: THREE.BufferGeometry) => { let a = byMat.get(m); if (!a) byMat.set(m, (a = [])); a.push(g); };
     for (const p of this.pieces) if (!ruined(p.building)) put(p.mat, p.geom);

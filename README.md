@@ -251,7 +251,11 @@ See [the combat controls and training guide (中文)](docs/combat-guide.md).
 
 Up to 8 players fly against each other: free-for-all, a 1 v 1 duel, or team deathmatch (blue from the home base's
 side, red from Northfield's; the host's machine can fill each side with AI aircraft) — or together against the host's
-AI in a co-op mission (airspace defence, escort, border intercept, flight against flight, BVR, dogfight). Every machine flies its own aircraft and its own missiles and rounds; a hit on someone
+AI in a co-op mission (airspace defence, escort, border intercept, flight against flight, BVR, dogfight, custom,
+CAS, SEAD, convoy strike). **Air & ground battle** adds defended columns and airfields: blue at Southfield, red at
+Northfield, starting airborne 10 km ahead of each field. Air kills and destroyed enemy ground targets/buildings score;
+the host confirms ground damage and replicates vehicles, SAMs, AAA, artillery and ruins.
+Every machine flies its own aircraft and its own missiles and rounds; a hit on someone
 else's aircraft is sent to that player's machine, which checks it against where its aircraft really was and applies
 the damage, so every machine shows the same damage and credits the same kills. A small relay keeps the room, the score
 and the chat.
@@ -260,7 +264,7 @@ On a LAN, one machine runs the relay and serves the game:
 
 ```
 npm run server       # the relay, ws://<this machine>:8787 (the terminal prints the LAN addresses)
-npm run dev:lan      # the game for the other machines: http://<this machine>:5173
+npm run dev:lan      # the game for the other machines: http://<this machine>:5174
 ```
 
 In the menu, **Online battle**: a callsign, the server (`ws://<relay machine's address>:8787`), then **Create room**

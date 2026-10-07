@@ -120,6 +120,8 @@ export class Tanker {
     this.orient();
     this.refuel(dt, world);
   }
+  /** The host places the tanker; each receiver still owns its fuel and collision damage. */
+  stepReplica(dt: number, world: Battlespace): void { this.time += dt; this.refuel(dt, world); }
 
   private orient(): void {
     // nose up by the cruise α (~3°)
@@ -130,6 +132,7 @@ export class Tanker {
     this.drogues.left.connected = this.drogues.right.connected = false;
     let boomTracking = false;
     for (const e of world.aircraft) {
+      if (e.driver) continue;
       const fit = e.ac.data.avionics?.refuelling;
       if (!fit || fit.type === 'none' || !e.alive || e.team !== this.team) { this.links.delete(e.id); continue; }
       const probe = e.curr.quat.rotate(Vec3.sub(Vec3.from(fit.pos_m), e.ac.massModel.cg, this.tmp), this.tmp).add(e.curr.pos);

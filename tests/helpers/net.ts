@@ -27,32 +27,35 @@ export class Loopback {
   private seq = 0;
   private random = 1;
 
-  private later(run: () => void): void {
+  private later(run: () => void, after = -Infinity): number {
     this.random = (this.random * 16807) % 2147483647;
-    const at = this.now + this.latency + this.jitter * (this.random / 2147483647);
+    const at = Math.max(after, this.now + this.latency + this.jitter * (this.random / 2147483647));
     this.queue.push({ at, seq: this.seq++, run });
+    return at;
   }
 
   connect(): Transport {
     let open = true;
+    // TCP/WebSocket preserves each direction's message order even when the transport jitters.
+    let up = -Infinity, down = -Infinity;
     const client: Transport = {
       get ready() { return open; },
       send: (data) => {
         if (!open) return;
         const copy = typeof data === 'string' ? data : data.slice();
         // a slot's frames dropped: the relay prepends the slot to what it passes on
-        this.later(() => connection.message(copy));
+        up = this.later(() => connection.message(copy), up);
       },
-      close: () => { if (open) { open = false; this.later(() => connection.close()); } },
+      close: () => { if (open) { open = false; up = this.later(() => connection.close(), up); } },
       onopen: null, onmessage: null, onclose: null,
     };
     const connection = this.hub.connect({
       send: (data) => {
         if (typeof data !== 'string' && this.dropFrom.has(data[0])) return;
         const copy = typeof data === 'string' ? data : data.slice();
-        this.later(() => { if (open) client.onmessage?.(copy); });
+        down = this.later(() => { if (open) client.onmessage?.(copy); }, down);
       },
-      close: (_code, reason) => this.later(() => { if (open) { open = false; client.onclose?.(reason ?? 'CLOSED'); } }),
+      close: (_code, reason) => { down = this.later(() => { if (open) { open = false; client.onclose?.(reason ?? 'CLOSED'); } }, down); },
     });
     return client;
   }

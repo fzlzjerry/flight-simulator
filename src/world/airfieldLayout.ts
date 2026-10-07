@@ -157,16 +157,21 @@ export const buildingKey = (l: AirfieldLayout, i: number): string => `${l.field.
  * The buildings bombed flat (the game's state, kept here so the solid ground follows it; the sim's AirfieldStructures
  * owns it) and a counter of changes for the views.
  */
-export const RUINED = new Set<string>();
-let ruinedVersion = 0;
-export const ruinsVersion = (): number => ruinedVersion;
-export function setRuined(key: string, on: boolean): void { if (on ? !RUINED.has(key) : RUINED.has(key)) { if (on) RUINED.add(key); else RUINED.delete(key); ruinedVersion++; } }
-export function clearRuins(): void { if (RUINED.size) { RUINED.clear(); ruinedVersion++; } }
+export class Ruins {
+  readonly keys = new Set<string>();
+  version = 0;
+  set(key: string, on: boolean): void {
+    if (on === this.keys.has(key)) return;
+    if (on) this.keys.add(key); else this.keys.delete(key);
+    this.version++;
+  }
+  clear(): void { if (this.keys.size) { this.keys.clear(); this.version++; } }
+}
 /** what is left standing of a ruined building (m above the field): a heap of rubble, a collapsed arch */
 export const rubbleHeight = (b: Building): number => (b.kind === 'has' ? b.height * 0.4 : Math.min(3, b.height * 0.25));
 
 /** the top of whatever building (or its ruin) stands at (n, e), MSL (m), or null where none does */
-export function structureTop(n: number, e: number): number | null {
+export function structureTop(n: number, e: number, ruins?: Ruins): number | null {
   for (const l of LAYOUTS) {
     const [u, v] = l.field.toFrame(n, e), [u0, u1, v0, v1] = l.site;
     if (u < u0 || u > u1 || v < v0 || v > v1) continue;
@@ -174,7 +179,7 @@ export function structureTop(n: number, e: number): number | null {
     l.buildings.forEach((b, i) => {
       if (b.kind === 'berm' || u < b.u0 || u > b.u1 || v < b.v0 || v > b.v1) return;
       const h = roofHeight(b, u, v);
-      top = Math.max(top, RUINED.size && RUINED.has(buildingKey(l, i)) ? Math.min(h, rubbleHeight(b)) : h);
+      top = Math.max(top, ruins?.keys.has(buildingKey(l, i)) ? Math.min(h, rubbleHeight(b)) : h);
     });
     return top > 0 ? l.field.elevation + top : null;
   }

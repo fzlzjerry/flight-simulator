@@ -69,6 +69,8 @@ export class Shell {
         } else if (hit.ac.damage.hitModule(partId, damage)) world.recordGunHit(this.owner, hit, this.data.id, this.pos, partId);
       } else if (groundHit && groundHit.fraction === entry) {
         world.ground.resolveDamage(groundHit, this.owner, this.data.id, this.data.damage * 12, this.data.calibre_mm);
+      } else if (!this.cosmetic) {
+        world.ground.resolveStructureHit(this.pos, this.owner, this.data.id, this.data.damage * 12, this.data.calibre_mm);
       }
     }
     if (this.age >= COMBAT.guns.life_s || !Number.isFinite(this.pos.lengthSq())) this.dead = true;

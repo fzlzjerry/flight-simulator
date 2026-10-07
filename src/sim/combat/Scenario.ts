@@ -39,6 +39,7 @@ export function seededRandom(seed: number): () => number {
 const qualifyKey = (event: CombatEvent) => event.missile !== undefined ? `missile:${event.missile}` : `${event.weapon}:${event.target}`;
 
 export class BattleScenario {
+  private elapsed = 0;
   state: 'running' | 'complete' | 'failed' = 'running';
   progress = '';
   private lockFor = 0;
@@ -64,6 +65,7 @@ export class BattleScenario {
   }
   step(dt: number, world: Battlespace, player: AircraftEntity | undefined): void {
     if (!player || this.state !== 'running' || this.id === 'free' || this.remote) return;
+    this.elapsed += dt;
     const humans = this.coop ? world.humans() : null;
     if (this.airMission) { this.airMission.step(dt, world, player, humans); this.state = this.airMission.state; this.progress = this.airMission.progress; return; }
     if (humans ? !humans.some((h) => h.alive) : !player.alive) { this.state = 'failed'; this.progress = humans ? 'ALL PLAYERS LOST' : 'AIRCRAFT LOST'; return; }
@@ -81,10 +83,11 @@ export class BattleScenario {
       return;
     }
     if (this.id === 'sead') {
+      const elapsed = this.coop ? this.elapsed : world.time;
       const radars = world.ground.targets.filter((t) => t.team !== player.team && isRadar(t)), down = radars.filter((t) => t.destroyed).length;
-      this.progress = `SAM RADARS ${down} / ${radars.length} · ${Math.max(0, 400 - world.time).toFixed(0)} s`;
+      this.progress = `SAM RADARS ${down} / ${radars.length} · ${Math.max(0, 400 - elapsed).toFixed(0)} s`;
       if (radars.length && down === radars.length) { this.state = 'complete'; this.progress = 'CORRIDOR OPEN · SAM RADARS DESTROYED'; }
-      else if (world.time > 400) { this.state = 'failed'; this.progress = 'TIME UP · THE CORRIDOR IS STILL DEFENDED'; }
+      else if (elapsed > 400) { this.state = 'failed'; this.progress = 'TIME UP · THE CORRIDOR IS STILL DEFENDED'; }
       return;
     }
     if (this.id === 'convoy-strike') {

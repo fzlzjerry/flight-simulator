@@ -35,7 +35,7 @@ export class Shell {
 interface Battery { next: number; rippleLeft: number; shots: number }
 export interface ArtilleryHooks {
   /** a round leaves the muzzle / bursts */
-  fired(source: GroundTarget, weapon: string, muzzle: Vec3): void;
+  fired(source: GroundTarget, weapon: string, muzzle: Vec3, shell: Shell): void;
   burst(shell: Shell, at: Vec3): void;
 }
 
@@ -96,7 +96,8 @@ export class Artillery {
     const d = Vec3.sub(aim, muzzle), T = Math.max(4, Math.hypot(d.x, d.y) / p.groundSpeed_ms);
     // the arc that reaches the aim point in T: v0 = (Δ − ½ g T² ẑ) / T
     const v0 = new Vec3(d.x / T, d.y / T, (d.z - 0.5 * ARTILLERY.gravity * T * T) / T);
-    this.shells.push(new Shell(this.nextShell++, t, p.weapon, p.charge_kg, muzzle, v0));
-    hooks.fired(t, p.weapon, muzzle);
+    const shell = new Shell(this.nextShell++, t, p.weapon, p.charge_kg, muzzle, v0);
+    this.shells.push(shell);
+    hooks.fired(t, p.weapon, muzzle, shell);
   }
 }

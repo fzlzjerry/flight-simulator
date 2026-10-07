@@ -6,12 +6,12 @@
  */
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
-import type { Terrain } from '../World';
+import type { Terrain, World } from '../World';
 import type { BombData } from '../data/weaponSchema';
 import type { Station } from '../stores/Stores';
 import type { AircraftEntity } from './Battlespace';
 import { sweptBox, boxDistance } from './Missile';
-import { GroundFire } from './GroundFire';
+import { GroundFire, type GroundAirHit } from './GroundFire';
 import { isa } from '../atmosphere';
 import { blastDamage, gunEffect, type Armour } from './blast';
 import { Artillery } from './Artillery';
@@ -95,6 +95,11 @@ export class GroundTarget {
     this.pos.set(spec.north, spec.east, -groundHeight - this.half.z);
     this.route = spec.route ?? []; this.speed = spec.speed_ms ?? 0;
   }
+  /** Immutable construction data, including the authored route and fire mission. */
+  specification(): GroundTargetSpec {
+    return { kind: this.kind, north: this.pos.x, east: this.pos.y, name: this.name, team: this.team, heading: this.heading,
+      variant: this.variant, fireAt: this.fireAt ?? undefined, route: this.route, speed_ms: this.speed };
+  }
   /** where the crew wants the turret (rad, true) — set by whoever engages (the AAA's fire control, the battery's fire
    * orders); null: a vehicle on the move scans about its bow, a halted one keeps it over the bow */
   aimWant: number | null = null;
@@ -138,6 +143,8 @@ export class GameBomb {
   readonly prevQuat = new Quat();
   age = 0;
   dead = false;
+  /** flown by its owner, placed by the network on this machine */
+  ghost = false;
   constructor(readonly id: number, readonly owner: AircraftEntity, readonly data: BombData, pos: Vec3, vel: Vec3) {
     this.pos.copy(pos); this.prevPos.copy(pos); this.vel.copy(vel);
     this.quat.copy(owner.curr.quat); this.prevQuat.copy(this.quat);
@@ -148,6 +155,15 @@ export class GameBomb {
 export interface GroundHit { target: GroundTarget; fraction: number; pos: Vec3; }
 export interface GroundRelease { ok: boolean; reason: string; bomb: GameBomb | null; }
 export interface GroundImpactPrediction { pos: Vec3; time_s: number; steps: number; }
+export interface GroundDamageOwner { id: number; team: number; ac: { world: World } }
+export interface GroundBurstClaim {
+  owner: number; ownerTeam: number; weapon: string; bomb: number; time: number;
+  pos: [number, number, number]; direct: number | null;
+}
+export interface GroundGunClaim {
+  owner: number; ownerTeam: number; weapon: string; time: number; pos: [number, number, number];
+  target: number | null; building?: string; points: number; calibre: number;
+}
 export interface GroundEvent {
   id: number; time: number;
   kind: 'release' | 'detonation' | 'hit' | 'destroyed' | 'expired' | 'release-rejected' | 'ground-fire' | 'air-hit' | 'artillery';
@@ -156,9 +172,20 @@ export interface GroundEvent {
   projectile?: number; module?: string;
   /** the ground war's own (a battery's round fired, bursting, hitting): no aircraft involved */
   artillery?: boolean;
+  velocity?: [number, number, number];
+  /** Injected from the owner: never relay it again. */
+  net?: boolean;
 }
 
 export class GroundCombat {
+  mode: 'authority' | 'replica' = 'authority';
+  /** Incremented when the host rebuilds the mission; entity/event ids may start afresh. */
+  generation = 0;
+  claimBurst: ((c: GroundBurstClaim) => void) | null = null;
+  claimGun: ((c: GroundGunClaim) => void) | null = null;
+  claimAirHit: GroundAirHit | undefined;
+  networkTime: () => number = () => this.time;
+  allocateBomb: (() => number) | null = null;
   readonly targets: GroundTarget[] = [];
   readonly bombs: GameBomb[] = [];
   readonly events: GroundEvent[] = [];
@@ -184,20 +211,23 @@ export class GroundCombat {
   onRelease: (bomb: GameBomb) => void = () => {};
 
   reset(): void {
+    this.generation++;
     this.targets.length = this.bombs.length = this.events.length = 0;
     this.cooldownUntil.clear(); this.kills.clear(); this.lasers.clear(); this.time = 0; this.reason = '';
     this.fire.reset();
     this.artillery.reset();
     this.structures.reset();
-    this.nextTarget = 1_000_000; this.nextBomb = 2_000_000; this.nextEvent = 1;
+    this.nextTarget = 1_000_000; this.nextBomb = 2_000_000;
+    // Online mission resets retain event cursors in the views; offline reset starts a fresh encounter.
+    if (!this.allocateBomb) this.nextEvent = 1;
   }
-  addTarget(spec: GroundTargetSpec, terrain: Terrain): GroundTarget {
+  addTarget(spec: GroundTargetSpec, terrain: Terrain, id?: number): GroundTarget {
     if (this.targets.length >= GROUND_GAME.maxTargets) throw new Error('Too many ground targets');
     if (!TARGETS[spec.kind] || !Number.isFinite(spec.north) || !Number.isFinite(spec.east)) throw new Error('Invalid ground-target specification');
     const height = terrain.heightAt(spec.north, spec.east);
     if (!Number.isFinite(height)) throw new Error('Ground-target terrain height must be finite');
     if (spec.heading !== undefined && !Number.isFinite(spec.heading)) throw new Error('Ground-target heading must be finite');
-    const target = new GroundTarget(this.nextTarget++, spec.kind, spec, height, terrain);
+    const target = new GroundTarget(id ?? this.nextTarget++, spec.kind, spec, height, terrain);
     this.targets.push(target); return target;
   }
   killsFor(ownerId: number): number { return this.kills.get(ownerId) ?? 0; }
@@ -255,7 +285,7 @@ export class GroundCombat {
     const data = owner.ac.stores.releaseBomb(station.id);
     if (!data) { this.reason = 'BOMB NO LONGER AVAILABLE'; return { ok: false, reason: this.reason, bomb: null }; }
     owner.ac.massModel.setStores(owner.ac.stores.masses);
-    const bomb = new GameBomb(this.nextBomb++, owner, data, initial.pos, initial.vel);
+    const bomb = new GameBomb(this.allocateBomb?.() ?? this.nextBomb++, owner, data, initial.pos, initial.vel);
     if (data.guidance && target) { bomb.aim = target.pos.clone(); if (data.guidance.type === 'arm' || data.guidance.type === 'tv') bomb.locked = target; }
     // a missile leaves its rail ahead of the jet, its motor lit
     if (data.motor) { bomb.motorLeft = data.motor.duration_s; bomb.vel.add(owner.curr.quat.rotate(new Vec3(25, 0, -GROUND_GAME.releaseDownSpeed))); }
@@ -288,10 +318,14 @@ export class GroundCombat {
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.time += dt;
     for (const [owner, until] of this.cooldownUntil) if (until <= this.time) this.cooldownUntil.delete(owner);
-    for (const t of this.targets) { t.drive(dt); t.turn(dt, this.time); }
-    this.artillery.step(dt, this.time, this.targets, seed, {
-      fired: (t, weapon, muzzle) => { this.emit('artillery', t.id, weapon, muzzle, null, null, 0).artillery = true; },
+    if (this.mode === 'authority') for (const t of this.targets) { t.drive(dt); t.turn(dt, this.time); }
+    this.artillery.step(dt, this.time, this.mode === 'authority' ? this.targets : [], seed, {
+      fired: (t, weapon, muzzle, shell) => {
+        const event = this.emit('artillery', t.id, weapon, muzzle, null, null, 0);
+        event.artillery = true; event.projectile = shell.id; event.velocity = shell.vel.toArray();
+      },
       burst: (shell, at) => {
+        if (this.mode === 'replica') return;
         this.emit('detonation', shell.source.id, shell.weapon, at, null, null, 0).artillery = true;
         this.structures.burst(at, shell.charge, 'blast-frag', this.time);
         const reach = 12 * Math.cbrt(shell.charge);
@@ -305,7 +339,7 @@ export class GroundCombat {
       },
     });
     for (const bomb of this.bombs) {
-      if (bomb.dead) continue;
+      if (bomb.dead || bomb.ghost) continue;
       bomb.prevPos.copy(bomb.pos); bomb.prevQuat.copy(bomb.quat);
       const duration = Math.min(dt, Math.max(0, bomb.data.fall.life_s - bomb.age));
       if (bomb.data.guidance) this.guidedStep(bomb, duration);
@@ -324,17 +358,22 @@ export class GroundCombat {
         bomb.age += duration * contact.fraction; bomb.pos.copy(contact.pos); bomb.dead = true;
         const armed = bomb.age >= GROUND_GAME.armDelay_s;
         this.emit('detonation', bomb.owner.id, bomb.data.id, bomb.pos, direct?.target.id ?? null, bomb.id, 0, armed ? undefined : 'UNARMED IMPACT');
-        if (armed) this.areaDamage(bomb, direct?.target ?? null);
+        if (armed) {
+          if (this.mode === 'replica') this.claimBurst?.({ owner: bomb.owner.id, ownerTeam: bomb.owner.team, weapon: bomb.data.id, bomb: bomb.id,
+            time: this.networkTime(), pos: bomb.pos.toArray(), direct: direct?.target.id ?? null });
+          else this.areaDamageAt(bomb.pos, bomb.data, bomb.owner, bomb.id, direct?.target ?? null);
+        }
       } else {
         bomb.age += duration;
         if (bomb.age >= bomb.data.fall.life_s) { bomb.dead = true; this.emit('expired', bomb.owner.id, bomb.data.id, bomb.pos, null, bomb.id, 0, 'LIFETIME'); }
       }
     }
     for (let i = this.bombs.length - 1; i >= 0; i--) if (this.bombs[i].dead) this.bombs.splice(i, 1);
+    if (this.mode === 'replica') { this.fire.cosmeticStep(dt); return; }
     this.fire.step(dt, this.time, this.targets, aircraft, seed, (e) => {
       const event = this.emit(e.kind, e.source, 'game-aa', e.pos, e.target, null, e.damage);
-      event.projectile = e.projectile; if (e.module) event.module = e.module;
-    });
+      event.projectile = e.projectile; event.velocity = e.velocity; if (e.module) event.module = e.module;
+    }, this.claimAirHit);
   }
 
   /** One step of a guided store: gravity, quadratic drag, its motor, and steering toward what its guidance sees. */
@@ -396,12 +435,22 @@ export class GroundCombat {
   }
 
   /** a cannon round's hit: its nominal damage, scaled by what its calibre does to the target's armour */
-  resolveDamage(hit: GroundHit, owner: AircraftEntity, weaponId: string, damagePoints: number, calibre_mm?: number): boolean {
+  resolveDamage(hit: GroundHit, owner: GroundDamageOwner, weaponId: string, damagePoints: number, calibre_mm?: number): boolean {
+    if (this.mode === 'replica') {
+      this.claimGun?.({ owner: owner.id, ownerTeam: owner.team, weapon: weaponId, time: this.networkTime(), pos: hit.pos.toArray(), target: hit.target.id, points: damagePoints, calibre: calibre_mm ?? 20 });
+      return false;
+    }
     const points = calibre_mm === undefined ? damagePoints : damagePoints * gunEffect(hit.target.armour, calibre_mm);
     if (points <= 0) { this.emit('hit', owner.id, weaponId, hit.pos, hit.target.id, null, 0); return false; }
     return this.damageTarget(hit.target, owner, weaponId, hit.pos, points, null);
   }
-  private damageTarget(target: GroundTarget, owner: AircraftEntity, weapon: string, pos: Vec3, points: number, bomb: number | null): boolean {
+  resolveStructureHit(pos: Vec3, owner: GroundDamageOwner, weapon: string, points: number, calibre: number): void {
+    const building = this.structures.at(pos, 1);
+    if (!building) return;
+    if (this.mode === 'replica') this.claimGun?.({ owner: owner.id, ownerTeam: owner.team, weapon, points, calibre, building, pos: pos.toArray(), target: null, time: this.networkTime() });
+    else this.structures.gunHit(building, points, calibre, this.time, { id: owner.id, team: owner.team, weapon });
+  }
+  private damageTarget(target: GroundTarget, owner: GroundDamageOwner, weapon: string, pos: Vec3, points: number, bomb: number | null): boolean {
     if (!this.targets.includes(target) || target.destroyed || !Number.isFinite(points) || points <= 0 || !finiteVector(pos)) return false;
     const applied = Math.min(points, target.health); target.health = Math.max(0, target.health - applied);
     this.emit('hit', owner.id, weapon, pos, target.id, bomb, applied);
@@ -418,32 +467,39 @@ export class GroundCombat {
     this.emit('hit', source, weapon, pos, target.id, null, applied).artillery = true;
     if (target.destroyed) this.emit('destroyed', source, weapon, target.pos, target.id, null, applied).artillery = true;
   }
-  private areaDamage(bomb: GameBomb, direct: GroundTarget | null = null): void {
-    const g = bomb.data.gameplay;
+  areaDamageAt(pos: Vec3, data: BombData, owner: GroundDamageOwner, bombId: number, direct: GroundTarget | null = null): void {
+    if (this.mode !== 'authority') return;
+    const g = data.gameplay;
     if (g.charge_kg !== undefined) {
       // the explosive model (blast.ts): overpressure and fragments against each target's protection
-      this.structures.burst(bomb.pos, g.charge_kg, g.warhead, this.time);
+      this.structures.burst(pos, g.charge_kg, g.warhead, this.time, { id: owner.id, team: owner.team, weapon: data.id });
       const reach = 12 * Math.cbrt(g.charge_kg);
       for (const target of this.targets) {
         if (target.destroyed) continue;
-        const hit = target === direct, distance = hit ? 0 : boxDistance(bomb.pos, target.pos, target.half);
-        if (!hit && (distance >= reach || !surfaceLineOfSight(bomb.owner.ac.world.terrain, bomb.pos, target.pos))) continue;
+        const hit = target === direct, distance = hit ? 0 : boxDistance(pos, target.pos, target.half);
+        if (!hit && (distance >= reach || !surfaceLineOfSight(owner.ac.world.terrain, pos, target.pos))) continue;
         const share = blastDamage(distance, g.charge_kg, target.armour, g.warhead, hit);
-        if (share > 1e-3) this.damageTarget(target, bomb.owner, bomb.data.id, bomb.pos, share * target.maxHealth, bomb.id);
+        if (share > 1e-3) this.damageTarget(target, owner, data.id, pos, share * target.maxHealth, bombId);
       }
       return;
     }
-    const radius = bomb.data.gameplay.hitRadius_m;
+    const radius = data.gameplay.hitRadius_m;
     for (const target of this.targets) {
       if (target.destroyed) continue;
       // A direct box contact is one full game hit, independent of a slope below its footprint. Handle it once.
-      if (target === direct) { this.damageTarget(target, bomb.owner, bomb.data.id, bomb.pos, bomb.data.gameplay.damage, bomb.id); continue; }
-      const distance = boxDistance(bomb.pos, target.pos, target.half);
-      if (distance >= radius || !surfaceLineOfSight(bomb.owner.ac.world.terrain, bomb.pos, target.pos)) continue;
-      const damage = bomb.data.gameplay.damage * Math.max(0, 1 - distance / radius);
-      this.damageTarget(target, bomb.owner, bomb.data.id, bomb.pos, damage, bomb.id);
+      if (target === direct) { this.damageTarget(target, owner, data.id, pos, data.gameplay.damage, bombId); continue; }
+      const distance = boxDistance(pos, target.pos, target.half);
+      if (distance >= radius || !surfaceLineOfSight(owner.ac.world.terrain, pos, target.pos)) continue;
+      const damage = data.gameplay.damage * Math.max(0, 1 - distance / radius);
+      this.damageTarget(target, owner, data.id, pos, damage, bombId);
     }
   }
+  injectEvent(event: Omit<GroundEvent, 'id' | 'time'>): void {
+    this.events.push({ ...event, id: this.nextEvent++, time: this.time, net: true });
+    if (this.events.length > GROUND_GAME.maxEvents) this.events.shift();
+  }
+  applyKills(kills: [number, number][]): void { this.kills.clear(); for (const [id, n] of kills) this.kills.set(id, n); }
+  killSnapshot(): [number, number][] { return [...this.kills]; }
   private emit(kind: GroundEvent['kind'], source: number, weapon: string, pos: Vec3, target: number | null, bomb: number | null, damage: number, reason?: string): GroundEvent {
     const event: GroundEvent = { id: this.nextEvent++, time: this.time, kind, source, target, bomb, weapon, pos: finiteVector(pos) ? pos.toArray() : [0, 0, 0], damage, ...(reason ? { reason } : {}) };
     this.events.push(event);
