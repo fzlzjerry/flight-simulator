@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "vite",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "npx vite --host --port ${PORT:-5174} --strictPort"
+      ],
+      "port": 5174,
+      "autoPort": true
+    },
+    {
+      "name": "relay",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "tsx",
+        "server/node.ts"
+      ],
+      "port": 8787
+    }
+  ]
+}
