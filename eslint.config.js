@@ -6,18 +6,20 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
+const headlessPatterns = [
+  { group: ['three', 'three/*'], message: 'Headless modules must not depend on three.js.' },
+  { group: ['lil-gui'], message: 'Headless modules must not depend on UI libraries.' },
+  { group: ['**/render/**', '**/ui/**', '**/input/**', '**/app/**'], message: 'Headless modules must not import render/ui/input/app.' },
+];
+const headlessGlobals = ['error', 'window', 'document', 'navigator', 'requestAnimationFrame', 'localStorage', 'WebSocket'];
 const headlessRestriction = {
-  'no-restricted-imports': [
-    'error',
-    {
-      patterns: [
-        { group: ['three', 'three/*'], message: 'Headless modules must not depend on three.js.' },
-        { group: ['lil-gui'], message: 'Headless modules must not depend on UI libraries.' },
-        { group: ['**/render/**', '**/ui/**', '**/input/**', '**/app/**'], message: 'Headless modules must not import render/ui/input/app.' },
-      ],
-    },
-  ],
-  'no-restricted-globals': ['error', 'window', 'document', 'navigator', 'requestAnimationFrame', 'localStorage'],
+  'no-restricted-imports': ['error', { patterns: [...headlessPatterns, { group: ['**/net/**'], message: 'The simulation must not depend on the network layer (it reaches the battle through its hooks).' }] }],
+  'no-restricted-globals': headlessGlobals,
+};
+// the multiplayer layer (src/net) and the relay (server/) run headless too: the tests drive them in Node
+const netRestriction = {
+  'no-restricted-imports': ['error', { patterns: headlessPatterns }],
+  'no-restricted-globals': headlessGlobals,
 };
 
 export default defineConfig(
@@ -46,5 +48,15 @@ export default defineConfig(
     files: ['src/sim/**/*.ts', 'src/world/**/*.ts', 'src/control/**/*.ts'],
     languageOptions: { globals: { ...globals.es2023 } },
     rules: headlessRestriction,
+  },
+  {
+    files: ['src/net/**/*.ts'],
+    languageOptions: { globals: { ...globals.es2023 } },
+    rules: netRestriction,
+  },
+  {
+    files: ['server/**/*.ts'],
+    languageOptions: { globals: { ...globals.es2023, ...globals.node } },
+    rules: { 'no-restricted-imports': ['error', { patterns: headlessPatterns }] },
   },
 );

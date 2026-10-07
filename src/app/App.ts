@@ -101,6 +101,7 @@ import { GroundEffects } from '../render/effects/GroundEffects';
 import { artilleryCharge } from '../sim/combat/Artillery';
 import { LAYOUTS } from '../world/airfieldLayout';
 import { ilsReading } from '../world/ils';
+import { Online } from './Online';
 
 type Mode = 'mouseAim' | 'fullReal';
 
@@ -222,6 +223,10 @@ export class App {
   private combatSession = 0;
   /** every aircraft in the world (the player's and the bots'), and the bots on screen */
   readonly battle = new Battlespace();
+  /** the multiplayer game (the menu's Online section, the scoreboard, the chat) */
+  readonly online: Online;
+  /** Tab went down at this app time (online: held, the scoreboard; a tap, the situation map) */
+  private tabDown: number | null = null;
   private battleView!: BattleView;
   private playerEntity: AircraftEntity | null = null;
   private readonly combatEffects: CombatEffects;
@@ -351,7 +356,7 @@ export class App {
     this.world = defaultWorld(this.seaTerrain);
     const cloudSettings = this.clouds.uniforms;
     this.world.clouds = { get base_m() { return cloudSettings.uCloudBase.value; }, get thickness_m() { return cloudSettings.uCloudThick.value; },
-      get coverage() { return cloudSettings.uCloudCover.value; }, sampleCoverage: (n, e) => this.clouds.coverageAt(n, e, this.battle.time) };
+      get coverage() { return cloudSettings.uCloudCover.value; }, sampleCoverage: (n, e) => this.clouds.coverageAt(n, e, this.cloudClock) };
     this.input = new InputManager(renderer.domElement);
     this.input.onCombatRelease = () => this.stopCombatActions();
     this.hud = new Hud(container);
@@ -409,8 +414,18 @@ export class App {
     this.menu.onStart = (c) => {
       // fullscreen needs the click's user gesture: before anything is awaited
       this.enterFullscreen();
-      void this.start(c).catch((error) => this.menu.showError(error instanceof Error ? error.message : String(error)));
+      const start = this.online.open ? this.startOnline(c) : this.start(c);
+      void start.catch((error) => this.menu.showError(error instanceof Error ? error.message : String(error)));
     };
+    this.online = new Online(container, this.menu.onlineBody, {
+      battle: this.battle, world: this.world, weapons: this.weapons, aircraft: this.aircraftList,
+      weather: () => this.weather,
+      roomWeather: (w) => this.applyWeather(w ? { ...w, turbulence: Math.round(w.turbulence) as WeatherSettings['turbulence'] } : loadWeather(), false),
+      resetBattle: () => this.leaveFlight(),
+      joined: () => this.menu.setOnline('Fly online'),
+      ended: (reason) => { this.leaveFlight(); this.menu.setOnline(null); this.menu.openOnline(); if (!this.menu.visible) this.menu.show(); if (reason) this.notifyFlight(reason, 6); },
+      notify: (message, seconds) => this.notifyFlight(message, seconds),
+    });
     // in fullscreen the keyboard is locked: browser shortcuts (⌘W closes the tab, ⌘T, ⌘N…) reach the game; holding Esc
     // leaves fullscreen
     document.addEventListener('fullscreenchange', () => {
@@ -591,19 +606,101 @@ export class App {
     this.input.requestPointerLock();
   }
 
-  /** the chosen type, built completely before it replaces the current one (nothing to do if it is the same type) */
-  private async swapAircraft(data: AircraftData): Promise<void> {
+  /**
+   * Online: the player enters the room's game (the first time, or again after a loss) in the aircraft chosen, at the
+   * room's air start; the world is the room's and goes on meanwhile — nothing here pauses it or starts it over.
+   */
+  private async startOnline(c: SpawnChoice): Promise<void> {
+    this.online.check(c);
+    this.stopCombatActions();
+    this.menu.hide();
+    this.audio.resume();
+    const data = this.aircraftList.find((a) => a.id === c.id)!;
+    this.starting = true;
+    try {
+      await this.swapAircraft(data, true);
+      stallTable(data);
+    } finally {
+      this.starting = false;
+    }
+    if (!this.online.open) { this.menu.show(); this.menu.setBusy(false); return; }
+    this.lastSpawn = { ...c, ...resolveFuelSelection(data.mass, c) };
+    this.spawnOnline(this.lastSpawn);
+    this.sim!.locked = true;
+    this.sim!.paused = false;
+    this.menu.setOnline('Respawn');
+    this.menu.setResumable(true);
+    this.menu.setBusy(false);
+    this.input.requestPointerLock();
+  }
+
+  /** Online: the player's new aircraft at the room's air start; the previous one (if any) leaves the game. */
+  private spawnOnline(c: SpawnChoice): void {
+    const session = this.online.session!, ac = this.ac!, sim = this.sim!;
+    if (this.playerEntity) { session.detachPlayer(); this.battle.remove(this.playerEntity); this.playerEntity = null; }
+    this.closeSortie();
+    this.resetPlayerState();
+    this.groundMode = false;
+    this.arm(ac, c);
+    ac.damage.reset();
+    const fuelFraction = c.fuelFraction ?? ac.data.mass.defaultFuelFraction;
+    ac.massModel.setFuelFraction(fuelFraction);
+    const p = this.online.spawnPoint();
+    const alt = Math.max(p.alt, surfaceHeight(p.n, p.e) + 300);
+    const tr = trimLevel(ac, { alt, V: p.V, heading: p.heading, north: p.n, east: p.e, fuelFraction });
+    ac.spawn({ pos: [p.n, p.e, -alt], V: p.V, heading: p.heading, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u, fuelFraction });
+    this.cmd = { ...neutralCommand(), throttle: tr.lever };
+    this.parkingBrake = false;
+    this.resetControls(p.heading, tr.alpha);
+    sim.resync();
+    this.rig!.reset(sim.curr);
+    const e = this.battle.add(ac, session.team, session.name, null, { human: true });
+    this.battle.player = this.playerEntity = e;
+    e.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
+    e.sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
+    if (COMBAT.player.helmetSight && e.sensors.hmdAvailable) e.sensors.hmdOn = true;
+    session.attachPlayer(e, session.name);
+    this.online.spawned();
+    // what happened before this aircraft entered is not its own
+    const latest = this.battle.events.at(-1)?.id ?? 0;
+    this.lastCombatSound = this.careerEventId = latest;
+    this.hitFeedback.reset(); this.padlock.reset(); this.lastHitCall = 0; this.panelInteractionPending = false;
+    this.battleView.sync(this.battle, e);
+    this.battle.updateSensors();
+  }
+
+  /** The flight is over for this machine (joining or leaving a room): an empty world, the menu over it. */
+  private leaveFlight(): void {
+    this.stopCombatActions();
+    this.closeSortie();
+    this.battle.clear();
+    this.battleView.clear();
+    this.combatEffects.clear(); this.groundView.clear(); this.groundEffects.clear(); this.structureEventsSeen = 0;
+    this.booms.clear();
+    this.playerEntity = null;
+    this.lastCombatSound = this.careerEventId = 0;
+    if (this.sim) { this.sim.locked = false; this.sim.paused = true; }
+    this.menu.setResumable(false);
+    this.menu.setOnline(this.online?.open ? 'Fly online' : null);
+  }
+
+  /** the chosen type, built completely before it replaces the current one (nothing to do if it is the same type); `online`:
+   * the room's world stays (only the player's aircraft is replaced) */
+  private async swapAircraft(data: AircraftData, online = false): Promise<void> {
     if (!this.ac || this.ac.data.id !== data.id) {
       // the new aircraft is built completely before it replaces the old one: frames keep running while its model
       // loads (the old aircraft, paused, or the menu backdrop), and they must never mix the two
       const visual = new AircraftVisual(data);
       await visual.load(import.meta.env.BASE_URL, { cockpit: true });
       this.visual?.dispose();
+      if (online && this.playerEntity) { this.online.session?.detachPlayer(); this.battle.remove(this.playerEntity); this.playerEntity = null; }
       this.ac = new Aircraft(data, this.world);
       this.sim = new Simulation(this.ac, 240);
-      this.battle.clear();
-      this.battleView.clear();
-      this.playerEntity = this.battle.add(this.ac, 0, 'player', null);
+      if (!online) {
+        this.battle.clear();
+        this.battleView.clear();
+        this.playerEntity = this.battle.add(this.ac, 0, 'player', null);
+      }
       this.sim.battle = this.battle;
       this.visual = visual;
       this.scene.add(this.visual.root);
@@ -658,20 +755,26 @@ export class App {
   private toggleMenu(): void {
     const sim = this.sim;
     if (!sim) return;
+    // online the world goes on under the menu (the jet flies on as it was flying)
+    const online = this.online.open && sim.locked;
     if (this.menu.visible) {
+      // nothing to go back to (in a room before the first aircraft, or after leaving one)
+      if (!this.playerEntity) return;
       this.replay.hide();
       this.menu.hide();
-      sim.paused = this.pausedBeforeMenu;
+      if (!online) sim.paused = this.pausedBeforeMenu;
       this.input.requestPointerLock();
     } else {
       this.pausedBeforeMenu = sim.paused;
-      sim.paused = true;
+      if (!online) sim.paused = true;
       this.stopCombatActions();
+      this.online.chat.close();
       this.storesPanel.hide();
       this.wingmanPanel.hide();
       this.engagementPanel.hide();
       this.padlock.reset();
       if (this.lastSpawn) this.menu.select(this.lastSpawn);
+      if (online) this.menu.openOnline();
       this.menu.setDebrief(this.battle.shots.filter((s) => s.owner === this.playerEntity?.id), this.battle.scenario.state !== 'running' || !this.playerEntity?.alive);
       this.menu.setReplayAvailable(this.battle.recorder.getRecording(this.battle.scenario.state !== 'running' || !this.playerEntity?.alive) !== null);
       this.menu.show();
@@ -708,10 +811,8 @@ export class App {
     }
   }
 
-  private spawn(c: SpawnChoice): void {
-    this.closeSortie();
-    this.sortie = new Sortie(c.id, c.scenario ?? 'free', c.campaignStage ?? null);
-    this.careerEventId = Number.MAX_SAFE_INTEGER; // events of the previous battle are not this sortie's
+  /** a new aircraft for the player (a spawn, online or not): what the last flight left behind goes */
+  private resetPlayerState(): void {
     this.ejectCommand = null; this.ejectConfirmUntil = 0; this.physiology.reset();
     this.input.release();
     this.playerEntity?.service.reset();
@@ -721,11 +822,36 @@ export class App {
     this.storesPanel.hide();
     this.wingmanPanel.hide();
     this.flightNotice = ''; this.flightNoticeUntil = 0;
+    this.groundTargetId = null; this.groundPreview = null; this.groundPreviewAt = -Infinity; this.groundPreviewVersion = -1;
+    this.groundWeapon = null; this.pendingGround = null; this.bayClose = null; this.laserOn = false;
+  }
+
+  /** the controls as a new flight starts them: Mouse Aim on the heading (`aimEl` above the horizon), limiter on, keys centred */
+  private resetControls(hdg: number, aimEl: number): void {
+    this.limiterOn = true;
+    this.cmd.alphaLimiter = true;
+    this.coachLine.reset();
+    this.zoomed = false;
+    this.joy = { x: 0, y: 0 };
+    this.gMax = 1;
+    this.instructor.reset();
+    this.mixer.reset();
+    this.aim.reset(hdg, aimEl);
+    this.stovlReq = false;
+    this.climb = 0;
+    this.pitchLatch = false;
+    this.wasHover = false;
+  }
+
+  private spawn(c: SpawnChoice): void {
+    if (this.online.open) { this.spawnOnline(c); return; }
+    this.closeSortie();
+    this.sortie = new Sortie(c.id, c.scenario ?? 'free', c.campaignStage ?? null);
+    this.careerEventId = Number.MAX_SAFE_INTEGER; // events of the previous battle are not this sortie's
+    this.resetPlayerState();
     this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike' || c.scenario === 'sead' || c.scenario === 'convoy-strike' || c.scenario === 'cas';
     // the range missions start over the authored range; SEAD and the convoy from an ordinary air start
     const onRange = c.scenario === 'ground-training' || c.scenario === 'ground-strike';
-    this.groundTargetId = null; this.groundPreview = null; this.groundPreviewAt = -Infinity; this.groundPreviewVersion = -1;
-    this.groundWeapon = null; this.pendingGround = null; this.bayClose = null; this.laserOn = false;
     const ac = this.ac!,
       sim = this.sim!;
     // armed with the aircraft's default loadout before it is trimmed (the trim carries its mass and drag)
@@ -777,19 +903,7 @@ export class App {
       this.cmd = { ...neutralCommand(), throttle: tr.lever };
       this.parkingBrake = false;
     }
-    this.limiterOn = true;
-    this.cmd.alphaLimiter = true;
-    this.coachLine.reset();
-    this.zoomed = false;
-    this.joy = { x: 0, y: 0 };
-    this.gMax = 1;
-    this.instructor.reset();
-    this.mixer.reset();
-    this.aim.reset(hdg, aimEl);
-    this.stovlReq = false;
-    this.climb = 0;
-    this.pitchLatch = false;
-    this.wasHover = false;
+    this.resetControls(hdg, aimEl);
     sim.resync();
     this.rig!.reset(sim.curr);
     // the opponents start over with the player
@@ -808,7 +922,8 @@ export class App {
     this.groundEffects.clear();
     this.structureEventsSeen = 0;
     this.lastCombatSound = 0;
-    this.playerEntity = this.battle.add(ac, 0, 'player', null);
+    this.playerEntity = this.battle.add(ac, 0, 'player', null, { human: true });
+    this.battle.player = this.playerEntity;
     this.playerEntity.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
     // the player's avionics as config/combat.json `player` sets them: the radar's search mode, the helmet sight on
     const sensors = this.playerEntity.sensors;
@@ -953,7 +1068,14 @@ export class App {
       if (this.groundMode && this.playerEntity?.weapons.seekerOn) this.playerEntity.weapons.toggleSeeker();
       this.notifyFlight(this.groundMode ? `${actionKey('dropBomb')} BOMB · ${actionKey('targetNext')} GROUND TARGET` : 'AIR-TO-AIR MODE');
     }
-    if (inp.consume('tacticalPage')) { this.storesPanel.hide(); this.wingmanPanel.hide(); this.engagementPanel.hide(); this.hud.cycleTacticalPage(); }
+    if (this.online.open && this.sim.locked) {
+      // online (War Thunder's keys): Tab held shows the score, a tap still turns the situation map's page
+      if (inp.consume('tacticalPage')) this.tabDown = this.time;
+      if (this.tabDown !== null && !inp.isHeld('tacticalPage')) {
+        if (this.time - this.tabDown < 0.25) { this.storesPanel.hide(); this.wingmanPanel.hide(); this.engagementPanel.hide(); this.hud.cycleTacticalPage(); }
+        this.tabDown = null;
+      }
+    } else if (inp.consume('tacticalPage')) { this.storesPanel.hide(); this.wingmanPanel.hide(); this.engagementPanel.hide(); this.hud.cycleTacticalPage(); }
     if (inp.consume('gear')) this.cmd.gearDown = !this.cmd.gearDown;
     if (inp.consume('flaps')) this.cmd.flaps = this.cmd.flaps >= 1 ? 0 : this.cmd.flaps + 0.5;
     if (inp.consume('speedbrake')) this.cmd.speedbrake = this.cmd.speedbrake > 0 ? 0 : 1;
@@ -971,11 +1093,17 @@ export class App {
     // STOVL hover law: R/F become the climb input and the lever follows the power the law flies, so it hands back
     // where the engine is
     const hover = ac.fcs.status.hoverMode;
-    if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
-    if (inp.consume('photoMode')) { this.setPhotoMode(true); inp.endFrame(); return; }
-    if (inp.consume('replay3d')) { this.startReplay3d(); inp.endFrame(); return; }
+    if (this.sim.locked) {
+      // online: the world cannot stop for one player; Enter talks (⇧Enter to everyone), a new aircraft comes from the menu
+      if (inp.consume('pause') || inp.consume('photoMode') || inp.consume('replay3d')) this.notifyFlight('NOT AVAILABLE IN AN ONLINE GAME');
+      if (inp.consume('respawn') && !this.combatPanelFrame) { inp.release(); this.online.chat.open(!inp.modifierHeld('Shift')); }
+    } else {
+      if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
+      if (inp.consume('photoMode')) { this.setPhotoMode(true); inp.endFrame(); return; }
+      if (inp.consume('replay3d')) { this.startReplay3d(); inp.endFrame(); return; }
+      if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
+    }
     if (inp.consume('screenshot')) this.captureNext = true;
-    if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
     if (inp.consume('hudUnits')) { this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric'; updateUserControls({ hudUnits: this.hud.units }); }
     if (inp.consume('canopy') && this.playerEntity?.alive) {
       const stopped = ac.wow > 0 && Math.hypot(ac.obs.vn, ac.obs.ve) < 15;
@@ -1381,6 +1509,7 @@ export class App {
     if (!this.sim?.paused) this.worldTime += dtReal;
     this.trackFps(dtReal);
     this.handleInput(dtReal);
+    this.onlineFrame();
     const ac = this.ac,
       sim = this.sim,
       rig = this.rig,
@@ -1585,7 +1714,7 @@ export class App {
     const night = Math.min(1, Math.max(0, (0.05 - this.sky.sunElevation) / 0.155));
     for (const v of this.airfieldViews) v.update(this.origin, this.origin.n, this.origin.e, dtReal, ((wx?.windFrom_deg ?? 0) * Math.PI) / 180, wx?.windSpeed_ms ?? 0, night);
     for (const lights of this.runwayLights) lights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
-    this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.battle.time : this.time);
+    this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.cloudClock : this.time);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
     const g = this.ac?.data.geometry;
     const keepClear = this.missileCamera.active ? 22 : this.visual && g ? this.visual.root.position.length() + 0.6 * Math.max(g.length_m, g.span_m) : 0;
@@ -1639,7 +1768,8 @@ export class App {
         stickY: this.joy.y,
         showStick: this.mode === 'fullReal',
         gMax: this.gMax,
-        message: this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.ditched ? `DITCHED · PILOT SURVIVED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
+        message: sim.locked && this.playerEntity && !this.playerEntity.alive ? (this.online.respawnIn() > 0 ? `AIRCRAFT LOST — NEW AIRCRAFT IN ${Math.ceil(this.online.respawnIn())} s` : `AIRCRAFT LOST — ${actionKey('menu')}: CHOOSE AN AIRCRAFT AND RESPAWN`)
+          : this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.ditched ? `DITCHED · PILOT SURVIVED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
         hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
@@ -1657,6 +1787,23 @@ export class App {
         refuel: this.refuelPicture(),
       });
       this.debug.update(ac, this.mode === 'mouseAim' ? this.instructor : null);
+    }
+  }
+
+  /** the clouds drift with the wind on this clock: the battle's, or online the room's (every player sees the same sky) */
+  private get cloudClock(): number { return this.battle.claims ? this.battle.netTime : this.battle.time; }
+
+  /** online, once a frame: the room's clock and messages, the score on Tab, the menu for a new aircraft after a loss */
+  private onlineFrame(): void {
+    const online = this.online;
+    online.frame(!!this.playerEntity && !!this.sim?.locked);
+    if (!online.open) { online.scoreboard.visible = false; return; }
+    const ended = online.session?.match.state === 'ended';
+    online.scoreboard.visible = (this.tabDown !== null && this.time - this.tabDown >= 0.25) || ended;
+    const p = this.playerEntity;
+    if (p && !p.alive && this.sim?.locked && online.respawnIn() === 0 && !online.respawnOffered && !this.menu.visible) {
+      online.respawnOffered = true;
+      this.toggleMenu();
     }
   }
 

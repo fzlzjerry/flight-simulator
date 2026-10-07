@@ -1,0 +1,274 @@
+/**
+ * The relay's rooms. Pure logic over injected sockets and an injected clock, so the same code runs in the Node server
+ * (server/node.ts, LAN), in a Cloudflare Durable Object (internet) and in the tests (an in-memory loopback).
+ *
+ * A room relays the players' messages to each other and keeps what no single player should: who is in it (slots 0–7,
+ * the host is the creator), the teams, the room clock the players synchronise to, the score (from the victims' own
+ * reports of their losses) and the match (score and time limits, rounds). It never simulates anything.
+ */
+import {
+  BIN_STATE, LIMITS, MAX_PLAYERS, PROTOCOL_VERSION, cleanName, cleanSettings, ownerOfId, teamsOf, validRoomCode,
+  type ClientMessage, type KillFeedLine, type MatchState, type PeerInfo, type RoomSettings, type ScoreLine, type ServerMessage,
+} from '../src/net/protocol';
+
+export interface Socket {
+  send(data: string | Uint8Array): void;
+  close(code?: number, reason?: string): void;
+}
+
+interface Peer {
+  slot: number;
+  name: string;
+  team: number;
+  socket: Socket;
+  build: string;
+  ping: number;
+  kills: number;
+  deaths: number;
+  teamKills: number;
+  /** rate limiting: messages in the current second, and when chat was last accepted */
+  window: number;
+  count: number;
+  chatAt: number;
+}
+
+/** seconds between an ended round and the next */
+const ROUND_BREAK_S = 15;
+
+export class Room {
+  readonly peers: (Peer | undefined)[] = new Array(MAX_PLAYERS).fill(undefined);
+  host = -1;
+  settings: RoomSettings;
+  match: MatchState = { state: 'running', endsAt: null, winner: null, restartAt: null, round: 1 };
+  closed = false;
+  private readonly t0: number;
+  private build = '';
+  /** called when the room has emptied or closed (the hub forgets it) */
+  onEmpty: (() => void) | null = null;
+
+  constructor(readonly code: string, settings: RoomSettings, private readonly clock: () => number) {
+    this.settings = cleanSettings(settings);
+    this.t0 = clock();
+    this.startRound();
+  }
+
+  /** the room clock (ms since it was created) */
+  now(): number { return this.clock() - this.t0; }
+  get count(): number { return this.peers.filter(Boolean).length; }
+
+  join(socket: Socket, hello: Extract<ClientMessage, { t: 'hello' }>): Peer | null {
+    const refuse = (reason: string) => { send(socket, { t: 'refused', reason }); socket.close(4000, reason); return null; };
+    if (this.closed) return refuse('THE ROOM HAS CLOSED');
+    if (this.build && hello.build !== this.build) return refuse('DIFFERENT GAME VERSION — UPDATE TO PLAY IN THIS ROOM');
+    if (this.count >= this.settings.maxPlayers) return refuse('THE ROOM IS FULL');
+    const slot = this.peers.findIndex((p) => !p);
+    let name = cleanName(hello.name);
+    for (let k = 2; this.peers.some((p) => p?.name === name); k++) name = `${cleanName(hello.name).slice(0, LIMITS.nameChars - 2)}-${k}`;
+    const peer: Peer = { slot, name, team: this.teamFor(slot), socket, build: hello.build, ping: 0, kills: 0, deaths: 0, teamKills: 0, window: 0, count: 0, chatAt: -Infinity };
+    this.peers[slot] = peer;
+    if (this.host < 0) { this.host = slot; this.build = hello.build; }
+    send(socket, { t: 'welcome', slot, room: this.code, host: this.host, settings: this.settings, roster: this.roster(), scores: this.scores(), match: this.match, now: this.now() });
+    this.broadcast({ t: 'roster', roster: this.roster(), scores: this.scores(), host: this.host, joined: slot }, slot);
+    return peer;
+  }
+
+  /** FFA and duels: a team each; team modes: the smaller side (the host's side when even) */
+  private teamFor(slot: number): number {
+    if (!teamsOf(this.settings.mode)) return slot + 1;
+    if (this.settings.mode === 'coop') return 0;
+    const sizes = [0, 0];
+    for (const p of this.peers) if (p && p.team < 2) sizes[p.team]++;
+    return sizes[1] < sizes[0] ? 1 : 0;
+  }
+
+  leave(peer: Peer): void {
+    if (this.peers[peer.slot] !== peer) return;
+    this.peers[peer.slot] = undefined;
+    if (peer.slot === this.host) {
+      // the host runs the world: without it the game cannot go on
+      this.close('THE HOST LEFT THE GAME');
+      return;
+    }
+    this.broadcast({ t: 'roster', roster: this.roster(), scores: this.scores(), host: this.host, left: peer.slot });
+    if (!this.count) this.close('EMPTY');
+  }
+
+  close(reason: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const p of this.peers) if (p) { send(p.socket, { t: 'closed', reason }); p.socket.close(1000, reason.slice(0, 120)); }
+    this.peers.fill(undefined);
+    this.onEmpty?.();
+  }
+
+  message(peer: Peer, data: string | Uint8Array): void {
+    if (this.peers[peer.slot] !== peer) return;
+    const size = typeof data === 'string' ? data.length : data.byteLength;
+    if (size > LIMITS.messageBytes) return;
+    const second = Math.floor(this.now() / 1000);
+    if (peer.window !== second) { peer.window = second; peer.count = 0; }
+    if (++peer.count > LIMITS.messagesPerSecond) return;
+    if (typeof data !== 'string') {
+      // a state frame: to everyone else, with the sender's slot in front
+      if (data[0] !== BIN_STATE) return;
+      const out = new Uint8Array(data.byteLength + 1);
+      out[0] = peer.slot; out.set(data, 1);
+      for (const p of this.peers) if (p && p !== peer) p.socket.send(out);
+      return;
+    }
+    let m: ClientMessage;
+    try { m = JSON.parse(data) as ClientMessage; } catch { return; }
+    switch (m.t) {
+      case 'ping':
+        if (typeof m.c === 'number') send(peer.socket, { t: 'pong', c: m.c, s: this.now() });
+        if (typeof m.rtt === 'number' && Number.isFinite(m.rtt)) peer.ping = Math.round(Math.min(Math.max(m.rtt, 0), 9999));
+        break;
+      case 'relay': {
+        if (!Array.isArray(m.list)) return;
+        const out = JSON.stringify({ t: 'relay', from: peer.slot, list: m.list } satisfies ServerMessage);
+        const to = m.to === 'host' ? this.host : m.to;
+        if (typeof to === 'number') { const p = this.peers[to]; if (p && p !== peer) p.socket.send(out); }
+        else for (const p of this.peers) if (p && p !== peer) p.socket.send(out);
+        break;
+      }
+      case 'chat': {
+        // eslint-disable-next-line no-control-regex
+        const text = String(m.text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, LIMITS.chatChars);
+        const t = this.now() / 1000;
+        if (!text || t - peer.chatAt < LIMITS.chatInterval_s) return;
+        peer.chatAt = t;
+        const team = !!m.team && teamsOf(this.settings.mode);
+        const out: ServerMessage = { t: 'chat', from: peer.slot, name: peer.name, text, team };
+        for (const p of this.peers) if (p && (!team || p.team === peer.team)) send(p.socket, out);
+        break;
+      }
+      case 'died': this.died(peer, typeof m.killer === 'number' ? m.killer : null, String(m.weapon ?? '').slice(0, 40)); break;
+      case 'settings':
+        if (peer.slot !== this.host) return;
+        this.settings = cleanSettings({ ...m.settings, mode: this.settings.mode });
+        this.broadcast({ t: 'settings', settings: this.settings });
+        break;
+      case 'team': {
+        if (!teamsOf(this.settings.mode) || this.settings.mode === 'coop' || (m.team !== 0 && m.team !== 1) || m.team === peer.team) return;
+        peer.team = m.team;
+        this.broadcast({ t: 'roster', roster: this.roster(), scores: this.scores(), host: this.host });
+        break;
+      }
+      default: break;
+    }
+  }
+
+  /** a player's aircraft is lost: the kill to whoever its pilot's machine says hit it last (none for a crash) */
+  private died(victim: Peer, killerId: number | null, weapon: string): void {
+    if (this.match.state !== 'running') return;
+    victim.deaths++;
+    const owner = killerId === null ? null : ownerOfId(killerId);
+    const killer = typeof owner === 'number' ? this.peers[owner] ?? null : null;
+    let teamKill = false;
+    if (killer && killer !== victim) {
+      teamKill = killer.team === victim.team;
+      if (teamKill) killer.teamKills++; else killer.kills++;
+    }
+    const feed: KillFeedLine = { killer: killer && killer !== victim ? killer.slot : owner === 'world' ? -1 : null, victim: victim.slot, weapon, teamKill, time: this.now() / 1000 };
+    this.broadcast({ t: 'score', scores: this.scores(), feed });
+    this.checkLimits();
+  }
+
+  private startRound(): void {
+    const t = this.now() / 1000;
+    this.match = { state: 'running', endsAt: this.settings.timeLimit_min > 0 ? t + this.settings.timeLimit_min * 60 : null, winner: null, restartAt: null, round: this.match.round };
+  }
+
+  /** a team's score in team modes, a player's otherwise */
+  private standings(): { id: number; score: number }[] {
+    if (teamsOf(this.settings.mode)) {
+      const team = [0, 1].map((id) => ({ id, score: this.scores().filter((s) => s.team === id).reduce((a, s) => a + s.kills - s.teamKills, 0) }));
+      return team.sort((a, b) => b.score - a.score);
+    }
+    return this.scores().map((s) => ({ id: s.slot, score: s.score })).sort((a, b) => b.score - a.score);
+  }
+
+  private checkLimits(): void {
+    if (this.match.state !== 'running' || this.settings.mode === 'coop') return;
+    const t = this.now() / 1000, standings = this.standings();
+    const byScore = this.settings.scoreLimit > 0 && (standings[0]?.score ?? 0) >= this.settings.scoreLimit;
+    const byTime = this.match.endsAt !== null && t >= this.match.endsAt;
+    if (!byScore && !byTime) return;
+    const draw = standings.length > 1 && standings[0].score === standings[1].score;
+    this.match = { ...this.match, state: 'ended', winner: draw ? null : standings[0]?.id ?? null, restartAt: t + ROUND_BREAK_S };
+    this.broadcast({ t: 'match', match: this.match, scores: this.scores() });
+  }
+
+  /** about once a second: the time limit, the next round */
+  tick(): void {
+    if (this.closed) return;
+    const t = this.now() / 1000;
+    if (this.match.state === 'running') this.checkLimits();
+    else if (this.match.restartAt !== null && t >= this.match.restartAt) {
+      for (const p of this.peers) if (p) p.kills = p.deaths = p.teamKills = 0;
+      this.match.round++;
+      this.startRound();
+      this.broadcast({ t: 'match', match: this.match, scores: this.scores() });
+    }
+  }
+
+  roster(): PeerInfo[] { return this.peers.filter((p): p is Peer => !!p).map((p) => ({ slot: p.slot, name: p.name, team: p.team, ping: p.ping })); }
+  scores(): ScoreLine[] {
+    return this.peers.filter((p): p is Peer => !!p).map((p) => ({ slot: p.slot, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, teamKills: p.teamKills, score: p.kills - p.teamKills }));
+  }
+  private broadcast(m: ServerMessage, except = -1): void {
+    const out = JSON.stringify(m);
+    for (const p of this.peers) if (p && p.slot !== except) p.socket.send(out);
+  }
+}
+
+function send(socket: Socket, m: ServerMessage): void { socket.send(JSON.stringify(m)); }
+
+/** One connection: its first message must be a hello naming the room (to create, or to join). */
+export class Connection {
+  private peer: Peer | null = null;
+  private room: Room | null = null;
+  constructor(private readonly hub: Hub, private readonly socket: Socket) {}
+
+  message(data: string | Uint8Array): void {
+    if (this.room && this.peer) { this.room.message(this.peer, data); return; }
+    if (typeof data !== 'string' || data.length > LIMITS.messageBytes) return;
+    let m: ClientMessage;
+    try { m = JSON.parse(data) as ClientMessage; } catch { return; }
+    if (m.t !== 'hello') return;
+    const refuse = (reason: string) => { send(this.socket, { t: 'refused', reason }); this.socket.close(4000, reason); };
+    if (m.v !== PROTOCOL_VERSION) return refuse('DIFFERENT GAME VERSION — UPDATE TO PLAY');
+    const code = String(m.room ?? '').toUpperCase();
+    if (!validRoomCode(code)) return refuse('NOT A ROOM CODE');
+    let room = this.hub.rooms.get(code);
+    if (m.create) {
+      if (room) return refuse('THAT ROOM CODE IS TAKEN');
+      room = this.hub.create(code, m.create);
+    } else if (!room) return refuse('NO SUCH ROOM');
+    this.peer = room.join(this.socket, m);
+    if (this.peer) this.room = room;
+  }
+
+  close(): void {
+    if (this.room && this.peer) this.room.leave(this.peer);
+    this.room = null; this.peer = null;
+  }
+}
+
+/** the rooms of one relay */
+export class Hub {
+  readonly rooms = new Map<string, Room>();
+  constructor(readonly clock: () => number = () => Date.now()) {}
+  connect(socket: Socket): Connection { return new Connection(this, socket); }
+  create(code: string, settings: RoomSettings): Room {
+    const room = new Room(code, settings, this.clock);
+    room.onEmpty = () => { if (this.rooms.get(code) === room) this.rooms.delete(code); };
+    this.rooms.set(code, room);
+    return room;
+  }
+  tick(): void { for (const room of this.rooms.values()) room.tick(); }
+  /** the open rooms (the LAN server lists them) */
+  list(): { code: string; mode: string; players: number; max: number; host: string }[] {
+    return [...this.rooms.values()].filter((r) => !r.closed).map((r) => ({ code: r.code, mode: r.settings.mode, players: r.count, max: r.settings.maxPlayers, host: r.peers[r.host]?.name ?? '' }));
+  }
+}

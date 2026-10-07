@@ -190,6 +190,18 @@ export class SensorSuite {
     if (this.clock - this.dropAt <= 3) return { state: 'lost', targetId: this.droppedId, progress: 0, reason: this.dropReason };
     return { state: 'idle', targetId: null, progress: 0, reason: '' };
   }
+  /**
+   * Multiplayer: another machine's radar as its owner reports it — on or off, its single-target track, and which aircraft
+   * its beam swept in its last sample (what the receivers here hear). Its scan is not run here.
+   */
+  applyRemote(radarOn: boolean, lock: AircraftEntity | null, illuminated: Iterable<number>): void {
+    this.radarOn = radarOn;
+    this.locked = radarOn ? lock : null;
+    this.emittedAt.clear();
+    if (radarOn) for (const id of illuminated) this.emittedAt.add(id);
+  }
+  /** the aircraft the last sample's beam swept (sent to the other machines in a multiplayer game) */
+  get emitted(): ReadonlySet<number> { return this.emittedAt; }
   /** This receiver was inside the emitted search/acquisition/track beam during the last sensor sample. */
   illuminated(id: number): boolean { return this.radarOn && this.emittedAt.has(id); }
   get lock(): AircraftEntity | null { return this.locked; }

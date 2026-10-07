@@ -1,0 +1,195 @@
+/**
+ * The game online: connecting to a room (the menu's Online section), the overlays (scoreboard on Tab, chat on Enter,
+ * the kill feed), the respawn timer and the room's rules for the player's choice. The replication itself is
+ * net/NetSession.ts; the App asks this for spawn points and hands it its frames.
+ */
+import type { Battlespace } from '../sim/combat/Battlespace';
+import type { AircraftData } from '../sim/data/schema';
+import type { WeaponCatalog } from '../sim/data/weaponSchema';
+import type { World } from '../sim/World';
+import { Stores } from '../sim/stores/Stores';
+import { COMBAT } from '../sim/combat/tuning';
+import { NetSession } from '../net/NetSession';
+import { DEFAULT_SETTINGS, contentHash, randomRoomCode, spawnPoint, teamsOf, validRoomCode, type NetWeather, type RoomSettings, type SpawnPoint } from '../net/protocol';
+import { NetPanel } from '../ui/NetPanel';
+import { Scoreboard } from '../ui/Scoreboard';
+import { ChatBox, chatLine, type ChatEntry } from '../ui/ChatBox';
+import { escapeHtml } from '../ui/NetPanel';
+import type { SpawnChoice } from '../ui/Menu';
+import { webSocketTransport } from './netTransport';
+
+export interface OnlineHost {
+  readonly battle: Battlespace;
+  readonly world: World;
+  readonly weapons: WeaponCatalog;
+  readonly aircraft: AircraftData[];
+  /** the menu's weather (a new room flies in it) */
+  weather(): NetWeather;
+  /** the room's weather here (null: the menu's again) */
+  roomWeather(w: NetWeather | null): void;
+  /** this machine's world emptied before it joins a room (and after it leaves) */
+  resetBattle(): void;
+  /** this machine is in the room now (the menu offers its game) */
+  joined(): void;
+  /** the room ended or was left: the app goes back to the menu */
+  ended(reason: string): void;
+  notify(message: string, seconds?: number): void;
+}
+
+/** "192.168.1.5", "host:8787", "wss://relay.example" → a WebSocket URL (the LAN relay's port by default) */
+export function relayUrl(server: string): string {
+  let s = server.trim() || 'localhost';
+  if (!/^wss?:\/\//.test(s)) s = `ws://${s}`;
+  const u = new URL(s);
+  if (!u.port && u.protocol === 'ws:') u.port = '8787';
+  return u.toString();
+}
+
+export class Online {
+  session: NetSession | null = null;
+  readonly panel: NetPanel;
+  readonly scoreboard: Scoreboard;
+  readonly chat: ChatBox;
+  private status = '';
+  private connecting = false;
+  /** network time the player's aircraft was lost (null: flying, or not yet in) */
+  lostAt: number | null = null;
+  /** the menu has been brought up for the respawn after this loss */
+  respawnOffered = false;
+  private readonly hash: string;
+  private readonly chatEntries: ChatEntry[] = [];
+  private readonly feedEntries: ChatEntry[] = [];
+  private chatSeen = 0;
+  private feedSeen = 0;
+  private noticeSeen = 0;
+
+  constructor(container: HTMLElement, panelEl: HTMLElement, private readonly host: OnlineHost) {
+    const page = typeof location !== 'undefined' && location.hostname ? location.hostname : 'localhost';
+    this.panel = new NetPanel(panelEl, `ws://${page}:8787`);
+    this.scoreboard = new Scoreboard(container);
+    this.chat = new ChatBox(container);
+    this.hash = contentHash(host.aircraft, host.weapons, COMBAT);
+    this.panel.onCreate = (server, name, settings) => void this.connect(server, name, randomRoomCode(), { ...settings, weather: host.weather() });
+    this.panel.onJoin = (server, name, code) => {
+      if (!validRoomCode(code)) { this.status = 'A room code is 4–6 letters and digits.'; return; }
+      void this.connect(server, name, code);
+    };
+    this.panel.onLeave = () => this.leave('YOU LEFT THE ROOM');
+    this.panel.onTeam = (team) => this.session?.switchTeam(team);
+    this.panel.onSettings = (s) => this.session?.sendSettings(s);
+    this.chat.onSend = (text, team) => this.session?.sendChat(text, team);
+  }
+
+  get open(): boolean { return this.session?.state === 'open'; }
+  get settings(): RoomSettings | null { return this.session?.settings ?? null; }
+
+  private async connect(server: string, name: string, room: string, create?: RoomSettings): Promise<void> {
+    if (this.connecting) return;
+    if (this.session) this.leave('');
+    let url: string;
+    try { url = relayUrl(server); } catch { this.status = 'Not a server address.'; return; }
+    this.connecting = true; this.status = `Connecting to ${url} …`;
+    this.host.resetBattle();
+    const session = new NetSession(webSocketTransport(url), {
+      battle: this.host.battle, catalog: this.host.weapons, world: this.host.world, build: this.hash,
+      aircraft: (id) => this.host.aircraft.find((a) => a.id === id), now: () => performance.now(),
+    });
+    this.session = session;
+    session.onClosed = (reason) => { if (this.session === session) this.dropped(reason); };
+    session.onSettings = (s) => this.host.roomWeather(s.weather);
+    session.onMatch = (m) => this.host.notify(m.state === 'ended' ? 'ROUND OVER · HOLD TAB FOR THE SCORE' : `ROUND ${m.round} · SCORES RESET`, 6);
+    try {
+      await session.join(name, room, create);
+      this.status = create ? `Room ${room} created: give the others its code and this server address.` : `Joined room ${room}.`;
+      this.host.roomWeather(session.settings.weather);
+      this.host.joined();
+      this.lostAt = null; this.respawnOffered = false;
+      this.chatSeen = this.feedSeen = this.noticeSeen = 0; this.chatEntries.length = this.feedEntries.length = 0;
+    } catch (error) {
+      this.status = error instanceof Error ? error.message : String(error);
+      if (this.session === session) { session.close(); this.session = null; this.host.resetBattle(); }
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  /** leave the room (or it ended): the battle back to this machine alone */
+  leave(reason: string): void {
+    const session = this.session;
+    if (!session) return;
+    this.session = null;
+    session.close();
+    this.status = reason;
+    this.scoreboard.visible = false; this.chat.close();
+    this.host.roomWeather(null);
+    this.host.ended(reason);
+  }
+
+  private dropped(reason: string): void { this.leave(reason || 'DISCONNECTED'); }
+
+  /** once a frame: the session's clock and pings, what came in, the overlays */
+  frame(flying: boolean): void {
+    const s = this.session;
+    this.panel.update(s ? {
+      state: s.state === 'open' ? 'open' : 'connecting', status: this.status, room: s.room, host: s.isHost, hostSlot: s.host, slot: s.slot,
+      settings: s.settings, roster: s.roster, scores: s.scores,
+    } : { state: 'offline', status: this.status, room: '', host: false, hostSlot: -1, slot: -1, settings: DEFAULT_SETTINGS, roster: [], scores: [] });
+    if (!s || s.state !== 'open') { this.chat.update([], [], 0); return; }
+    s.frame();
+    const now = s.battle.netTime, teams = teamsOf(s.settings.mode);
+    const name = (slot: number | null) => slot === null ? '' : slot < 0 ? 'AI' : s.roster.find((p) => p.slot === slot)?.name ?? s.scores.find((x) => x.slot === slot)?.name ?? `#${slot}`;
+    const cls = (slot: number | null) => { const p = slot === null ? undefined : s.roster.find((x) => x.slot === slot); return !p ? '' : p.slot === s.slot ? 'me' : teams ? (p.team === 0 ? 'blue' : 'red') : p.team === s.team ? 'blue' : 'red'; };
+    const fresh = <T>(list: T[], count: number, seen: number) => list.slice(list.length - Math.min(count - seen, list.length));
+    for (const c of fresh(s.chat, s.chatCount, this.chatSeen)) this.chatEntries.push({ key: `c${this.chatEntries.length}`, html: chatLine(c.name, c.text, c.team, cls(c.from)), time: now });
+    for (const f of fresh(s.feed, s.feedCount, this.feedSeen)) {
+      const weapon = this.host.weapons[f.weapon]?.name ?? f.weapon;
+      const victim = `<span class="${cls(f.victim)}">${escapeHtml(name(f.victim))}</span>`;
+      this.feedEntries.push({ key: `k${this.feedSeen}`, time: now, html: f.killer === null
+        ? `${victim}<span class="what">${f.weapon === 'ejected' ? 'ejected' : 'crashed'}</span>`
+        : `<span class="${cls(f.killer)}">${escapeHtml(name(f.killer))}</span> <span class="weapon">${escapeHtml(weapon.toUpperCase())}</span>${f.teamKill ? ' (TEAM)' : ''} ${victim}` });
+    }
+    for (const n of fresh(s.notices, s.noticeCount, this.noticeSeen)) this.host.notify(n, 4);
+    this.chatSeen = s.chatCount; this.feedSeen = s.feedCount; this.noticeSeen = s.noticeCount;
+    if (this.chatEntries.length > 50) this.chatEntries.splice(0, this.chatEntries.length - 50);
+    if (this.feedEntries.length > 20) this.feedEntries.splice(0, this.feedEntries.length - 20);
+    this.chat.update(this.chatEntries, this.feedEntries, now);
+    this.scoreboard.update(s.room, s.settings, s.scores, s.roster, s.match, s.slot, now);
+    // the player's loss starts the respawn clock
+    const me = s.player;
+    if (flying && me && !me.alive && this.lostAt === null) { this.lostAt = now; this.respawnOffered = false; }
+  }
+
+  /** seconds left before the next aircraft (0: now) */
+  respawnIn(): number {
+    const s = this.session;
+    if (!s || this.lostAt === null) return 0;
+    return Math.max(0, this.lostAt + s.settings.respawn_s - s.battle.netTime);
+  }
+
+  /** this player's next air start */
+  spawnPoint(): SpawnPoint {
+    const s = this.session!;
+    const mates = s.roster.filter((p) => p.team === s.team).map((p) => p.slot).sort((a, b) => a - b);
+    return spawnPoint(s.settings, s.team, s.slot, Math.max(0, mates.indexOf(s.slot)));
+  }
+
+  /** the room's rules for the aircraft and stores chosen (thrown as the menu shows errors) */
+  check(c: SpawnChoice): void {
+    const s = this.session;
+    if (!s) throw new Error('Not in a room.');
+    const data = this.host.aircraft.find((a) => a.id === c.id);
+    if (!data) throw new Error('Choose an aircraft.');
+    if (s.settings.aircraft && !s.settings.aircraft.includes(c.id)) throw new Error(`This room does not allow the ${data.name}.`);
+    const stores = new Stores(data.stores, data.avionics); stores.load(c.loadout, this.host.weapons, c.equipment);
+    const missiles = stores.stations.flatMap((st) => st.weapon ? [st.weapon] : []);
+    if (s.settings.weapons === 'guns' && missiles.length) throw new Error('This room is cannon only: take the missiles off (preset "Cannon only / clean").');
+    if (s.settings.weapons === 'ir' && missiles.some((m) => m.seekerType !== 'ir')) throw new Error('This room allows IR missiles and the cannon only (preset "IR missiles").');
+    const wait = this.respawnIn();
+    if (wait > 0) throw new Error(`Respawn in ${Math.ceil(wait)} s.`);
+    const me = s.player;
+    if (me?.alive && !(me.ac.wow > 0 && me.ac.obs.V < 3)) throw new Error('You can take another aircraft once yours is lost, or stopped on the ground.');
+  }
+
+  /** a new aircraft has entered: the respawn clock stops */
+  spawned(): void { this.lostAt = null; this.respawnOffered = false; }
+}

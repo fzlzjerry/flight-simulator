@@ -10,10 +10,13 @@ export class Decoy {
   readonly vel = new Vec3();
   age = 0;
   readonly life: number;
-  constructor(readonly id: number, readonly owner: AircraftEntity, readonly kind: DecoyKind, side: number) {
+  /** `at`: where and how fast it left (multiplayer: another machine's release, as it reported it) */
+  constructor(readonly id: number, readonly owner: AircraftEntity, readonly kind: DecoyKind, side: number, at?: { pos: Vec3; vel: Vec3 }) {
     const s = owner.curr;
-    s.quat.rotate(new Vec3(-3, side, 0.7), this.pos).add(s.pos);
-    s.quat.rotate(s.vel, this.vel).add(s.quat.rotate(new Vec3(-15, side * 22, 6)));
+    if (at) { this.pos.copy(at.pos); this.vel.copy(at.vel); } else {
+      s.quat.rotate(new Vec3(-3, side, 0.7), this.pos).add(s.pos);
+      s.quat.rotate(s.vel, this.vel).add(s.quat.rotate(new Vec3(-15, side * 22, 6)));
+    }
     this.prevPos.copy(this.pos);
     this.life = kind === 'towed' ? COMBAT.defense.towedLife_s : kind === 'flare' ? COMBAT.countermeasures.flareLife_s : COMBAT.countermeasures.chaffLife_s;
   }

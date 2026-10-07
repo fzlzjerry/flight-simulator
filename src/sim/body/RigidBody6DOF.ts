@@ -83,6 +83,16 @@ export class RigidBody6DOF {
     this.#omega.copy(s.omega);
   }
 
+  /**
+   * Multiplayer only: the state of an aircraft another machine flies, as its owner sent it, `dt` after the last one.
+   * The one exception to "only integration moves the body" — this body is not integrated here at all — and unlike
+   * `spawn` its clock moves on (the observables, the effects and the effector caches key on it).
+   */
+  place(s: Readonly<BodyState>, dt: number): void {
+    this.spawn(s);
+    this.#time += dt;
+  }
+
   /** Copy the current state into `out`. */
   read(out: BodyState): BodyState {
     out.pos.copy(this.#pos);

@@ -181,6 +181,30 @@ export class Stores {
     return this.stations.map((s) => ({ station: s.id, weapon: s.weapon?.id ?? null, bomb: s.bomb?.id ?? null, equipment: s.equipment?.id ?? null }));
   }
 
+  /**
+   * Multiplayer: what another machine's aircraft carries now (its launches, releases, jettison, a rearm), store by
+   * store; unknown ids leave a station empty. The gun keeps its type and is refilled.
+   */
+  applySnapshot(snapshot: readonly StationSnapshot[], catalog: WeaponCatalog, upgrades?: EquipmentFit): void {
+    const item = <K extends 'missile' | 'bomb' | 'equipment'>(id: string | null, kind: K) => {
+      const w = id ? catalog[id] : undefined;
+      return w && w.kind === kind ? w as Extract<WeaponCatalog[string], { kind: K }> : null;
+    };
+    for (const s of this.stations) {
+      const snap = snapshot.find((x) => x.station === s.id);
+      s.weapon = item(snap?.weapon ?? null, 'missile');
+      s.bomb = item(snap?.bomb ?? null, 'bomb');
+      s.equipment = item(snap?.equipment ?? null, 'equipment');
+    }
+    if (this.gun && !this.gun.data) {
+      const g = catalog[this.gun.type];
+      if (g?.kind === 'gun') this.gun.data = g;
+    }
+    if (this.gun) this.gun.rounds = this.gun.capacity;
+    if (upgrades) Object.assign(this.upgrades, upgrades);
+    this.rebuild();
+  }
+
   consumeGunRound(): boolean {
     if (!this.gun?.data || this.gun.rounds <= 0) return false;
     this.gun.rounds--;

@@ -16,6 +16,8 @@ export class Shell {
   age = 0;
   dead = false;
   tracer = false;
+  /** multiplayer: another machine's round, a tracer to see (its owner's machine decides what it hits) */
+  cosmetic = false;
   private readonly atmosphere = newAtmosphereState();
   reset(id: number, owner: AircraftEntity, data: GunData, sequence: number): this {
     this.id = id; this.owner = owner; this.data = data; this.age = 0; this.dead = false; this.tracer = sequence % data.tracerEvery === 0;
@@ -39,7 +41,7 @@ export class Shell {
       const point = Vec3.lerp(this.prevPos, this.pos, k / steps);
       if (-point.z <= this.owner.ac.world.terrain.heightAt(point.x, point.y)) { entry = k / steps; break; }
     }
-    for (const target of world.aircraft) {
+    if (!this.cosmetic) for (const target of world.aircraft) {
       if (target === this.owner || !target.alive) continue;
       // Cheap broad phase before transforming the segment into every aircraft.
       if (Vec3.sub(target.curr.pos, this.pos).lengthSq() > (target.ac.data.geometry.length_m + distance + target.ac.obs.V * dt) ** 2) continue;
@@ -52,14 +54,19 @@ export class Shell {
       }
     }
     // Ground collision competes with terrain and aircraft for the first intersection on this segment.
-    const groundHit = world.ground.sweptHit(this.prevPos, this.pos, Math.min(entry, 1));
+    const groundHit = this.cosmetic ? null : world.ground.sweptHit(this.prevPos, this.pos, Math.min(entry, 1));
     if (groundHit && groundHit.fraction < entry) { entry = groundHit.fraction; hit = null; partId = null; }
     if (entry < Infinity) {
       this.pos.copy(Vec3.lerp(this.prevPos, this.pos, entry)); this.dead = true;
       if (hit && partId) {
         const part = hit.ac.damage.module(partId);
         const damage = this.data.damage * COMBAT.guns.damageScale / part.resistance;
-        if (hit.ac.damage.hitModule(partId, damage)) world.recordGunHit(this.owner, hit, this.data.id, this.pos, partId);
+        if (hit.driver) {
+          // another machine's aircraft: the round's hit goes to its owner, who decides
+          const local = hit.curr.quat.rotateInverse(Vec3.sub(this.pos, Vec3.lerp(hit.prev.pos, hit.curr.pos, entry))).add(hit.ac.massModel.cg);
+          world.claims?.gunHit({ target: hit.id, owner: this.owner.id, ownerTeam: this.owner.team, weapon: this.data.id, time: world.netTime - world.playbackDelay - (1 - entry) * dt,
+            pos: this.pos.toArray(), local: local.toArray(), part: partId, dose: damage });
+        } else if (hit.ac.damage.hitModule(partId, damage)) world.recordGunHit(this.owner, hit, this.data.id, this.pos, partId);
       } else if (groundHit && groundHit.fraction === entry) {
         world.ground.resolveDamage(groundHit, this.owner, this.data.id, this.data.damage * 12, this.data.calibre_mm);
       }
@@ -89,6 +96,18 @@ export class GunControl {
   private readonly ownVel = new Vec3();
   constructor(readonly self: AircraftEntity) {}
   stop(): void { this.trigger = this.firing = false; this.clock = 0; }
+  /** Multiplayer: another machine's gun, `trigger` set from its state: tracers at its rate of fire, nothing counted. */
+  stepCosmetic(dt: number, world: Battlespace): void {
+    const gun = this.self.ac.stores.gun;
+    this.firing = this.trigger && this.self.alive && !!gun?.data;
+    if (!this.firing || !gun?.data) { this.clock = 0; return; }
+    this.clock -= dt;
+    while (this.clock <= 0) {
+      if (world.shells.length >= COMBAT.guns.maxShells) { this.clock = 0; break; }
+      world.fireShell(this.self, gun.data, ++this.fired, true);
+      this.clock += 60 / gun.data.rate_rpm;
+    }
+  }
   step(dt: number, world: Battlespace): void {
     this.lead(world.time);
     const gun = this.self.ac.stores.gun;

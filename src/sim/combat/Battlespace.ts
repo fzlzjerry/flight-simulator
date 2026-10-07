@@ -38,6 +38,85 @@ export interface AircraftController {
   command(self: AircraftEntity, world: Battlespace, dt: number): PilotCommand;
 }
 
+/**
+ * Multiplayer: an aircraft flown on another machine. Each step the driver writes its owner's state for the playback
+ * time `t` (seconds on the shared network clock) into the aircraft and `curr`; it returns true when the state jumped
+ * (a correction too large to blend), so nothing sweeps across the jump.
+ */
+export interface RemoteDriver {
+  place(e: AircraftEntity, dt: number, t: number): boolean;
+}
+/** Multiplayer: a missile another machine flies, drawn and heard where its owner says it is (no guidance, no fuze here). */
+export interface GhostDriver {
+  place(m: Missile, dt: number, t: number): void;
+}
+/** A missile burst near an aircraft another machine owns: that machine decides the damage. */
+export interface DetonationClaim {
+  target: number; owner: number; ownerTeam: number; weapon: string; missile: number;
+  /** network time of the shooter's view of the target at the burst */
+  time: number;
+  /** burst point (NED) and the same point in the target's body frame (about its datum, CG offset included) */
+  pos: [number, number, number]; local: [number, number, number];
+  radius: number; power: number;
+}
+/** A cannon round's hit on an aircraft another machine owns. */
+export interface GunHitClaim {
+  target: number; owner: number; ownerTeam: number; weapon: string;
+  time: number;
+  pos: [number, number, number]; local: [number, number, number];
+  part: string; dose: number;
+}
+/** Where hits on other machines' aircraft go (the network layer sends them to the owners). */
+export interface ClaimSink {
+  detonation(claim: DetonationClaim): void;
+  gunHit(claim: GunHitClaim): void;
+}
+/** What the network layer needs to hear of as it happens (it never changes the battle through these). */
+export interface BattleObserver {
+  launched?(m: Missile, station: Station, options: MissileLaunchOptions): void;
+  decoy?(d: Decoy): void;
+  event?(e: CombatEvent): void;
+  stepped?(dt: number): void;
+}
+/** the kill credit of a shooter that is no longer in this battle (left the game, or flies a new aircraft) */
+function departedOwner(id: number, team: number, name: string, world: World): MissileOwner {
+  return { id, team, name, curr: newBodyState(), alive: false, kills: 0, ac: { world, massModel: { cg: new Vec3() } },
+    sensors: { guidanceSupport: () => null, lock: null, radarOn: false, config: { radar: { beam_deg: 3 } } },
+    weapons: { seekerDirection: new Vec3(1, 0, 0) } };
+}
+
+/** network time and pose of a local aircraft, one entry a physics step, kept for hit confirmation (rewind) */
+class StateRing {
+  static readonly SIZE = 96;
+  private readonly t = new Float64Array(StateRing.SIZE);
+  private readonly pos = Array.from({ length: StateRing.SIZE }, () => new Vec3());
+  private readonly quat = Array.from({ length: StateRing.SIZE }, () => new Quat());
+  private head = -1;
+  private count = 0;
+  push(t: number, s: BodyState): void {
+    this.head = (this.head + 1) % StateRing.SIZE; this.count = Math.min(this.count + 1, StateRing.SIZE);
+    this.t[this.head] = t; this.pos[this.head].copy(s.pos); this.quat[this.head].copy(s.quat);
+  }
+  /** the pose at network time `t` (interpolated; clamped to what is kept), or null when nothing is kept */
+  at(t: number, pos: Vec3, quat: Quat): boolean {
+    if (!this.count) return false;
+    let newer = this.head;
+    for (let k = 0; k < this.count; k++) {
+      const i = (this.head - k + StateRing.SIZE) % StateRing.SIZE;
+      if (this.t[i] <= t) {
+        if (i === newer) { pos.copy(this.pos[i]); quat.copy(this.quat[i]); return true; }
+        const f = clamp((t - this.t[i]) / Math.max(this.t[newer] - this.t[i], 1e-9), 0, 1);
+        Vec3.lerp(this.pos[i], this.pos[newer], f, pos); Quat.slerp(this.quat[i], this.quat[newer], f, quat);
+        return true;
+      }
+      newer = i;
+    }
+    pos.copy(this.pos[newer]); quat.copy(this.quat[newer]);
+    return true;
+  }
+  clear(): void { this.head = -1; this.count = 0; }
+}
+
 export class AircraftEntity {
   readonly kind = 'aircraft' as const;
   /** physics state before and after the last step (the renderer interpolates between them) */
@@ -60,6 +139,10 @@ export class AircraftEntity {
   lastGroundDamage: { source: number; team: number; weapon: string; time: number } | null = null;
   damageRank = 0;
   killRecorded = false;
+  /** multiplayer: flown on another machine (its state comes over the network), else null */
+  driver: RemoteDriver | null = null;
+  /** a human pilot's aircraft (this machine's player, or another player's) */
+  human = false;
 
   constructor(
     readonly id: number,
@@ -125,6 +208,8 @@ export interface CombatEvent {
   id: number;
   time: number;
   kind: 'launch' | 'detonation' | 'hit' | 'critical' | 'severe' | 'kill' | 'expired' | 'collision' | 'ground-fire';
+  /** multiplayer: reported by another machine (never sent on again) */
+  net?: boolean;
   /** a kill by the pilot ejecting from a severely damaged jet */
   ejected?: boolean;
   source: number;
@@ -212,6 +297,22 @@ export class Battlespace {
   private readonly gunHitTimes = new Map<string, number>();
   readonly events: CombatEvent[] = [];
   time = 0;
+  /**
+   * Multiplayer: the network clock (s) at this step, shared by every machine in the game; remote aircraft and missiles
+   * are drawn `playbackDelay` behind it, where their owners' states have arrived.
+   */
+  netTime = 0;
+  playbackDelay = 0.12;
+  /** this machine's player, the one aircraft the Simulation steps (null: the first one without a controller) */
+  player: AircraftEntity | null = null;
+  /** multiplayer: hits on aircraft other machines own go here, not into their damage */
+  claims: ClaimSink | null = null;
+  observer: BattleObserver | null = null;
+  /** this machine runs the world (bots, SAM sites, the ground war); off for every other machine in a game */
+  worldAuthority = true;
+  /** entity ids are allocated from here (multiplayer: each machine its own range, so ids never collide) */
+  idBase = 0;
+  private readonly history = new Map<AircraftEntity, StateRing>();
   private nextId = 1;
   private nextEventId = 1;
   /** sensors run at 10 Hz */
@@ -229,8 +330,10 @@ export class Battlespace {
   private readonly partStart = new Vec3();
   private readonly partEnd = new Vec3();
 
-  add(ac: Aircraft, team: number, name: string, controller: AircraftController | null): AircraftEntity {
-    const e = new AircraftEntity(this.nextId++, team, name, ac, controller);
+  add(ac: Aircraft, team: number, name: string, controller: AircraftController | null, options: { id?: number; driver?: RemoteDriver; human?: boolean } = {}): AircraftEntity {
+    const e = new AircraftEntity(options.id ?? this.newId(), team, name, ac, controller);
+    e.driver = options.driver ?? null;
+    e.human = options.human ?? false;
     this.aircraft.push(e);
     return e;
   }
@@ -238,6 +341,24 @@ export class Battlespace {
   remove(e: AircraftEntity): void {
     const i = this.aircraft.indexOf(e);
     if (i >= 0) this.aircraft.splice(i, 1);
+    this.history.delete(e);
+    if (this.player === e) this.player = null;
+  }
+
+  /** a new entity id from this machine's range */
+  newId(): number { return this.idBase + this.nextId++; }
+
+  /** the player: the aircraft the Simulation steps */
+  get playerEntity(): AircraftEntity | null {
+    return this.player ?? this.aircraft.find((e) => e.controller === null && !e.driver) ?? null;
+  }
+
+  /** humans' aircraft (the player's and, in a multiplayer game, the other players') */
+  humans(): AircraftEntity[] { return this.aircraft.filter((e) => e.human); }
+
+  /** whoever fired with this id: an aircraft or a SAM site still here, else a stand-in that keeps the kill credit */
+  ownerById(id: number, team = -1, name = ''): MissileOwner {
+    return this.aircraft.find((e) => e.id === id) ?? this.sams.find((s) => s.id === id) ?? departedOwner(id, team, name, this.player?.ac.world ?? this.aircraft[0]?.ac.world);
   }
 
   clear(): void {
@@ -264,6 +385,8 @@ export class Battlespace {
     this.scenario = new BattleScenario();
     this.sensorClock = 0;
     this.nextId = this.nextEventId = 1;
+    this.player = null;
+    this.history.clear();
   }
 
   /** flying aircraft of other teams */
@@ -297,15 +420,43 @@ export class Battlespace {
     });
   }
 
-  addDecoy(owner: AircraftEntity, kind: DecoyKind, side: number): Decoy { const decoy = new Decoy(this.nextId++, owner, kind, side); this.decoys.push(decoy); return decoy; }
+  addDecoy(owner: AircraftEntity, kind: DecoyKind, side: number): Decoy {
+    const decoy = new Decoy(this.newId(), owner, kind, side);
+    this.decoys.push(decoy);
+    this.observer?.decoy?.(decoy);
+    return decoy;
+  }
+
+  /** Multiplayer: a decoy another machine's aircraft released, where and as it was released (its flight is deterministic). */
+  addRemoteDecoy(id: number, owner: AircraftEntity, kind: DecoyKind, pos: Vec3, vel: Vec3): Decoy {
+    const decoy = new Decoy(id, owner, kind, 0, { pos, vel });
+    this.decoys.push(decoy);
+    if (kind === 'towed') owner.defense.towed = decoy;
+    return decoy;
+  }
+
+  /** Multiplayer: a missile another machine flies, drawn and warned of here as its owner reports it. */
+  addGhostMissile(id: number, owner: MissileOwner, target: AircraftEntity | null, data: MissileData, station: Station, options: MissileLaunchOptions, driver: GhostDriver): Missile {
+    const m = new Missile(id, owner, target, data, station, options);
+    m.ghost = driver;
+    this.missiles.push(m);
+    return m;
+  }
 
   /**
    * One physics step for every entity with a controller, in id order. The player's aircraft (no controller) is
    * stepped by the Simulation before this, so the bots see it where it is now.
    */
   step(dt: number): void {
+    const playback = this.netTime + dt - this.playbackDelay;
     for (const e of this.aircraft) {
       copyBodyState(e.curr, e.prev);
+      if (e.driver) {
+        // flown on another machine: its owner's state at the playback time; nothing sweeps across a jump
+        if (e.driver.place(e, dt, playback)) copyBodyState(e.curr, e.prev);
+        if (!e.alive) e.crashedFor = Number.isNaN(e.crashedFor) ? 0 : e.crashedFor + dt;
+        continue;
+      }
       if (e.controller && e.alive && e.ac.damage.severe && (e.severeFor += dt) >= Battlespace.BAILOUT_S) this.eject(e);
       if (!e.alive) e.crashedFor = Number.isNaN(e.crashedFor) ? 0 : e.crashedFor + dt;
       if (!e.controller) {
@@ -317,13 +468,23 @@ export class Battlespace {
       e.ac.readState(e.curr);
     }
     this.time += dt;
+    this.netTime += dt;
+    if (this.claims) for (const e of this.aircraft) if (!e.driver && e.alive) {
+      let ring = this.history.get(e);
+      if (!ring) this.history.set(e, ring = new StateRing());
+      ring.push(this.netTime, e.curr);
+    }
     this.sensorClock += dt;
     if (this.sensorClock >= Battlespace.SENSOR_DT) {
       this.sensorClock -= Battlespace.SENSOR_DT;
       this.updateSensors();
-      for (const site of this.sams) site.update(this, Battlespace.SENSOR_DT);
+      if (this.worldAuthority) for (const site of this.sams) site.update(this, Battlespace.SENSOR_DT);
     }
-    for (const e of this.aircraft) { e.service.step(dt); e.weapons.step(dt, this); e.gun.step(dt, this); e.countermeasures.step(dt, this); e.defense.step(dt, this); }
+    for (const e of this.aircraft) {
+      // another machine's aircraft fires, dispenses and defends there; here its gun only draws tracers
+      if (e.driver) { e.gun.stepCosmetic(dt, this); continue; }
+      e.service.step(dt); e.weapons.step(dt, this); e.gun.step(dt, this); e.countermeasures.step(dt, this); e.defense.step(dt, this);
+    }
     for (const d of this.decoys) d.step(dt);
     for (let i = this.chutes.length - 1; i >= 0; i--) {
       const c = this.chutes[i]; c.step(dt);
@@ -331,6 +492,7 @@ export class Battlespace {
     }
     for (let i = this.decoys.length - 1; i >= 0; i--) if (!this.decoys[i].alive) this.decoys.splice(i, 1);
     for (const missile of this.missiles) {
+      if (missile.ghost) { missile.ghost.place(missile, dt, playback); continue; }
       missile.step(dt, this);
       this.resolveMissile(missile, dt);
       if (missile.dead) this.finishShot(missile);
@@ -361,9 +523,11 @@ export class Battlespace {
         strength: event.kind === 'detonation' ? 1 : event.damage, modules: event.module ? [event.module] : [], weaponKind: event.bomb !== null ? 'bomb' : 'gun', bomb: event.bomb ?? undefined });
     }
     this.damageEvents();
-    this.scenario.step(dt, this, this.aircraft.find((e) => e.controller === null));
-    this.recorder.record(this, this.aircraft.find((e) => e.controller === null));
+    const player = this.playerEntity ?? undefined;
+    if (this.worldAuthority) this.scenario.step(dt, this, player);
+    this.recorder.record(this, player);
     this.flight.record(this);
+    this.observer?.stepped?.(dt);
   }
 
   /** The pilot leaves (a bot's after severe damage, the player's on the eject key); the jet, idle and uncontrolled, rolls
@@ -381,13 +545,13 @@ export class Battlespace {
   /** Place a SAM site (its vehicles become ground targets on `team`); `missile` is the catalogue entry it fires. */
   /** A tanker on a racetrack from (north, east) along `heading`, at `altitude` and a true airspeed (m/s). */
   addTanker(team: number, north: number, east: number, altitude: number, heading: number, speed = 200): Tanker {
-    const t = new Tanker(this.nextId++, team, north, east, altitude, heading, speed);
+    const t = new Tanker(this.newId(), team, north, east, altitude, heading, speed);
     this.tankers.push(t);
     return t;
   }
 
   addSam(system: SamSystemId, team: number, north: number, east: number, heading: number, missile: MissileData, world: World): SamSite {
-    const site = new SamSite(this.nextId++, team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
+    const site = new SamSite(this.newId(), team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
     this.sams.push(site);
     return site;
   }
@@ -399,8 +563,9 @@ export class Battlespace {
 
   /** Called by the shared weapon controller only after all release interlocks pass. */
   launch(owner: MissileOwner, target: AircraftEntity | null, data: MissileData, station: Station, options: MissileLaunchOptions = {}): Missile {
-    const m = new Missile(this.nextId++, owner, target, data, station, options);
+    const m = new Missile(this.newId(), owner, target, data, station, options);
     this.missiles.push(m);
+    this.observer?.launched?.(m, station, options);
     this.shots.push({ missile: m.id, owner: owner.id, weapon: data.id, mode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false, designatedId: m.designatedId, started: this.time, ended: null, result: 'in-flight', impacts: [], transitions: [], metrics: null });
     this.trimShots();
     this.pushEvent({ kind: 'launch', source: owner.id, target: m.designatedId, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution?.offAxis ?? 0, missile: m.id, launchMode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false });
@@ -425,16 +590,70 @@ export class Battlespace {
     shot.transitions = m.transitions.map((t) => ({ ...t }));
     shot.metrics = { ...m.metrics };
   }
-  fireShell(owner: AircraftEntity, data: GunData, sequence: number): void {
+  /** `cosmetic`: another machine's gun firing — tracers to see, nothing they hit counts here */
+  fireShell(owner: AircraftEntity, data: GunData, sequence: number, cosmetic = false): void {
     if (this.shells.length >= COMBAT.guns.maxShells) return;
-    this.shells.push((this.shellPool.pop() ?? new Shell()).reset(this.nextId++, owner, data, sequence));
+    const shell = (this.shellPool.pop() ?? new Shell()).reset(this.newId(), owner, data, sequence);
+    shell.cosmetic = cosmetic;
+    this.shells.push(shell);
   }
-  recordGunHit(owner: AircraftEntity, target: AircraftEntity, weapon: string, pos: Vec3, module: string): void {
+  recordGunHit(owner: MissileOwner, target: AircraftEntity, weapon: string, pos: Vec3, module: string, impactBody?: [number, number, number]): void {
     this.recordDamage(target, owner, weapon);
     const key = `${owner.id}:${target.id}`;
     if (this.time - (this.gunHitTimes.get(key) ?? -Infinity) < 0.1) return;
     this.gunHitTimes.set(key, this.time);
-    this.pushEvent({ kind: 'hit', source: owner.id, target: target.id, weapon, pos: pos.toArray(), strength: 0.3, modules: [module], weaponKind: 'gun' });
+    this.pushEvent({ kind: 'hit', source: owner.id, target: target.id, weapon, pos: pos.toArray(), strength: 0.3, modules: [module], weaponKind: 'gun', impactBody });
+  }
+
+  /**
+   * Multiplayer: another machine's missile burst near this machine's aircraft. Checked against where the aircraft really
+   * was at the shooter's moment (rewound), within the burst radius, its length and a 20 m allowance for the network's
+   * estimate; then the damage the shooter saw, at the point it saw. False when refused.
+   */
+  applyDetonationClaim(c: DetonationClaim): boolean {
+    const e = this.aircraft.find((x) => x.id === c.target);
+    if (!e || e.driver || !e.alive) return false;
+    const pos = Vec3.from(c.pos), past = this.pastPose(e, c.time);
+    if (Vec3.sub(pos, past.pos).length() > c.radius + e.ac.data.geometry.length_m + Battlespace.CLAIM_ALLOWANCE_M) return false;
+    if (!lineOfSight(e.ac, pos, past.pos)) return false;
+    const local = Vec3.from(c.local);
+    const modules = e.ac.damage.blast(local, c.radius, c.power);
+    if (!modules.length) return true;
+    this.recordDamage(e, this.ownerById(c.owner, c.ownerTeam), c.weapon);
+    this.pushEvent({ kind: 'hit', source: c.owner, target: e.id, weapon: c.weapon, pos: c.pos, strength: 1, modules, weaponKind: 'missile', missile: c.missile,
+      impactBody: Vec3.sub(local, e.ac.massModel.cg).toArray() });
+    return true;
+  }
+
+  /** Multiplayer: another machine's cannon round hit this machine's aircraft (checked as a burst is). */
+  applyGunHitClaim(c: GunHitClaim): boolean {
+    const e = this.aircraft.find((x) => x.id === c.target);
+    if (!e || e.driver || !e.alive || !e.ac.damage.modules.some((m) => m.id === c.part)) return false;
+    const past = this.pastPose(e, c.time);
+    if (Vec3.sub(Vec3.from(c.pos), past.pos).length() > e.ac.data.geometry.length_m + Battlespace.CLAIM_ALLOWANCE_M) return false;
+    if (!e.ac.damage.hitModule(c.part, clamp(c.dose, 0, 1))) return true;
+    const local = Vec3.from(c.local);
+    this.recordGunHit(this.ownerById(c.owner, c.ownerTeam), e, c.weapon, Vec3.from(c.pos), c.part, Vec3.sub(local, e.ac.massModel.cg).toArray());
+    return true;
+  }
+  /** how far a claimed hit may be from where the aircraft really was (the network's estimate of a remote jet) */
+  static readonly CLAIM_ALLOWANCE_M = 20;
+  private readonly rewind = { pos: new Vec3(), quat: new Quat() };
+  private pastPose(e: AircraftEntity, t: number): { pos: Vec3; quat: Quat } {
+    const r = this.rewind;
+    if (!this.history.get(e)?.at(t, r.pos, r.quat)) { r.pos.copy(e.curr.pos); r.quat.copy(e.curr.quat); }
+    return r;
+  }
+
+  /**
+   * Multiplayer: an event another machine reported (its aircraft hit, a kill, its missile's launch or burst): in this
+   * battle's log at this moment, for everything that reads the log (HUD, sound, effects, identity by attack).
+   */
+  injectEvent(event: Omit<CombatEvent, 'id' | 'time'>): CombatEvent {
+    const e: CombatEvent = { ...event, net: true, id: this.nextEventId++, time: this.time };
+    this.events.push(e);
+    if (this.events.length > COMBAT.events.max) this.events.splice(0, this.events.length - COMBAT.events.max);
+    return e;
   }
 
   private emit(kind: CombatEvent['kind'], m: Missile, pos: Vec3, target: number | null = null, strength = 1, modules: string[] = []): void {
@@ -442,12 +661,14 @@ export class Battlespace {
   }
 
   pushEvent(event: Omit<CombatEvent, 'id' | 'time'>): void {
-    if (event.kind === 'hit' && event.target !== null) {
+    if (event.kind === 'hit' && event.target !== null && !event.impactBody) {
       const victim = this.aircraft.find((entity) => entity.id === event.target);
       if (victim) event.impactBody = victim.curr.quat.rotateInverse(Vec3.from(event.pos).sub(victim.curr.pos)).toArray();
     }
-    this.events.push({ ...event, id: this.nextEventId++, time: this.time });
+    const e: CombatEvent = { ...event, id: this.nextEventId++, time: this.time };
+    this.events.push(e);
     if (this.events.length > COMBAT.events.max) this.events.splice(0, this.events.length - COMBAT.events.max);
+    this.observer?.event?.(e);
   }
 
   private resolveMissile(m: Missile, dt: number): void {
@@ -504,7 +725,7 @@ export class Battlespace {
       m.endReason = hit ? 'detonation' : 'terrain';
       const armedAtImpact = m.age - dt + first * dt >= m.ignitionDelay + m.data.fuze.armTime_s;
       this.emit('detonation', m, m.pos, hit?.id ?? null, armedAtImpact ? 1 : 0.2);
-      if (armedAtImpact) this.blast(m, first);
+      if (armedAtImpact) this.blast(m, first, dt);
     } else if (m.age >= m.profile.life_s) {
       m.dead = true;
       m.endReason = 'expired';
@@ -523,12 +744,14 @@ export class Battlespace {
       if (a.ac.crashed) continue;
       for (let j = i + 1; j < this.aircraft.length; j++) {
         const b = this.aircraft[j];
-        if (b.ac.crashed) continue;
+        if (b.ac.crashed || (a.driver && b.driver)) continue;
         const reach = 0.5 * (a.ac.data.geometry.length_m + a.ac.data.geometry.span_m + b.ac.data.geometry.length_m + b.ac.data.geometry.span_m);
         if (Vec3.sub(a.curr.pos, b.curr.pos).length() > reach + Vec3.sub(Vec3.sub(a.curr.pos, a.prev.pos), Vec3.sub(b.curr.pos, b.prev.pos)).length()) continue;
         if (!this.touching(a, b)) continue;
         let wrecked = false;
         for (const e of [a, b]) {
+          // each machine wrecks its own aircraft (the other machine sees the same touch)
+          if (e.driver) continue;
           if (e.ac.damage.hitModule('fuselage', 1)) wrecked = true;
           if (e.ac.damage.hitModule('cockpit', 1)) wrecked = true;
         }
@@ -551,7 +774,7 @@ export class Battlespace {
     return false;
   }
 
-  private blast(m: Missile, fraction: number): void {
+  private blast(m: Missile, fraction: number, dt: number): void {
     for (const e of this.aircraft) {
       if (!e.alive) continue;
       const p = Vec3.lerp(e.prev.pos, e.curr.pos, fraction);
@@ -559,6 +782,12 @@ export class Battlespace {
       const distance = delta.length();
       if (distance >= m.profile.burstRadius_m + e.ac.data.geometry.length_m || !lineOfSight(e.ac, m.pos, p)) continue;
       const local = e.curr.quat.rotateInverse(delta).add(e.ac.massModel.cg);
+      if (e.driver) {
+        // another machine's aircraft: its owner decides, from where the jet really was
+        this.claims?.detonation({ target: e.id, owner: m.owner.id, ownerTeam: m.owner.team, weapon: m.data.id, missile: m.id, time: this.netTime - this.playbackDelay - (1 - fraction) * dt,
+          pos: m.pos.toArray(), local: local.toArray(), radius: m.profile.burstRadius_m, power: m.profile.burstPower });
+        continue;
+      }
       const modules = e.ac.damage.blast(local, m.profile.burstRadius_m, m.profile.burstPower);
       if (!modules.length) continue;
       this.recordDamage(e, m.owner, m.data.id);
@@ -577,6 +806,8 @@ export class Battlespace {
 
   private damageEvents(): void {
     for (const e of this.aircraft) {
+      // another machine's aircraft: its owner reports its damage and its loss
+      if (e.driver) continue;
       const last = e.lastDamage, ground = e.lastGroundDamage;
       if ((!last && !ground) || e.killRecorded) continue;
       const severity = e.ac.damage.severity;
@@ -594,11 +825,12 @@ export class Battlespace {
 
   /** every aircraft's detections, then every RWR (which needs everyone's radar state and locks) */
   updateSensors(dt = Battlespace.SENSOR_DT): void {
-    for (const e of this.aircraft) e.sensors.update(this, dt);
-    for (const e of this.aircraft) e.sensors.updateRwr(this);
-    for (const e of this.aircraft) e.sensors.updateDatalink(this, dt);
-    for (const e of this.aircraft) e.defense.updateAwareness(this, dt);
-    for (const e of this.aircraft) e.gun.updateSight(this.time);
+    // another machine's aircraft senses there (its radar's emissions and lock come with its state)
+    for (const e of this.aircraft) if (!e.driver) e.sensors.update(this, dt);
+    for (const e of this.aircraft) if (!e.driver) e.sensors.updateRwr(this);
+    for (const e of this.aircraft) if (!e.driver) e.sensors.updateDatalink(this, dt);
+    for (const e of this.aircraft) if (!e.driver) e.defense.updateAwareness(this, dt);
+    for (const e of this.aircraft) if (!e.driver) e.gun.updateSight(this.time);
   }
 
   snapshot(): BattleSnapshot {

@@ -144,6 +144,18 @@ export class DamageState {
     return true;
   }
 
+  /** Multiplayer: the damage another machine's aircraft has (its owner decides it); the caches keyed on `version` follow. */
+  apply(snapshot: DamageSnapshot): void {
+    for (const s of snapshot.modules) {
+      const m = this.byId.get(s.id);
+      if (!m) continue;
+      m.health = clamp(s.health, 0, 1); m.fire = Math.max(0, s.fire); m.detached = s.detached;
+    }
+    this.extinguishers = snapshot.extinguishers;
+    this.hasDamage = this.modules.some((m) => m.health < 1 || m.fire > 0 || m.detached);
+    this.version++;
+  }
+
   snapshot(): DamageSnapshot {
     return { severity: this.severity, destroyed: this.destroyed, modules: this.modules.map((m) => ({ id: m.id, health: m.health, fire: m.fire, detached: m.detached })), extinguishers: this.extinguishers };
   }

@@ -143,19 +143,19 @@ export class Menu {
           <div>
             <h2>Aircraft</h2>
             <div class="aclist">${opts}</div>
-            <h2>Encounter</h2>
-            <label class="scenario-label">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
-            <details class="career"><summary>Career &amp; campaign</summary>
+            <h2 class="offline-only">Encounter</h2>
+            <label class="scenario-label offline-only">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
+            <details class="career offline-only"><summary>Career &amp; campaign</summary>
               <p class="hint career-stats"></p>
               <h2>Campaign · Operation Northern Shield</h2>
               <ol class="campaign-stages"></ol>
               <button class="career-reset" type="button">Reset career</button>
             </details>
-            <p class="hint campaign-briefing" hidden></p>
-            <p class="hint scenario-goal"></p>
-            <p class="hint mission-config-note" hidden>Mission routes and reinforcement waves set the opponent count, starting range and behaviour. You can choose aircraft, skill, wingmen and seed.</p>
-            <label class="scenario-label">Opponent skill <select name="oppSkill"><option value="rookie">Rookie — slow to react, shoots early</option><option value="regular" selected>Regular</option><option value="ace">Ace — times its defence, waits for the kill shot</option></select></label>
-            <details class="encounter-options"><summary>Spawn &amp; opponents</summary>
+            <p class="hint campaign-briefing offline-only" hidden></p>
+            <p class="hint scenario-goal offline-only"></p>
+            <p class="hint mission-config-note offline-only" hidden>Mission routes and reinforcement waves set the opponent count, starting range and behaviour. You can choose aircraft, skill, wingmen and seed.</p>
+            <label class="scenario-label offline-only">Opponent skill <select name="oppSkill"><option value="rookie">Rookie — slow to react, shoots early</option><option value="regular" selected>Regular</option><option value="ace">Ace — times its defence, waits for the kill shot</option></select></label>
+            <details class="encounter-options offline-only"><summary>Spawn &amp; opponents</summary>
             <h2>Spawn</h2>
             <div class="spawn">
               <label>Start <select name="start"><option value="air">Air start</option><option value="runway">Runway (take-off)</option><option value="cold">Runway · cold and dark</option></select></label>
@@ -176,6 +176,7 @@ export class Menu {
               <label>Seed <input name="seed" type="number" value="1" min="1" max="999999" step="1"/></label>
             </div>
             </details>
+            <details class="online-options"><summary>Online battle</summary><div class="online-body"></div></details>
             <p class="setup-error" role="alert" hidden></p>
             <button class="go">Fly</button>
             <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
@@ -462,9 +463,22 @@ export class Menu {
 
   setReplayAvailable(available: boolean): void { this.el.querySelector<HTMLButtonElement>('.replay-launch')!.hidden = !available; }
 
+  /** the Fly button's label (online: "Fly online", "Respawn") */
+  private flyLabel = 'Fly';
+  /** in a room: the encounter's settings give way to the room's, and Fly enters the room's game */
+  setOnline(label: string | null): void {
+    this.el.classList.toggle('online', label !== null);
+    this.flyLabel = label ?? 'Fly';
+    const button = this.el.querySelector<HTMLButtonElement>('.go')!;
+    if (!button.disabled) button.textContent = this.flyLabel;
+  }
+  /** the Online section's container (app/Online.ts fills it) */
+  get onlineBody(): HTMLElement { return this.el.querySelector<HTMLElement>('.online-body')!; }
+  openOnline(): void { this.el.querySelector<HTMLDetailsElement>('.online-options')!.open = true; }
+
   setBusy(busy: boolean): void {
     const button = this.el.querySelector<HTMLButtonElement>('.go')!;
-    button.disabled = busy; button.textContent = busy ? 'Starting…' : 'Fly';
+    button.disabled = busy; button.textContent = busy ? 'Starting…' : this.flyLabel;
     if (busy) this.el.querySelector<HTMLElement>('.setup-error')!.hidden = true;
   }
   showError(message: string): void {

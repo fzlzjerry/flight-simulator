@@ -33,7 +33,29 @@ import { DEG, G0, RAD, R_EARTH, smoothstep, wrapPi } from './units';
 import { neutralCommand, type PilotCommand } from './control';
 import type { Terrain, World } from './World';
 import { defaultWorld } from './World';
-import { DragChute } from './gear/DragChute';
+import { DragChute, type ChuteState } from './gear/DragChute';
+
+/** An aircraft flown on another machine, as its owner last sent it (multiplayer): see `Aircraft.applyRemote`. */
+export interface RemoteAircraftState {
+  state: BodyState;
+  /** effector positions (rad), in this type's effector order */
+  effPos: ArrayLike<number>;
+  gear: number;
+  canopy: number;
+  canopyJettisoned: boolean;
+  engines: { power: number; ab: number; running: boolean; thrust: number }[];
+  /** STOVL conversion (0 without a lift system) */
+  conv: number;
+  chute: { state: ChuteState; inflation: number } | null;
+  /** bay door positions, in the type's bay order */
+  bays: number[];
+  throttle: number;
+  speedbrake: number;
+  gearDown: boolean;
+  crashed: boolean;
+  /** total fuel aboard (kg) */
+  fuel: number;
+}
 
 export interface Observables extends FcsObservables {
   time: number;
@@ -1060,6 +1082,37 @@ export class Aircraft implements FcsPlant {
     const h = -s.pos.z;
     const phi = (G0 * R_EARTH * h) / (R_EARTH + h);
     return 0.5 * m * s.vel.lengthSq() + 0.5 * s.omega.dot(Iw) + m * phi;
+  }
+
+  /**
+   * Multiplayer: this aircraft is flown on another machine and its owner's state is written here once a step (nothing
+   * is integrated, no FCS, no engines). The body is placed (its clock moves on by `dt`), what the visuals, sensors and
+   * hit boxes read is copied, and the observables follow from the placed state (air data, load factor, wheels).
+   */
+  applyRemote(r: RemoteAircraftState, dt: number): void {
+    this.lastDt = dt;
+    this.body.place(r.state, dt);
+    for (let i = 0; i < this.effPos.length && i < r.effPos.length; i++) this.effPos[i] = r.effPos[i];
+    this.gearPos = r.gear;
+    this.canopy = r.canopy;
+    this.canopyJettisoned = r.canopyJettisoned;
+    for (let i = 0; i < this.engines.length && i < r.engines.length; i++) {
+      const e = this.engines[i], s = r.engines[i];
+      e.power = s.power; e.abFraction = s.ab; e.running = s.running; e.thrust = s.thrust;
+    }
+    if (this.lift) this.lift.conv = r.conv;
+    if (this.chute && r.chute) { this.chute.state = r.chute.state; this.chute.inflation = r.chute.inflation; }
+    for (let i = 0; i < this.stores.bays.length && i < r.bays.length; i++) this.stores.bays[i].open = this.stores.bays[i].want = r.bays[i];
+    this.cmd.throttle = r.throttle; this.cmd.speedbrake = r.speedbrake; this.cmd.gearDown = r.gearDown;
+    if (r.crashed && !this.crashed) this.crash('remote');
+    // the hit boxes are placed about the CG: the fuel follows the owner's to within 1 %
+    const mm = this.massModel, fuel = mm.fuelMass, tolerance = 0.01 * Math.max(mm.fuelCapacity, 1);
+    if (Math.abs(r.fuel - fuel) > tolerance) {
+      if (r.fuel < fuel) mm.burn(fuel - r.fuel); else mm.addFuel(r.fuel - fuel);
+      mm.update();
+    }
+    this.updateMassProps();
+    this.observe(dt);
   }
 
   /** Copy of the current body state (for renderer interpolation). */

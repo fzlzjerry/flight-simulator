@@ -14,6 +14,8 @@ export class Simulation {
   readonly dt: number;
   timeScale = 1;
   paused = false;
+  /** a multiplayer game: the world runs on with the others' (no pause, no time scale) */
+  locked = false;
   /** max physics steps per frame (avoids the spiral of death; excess time is dropped) */
   maxStepsPerFrame = 12;
   private acc = 0;
@@ -47,11 +49,12 @@ export class Simulation {
    */
   advance(frameDt: number, command: () => PilotCommand): number {
     this.lastSteps = 0;
-    if (this.paused) return 1;
+    if (this.paused && !this.locked) return 1;
     const t0 = performance.now();
-    this.acc += Math.min(Math.max(frameDt, 0), 0.25) * this.timeScale;
+    const scale = this.locked ? 1 : this.timeScale;
+    this.acc += Math.min(Math.max(frameDt, 0), 0.25) * scale;
     // the step budget grows with the time scale (at a fixed 12, 4× ran at 3× at 60 fps and 1.5× at 30 fps)
-    const maxSteps = Math.ceil(this.maxStepsPerFrame * Math.max(1, this.timeScale));
+    const maxSteps = Math.ceil(this.maxStepsPerFrame * Math.max(1, scale));
     while (this.acc >= this.dt && this.lastSteps < maxSteps) {
       this.stepOnce(command());
       this.acc -= this.dt;

@@ -177,6 +177,9 @@ export class InputManager {
     return false;
   }
 
+  /** a modifier key is down (⇧Enter: the chat to everyone) */
+  modifierHeld(m: Modifier): boolean { return MOD_CODES[m].some((c) => this.held.has(c)); }
+
   /** True once per key press (consumes the event). */
   consume(a: Action): boolean {
     if (this.pressedQueue.has(a)) {

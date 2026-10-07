@@ -251,7 +251,10 @@ export class BattleView {
       this.contacts.push({
         dir: d.normalize(),
         range: t.range,
-        label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : t.visual ? e.ac.data.id.toUpperCase() : t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN',
+        // another player: the callsign once the contact is identified (and the type once seen)
+        label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}`
+          : e.human && (t.visual || t.identity.affiliation !== 'unknown') ? `${e.name}${t.visual ? ` · ${e.ac.data.id.toUpperCase()}` : ''}`
+          : t.visual ? e.ac.data.id.toUpperCase() : t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN',
         hostile: t.identity.affiliation === 'hostile', affiliation: t.identity.affiliation,
         locked: player.sensors.lock === e || player.sensors.irstLockId === e.id,
         selected: player.sensors.selectedId === e.id,

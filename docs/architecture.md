@@ -21,6 +21,11 @@
 * **Headless physics.** ESLint forbids `three`, DOM globals and render/ui/input imports in `src/sim`,
   `src/world` and `src/control`. All physics and control acceptance tests run in Node (Vitest).
 * **Data-driven aircraft.** No aircraft numbers in code; `data/aircraft/*.json` are auto-discovered.
+* **One exception — another machine's aircraft (multiplayer).** `RigidBody6DOF.place(state, dt)` writes the state its
+  owner sent and advances the body's clock (`obs.time`, the effects and the effector caches key on it). Such a body is
+  never integrated here; `Aircraft.applyRemote` is its only caller. The headless rule covers `src/net` and `server/`
+  too, and nothing in `src/sim` imports the network: the battle reaches it through hooks (`RemoteDriver`,
+  `GhostDriver`, `ClaimSink`, `BattleObserver`).
 
 ## Frames and units
 * World: flat-earth NED (north, east, down), float64, origin at the runway threshold. Gravity
@@ -445,6 +450,52 @@ Functional invariants and seeded scenarios are acceptance criteria, not publishe
   career and the campaign in localStorage; `Sortie` tallies one flight.
 
 For controls and the meaning of the visible cues, see [the combat guide](combat-guide.md).
+
+## Multiplayer (Phase 15)
+
+```
+ machine A (Battlespace)            relay (server/room.ts)              machine B (Battlespace)
+ own jet ── step ── 24 Hz states ──► room: slots, teams, clock ──► RemoteAircraftTrack → its jet's replica
+ own missiles ───── states/events ─►      score, chat, match    ──► GhostMissileTrack → ghost missile
+ burst near B's replica ── claim ──►      (to B's slot only)    ──► applyDetonationClaim (rewound) → damage,
+                                                                    hit / kill events ──► everyone
+```
+
+* **Ownership.** Each machine flies its own aircraft (the full physics, FCS, sensors, weapons) and its own missiles and
+  rounds. Another machine's aircraft is an ordinary `AircraftEntity` in `world.aircraft` — everything that looks at
+  aircraft (sensors, seekers, fuzes, guns, RWR, HUD, effects) iterates that list — with a `driver` (`RemoteDriver`)
+  instead of a controller: each step the driver places its owner's state (`Aircraft.applyRemote`: body, effectors,
+  gear, canopy, engines, lift fan, chute, bays, fuel for the CG) and the observables follow. Its sensors, weapons,
+  countermeasures, defence and service do not run here; its radar's on/off, lock and the aircraft its last sample
+  swept (`SensorSuite.applyRemote`) feed the RWRs here, its jammer flag the radars, its gun trigger cosmetic tracers.
+* **Hits.** A local missile's fuze geometry and a local round's sweep run against the replica as against any aircraft;
+  `blast` and `Shell.step` send a claim (`ClaimSink`) for a remote target instead of damaging it: the burst point in
+  the target's body frame, the radius and power, the network time of the shooter's view. The victim's machine keeps
+  ~0.4 s of its own poses (`StateRing`), rewinds to that time, refuses a claim more than the burst radius + the jet's
+  length + 20 m off or without line of sight, and applies the damage the shooter saw; its `hit`/`critical`/`severe`/`kill`
+  events (the kill credited from `lastDamage`) go to every machine, its damage snapshots to the replicas. Collisions:
+  each machine wrecks only its own aircraft.
+* **Missiles and decoys of other machines.** A launch event builds a ghost `Missile` (same data, station and options;
+  `ghost` set: no guidance, no fuze) that follows its owner's states; the burst or expiry event ends it. It is drawn,
+  heard, warned of (`incoming`, MAWS, SARH illumination via the launcher's lock) and followed by the missile camera as
+  any missile. A dispensed decoy is created from its release state and flies here by the same deterministic law, so
+  the shooter's seeker sees the victim's flares and chaff.
+* **Time.** The relay's room clock is the network clock; each machine estimates its offset from ping/pong (the quickest
+  quarter of the last 12 round trips) and keeps `Battlespace.netTime` on it (slewed; a stall over 0.5 s — a hidden
+  tab — is jumped). Remote aircraft and missiles are played 0.12 s behind it: usually between two received states
+  (cubic Hermite on position with both velocities, slerp on attitude), else dead-reckoned (acceleration and body rates
+  0.25 s, velocity up to 1 s). A path change is blended out over 0.25 s; beyond 30 m it is a jump (`prev = curr`, so no
+  fuze or round sweeps across it). Launches, decoys and bursts are replayed at their own moment on that timeline.
+* **Wire.** One WebSocket per player. Binary frames: each machine's aircraft (~170 bytes) and missiles (~70 bytes), 24
+  a second in one frame (`net/codec.ts`). JSON: relayed events (spawn, despawn, launch, decoy, events, claims, damage,
+  stores), chat, the victim's `died` report (the relay's score), room settings. Ids: each slot has its own range
+  (`(slot + 1)·2²⁴`), the host's world 2²³ … 2²⁴. Players in a room must have the same data (a content hash in the hello).
+* **Rooms.** `server/room.ts` is pure (socket and clock injected): slots, host (the creator; the room ends when it
+  leaves), teams (FFA: one each, team modes balanced), the score, rounds (score/time limits, 15 s break), chat with
+  limits. `server/node.ts` serves it on a LAN; tests run it over an in-memory loopback with latency and jitter.
+* **App.** `app/Online.ts` (menu section `ui/NetPanel.ts`, `ui/Scoreboard.ts`, `ui/ChatBox.ts`): online the player's
+  aircraft enters at the room's air start (`spawnPoint`) without starting the world over (`spawnOnline`), the
+  simulation is `locked` (no pause, no time scale), the clouds drift on the network clock, the menu does not pause.
 
 ## Sound
 `src/audio`: procedural Web Audio plus optional local English speech. `soundModel.ts` (pure, tested headless) turns the physics state

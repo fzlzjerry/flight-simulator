@@ -114,3 +114,40 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .vision-overlay { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 5; }
 .vision-overlay > div { position: absolute; inset: 0; }
 .vision-overlay .vision-label { inset: auto 0 42% 0; text-align: center; color: rgba(160, 160, 160, 0.55); font: 600 14px ui-monospace, Menlo, monospace; letter-spacing: 0.2em; }
+
+/* online: the menu's section, the scoreboard (Tab held), the chat and the kill feed */
+.menu.online .offline-only { display: none !important; }
+.online-options { margin-top: 16px; }
+.online-options summary { cursor: pointer; color: var(--accent); padding: 7px 0; }
+.menu input[type=text] { background: rgba(255,255,255,0.06); color: var(--ink); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 8px; font: inherit; min-width: 0; }
+.menu button.net-button { padding: 6px 12px; font: inherit; color: var(--ink); background: #1d2a30; border: 1px solid #3a4d55; border-radius: 6px; cursor: pointer; margin: 6px 0; }
+.menu button.net-button:hover:not(:disabled) { border-color: var(--accent); }
+.menu button.net-button:disabled { opacity: .5; cursor: wait; }
+.menu .net-room { color: var(--hud); font-size: 12px; }
+.menu .net-status { color: var(--accent); }
+.scoreboard { position: fixed; z-index: 6; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow-y: auto; padding: 16px 20px; background: rgba(7,17,22,.9); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; font: 13px/1.5 ui-monospace, Menlo, monospace; pointer-events: none; }
+.scoreboard[hidden] { display: none; }
+.scoreboard h2 { margin: 0 0 10px; font: inherit; font-weight: 700; color: var(--hud); }
+.scoreboard h3 { margin: 12px 0 4px; font: inherit; font-weight: 700; }
+.scoreboard table { width: 100%; border-collapse: collapse; }
+.scoreboard th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11px; }
+.scoreboard td { padding: 3px 4px 3px 0; border-top: 1px solid rgba(255,255,255,.08); }
+.scoreboard tr.me td { color: var(--accent); }
+.scoreboard .result { color: var(--accent); font-weight: 700; }
+.scoreboard .blue, .chatbox .blue { color: #6ad0ff; }
+.scoreboard .red, .chatbox .red { color: #ff7a6a; }
+.chatbox .me { color: var(--accent); }
+.chatbox { position: fixed; inset: 0; pointer-events: none; font: 12px/1.45 ui-monospace, Menlo, monospace; }
+.chatbox .killfeed { position: absolute; top: 54px; right: 18px; text-align: right; }
+.chatbox .killfeed p, .chatbox .chatlog p { margin: 2px 0; padding: 2px 8px; background: rgba(7,17,22,.55); border-radius: 4px; display: table; }
+.chatbox .killfeed p { margin-left: auto; }
+.chatbox .killfeed .weapon { color: var(--muted); margin: 0 0.6em; }
+.chatbox .killfeed .what { margin-left: 0.6em; }
+.chatbox .chatlog .who { margin-right: 0.5em; }
+.chatbox .chatpane { position: absolute; left: 18px; top: 268px; width: min(300px, calc(100vw - 36px)); display: flex; flex-direction: column; gap: 4px; }
+.chatbox .chatlog { overflow-wrap: anywhere; }
+.chatbox .chatlog .who { color: var(--hud); }
+.chatbox .chatform { display: flex; gap: 6px; align-items: center; pointer-events: auto; }
+.chatbox .chatform[hidden] { display: none; }
+.chatbox .chatform input { flex: 1; min-width: 0; background: rgba(7,17,22,.85); color: var(--ink); border: 1px solid rgba(255,255,255,.25); border-radius: 4px; padding: 5px 8px; font: inherit; }
+.chatbox .chatto { color: var(--accent); }

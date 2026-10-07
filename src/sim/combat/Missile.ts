@@ -4,7 +4,7 @@ import type { Station } from '../stores/Stores';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { DEG } from '../units';
-import type { AircraftEntity, Battlespace } from './Battlespace';
+import type { AircraftEntity, Battlespace, GhostDriver } from './Battlespace';
 import type { BodyState } from '../body/RigidBody6DOF';
 import type { World } from '../World';
 import type { GuidanceSupport } from './Sensors';
@@ -91,6 +91,8 @@ export class Missile {
   dead = false;
   endReason: string | null = null;
   decoy: Decoy | null = null;
+  /** multiplayer: another machine flies this missile; it is only drawn and warned of here */
+  ghost: GhostDriver | null = null;
   readonly ignitionDelay: number;
   readonly profile: MissileProfile;
   private memoryAge = 0;

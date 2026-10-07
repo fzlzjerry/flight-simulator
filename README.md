@@ -247,6 +247,30 @@ Change game missile behaviour in `data/combat/missiles.json`, equipment/observat
 `data/combat/aircraft.json`, general rules in `config/combat.json`, and controls in `config/controls.json`.
 See [the combat controls and training guide (中文)](docs/combat-guide.md).
 
+### Online battles (multiplayer)
+
+Up to 8 players fly against each other: free-for-all, a 1 v 1 duel, or team deathmatch (blue from the home base's
+side, red from Northfield's). Every machine flies its own aircraft and its own missiles and rounds; a hit on someone
+else's aircraft is sent to that player's machine, which checks it against where its aircraft really was and applies
+the damage, so every machine shows the same damage and credits the same kills. A small relay keeps the room, the score
+and the chat.
+
+On a LAN, one machine runs the relay and serves the game:
+
+```
+npm run server       # the relay, ws://<this machine>:8787 (the terminal prints the LAN addresses)
+npm run dev:lan      # the game for the other machines: http://<this machine>:5173
+```
+
+In the menu, **Online battle**: a callsign, the server (`ws://<relay machine's address>:8787`), then **Create room**
+(mode, kills to win, time limit, weapons, identification, start altitude, respawn delay; the room flies in the menu's
+weather) or a room code and **Join** (**Rooms on this server** lists the open rooms). **Fly online** enters the room's
+game at an air start. In flight: hold **Tab** for the score (a tap still turns the situation map), **Enter** to talk
+to the team, **⇧Enter** to everyone. After a loss the menu comes back once the respawn delay has passed. The room's
+creator hosts it; if the host leaves, the room ends. Online the world cannot pause (P, photo mode and the 3D replay are
+off) and online flights do not count toward the career. `npm run dev:lan` also serves the personal-use models in
+`public/models/private` to the LAN.
+
 ### Desktop app
 
 The game also runs as its own app (Electron), without a browser:
