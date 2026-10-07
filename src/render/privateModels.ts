@@ -1,8 +1,8 @@
 /**
- * Personal-use models in public/models/private/ (gitignored, see ASSETS.md): game rips and CC-BY models converted by
+ * Personal-use models in public/models/private/ (tracked in Git, see ASSETS.md): game rips and CC-BY models converted by
  * tools/sketchfab/convert-private.py — the SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R, the
- * carrier and the guided bombs. Each file is loaded once, on first request; while it loads, or when it is absent (a
- * fresh checkout has none), callers keep their procedural stand-ins. Copies share geometry, materials and textures
+ * carrier and the guided bombs. Each file is loaded once, on first request; while it loads, or when it is absent,
+ * callers keep their procedural stand-ins. Copies share geometry, materials and textures
  * (all marked shared); a caller that recolours a copy (a destroyed vehicle) clones the materials it changes.
  *
  * Frames (see the converter): vehicles, buildings, the ship and the tanker in three.js's own frame — x right, y up,

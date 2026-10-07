@@ -1,7 +1,7 @@
 """
-Converts the personal-use Sketchfab downloads in vendor/sketchfab/ into public/models/private/*.glb (both gitignored:
-these are game rips relabelled CC-BY, or CC-BY models used beside them — see ASSETS.md) and writes what the code needs
-to know about each (pivots, dimensions, measured points) to tools/out/private-models/<name>.json.
+Converts the gitignored personal-use Sketchfab downloads in vendor/sketchfab/ into the tracked
+public/models/private/*.glb (game rips relabelled CC-BY, or CC-BY models used beside them — see ASSETS.md) and writes
+what the code needs to know about each (pivots, dimensions, measured points) to tools/out/private-models/<name>.json.
 
   blender -b --factory-startup --python tools/sketchfab/convert-private.py -- [name ...]   (all when none given)
 

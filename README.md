@@ -432,8 +432,9 @@ See `docs/architecture.md`, `docs/data-format.md`, `docs/data-sources.md`, `ASSE
 3BSM nozzle and lift fan animated), Su-57 from FlightGear (GPL); F-22A: "F22 Raptor FREE" by NLM
 (https://sketchfab.com/NLM-Group), CC BY 4.0; J-20: "Chengdu J-20 fighter" by miopass (https://sketchfab.com/miopass),
 CC BY 4.0 — both converted and modified for this project; details and licence obligations in `ASSETS.md`.
-Personal-use models, not in the repository: the SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R,
+Personal-use models, included in the repository: the SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R,
 the carrier, the guided bombs and the HARM, the tanks, BMP-2, BTR-82A, 2S19, BM-21, ZU-23, KamAZ Typhoon, the airfield
 equipment and a fortification kit come from Sketchfab downloads (mostly game rips) converted by
-`tools/sketchfab/convert-private.py` into the gitignored `public/models/private/`; without them every one of these is
-drawn by its procedural stand-in. Sources and hashes are in `ASSETS.md`.
+`tools/sketchfab/convert-private.py` into `public/models/private/`. All 29 converted GLBs are tracked in Git; the
+directory name is historical. If a file is missing or fails to load, its procedural stand-in is drawn. Sources,
+hashes and licence restrictions are in `ASSETS.md`; original downloads remain in the gitignored `vendor/` cache.

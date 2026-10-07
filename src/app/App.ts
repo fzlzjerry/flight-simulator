@@ -401,7 +401,7 @@ export class App {
     };
     this.menu.refreshGraphics();
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
-    // the personal-use models (absent in a fresh checkout: the procedural ones stay)
+    // preload the tracked personal-use store models; procedural stand-ins stay until they load
     setPrivateModelBase(import.meta.env.BASE_URL); preloadPrivateModels();
     this.battleView.prepare = (root) => this.prepareObject(root);
     this.combatEffects = new CombatEffects(this.scene);

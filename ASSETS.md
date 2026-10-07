@@ -18,7 +18,7 @@
 | Terrain detail texture — snow | `public/textures/snow_field_aerial.jpg` (1k) | "Snow Field Aerial" by Rob Tuytel, Poly Haven, https://polyhaven.com/a/snow_field_aerial — file https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_field_aerial/snow_field_aerial_col_1k.jpg, SHA-256 `902e1fef8f1bcc2f158fbb118239e29159978fd7b8e241d2d0f404b8dbecf718` | **CC0** | 80 m tile |
 | Runway markings, sky, terrain base, ocean, effects | generated at runtime | this project | project licence | procedural (canvas textures / shaders / noise) |
 
-## Personal-use models (not in the repository)
+## Personal-use models
 
 The SAM vehicles, the Shilka, the Ural truck, the warehouse, the KC-135R tanker, the Queen Elizabeth carrier, six guided
 stores, the ground war's tanks, BMP-2, BTR-82A, 2S19, BM-21, ZU-23 and KamAZ Typhoon, the airfields' fuel bowsers, blast
@@ -28,8 +28,10 @@ Microsoft Flight Simulator, Modern Warships and WARNO. Their uploaders list them
 so that licence is not valid and they **must not be redistributed**. The Ural and the warehouse are genuine CC BY 4.0
 uploads, kept with the others for simplicity.
 
-Neither the sources (`vendor/sketchfab/<dir>/`) nor the converted files (`public/models/private/<name>.glb`) are
-committed. `public/models/private/` is gitignored. Each source is checked by SHA-256 and converted by
+The 29 converted files (`public/models/private/<name>.glb`) are committed so a fresh checkout includes every runtime
+model. The `private` directory name is historical; it does not restrict access to these files. The sources
+(`vendor/sketchfab/<dir>/`) remain a gitignored download cache. Tracking the converted files does not change the
+source provenance or licence restrictions above. Each source is checked by SHA-256 and converted by
 `blender -b --factory-startup --python tools/sketchfab/convert-private.py -- [name ...]`. The converter:
 - flattens transforms into the game's frames;
 - decimates and shrinks textures;
