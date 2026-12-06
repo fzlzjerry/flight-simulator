@@ -9,7 +9,7 @@
  */
 import { CONTROLS, type Action } from './bindings';
 import type { InputManager } from './InputManager';
-import type { GamepadAxisBinding, GamepadAxisRole } from './userControls';
+import type { GamepadAxisBinding, GamepadAxisRole, GamepadButtonBinding } from './userControls';
 
 export interface PadAxes {
   /** −1…1, null while centred (within the dead zone) or unbound */
@@ -39,11 +39,16 @@ export function axisValue(list: readonly Gamepad[], b: GamepadAxisBinding): numb
 }
 
 /** dead zone (rescaled so the travel stays −1…1) and expo; null in the dead zone */
-export function shapeAxis(v: number, deadzone: number, expo: number): number | null {
+export function shapeAxis(v: number, deadzone: number, expo: number, sensitivity = 1): number | null {
   const a = Math.abs(v);
   if (a <= deadzone) return null;
   const x = Math.min(1, (a - deadzone) / Math.max(1 - deadzone, 1e-6));
-  return Math.sign(v) * ((1 - expo) * x + expo * x * x * x);
+  return Math.sign(v) * Math.min(1, sensitivity * ((1 - expo) * x + expo * x * x * x));
+}
+
+export interface GamepadSnapshot { deviceId: string; index: number; axes: number[]; buttons: number[]; pressed: boolean[] }
+export function gamepadSnapshots(): GamepadSnapshot[] {
+  return pads().map((p) => ({ deviceId: p.id, index: p.index, axes: [...p.axes], buttons: p.buttons.map((b) => b.value), pressed: p.buttons.map((b) => b.pressed || b.value > PRESSED) }));
 }
 
 export class GamepadInput {
@@ -60,16 +65,22 @@ export class GamepadInput {
     const g = CONTROLS.gamepad, axes = g.axes as Record<GamepadAxisRole, GamepadAxisBinding>;
     for (const role of ['roll', 'pitch', 'yaw', 'lookX', 'lookY'] as const) {
       const v = axisValue(list, axes[role]);
-      this.axes[role] = v === null ? null : shapeAxis(v, g.deadzone, role === 'lookX' || role === 'lookY' ? 0 : g.expo);
+      const curve = g.axisConfig?.[role];
+      this.axes[role] = v === null ? null : shapeAxis(v, curve?.deadzone ?? g.deadzone, curve?.expo ?? (role === 'lookX' || role === 'lookY' ? 0 : g.expo), curve?.sensitivity);
     }
     const t = axisValue(list, axes.throttle);
-    const lever = t === null ? Number.NaN : (t + 1) / 2;
+    const curve = g.axisConfig?.throttle;
+    const lever = t === null ? Number.NaN : ((shapeAxis(t, curve?.deadzone ?? 0, curve?.expo ?? 0, curve?.sensitivity) ?? 0) + 1) / 2;
     // the lever is taken when it moves (≥ 1 % of travel), so the throttle keys still work while it rests
     this.axes.throttle = Number.isFinite(lever) && (!Number.isFinite(this.lastThrottle) || Math.abs(lever - this.lastThrottle) >= 0.01) ? lever : null;
     if (this.axes.throttle !== null || !Number.isFinite(lever)) this.lastThrottle = lever;
     this.down.clear();
-    for (const [action, buttons] of Object.entries(g.buttons) as [Action, number[]][])
-      if (list.some((p) => buttons.some((b) => b < p.buttons.length && (p.buttons[b].pressed || p.buttons[b].value > PRESSED)))) this.down.add(action);
+    for (const [action, buttons] of Object.entries(g.buttons) as [Action, GamepadButtonBinding[]][])
+      if (list.some((p) => buttons.some((b) => {
+        if (typeof b !== 'number' && b.deviceId !== undefined && b.deviceId !== p.id) return false;
+        const state = p.buttons[typeof b === 'number' ? b : b.index];
+        return state && (state.pressed || state.value > PRESSED);
+      }))) this.down.add(action);
     input.setPadActions(this.down);
   }
 }
@@ -78,13 +89,19 @@ export class GamepadInput {
  * The first button pressed (that was not already down when asked) on any device, for rebinding; null when cancelled
  * (`signal`) or after `timeout` ms.
  */
-export function captureButton(signal: AbortSignal, timeout = 8000): Promise<number | null> {
-  const base = new Map(pads().map((p) => [p.index, p.buttons.map((b) => b.pressed || b.value > PRESSED)]));
+export async function captureButton(signal: AbortSignal, timeout = 8000): Promise<number | null> {
+  return (await captureDeviceButton(signal, timeout))?.index ?? null;
+}
+
+export function captureDeviceButton(signal: AbortSignal, timeout = 8000): Promise<{ deviceId: string; index: number } | null> {
+  const previous = new Map(pads().map((p) => [p.index, p.buttons.map((b) => b.pressed || b.value > PRESSED)]));
   return poll(signal, timeout, () => {
     for (const p of pads()) {
-      const was = base.get(p.index) ?? [];
-      const i = p.buttons.findIndex((b, k) => (b.pressed || b.value > PRESSED) && !was[k]);
-      if (i >= 0) return i;
+      const was = previous.get(p.index) ?? [];
+      const down = p.buttons.map((b) => b.pressed || b.value > PRESSED);
+      previous.set(p.index, down);
+      const i = down.findIndex((b, k) => b && !was[k]);
+      if (i >= 0) return { deviceId: p.id, index: i };
     }
     return undefined;
   });

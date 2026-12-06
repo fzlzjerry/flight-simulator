@@ -19,6 +19,7 @@ import type { Engine } from './Engine';
 type StovlData = NonNullable<AircraftData['propulsion']['stovl']>;
 
 export class LiftSystem {
+  jetGroundEffect = true;
   readonly data: StovlData;
   readonly engineIndex: number;
   /** conversion state: 0 conventional … 1 converted */
@@ -91,13 +92,15 @@ export class LiftSystem {
   /**
    * Lift-fan and roll-post thrusts (N, along body −z) for the engine's thrust: [fan, left post, right post].
    */
-  verticalThrusts(engineThrust: number, eff: Float64Array, out: [number, number, number]): [number, number, number] {
+  verticalThrusts(engineThrust: number, eff: Float64Array, out: [number, number, number], height = Infinity): [number, number, number] {
     const c = this.conv;
     if (c <= 0) {
       out[0] = out[1] = out[2] = 0;
       return out;
     }
-    const lift = c * engineThrust * this.liftPerThrust;
+    const h = Math.max(0, height) / Math.max(Math.abs(this.postR.y), 0.1);
+    const gain = this.jetGroundEffect ? 1 + 0.07 * Math.exp(-3 * h) - 0.035 * Math.exp(-h) : 1;
+    const lift = c * engineThrust * this.liftPerThrust * gain;
     const sh = this.data.shares;
     const rp = Math.max(-1, Math.min(1, eff[this.postIdx] / this.postMax));
     out[0] = lift * (sh.fan + this.data.splitGain * this.split(eff));

@@ -10,6 +10,7 @@ import type { World } from '../sim/World';
 import { Stores } from '../sim/stores/Stores';
 import { COMBAT } from '../sim/combat/tuning';
 import { NetSession } from '../net/NetSession';
+import type { Transport } from '../net/transport';
 import { DEFAULT_SETTINGS, contentHash, randomRoomCode, spawnPoint, teamsOf, validRoomCode, type NetWeather, type RoomSettings, type SpawnPoint } from '../net/protocol';
 import { NetPanel } from '../ui/NetPanel';
 import { Scoreboard } from '../ui/Scoreboard';
@@ -31,8 +32,9 @@ export interface OnlineHost {
   weather(): NetWeather;
   /** the room's weather here (null: the menu's again) */
   roomWeather(w: NetWeather | null): void;
-  /** this machine's world emptied before it joins a room (and after it leaves) */
+  /** discard the old flight when the room has accepted this player */
   resetBattle(): void;
+  nextCoopRound?(): void;
   /** this machine is in the room now (the menu offers its game) */
   joined(): void;
   /** the room ended or was left: the app goes back to the menu */
@@ -48,6 +50,8 @@ export class Online {
   private readonly latency: HTMLDivElement;
   private status = '';
   private connecting = false;
+  private readonly resume = new Map<string, { token: string; until: number }>();
+  private roomUrl = '';
   /** network time the player's aircraft was lost (null: flying, or not yet in) */
   lostAt: number | null = null;
   /** the menu has been brought up for the respawn after this loss */
@@ -74,6 +78,7 @@ export class Online {
       void this.connect(server, name, code);
     };
     this.panel.onLeave = () => this.leave('YOU LEFT THE ROOM');
+    this.panel.onNextRound = () => this.host.nextCoopRound?.();
     this.panel.onTeam = (team) => this.session?.switchTeam(team);
     this.panel.onSettings = (s) => this.session?.sendSettings(s);
     this.chat.onSend = (text, team) => this.session?.sendChat(text, team);
@@ -83,22 +88,36 @@ export class Online {
   get settings(): RoomSettings | null { return this.session?.settings ?? null; }
 
   private async connect(server: string, name: string, room: string, create?: RoomSettings): Promise<void> {
-    if (this.connecting) return;
-    if (this.session) this.leave('');
+    if (this.connecting || this.session) return;
     let url: string;
     try { url = roomSocketUrl(server, room); } catch { this.status = 'Not a server address.'; return; }
     this.connecting = true; this.status = `Connecting to ${url} …`;
-    this.host.resetBattle();
-    const session = new NetSession(webSocketTransport(url), {
-      battle: this.host.battle, catalog: this.host.weapons, world: this.host.world, build: this.hash,
-      aircraft: (id) => this.host.aircraft.find((a) => a.id === id), now: () => performance.now(),
-    });
-    this.session = session;
-    session.onClosed = (reason) => { if (this.session === session) this.dropped(reason); };
-    session.onSettings = (s) => this.host.roomWeather(s.weather);
-    session.onMatch = (m) => this.host.notify(m.state === 'ended' ? 'ROUND OVER · HOLD TAB FOR THE SCORE' : `ROUND ${m.round} · SCORES RESET`, 6);
+    let transport: Transport | undefined, candidate: NetSession | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await session.join(name, room, create);
+      transport = webSocketTransport(url);
+      const session = candidate = new NetSession(transport, {
+        battle: this.host.battle, catalog: this.host.weapons, world: this.host.world, build: this.hash,
+        aircraft: (id) => this.host.aircraft.find((a) => a.id === id), now: () => performance.now(),
+      });
+      for (const [key, entry] of this.resume) if (entry.until <= performance.now()) this.resume.delete(key);
+      await Promise.race([
+        session.join(name, room, create, create ? undefined : this.resume.get(url)?.token),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('ROOM HANDSHAKE TIMED OUT')), 10_000); }),
+      ]);
+      if (session.state !== 'open') throw new Error(session.closedReason || 'DISCONNECTED');
+      this.host.resetBattle();
+      this.resume.delete(url);
+      this.roomUrl = url;
+      this.session = session;
+      session.onClosed = (reason) => {
+        if (this.session !== session) return;
+        if (session.resumeToken) this.resume.set(url, { token: session.resumeToken, until: performance.now() + 15_000 });
+        transport?.close();
+        this.disconnect(reason || 'DISCONNECTED');
+      };
+      session.onSettings = (s) => this.host.roomWeather(s.weather);
+      session.onMatch = (m) => this.host.notify(m.state === 'ended' ? 'ROUND OVER · HOLD TAB FOR THE SCORE' : `ROUND ${m.round} · SCORES RESET`, 6);
       this.status = create ? `Room ${room} created: give the others its code and this server address.` : `Joined room ${room}.`;
       this.host.roomWeather(session.settings.weather);
       this.host.joined();
@@ -106,14 +125,21 @@ export class Online {
       this.chatSeen = this.feedSeen = this.noticeSeen = 0; this.chatEntries.length = this.feedEntries.length = 0;
     } catch (error) {
       this.status = error instanceof Error ? error.message : String(error);
-      if (this.session === session) { session.close(); this.session = null; this.host.resetBattle(); }
+      this.session = null;
+      if (!candidate || candidate.state === 'closed') transport?.close();
+      candidate?.close();
     } finally {
-      this.connecting = false;
+      clearTimeout(timer); this.connecting = false;
     }
   }
 
   /** leave the room (or it ended): the battle back to this machine alone */
   leave(reason: string): void {
+    this.resume.delete(this.roomUrl);
+    this.disconnect(reason);
+  }
+
+  private disconnect(reason: string): void {
     const session = this.session;
     if (!session) return;
     this.session = null;
@@ -124,17 +150,17 @@ export class Online {
     this.host.ended(reason);
   }
 
-  private dropped(reason: string): void { this.leave(reason || 'DISCONNECTED'); }
-
   /** once a frame: the session's clock and pings, what came in, the overlays */
-  frame(flying: boolean): void {
+  frame(flying: boolean, menuOpen = false): void {
     const s = this.session;
+    if (menuOpen) this.scoreboard.visible = false;
     this.latency.hidden = !s || s.state !== 'open' || !flying;
     if (s?.state === 'open') this.latency.textContent = `PING ${Math.round(s.clock.rtt)} ms`;
     this.panel.update(s ? {
       state: s.state === 'open' ? 'open' : 'connecting', status: this.status, room: s.room, host: s.isHost, hostSlot: s.host, slot: s.slot,
-      settings: s.settings, roster: s.roster, scores: s.scores,
-    } : { state: 'offline', status: this.status, room: '', host: false, hostSlot: -1, slot: -1, settings: DEFAULT_SETTINGS, roster: [], scores: [] });
+      settings: s.settings, roster: s.roster, scores: s.scores, lastRound: s.match.lastRound,
+      coopState: s.settings.mode === 'coop' ? this.host.battle.scenario.state : undefined,
+    } : { state: this.connecting ? 'connecting' : 'offline', status: this.status, room: '', host: false, hostSlot: -1, slot: -1, settings: DEFAULT_SETTINGS, roster: [], scores: [] });
     if (!s || s.state !== 'open') { this.chat.update([], [], 0); return; }
     s.frame();
     const now = s.battle.netTime, teams = teamsOf(s.settings.mode);
@@ -178,7 +204,7 @@ export class Online {
   }
 
   /** the room's rules for the aircraft and stores chosen (thrown as the menu shows errors) */
-  check(c: SpawnChoice): void {
+  check(c: SpawnChoice, opts?: { nextRound?: boolean }): void {
     const s = this.session;
     if (!s) throw new Error('Not in a room.');
     const data = this.host.aircraft.find((a) => a.id === c.id);
@@ -188,12 +214,14 @@ export class Online {
     const missiles = stores.stations.flatMap((st) => st.weapon ? [st.weapon] : []);
     if (s.settings.weapons === 'guns' && missiles.length) throw new Error('This room is cannon only: take the missiles off (preset "Cannon only / clean").');
     if (s.settings.weapons === 'ir' && missiles.some((m) => m.seekerType !== 'ir')) throw new Error('This room allows IR missiles and the cannon only (preset "IR missiles").');
+    const coopEnded = s.settings.mode === 'coop' && this.host.battle.scenario.state !== 'running';
     const wait = this.respawnIn();
-    if (wait > 0) throw new Error(`Respawn in ${Math.ceil(wait)} s.`);
+    if (wait > 0 && !(coopEnded && s.isHost && opts?.nextRound)) throw new Error(`Respawn in ${Math.ceil(wait)} s.`);
     const me = s.player;
     const blocked = this.missionBlocks();
     if (blocked) throw new Error(blocked);
-    if (me?.alive && !(me.ac.wow > 0 && me.ac.obs.V < 3)) throw new Error('You can take another aircraft once yours is lost, or stopped on the ground.');
+    const nextRound = coopEnded && (s.isHost || opts?.nextRound);
+    if (!nextRound && me?.alive && !(me.ac.wow > 0 && me.ac.obs.V < 3)) throw new Error('You can take another aircraft once yours is lost, or stopped on the ground.');
   }
 
   /** co-op: one aircraft each per mission run (the host starts the next run once this one is over) — why not now, or null */

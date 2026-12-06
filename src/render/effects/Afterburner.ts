@@ -94,6 +94,9 @@ export class AfterburnerEffect {
   private readonly pt = new Vec3();
   private readonly v = new THREE.Vector3();
   private readonly camLocal = new THREE.Vector3();
+  private readonly nozzleWorld = new THREE.Vector3();
+  private light: THREE.PointLight | null = null;
+  private lightsEnabled = false;
   private static readonly X = new THREE.Vector3(1, 0, 0);
 
   constructor(
@@ -136,6 +139,9 @@ export class AfterburnerEffect {
   }
 
   dispose(): void {
+    this.light?.removeFromParent();
+    this.light?.dispose();
+    this.light = null;
     for (const m of this.plumes) {
       m.removeFromParent();
       m.material.dispose();
@@ -143,10 +149,17 @@ export class AfterburnerEffect {
     this.plumes[0]?.geometry.dispose();
   }
 
+  setLocalLightsEnabled(on: boolean): void {
+    this.lightsEnabled = on;
+    if (!on && this.light) this.light.visible = false;
+  }
+
   update(ac: Aircraft, camera: THREE.Camera, time: number): void {
     isa(ac.obs.alt, this.atm);
     const pRatio = this.atm.P / 101325;
     camera.getWorldPosition(this.v);
+    if (this.light) this.light.visible = false;
+    let brightest = 0;
     for (let i = 0; i < this.plumes.length; i++) {
       const m = this.plumes[i];
       const e = ac.engines[i];
@@ -176,6 +189,21 @@ export class AfterburnerEffect {
       u.uUnit.value = this.unit();
       u.uTime.value = time;
       u.uDm.value = 2 * p.rExit;
+      if (this.lightsEnabled) {
+        this.nozzleWorld.setFromMatrixPosition(m.matrixWorld);
+        const distanceSq = this.nozzleWorld.distanceToSquared(this.v);
+        const intensity = u.uUnit.value * p.flame * 55 * Math.max(0, 1 - distanceSq / 140 ** 2);
+        if (intensity > brightest) {
+          if (!this.light) {
+            this.light = new THREE.PointLight(0xffa15c, 0, 20);
+            this.light.name = 'nozzle-local-light';
+            this.light.position.set(0.14, 0, 0);
+          }
+          if (this.light.parent !== m) m.add(this.light);
+          this.light.visible = true;
+          this.light.intensity = brightest = intensity;
+        }
+      }
     }
   }
 }

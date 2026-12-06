@@ -191,4 +191,47 @@ describe('briefed ground targets and damage', () => {
     expect(ground.killsFor(owner.id)).toBe(0); expect(ground.release(owner).ok).toBe(true);
     expect(ground.events[0].id).toBe(1);
   });
+
+  it('releases guided internal-bay air-to-ground presets on all five stealth aircraft once bay doors open', () => {
+    const cases: { aircraft: string; preset: string; expected: string; radar?: boolean }[] = [
+      { aircraft: 'f22a', preset: 'JDAM strike', expected: 'gbu32' },
+      { aircraft: 'f35a', preset: 'JDAM strike', expected: 'gbu32' },
+      { aircraft: 'f35a', preset: 'laser strike', expected: 'gbu12' },
+      { aircraft: 'f35b', preset: 'JDAM strike', expected: 'gbu32' },
+      { aircraft: 'f35b', preset: 'laser strike', expected: 'gbu12' },
+      { aircraft: 'j20', preset: 'strike', expected: 'ls6' },
+      { aircraft: 'su57', preset: 'SEAD', expected: 'kh31p', radar: true },
+      { aircraft: 'su57', preset: 'strike', expected: 'kab500s' },
+    ];
+    for (const c of cases) {
+      const world = new Battlespace();
+      const owner = jet(world, c.aircraft, 0, 0, 0, 0, 3000);
+      owner.ac.loadStores(c.preset, catalog);
+      owner.curr.quat.set(1, 0, 0, 0); owner.curr.vel.set(220, 0, 0); owner.curr.pos.set(0, 0, -3000); owner.ac.wow = 0;
+      const ground = new GroundCombat();
+      const target = ground.addTarget({ kind: c.radar ? 'sam-radar' : 'warehouse', north: 4000, east: 0, team: 1 }, flatTerrain());
+      const st = ground.selectedBomb(owner)!;
+      expect(st).not.toBeNull();
+      expect(st.bay).not.toBeNull();
+      expect(st.bomb!.id).toBe(c.expected);
+      const beforeCount = owner.ac.stores.stations.filter((s) => s.bomb !== null).length;
+      expect(ground.release(owner, st.id, st.bomb!.id, target)).toMatchObject({ ok: false, reason: 'BAY NOT OPEN' });
+      expect(owner.ac.stores.stations.filter((s) => s.bomb !== null).length).toBe(beforeCount);
+      const bay = owner.ac.stores.bays.find((b) => b.id === st.bay)!;
+      bay.open = bay.want = 1;
+      const res = ground.release(owner, st.id, st.bomb!.id, target);
+      expect(res.ok).toBe(true);
+      expect(owner.ac.stores.stations.filter((s) => s.bomb !== null).length).toBe(beforeCount - 1);
+    }
+  });
+
+  it('scopes predictImpact to the requested weapon type on mixed loadouts', () => {
+    const { owner, ground } = setup();
+    const bombStation = owner.ac.stores.stations.find((s) => s.bomb)!;
+    const guidedStation = owner.ac.stores.stations.find((s) => s !== bombStation && s.types.includes('gbu31'))!;
+    guidedStation.bomb = catalog.gbu31 as BombData;
+    guidedStation.weapon = null;
+    expect(ground.predictImpact(owner, undefined, 'game-bomb-250')).not.toBeNull();
+    expect(ground.predictImpact(owner, undefined, 'gbu31')).toBeNull();
+  });
 });

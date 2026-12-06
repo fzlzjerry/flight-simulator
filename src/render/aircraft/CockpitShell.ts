@@ -27,6 +27,30 @@ const DISPLAY_HZ = 12;
 /** logical page size the tactical displays draw at (their canvases are 512 px) */
 const PAGE = 240;
 
+type Pixel = readonly [number, number];
+export type HudAperture = readonly [Pixel, Pixel, Pixel, Pixel];
+
+interface PanelLayout {
+  page: number; gap: number; drop: number; scope: number; panoramic?: boolean;
+}
+export type CockpitPanelStyle = 'classic' | 'wide' | 'panoramic';
+const PANELS: Record<CockpitPanelStyle, PanelLayout> = {
+  classic: { page: 0.152, gap: 0.124, drop: 0.37, scope: 0.09 },
+  wide: { page: 0.19, gap: 0.098, drop: 0.39, scope: 0.11 },
+  panoramic: { page: 0.178, gap: 0.002, drop: 0.383, scope: 0.09, panoramic: true },
+};
+const DEFAULT_STYLE: Record<string, CockpitPanelStyle> = {
+  f22a: 'wide', f35a: 'panoramic', f35b: 'panoramic', j20: 'wide', su57: 'wide',
+};
+
+export function canopySurface(node: string, material: string, opacity: number, blended = opacity < 1): 'glass' | 'paint' | undefined {
+  const canopy = /canopy|windshield|windscreen|window|glass|glazing|visor|combiner/i;
+  const frame = /frame|rail|arch|hinge|sill|bow|post/i;
+  if (!canopy.test(node) && !canopy.test(material)) return undefined;
+  if (frame.test(material) || (!/glass|glazing/i.test(material) && frame.test(node))) return 'paint';
+  return blended ? 'glass' : 'paint';
+}
+
 function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): { texture: THREE.CanvasTexture; g: CanvasRenderingContext2D } {
   const c = document.createElement('canvas');
   c.width = w;
@@ -70,9 +94,9 @@ function panelTexture(panel: THREE.Color): THREE.CanvasTexture {
     g.putImageData(img, 0, 0);
     g.strokeStyle = 'rgba(0,0,0,0.55)';
     g.lineWidth = 2;
-    for (const [x, y, w, h] of [[6, 6, 500, 284], [40, 120, 150, 150], [322, 120, 150, 150], [205, 30, 102, 58], [210, 112, 92, 92]]) g.strokeRect(x, y, w, h);
+    g.strokeRect(6, 6, 500, 284);
     g.fillStyle = 'rgba(200,200,200,0.35)';
-    for (const [x, y] of [[14, 14], [498, 14], [14, 282], [498, 282], [46, 126], [184, 126], [328, 126], [466, 126]]) { g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); }
+    for (const [x, y] of [[14, 14], [498, 14], [14, 282], [498, 282]]) { g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); }
   }).texture;
 }
 
@@ -123,6 +147,8 @@ export class CockpitShell {
   /** display brightness multiplier: 0.85 drawn straight to the screen, more when the output pass tone-maps them */
   static displayGain = 0.85;
   readonly group = new THREE.Group();
+  private readonly combiner: THREE.Mesh;
+  private readonly corner = new THREE.Vector3();
   private readonly fcr: { t: THREE.CanvasTexture; d: TacticalDisplays };
   private readonly sa: { t: THREE.CanvasTexture; d: TacticalDisplays };
   private readonly rwrScope: { t: THREE.CanvasTexture; d: TacticalDisplays };
@@ -133,12 +159,13 @@ export class CockpitShell {
   private throttleX0 = 0;
   private lastDraw = -1;
 
-  constructor(data: AircraftData) {
+  constructor(data: AircraftData, style: CockpitPanelStyle = DEFAULT_STYLE[data.id] ?? 'classic') {
     const g = this.group;
     g.name = 'cockpitShell';
     const [ex, , ez] = data.geometry.pilotEye_m;
     const ck = data.cockpit ?? { stick: 'side', windscreenFrame: false, panel: [0.06, 0.065, 0.07] as [number, number, number] };
     const panelColor = new THREE.Color().setRGB(ck.panel[0], ck.panel[1], ck.panel[2]);
+    const layout = PANELS[style];
     // the tub sees little of the sky: image-based light at a fraction
     const coaming = new THREE.MeshStandardMaterial({ color: 0x0b0c0d, metalness: 0, roughness: 0.95, envMapIntensity: 0.35 });
     const panel = new THREE.MeshStandardMaterial({ color: panelColor, metalness: 0.05, roughness: 0.75, envMapIntensity: 0.35 });
@@ -169,6 +196,12 @@ export class CockpitShell {
         ? new THREE.MeshStandardMaterial({ map, roughness: 0.7, envMapIntensity: 0.35 })
         : new THREE.MeshBasicMaterial({ map, toneMapped: false, color: new THREE.Color(1, 1, 1).multiplyScalar(CockpitShell.displayGain) });
       const mesh = add(new THREE.PlaneGeometry(w, h).applyMatrix4(facePilot), mat);
+      if (mat instanceof THREE.MeshBasicMaterial) mesh.onBeforeRender = (renderer) => {
+        const adapted = Math.max(1, renderer.toneMappingExposure / 0.35);
+        const hdr = renderer.getRenderTarget()?.texture.type === THREE.HalfFloatType;
+        const dim = 0.62 + 0.38 / Math.sqrt(adapted);
+        mat.color.setScalar(CockpitShell.displayGain * dim / (hdr ? adapted : 1));
+      };
       mesh.position.set(x, y, z);
       mesh.rotation.y = lean;
       return mesh;
@@ -207,37 +240,43 @@ export class CockpitShell {
     for (const y of [-0.075, 0.075]) rbox(0.008, 0.007, 0.15, hx - 0.01, y, ez + 0.02, frame, 0.32, 0.003, g, true);
     rbox(0.008, 0.155, 0.007, hx - 0.035, 0, ez - 0.05, frame, 0, 0.003, g, true);
     const combiner = new THREE.MeshStandardMaterial({ color: 0x86b896, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.12, depthWrite: false, envMapIntensity: 0.8 });
-    for (const dx of [0, 0.025]) {
+    const addCombiner = (dx: number) => {
       const c = add(new THREE.PlaneGeometry(0.145, 0.13).applyMatrix4(facePilot), combiner);
       c.position.set(hx - 0.02 + dx, 0, ez + 0.015);
       c.rotation.y = 0.32;
       c.renderOrder = 3;
-    }
+      return c;
+    };
+    this.combiner = addCombiner(0);
+    this.combiner.name = 'hud:aperture';
+    addCombiner(0.025);
     // ---- up-front controls under the HUD: data entry display and keypad
     this.ded = (() => { const { texture, g: cg } = canvasTexture(512, 256, () => {}); return { t: texture, g: cg }; })();
     this.drawDed(null);
     screen(0.17, 0.085, faceX(ez + 0.235), 0, ez + 0.235, LEAN, this.ded.t, true);
     // ---- MFDs (bezel + live screen), the RWR scope and the standby attitude indicator between them
     const bezel = bezelTexture();
-    const mfd = (y: number) => {
-      const z = ez + 0.37;
-      screen(0.19, 0.19, faceX(z) + 0.002, y, z, LEAN, bezel, true);
+    const zPage = ez + layout.drop;
+    if (layout.panoramic) screen(2.5 * layout.page, 1.25 * layout.page, faceX(zPage) + 0.002, 0, zPage, LEAN, bezel, true).name = 'mfd:panoramic-bezel';
+    const mfd = (y: number, name: string) => {
+      if (!layout.panoramic) screen(1.25 * layout.page, 1.25 * layout.page, faceX(zPage) + 0.002, y, zPage, LEAN, bezel, true).name = 'mfd:bezel';
       const { texture, g: cg } = canvasTexture(512, 512, () => {});
-      screen(0.152, 0.152, faceX(z) - 0.002, y, z, LEAN, texture);
+      screen(layout.page, layout.page, faceX(zPage) - 0.002, y, zPage, LEAN, texture).name = name;
       return { t: texture, d: new TacticalDisplays(cg) };
     };
-    this.fcr = mfd(-0.2);
-    this.sa = mfd(0.2);
+    const yPage = layout.page / 2 + layout.gap;
+    this.fcr = mfd(-yPage, 'mfd:fcr');
+    this.sa = mfd(yPage, 'mfd:sa');
     this.rwrScope = (() => {
-      const z = ez + 0.31;
+      const z = ez + (layout.panoramic ? layout.drop : 0.338);
       const { texture, g: cg } = canvasTexture(256, 256, () => {});
-      screen(0.09, 0.09, faceX(z) - 0.002, 0, z, LEAN, texture);
+      screen(layout.scope, layout.scope, faceX(z) - 0.002, layout.panoramic ? -0.293 : 0, z, LEAN, texture).name = 'mfd:rwr';
       return { t: texture, d: new TacticalDisplays(cg) };
     })();
     this.adi = (() => { const { texture, g: cg } = canvasTexture(128, 128, () => {}); return { t: texture, g: cg }; })();
     this.drawAdi(0, 0);
-    const az = ez + 0.43;
-    screen(0.07, 0.07, faceX(az) - 0.002, 0, az, LEAN, this.adi.t);
+    const az = ez + (layout.panoramic ? layout.drop : 0.452);
+    screen(0.07, 0.07, faceX(az) - 0.002, layout.panoramic ? 0.293 : 0, az, LEAN, this.adi.t).name = 'mfd:adi';
     // caution and warning lights, top left and right of the panel
     const lights = canvasTexture(256, 64, (cg) => {
       for (const [i, [label, col]] of [['MASTER CAUTION', '#5a4a10'], ['WARN', '#4a1410'], ['TF FAIL', '#3a3a14'], ['AOA', '#123a14']].entries()) {
@@ -311,6 +350,23 @@ export class CockpitShell {
     dome.position.set(ex - 0.05, 0, ez + 0.28);
     dome.renderOrder = 4;
     dome.receiveShadow = false;
+  }
+
+  /** Canvas CSS pixels, in the physical glass's top-left, top-right, bottom-right, bottom-left order. */
+  projectHudAperture(camera: THREE.PerspectiveCamera, width: number, height: number): HudAperture | null {
+    if (width <= 0 || height <= 0) return null;
+    camera.updateWorldMatrix(true, false);
+    this.combiner.updateWorldMatrix(true, false);
+    const vertices = this.combiner.geometry.getAttribute('position');
+    const pixels: [Pixel, Pixel, Pixel, Pixel] = [[0, 0], [0, 0], [0, 0], [0, 0]];
+    for (const [i, vertex] of [0, 1, 3, 2].entries()) {
+      const p = this.corner.fromBufferAttribute(vertices, vertex).applyMatrix4(this.combiner.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      if (-p.z <= camera.near || -p.z >= camera.far) return null;
+      p.applyMatrix4(camera.projectionMatrix);
+      pixels[i] = [(1 + p.x) * width / 2, (1 - p.y) * height / 2];
+    }
+    if (pixels.every(([x]) => x < 0) || pixels.every(([x]) => x > width) || pixels.every(([, y]) => y < 0) || pixels.every(([, y]) => y > height)) return null;
+    return pixels;
   }
 
   /**

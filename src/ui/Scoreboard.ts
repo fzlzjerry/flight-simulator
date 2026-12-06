@@ -5,14 +5,16 @@ import { escapeHtml } from './NetPanel';
 export class Scoreboard {
   readonly el: HTMLDivElement;
   private last = '';
+  private readonly menu: HTMLElement | null;
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
     this.el.className = 'scoreboard';
     this.el.hidden = true;
+    this.menu = parent.querySelector('.menu');
     parent.appendChild(this.el);
   }
-  get visible(): boolean { return !this.el.hidden; }
-  set visible(v: boolean) { this.el.hidden = !v; }
+  get visible(): boolean { return !this.el.hidden && this.menu?.dataset.open !== 'true'; }
+  set visible(v: boolean) { this.el.hidden = !v || this.menu?.dataset.open === 'true'; }
 
   /** `time`: the room clock (s) */
   update(room: string, settings: RoomSettings, scores: ScoreLine[], roster: PeerInfo[], match: MatchState, me: number, time: number, teamScores: number[] = [0, 0], mission = ''): void {

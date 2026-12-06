@@ -13,7 +13,7 @@ const bandMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0xf09e4b
 const pylonMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.6, metalness: 0.15 }));
 const pylons = new Map<string, THREE.BufferGeometry>();
 
-export function bombMesh(data: BombData, pylon_m?: number): THREE.Object3D {
+export function bombMesh(data: BombData, pylon_m?: number, pose: 'carried' | 'free' = pylon_m && pylon_m > 0 ? 'carried' : 'free'): THREE.Object3D {
   // the real store when its model is here (personal-use, see privateModels): body frame, centred
   const model = STORE_MODELS[data.id] ? privateModel(STORE_MODELS[data.id]) : null;
   if (model) {
@@ -38,7 +38,7 @@ export function bombMesh(data: BombData, pylon_m?: number): THREE.Object3D {
   if (data.shape === 'missile') addMissile(group, data, parts.paint);
   else addBomb(group, data, parts);
   // the LS-6's wing kit: folded along the back on the station, spread once released
-  if (data.id === 'ls6') addGlideWings(group, data, !(pylon_m && pylon_m > 0));
+  if (data.id === 'ls6') addGlideWings(group, data, pose === 'free');
   if (pylon_m && pylon_m > 0) addPylon(group, length, radius, pylon_m);
   group.traverse((object) => { if (object instanceof THREE.Mesh) { object.castShadow = true; object.receiveShadow = true; } });
   return group;

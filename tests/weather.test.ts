@@ -1,9 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { WindField, Turbulence } from '../src/sim/weather/Wind';
+import { WindField, Turbulence, SpatialWake } from '../src/sim/weather/Wind';
+import { Vec3 } from '../src/sim/math/vec3';
+import { newBodyState } from '../src/sim/body/RigidBody6DOF';
 import { trimmedAircraft, fly } from './helpers/sim';
 import { RAD } from '../src/sim/units';
 
 describe('wind field', () => {
+  it('superposes shared wakes; sample order and consumer do not affect the result', () => {
+    const w = new WindField(), p = new Vec3(-30, 2, -500);
+    const settings = { origin: new Vec3(0, 0, -500), heading: 0, length: 150, width: 10, downwash: 4 };
+    w.registerSource('aircraft', new SpatialWake(settings));
+    const alone = w.velocityAt(p, 500);
+    w.registerSource('ship', new SpatialWake({ ...settings, downwash: 0, turbulence: 2 }));
+    const both = w.velocityAt(p, 500);
+    expect(alone.z).toBeGreaterThan(1); expect(both).not.toEqual(alone);
+    expect(w.velocityAt(new Vec3(20, 0, -500), 500).length()).toBe(0);
+    expect(w.velocityAt(p, 500)).toEqual(both);
+    w.removeSource('ship'); expect(w.velocityAt(p, 500)).toEqual(alone);
+    w.removeSource('aircraft'); expect(w.calm).toBe(true);
+  });
+  it('alpha authority probes preserve airspeed and sideslip on a windy glide', () => {
+    const { ac: clean } = trimmedAircraft('f16c', { alt: 500, V: 150, gamma: -0.035 });
+    const { ac: windy } = trimmedAircraft('f16c', { alt: 500, V: 150, gamma: -0.035 });
+    const w = new Vec3(-15, 0, 0);
+    windy.world.wind = new WindField();
+    windy.world.wind.registerSource('uniform', { velocityAt: (_, out) => out.copy(w) });
+    const s = windy.readState(newBodyState()); s.vel.add(s.quat.rotateInverse(w)); windy.body.spawn(s); windy.observe(0);
+    expect(windy.nzPerAlpha()).toBeCloseTo(clean.nzPerAlpha(), 8);
+    for (const alpha of [-0.12, 0.06, 0.3]) {
+      const fc = new Vec3(), fw = new Vec3(), mc = new Vec3(), mw = new Vec3();
+      clean.forceMomentAtAlpha(alpha, clean.effPos, fc, mc); windy.forceMomentAtAlpha(alpha, windy.effPos, fw, mw);
+      expect(Vec3.sub(fc, fw).length()).toBeLessThan(1e-6);
+      expect(Vec3.sub(mc, mw).length()).toBeLessThan(1e-6);
+    }
+  });
   it('grows through the boundary layer, veers, and is strongest near the tropopause', () => {
     const w = new WindField({ speed_ms: 10, from_deg: 270, turbulence: 0 });
     const s10 = w.meanAt(10, 10).length(), s100 = w.meanAt(100, 100).length(), s1k = w.meanAt(1000, 1000).length();

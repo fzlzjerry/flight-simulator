@@ -11,6 +11,33 @@ import { Simulation } from '../src/sim/Simulation';
 
 const data = loadAircraftData('f16c');
 
+it('out-of-table sideslip retains smooth mirror-symmetric differential control; reversed flow does not', () => {
+  const aero = new AeroModel(loadAircraftData('f22a').aero), i = aero.index('ail_d_deg');
+  const authority = (a: number, b: number) => {
+    aero.vars[i] = -10; const left = aero.evaluate(a * DEG, b * DEG, newCoefficients()).Cl;
+    aero.vars[i] = 10; return aero.evaluate(a * DEG, b * DEG, newCoefficients()).Cl - left;
+  };
+  const edge = authority(8, 30);
+  for (const beta of [35, 40]) {
+    const retained = authority(8, beta) / edge;
+    expect(retained).toBeGreaterThan(0.45); expect(retained).toBeLessThan(1);
+    expect(authority(8, -beta)).toBeCloseTo(authority(8, beta), 8);
+    expect(authority(180, beta)).toBeCloseTo(0, 10);
+  }
+});
+
+it('ground effect reduces induced drag and increases lift only within the configured height band', () => {
+  const m = new AeroModel(data.aero), hi = m.index('hagl_b');
+  m.vars[hi] = 0.15; m.vars[m.index('mach')] = 0.4;
+  const near = m.evaluate(8 * DEG, 0, newCoefficients());
+  const free = m.evaluate(8 * DEG, 0, newCoefficients(), { freeAir: true });
+  expect(near.CL).toBeGreaterThan(free.CL); expect(near.CD).toBeLessThan(free.CD);
+  m.vars[hi] = 0;
+  const atSurface = m.evaluate(8 * DEG, 0, newCoefficients());
+  expect(free.CD - near.CD).toBeLessThan(0.2 * (free.CD - atSurface.CD));
+  m.vars[hi] = 1.21; expect(m.evaluate(8 * DEG, 0, newCoefficients())).toEqual(free);
+});
+
 /** Raw aero model evaluation at fixed controls (δh = 0, LEF 0) */
 function coeffs(mach: number, alphaDeg: number, betaDeg = 0) {
   const aero = new AeroModel(data.aero);
@@ -117,4 +144,3 @@ describe('simulation loop', () => {
     expect(sim.lastSteps).toBe(16);
   });
 });
-

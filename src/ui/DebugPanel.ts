@@ -16,6 +16,7 @@ export class DebugPanel {
   readonly gui: GUI;
   private readonly live: Record<string, number | string> = {};
   private readonly chart: HTMLCanvasElement;
+  private chartVisible = true;
   private readonly hist: number[][] = [[], [], [], []];
   private acFolders: GUI[] = [];
   visible = false;
@@ -38,6 +39,17 @@ export class DebugPanel {
     this.chart.className = 'debug-chart';
     this.chart.width = 330 * 2;
     this.chart.height = 120 * 2;
+    const layout = { showChart: true, chartSide: 'Right' };
+    const display = this.gui.addFolder('Panel layout');
+    display.add(layout, 'showChart').name('Show strip chart').onChange((show: boolean) => {
+      this.chartVisible = show; this.setVisible(this.visible);
+    });
+    const place = (side: string) => {
+      this.chart.style.left = side === 'Left' ? '12px' : 'auto';
+      this.chart.style.right = side === 'Right' ? '12px' : 'auto';
+    };
+    display.add(layout, 'chartSide', ['Left', 'Right']).name('Chart position').onChange(place);
+    place(layout.chartSide);
     document.body.appendChild(this.chart);
     this.setVisible(false);
   }
@@ -45,7 +57,7 @@ export class DebugPanel {
   setVisible(v: boolean): void {
     this.visible = v;
     this.gui.domElement.style.display = v ? '' : 'none';
-    this.chart.style.display = v ? '' : 'none';
+    this.chart.style.display = v && this.chartVisible ? '' : 'none';
   }
 
   /** (Re)build aircraft-dependent folders. */
@@ -166,7 +178,7 @@ export class DebugPanel {
       this.hist[i].push(v);
       if (this.hist[i].length > 330) this.hist[i].shift();
     });
-    if (this.visible) this.drawChart();
+    if (this.visible && this.chartVisible) this.drawChart();
   }
 
   private drawChart(): void {

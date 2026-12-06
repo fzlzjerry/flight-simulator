@@ -14,7 +14,7 @@
  *    seconds, one 8 % step up. A ratio that failed is not probed again for a back-off that doubles after each
  *    failed probe (15 s … 10 min);
  *  - half a second after each change is ignored (resizing the buffers costs a hitch);
- *  - intervals of 100 ms and more (hidden tab, a stall; the app caps its frame step at 100 ms) are ignored.
+ *  - a capped simulation step (100 ms) without GPU evidence is not a measured frame interval.
  *
  * Where the GPU's own time per frame is measured (GpuTimer), that drives the ratio instead (`gpuTimed`), every half
  * second from a low quantile (30 %) of the frames, smoothed over the windows (the readings are noisy):
@@ -32,6 +32,8 @@
 const BACKOFF_S = 15;
 /** GPU-timed control: evaluation window (s), thresholds and target as fractions of the refresh period */
 const GPU_WINDOW_S = 0.5;
+const GPU_MIN_SAMPLES = 8;
+const GPU_DROPOUT_S = 2;
 const GPU_HIGH = 0.88;
 const GPU_LOW = 0.7;
 const GPU_TARGET = 0.78;
@@ -64,12 +66,15 @@ export class ResolutionController {
   private backoff = BACKOFF_S;
   private lastProbeAt = -Infinity;
   private probeFrom = 0;
-  /** GPU-timed control (true once the first GPU frame time has come in) */
+  /** GPU-timed control while fresh measurements are available */
   gpuTimed = false;
   /** the GPU time (ms, 30 % quantile) of the last evaluated window, for the readouts */
   gpuMs = 0;
   private gpuSamples: number[] = [];
   private gpuClock = 0;
+  private lastGpuAt = -Infinity;
+  private previousSpike = false;
+  private slowProbeFrames = 0;
   private overStreak = 0;
   private underStreak = 0;
   /** the windows' GPU times smoothed (ms; 0 = none since the last change) */
@@ -91,18 +96,22 @@ export class ResolutionController {
   reprobe(): void {
     this.probing = true;
     this.probeSamples.length = 0;
-    // the new display has to earn a saved ratio of its own
-    this.stableFor = 0;
-    this.quiet = 0;
+    this.slowProbeFrames = 0;
+    this.previousSpike = false;
+    this.resetHistory();
   }
 
   /** One frame interval (ms) while probing: nothing was drawn. */
   probe(dtMs: number): void {
-    if (dtMs > 0 && dtMs < 100) this.probeSamples.push(dtMs);
-    if (this.probeSamples.length < PROBE_FRAMES) return;
+    if (!isTime(dtMs)) return;
+    if (dtMs < 100) {
+      this.probeSamples.push(dtMs);
+      this.slowProbeFrames = 0;
+    } else this.slowProbeFrames++;
+    if (this.probeSamples.length < PROBE_FRAMES && this.slowProbeFrames < 6) return;
     // the first intervals after start-up can be irregular: the median of the batch
     const s = [...this.probeSamples].sort((a, b) => a - b);
-    this.period = clamp(s[s.length >> 1], 1000 / 360, 1000 / 24);
+    if (s.length >= PROBE_FRAMES) this.period = clamp(s[s.length >> 1], 1000 / 360, 1000 / 24);
     this.probing = false;
     this.samples = [];
     this.evalTimer = 0;
@@ -111,6 +120,8 @@ export class ResolutionController {
 
   /** Change the limits (device pixel ratio changed); returns true if the ratio moved. */
   setLimits(min: number, max: number): boolean {
+    this.lastDrop = null;
+    if (this.min !== min || this.max !== max) this.resetHistory();
     this.min = min;
     this.max = max;
     const r = this.fixed !== null ? clamp(this.fixed, FIXED_MIN, max) : clamp(this.ratio, min, max);
@@ -121,14 +132,12 @@ export class ResolutionController {
 
   /** Fix the ratio (null = back to automatic); returns true if the ratio moved. */
   setFixed(r: number | null): boolean {
+    if (this.fixed !== r) this.resetHistory();
     this.fixed = r;
     // (a ratio the player picks may go below the automatic floor)
     const next = r === null ? clamp(this.ratio, this.min, this.max) : clamp(r, FIXED_MIN, this.max);
     const changed = Math.abs(next - this.ratio) > 1e-3;
     this.ratio = next;
-    this.quiet = 0;
-    this.ceiling = Infinity;
-    this.backoff = BACKOFF_S;
     return changed;
   }
 
@@ -136,23 +145,33 @@ export class ResolutionController {
    * One frame interval (ms) of a rendered frame, with the GPU frame times (ms) that came in since the last frame
    * (none where they are not measured); returns true when the ratio changed.
    */
-  frame(dtMs: number, gpuMs: readonly number[] = []): boolean {
-    if (gpuMs.length > 0) this.gpuTimed = true;
-    if (this.probing || this.fixed !== null || !(dtMs > 0) || dtMs >= 100) return false;
-    const dt = dtMs / 1000;
+  frame(dtMs: number, gpuMs: readonly number[] = [], rawForegroundInterval = false): boolean {
+    if (this.probing || this.fixed !== null || !Number.isFinite(dtMs) || dtMs <= 0) return false;
+    const isolatedSpike = dtMs > 250 && !this.previousSpike;
+    this.previousSpike = dtMs > 250;
+    if (isolatedSpike) return false;
+    const dt = Math.min(dtMs, 250) / 1000;
     this.clock += dt;
+    if (gpuMs.some(isTime)) {
+      if (!this.gpuTimed) this.resetHistory();
+      this.gpuTimed = true;
+      this.lastGpuAt = this.clock;
+    } else if (this.gpuTimed && this.clock - this.lastGpuAt >= GPU_DROPOUT_S) {
+      this.resetHistory();
+    }
     if (this.gpuTimed) return this.gpuFrame(dt, gpuMs);
+    if (!rawForegroundInterval && dtMs === 100) return false;
     if (this.settle > 0) {
       this.settle -= dt;
       return false;
     }
     this.samples.push(dtMs);
     this.evalTimer += dt;
-    if (this.evalTimer < 1) return false;
+    if (this.evalTimer < 1 || this.samples.length < 10) return false;
+    const window = this.evalTimer;
     this.evalTimer = 0;
     const s = this.samples;
     this.samples = [];
-    if (s.length < 10) return false;
     const late = s.filter((x) => x > 1.45 * this.period).length / s.length;
     if (late > 0.12) {
       this.quiet = 0;
@@ -179,8 +198,8 @@ export class ResolutionController {
       this.stableFor = 0;
       return false;
     }
-    this.quiet += 1;
-    this.stableFor += 1;
+    this.quiet += window;
+    this.stableFor += window;
     if (this.quiet < 6 || this.ratio >= this.max - 1e-3) return false;
     let target = Math.min(this.max, this.ratio * 1.08);
     if (this.clock < this.ceilingUntil) target = Math.min(target, this.ceiling * 0.97);
@@ -198,14 +217,13 @@ export class ResolutionController {
       this.gpuClock = 0;
       return false;
     }
-    for (const g of gpuMs) if (g > 0 && g < 100) this.gpuSamples.push(g);
+    for (const g of gpuMs) if (isTime(g)) this.gpuSamples.push(g);
     this.gpuClock += dt;
-    if (this.gpuClock < GPU_WINDOW_S) return false;
+    if (this.gpuClock < GPU_WINDOW_S || this.gpuSamples.length < GPU_MIN_SAMPLES) return false;
     const window = this.gpuClock;
     this.gpuClock = 0;
     const s = this.gpuSamples.sort((a, b) => a - b);
     this.gpuSamples = [];
-    if (s.length < 8) return false;
     // a low quantile: a frame's measured time can only be inflated (by the GPU waiting on the CPU, or on the
     // compositor), so the cheaper frames tell the GPU's own cost best; a GPU-bound load raises them all
     const g = s[Math.floor(s.length * 0.3)], P = this.period;
@@ -243,10 +261,28 @@ export class ResolutionController {
     this.underStreak = 0;
     this.gpuSmooth = 0;
     this.settle = 0.5;
-    const changed = Math.abs(r - this.ratio) > 1e-3;
-    this.ratio = r;
+    const next = clamp(r, this.min, this.max);
+    const changed = Math.abs(next - this.ratio) > 1e-3;
+    this.ratio = next;
     return changed;
   }
+
+  private resetHistory(): void {
+    this.samples.length = this.gpuSamples.length = 0;
+    this.evalTimer = this.gpuClock = this.gpuSmooth = this.gpuMs = 0;
+    this.quiet = this.stableFor = this.overStreak = this.underStreak = 0;
+    this.ceiling = this.noGainGpu = Infinity;
+    this.ceilingUntil = this.noGainUntil = 0;
+    this.lastProbeAt = this.lastGpuAt = -Infinity;
+    this.lastDrop = null;
+    this.backoff = BACKOFF_S;
+    this.gpuTimed = false;
+    this.settle = 0.5;
+  }
+}
+
+function isTime(ms: number): boolean {
+  return ms > 0 && Number.isFinite(ms);
 }
 
 function clamp(x: number, lo: number, hi: number): number {

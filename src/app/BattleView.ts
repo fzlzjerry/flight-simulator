@@ -60,6 +60,7 @@ export interface Contact {
 
 export class BattleView {
   private readonly views = new Map<AircraftEntity, BotView>();
+  private replaying = false;
   private protectedMissionId: number | null = null;
   readonly contacts: Contact[] = [];
   /** the bots' position lights (the player's rule: off in a fight) */
@@ -96,7 +97,6 @@ export class BattleView {
       const side = (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2);
       const ch = Math.cos(start.hdg),
         sh = Math.sin(start.hdg);
-      const alt = start.alt + 250 * side;
       let n: number, e: number, hdg: number, home: [number, number];
       const V = Math.max(start.V, 200);
       if (choice.behaviour !== 'patrol') {
@@ -112,6 +112,7 @@ export class BattleView {
         e = home[1] + 6000 * Math.sin(b);
         hdg = b + Math.PI / 2;
       }
+      const alt = Math.max(start.alt + 250 * side, world.terrain.heightAt(n, e) + 300);
       const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e });
       ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
       const pilot = new AiPilot({ behaviour: choice.behaviour, home, orbitRadius_m: 6000, altitude_m: alt, speed_ms: V, heading: hdg, skill: choice.skill });
@@ -137,7 +138,7 @@ export class BattleView {
       const side = i % 2 === 0 ? 1 : -1, k = Math.floor(i / 2) + 1;
       const n = start.n - 300 * k * ch - 2000 * k * side * sh,
         e = start.e - 300 * k * sh + 2000 * k * side * ch,
-        alt = start.alt + 150 * k * side, V = Math.max(start.V, 200);
+        alt = Math.max(start.alt + 150 * k * side, world.terrain.heightAt(n, e) + 300), V = Math.max(start.V, 200);
       const ac = new Aircraft(data, world);
       arm(ac);
       const tr = trimLevel(ac, { alt, V, heading: start.hdg, north: n, east: e });
@@ -200,6 +201,7 @@ export class BattleView {
         if (!this.views.has(e)) { visual.dispose(); effects.dispose(); return; }
         v.visual = visual;
         v.effects = effects;
+        effects.setVisible(!this.replaying);
         this.scene.add(visual.root);
         v.loading = false;
       }).catch((error: unknown) => {
@@ -211,11 +213,15 @@ export class BattleView {
   }
 
   /** per frame: interpolated bot states → models and effects; HUD contacts as seen from the camera */
-  /** `replay`: recorded states by entity id (the 3D replay) — drawn instead of the live ones, effects held still */
+  /** `replay`: recorded states by entity id (the 3D replay) — drawn instead of the live ones, without live effects */
   update(alpha: number, origin: FloatingOrigin, camera: THREE.Camera, camPos: Vec3, player: AircraftEntity | null, time: number, dt: number,
     replay?: Map<number, { state: BodyState; gear: number }>): void {
     this.contacts.length = 0;
+    const enteringReplay = !!replay && !this.replaying;
+    this.replaying = !!replay;
     for (const [e, v] of this.views) {
+      if (enteringReplay) v.effects?.reset();
+      v.effects?.setVisible(!replay);
       const rec = replay?.get(e.id);
       if (rec) copyBodyState(rec.state, v.state); else e.interpolated(alpha, v.state);
       if (v.visual) {
@@ -225,8 +231,10 @@ export class BattleView {
         v.visual.update(e.ac, v.state, origin, dt);
         e.ac.gearPos = gear;
         v.visual.setPilotAboard(!e.ejected);
-        if (v.effects) { v.effects.navLights.on = this.navLights && e.alive; v.effects.contrailQuality = this.contrailQuality; }
-        if (!replay) v.effects?.update(e.ac, camera, origin, time);
+        if (v.effects && !replay) {
+          v.effects.navLights.on = this.navLights && e.alive; v.effects.contrailQuality = this.contrailQuality;
+          v.effects.update(e.ac, camera, origin, time);
+        }
       }
       if (replay) continue;
       if (!e.alive || !player) continue;

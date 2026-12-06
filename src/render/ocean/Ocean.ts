@@ -8,10 +8,23 @@ import { SKY_SAMPLE_GLSL } from '../sky/atmosphereGlsl';
 import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
 import type { Sky } from '../sky/Sky';
 import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
+import { terrainHeightRaw } from '../../world/terrainHeight';
+
+const DEPTH_SIZE = 33, DEPTH_CELL = 256, DEPTH_MAX = 32;
+
+export function seaSpectrum(windNorth: number, windEast: number) {
+  const speed = Number.isFinite(windNorth + windEast) ? Math.hypot(windNorth, windEast) : 0;
+  const strength = Math.min(2, speed / 8);
+  return { direction: speed ? Math.atan2(windEast, windNorth) : 0, slope: 0.008 + 0.037 * strength, wavelength: 0.32 + 0.68 * strength };
+}
 
 export class Ocean {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
+  private readonly depth = new Uint8Array(DEPTH_SIZE * DEPTH_SIZE);
+  private readonly depthMap = new THREE.DataTexture(this.depth, DEPTH_SIZE, DEPTH_SIZE, THREE.RedFormat);
+  private depthN = Infinity;
+  private depthE = Infinity;
 
   constructor(sky: Sky, clouds: CloudField) {
     const rings = 96,
@@ -39,8 +52,10 @@ export class Ocean {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
+    this.depthMap.minFilter = this.depthMap.magFilter = THREE.LinearFilter;
     this.material = new THREE.ShaderMaterial({
-      uniforms: { ...sky.shared, ...clouds.uniforms, uOriginNE: { value: new THREE.Vector2() }, uTime: { value: 0 }, uSeaY: { value: 0 }, uPixelAngle: { value: 0.001 } },
+      uniforms: { ...sky.shared, ...clouds.uniforms, uOriginNE: { value: new THREE.Vector2() }, uTime: { value: 0 }, uSeaY: { value: 0 }, uPixelAngle: { value: 0.001 },
+        uWindSea: { value: new THREE.Vector3(0.6, 0.045, 1) }, uDepthOrigin: { value: new THREE.Vector2() }, uBathymetry: { value: this.depthMap } },
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
@@ -64,6 +79,9 @@ export class Ocean {
         ${SKY_SAMPLE_GLSL}
         ${CLOUD_COMMON_GLSL}
         uniform float uTime;
+        uniform vec3 uWindSea;
+        uniform vec2 uDepthOrigin;
+        uniform sampler2D uBathymetry;
         uniform float uPixelAngle; // radians per pixel (vertical)
         varying vec3 vRel;
         varying vec2 vNE;
@@ -82,16 +100,16 @@ export class Ocean {
         // few wavelengths across), so the sum never shows a regular interference pattern
         vec3 waveSlope(vec2 p, float t, float footprint) {
           vec2 s = vec2(0.0);
-          float mss = 0.02; // capillary waves, always unresolved
+          float mss = 0.003 + uWindSea.y * 0.38;
           const int K = 12;
           for (int i = 0; i < K; i++) {
             float fi = float(i);
             float h1 = fract(sin(fi * 12.9898 + 1.3) * 43758.5453);
             float h2 = fract(sin(fi * 78.233 + 4.1) * 12543.123);
-            float ang = 0.6 + (h1 - 0.5) * 2.4;
+            float ang = uWindSea.x + (h1 - 0.5) * 2.4;
             vec2 dir = vec2(cos(ang), sin(ang));
-            float lambda = 150.0 * pow(0.72, fi) * (0.85 + 0.3 * h2);
-            const float ak = 0.045;
+            float lambda = 150.0 * uWindSea.z * pow(0.72, fi) * (0.85 + 0.3 * h2);
+            float ak = uWindSea.y;
             float wf = 1.0 - smoothstep(0.1 * lambda, 0.4 * lambda, footprint);
             // the wavelengths fall strictly (ratio 0.53–0.97 between trains): once one is below the pixel footprint
             // every finer one is too — they only add their slope variance, so stop here (most of a far sea)
@@ -123,6 +141,14 @@ export class Ocean {
           // water-leaving light: deep ocean, dark blue
           vec3 deep = vec3(0.002, 0.009, 0.022) * (uAmbientUp * 2.0 + uSunColor * max(uSunDir.y, 0.0));
           vec3 col = mix(deep, refl, F);
+          vec2 bathUv = (vNE - uDepthOrigin) / ${DEPTH_CELL * DEPTH_SIZE}.0 + 0.5;
+          float edge = max(abs(bathUv.x - 0.5), abs(bathUv.y - 0.5));
+          if (edge < 0.49) {
+            float depth = texture2D(uBathymetry, bathUv).r * ${DEPTH_MAX}.0;
+            float shore = (1.0 - smoothstep(0.5, 6.0, depth)) * (1.0 - smoothstep(0.43, 0.49, edge));
+            float crest = smoothstep(0.4, 0.73, oNoise(vNE * 0.05 + vec2(uTime * 0.35, 0.0)));
+            col = mix(col, (uAmbientUp + uSunColor * max(uSunDir.y, 0.0)) * 0.75, shore * crest);
+          }
           // sun glint: Beckmann lobe with the unresolved slope variance (radiance = E F D / 4 cosV)
           vec3 H = normalize(uSunDir + V);
           float cH = max(dot(H, N), 1e-3);
@@ -146,11 +172,26 @@ export class Ocean {
     this.mesh.name = 'ocean';
   }
 
+  setWind(windNorth: number, windEast: number): void {
+    const w = seaSpectrum(windNorth, windEast);
+    this.material.uniforms.uWindSea.value.set(w.direction, w.slope, w.wavelength);
+  }
+
   update(time: number, camAlt: number, originN: number, originE: number, camera?: THREE.PerspectiveCamera, viewportH?: number): void {
     const u = this.material.uniforms;
     if (camera && viewportH) u.uPixelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportH;
     u.uTime.value = time;
     u.uSeaY.value = -camAlt;
     (u.uOriginNE.value as THREE.Vector2).set(originN, originE);
+    const n = Math.round(originN / (DEPTH_CELL * 4)) * DEPTH_CELL * 4, e = Math.round(originE / (DEPTH_CELL * 4)) * DEPTH_CELL * 4;
+    if (n !== this.depthN || e !== this.depthE) {
+      const mid = (DEPTH_SIZE - 1) / 2;
+      for (let y = 0; y < DEPTH_SIZE; y++) for (let x = 0; x < DEPTH_SIZE; x++) {
+        this.depth[y * DEPTH_SIZE + x] = Math.round(255 * THREE.MathUtils.clamp(-terrainHeightRaw(n + (x - mid) * DEPTH_CELL, e + (y - mid) * DEPTH_CELL) / DEPTH_MAX, 0, 1));
+      }
+      this.depthN = n; this.depthE = e;
+      u.uDepthOrigin.value.set(n, e);
+      this.depthMap.needsUpdate = true;
+    }
   }
 }

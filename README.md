@@ -83,10 +83,10 @@ information limits as the aircraft displays, including no hidden IR seeker statu
 
 Choose **Internal fuel** (10–100%) and **Bingo reserve** before flying. Fuel contributes to mass, balance and inertia;
 the HUD shows consumption, estimated endurance at the **current** consumption and low/critical/empty warnings,
-with local voice calls. Leaks and fire shorten the estimate, and empty tanks cause engine flameout. These are
-internal tanks; external drop tanks and aerial refuelling are not implemented. **⌥W / Alt+W** opens the live
-weapons/fuel inventory. **⌥J / Alt+J**, pressed twice within three seconds while airborne, jettisons external
-ordnance (missiles and bombs) and removes its weight and drag; internal stores, equipment and cannon ammunition stay aboard.
+with local voice calls. Leaks and fire shorten the estimate, and empty tanks cause engine flameout. The F-16C can
+also carry drop tanks, and compatible aircraft can take fuel from the training tanker (see below). **⌥W / Alt+W**
+opens the live weapons/fuel inventory. **⌥J / Alt+J**, pressed twice within three seconds while airborne, jettisons
+external missiles, bombs and drop tanks with their remaining fuel. Internal stores, pods and cannon ammunition stay aboard.
 
 **Ground service:** land and stop on the base runway, reduce throttle to idle, then press **⌥R / Alt+R**.
 The crew stops the engines, holds the brakes and spends 30 simulation seconds refuelling toward the departure

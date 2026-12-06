@@ -2,34 +2,59 @@
  * The flight recorder behind the 3D replay: every 0.1 s, each aircraft's position, attitude and gear and each missile's
  * position, for the last 10 minutes. Positions are NED metres, attitudes body→NED quaternions (w, x, y, z).
  */
-import type { Battlespace } from './Battlespace';
+import type { AircraftEntity, Battlespace } from './Battlespace';
 import type { BodyState } from '../body/RigidBody6DOF';
 import { Quat } from '../math/quat';
 import { Vec3 } from '../math/vec3';
+import { GroundReplaySampler, type GroundReplayFrame, type ReplayEntity, type ReplayEvent, type ReplayMode } from './BattleRecorder';
 
 export interface FlightSample { id: number; p: [number, number, number]; q: [number, number, number, number]; gear: number; alive: boolean }
-export interface FlightFrame { t: number; aircraft: FlightSample[]; missiles: { id: number; p: [number, number, number] }[] }
+export interface FlightFrame { t: number; aircraft: FlightSample[]; missiles: { id: number; p: [number, number, number] }[]; ground?: GroundReplayFrame | null }
 
 export class FlightRecorder {
   readonly frames: FlightFrame[] = [];
+  readonly groundEvents: ReplayEvent[] = [];
+  groundObservations?: (player: AircraftEntity) => readonly ReplayEntity[];
+  private readonly groundSampler = new GroundReplaySampler();
+  private nextGround = -Infinity;
+  private finished = false;
   private next = -Infinity;
   constructor(readonly interval = 0.1, readonly keep_s = 600) {}
 
-  clear(): void { this.frames.length = 0; this.next = -Infinity; }
+  clear(): void { this.frames.length = this.groundEvents.length = 0; this.next = this.nextGround = -Infinity; this.groundSampler.reset(); this.finished = false; }
   get start(): number { return this.frames[0]?.t ?? 0; }
   get end(): number { return this.frames.at(-1)?.t ?? 0; }
 
   record(world: Battlespace): void {
-    if (world.time < this.next) return;
+    if (world.time < this.end) this.clear();
+    const player = world.playerEntity, finished = !!player && (!player.alive || world.scenario.state !== 'running');
+    const terminal = finished && !this.finished;
+    this.finished = finished;
+    if (world.time < this.next && !terminal) return;
     this.next = world.time + this.interval;
+    let ground: GroundReplayFrame | null | undefined;
+    if (world.time + 1e-8 >= this.nextGround || terminal) {
+      this.nextGround = world.time + Math.max(0.5, this.interval);
+      ground = this.groundSampler.sample(world, player, 80, player && this.groundObservations ? this.groundObservations(player) : [],
+        (e) => { this.groundEvents.push(e); if (this.groundEvents.length > 1024) this.groundEvents.shift(); }) ?? null;
+    }
     this.frames.push({
       t: world.time,
+      ...(ground !== undefined && { ground }),
       aircraft: world.aircraft.map((e) => ({ id: e.id, p: e.curr.pos.toArray() as [number, number, number], q: [e.curr.quat.w, e.curr.quat.x, e.curr.quat.y, e.curr.quat.z], gear: e.ac.gearPos, alive: e.alive })),
       missiles: world.missiles.filter((m) => !m.dead).map((m) => ({ id: m.id, p: m.pos.toArray() as [number, number, number] })),
     });
     while (this.frames.length > 1 && this.end - this.frames[0].t > this.keep_s) this.frames.shift();
+    while (this.groundEvents.length && this.groundEvents[0].time < this.start) this.groundEvents.shift();
   }
 
+  groundAt(t: number, mode: ReplayMode = 'full'): readonly ReplayEntity[] {
+    for (let i = this.frames.length - 1; i >= 0; i--) {
+      const frame = this.frames[i];
+      if (frame.t <= t && frame.ground !== undefined) return (mode === 'full' ? frame.ground?.entities : frame.ground?.observed) ?? [];
+    }
+    return [];
+  }
   /** the frames either side of `t` and how far between them */
   private bracket(t: number): [FlightFrame, FlightFrame, number] | null {
     const f = this.frames;

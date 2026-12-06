@@ -18,6 +18,19 @@ const picture = (): TacticalPicture => ({
   tracks: [], bearings: [], friends: [], missiles: [], threats: [], dlz: null, datalink: { name: 'GAME LINK', members: 1 },
 });
 describe('tactical display information contracts', () => {
+  it('cycles the observation page only for ground pictures and preserves unknown data', () => {
+    const c = canvas(), p = picture();
+    p.groundObservation = { label: 'Convoy 1', source: 'briefing' };
+    c.displays.draw(p, null, 1280, 720, 'metric'); c.displays.cyclePage();
+    c.displays.draw(p, null, 1280, 720, 'metric');
+    expect(c.text).toEqual(expect.arrayContaining(['EO / GROUND OBSERVATION', 'Convoy 1', 'BRIEFING', 'UNKNOWN']));
+    c.displays.cyclePage(); expect(c.displays.page).toBe('sa');
+    c.displays.cyclePage(); expect(c.displays.page).toBe('fcr');
+    c.displays.cyclePage(); delete p.groundObservation;
+    c.displays.draw(p, null, 1280, 720, 'metric'); expect(c.displays.page).toBe('fcr');
+    c.text.length = 0; c.displays.drawPage('eo', p, null, 300, 'metric');
+    expect(c.text).toContain('No observation');
+  });
   it('keeps approaching missiles ahead of six ordinary emitters and shows overflow', () => {
     const pic: RwrPicture = { name: 'RWR', emitters: Array.from({ length: 6 }, (_, id) => ({ id, az: id * 0.2, code: '16', level: 'search', isNew: false })),
       missiles: [{ id: 99, az: 0.5, kind: 'unknown', stale: false, estimatedTime: 8 }] };

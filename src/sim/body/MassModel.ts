@@ -29,6 +29,8 @@ export class MassModel {
   readonly tanks: Tank[];
   /** carried stores (weapons), point masses */
   stores: readonly StoreMass[] = [];
+  private shed: { mass: number; pos: Vec3 }[] = [];
+  private wingMask = 0;
   /** outputs */
   mass = 0;
   readonly cg = new Vec3();
@@ -127,9 +129,23 @@ export class MassModel {
   private readonly sumC = new Vec3();
   private readonly arm = new Vec3();
 
+  setDetachedWings(left: Vec3 | null, right: Vec3 | null): void {
+    const mask = Number(!!left) + 2 * Number(!!right);
+    if (this.wingMask === mask) return;
+    this.wingMask = mask;
+    this.shed = [];
+    for (const pos of [left, right]) if (pos) {
+      const arm = Vec3.sub(pos, this.cgEmpty);
+      const mass = Math.min(this.emptyMass * 0.06, 0.28 * this.inertiaEmpty.e[0] / Math.max(arm.y ** 2 + arm.z ** 2, 1));
+      this.shed.push({ pos, mass });
+    }
+    this.update();
+  }
+
   update(): void {
     let m = this.emptyMass;
     const c = Vec3.scale(this.cgEmpty, this.emptyMass, this.sumC);
+    for (const part of this.shed) { m -= part.mass; c.addScaled(part.pos, -part.mass); }
     for (const f of this.fixed) {
       m += f.mass;
       c.addScaled(f.pos, f.mass);
@@ -148,6 +164,7 @@ export class MassModel {
     const I = this.inertia.copy(this.inertiaEmpty);
     const r = this.arm;
     I.addPointMass(this.emptyMass, Vec3.sub(this.cgEmpty, this.cg, r));
+    for (const part of this.shed) I.addPointMass(-part.mass, Vec3.sub(part.pos, this.cg, r));
     for (const f of this.fixed) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg, r));
     for (const f of this.stores) I.addPointMass(f.mass, Vec3.sub(f.pos, this.cg, r));
     for (const t of this.tanks) {

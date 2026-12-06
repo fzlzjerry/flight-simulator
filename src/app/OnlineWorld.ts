@@ -14,7 +14,7 @@ import { setupGroundMission, setupGroundBattle } from '../sim/combat/GroundMissi
 import { trimLevel } from '../sim/trim';
 import { AiPilot } from '../control/AiPilot';
 import { surfaceHeight } from '../world/terrainHeight';
-import { COOP_START, spawnPoint, teamsOf, type RoomSettings } from '../net/protocol';
+import { botSeats, COOP_START, spawnPoint, teamsOf, type RoomSettings } from '../net/protocol';
 import type { NetSession } from '../net/NetSession';
 import type { BattleView } from './BattleView';
 
@@ -102,9 +102,17 @@ export class OnlineWorld {
       this.lostSeen.add(e.id); if (e.team === 0 || e.team === 1) this.lostAt[e.team] = b.netTime;
     }
     for (const team of [0, 1]) {
-      const alive = b.aircraft.filter((e) => e.controller && !e.driver && e.alive && e.team === team).length;
-      if (alive >= settings.bots || b.netTime - this.lostAt[team] < settings.respawn_s) continue;
-      this.spawnBot(session, team, alive);
+      const alive = b.aircraft.filter((e) => e.controller && !e.driver && e.alive && e.team === team);
+      const seats = botSeats(settings, session.roster, team);
+      if (alive.length > seats) {
+        const surplus = alive[alive.length - 1];
+        if (surplus.controller instanceof AiPilot) surplus.controller.recovery.reset();
+        b.remove(surplus);
+        this.host.battleView.sync(b, b.player);
+        break;
+      }
+      if (alive.length === seats || b.netTime - this.lostAt[team] < settings.respawn_s) continue;
+      this.spawnBot(session, team, alive.length);
       break; // one a frame: their models load in turn
     }
   }
@@ -131,7 +139,13 @@ export class OnlineWorld {
     ac.spawn({ pos: [p.n, p.e, -alt], V: p.V, heading: p.heading, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u });
     const pilot = new AiPilot({ behaviour: 'combat', home: [p.n, p.e], orbitRadius_m: 8000, altitude_m: alt, speed_ms: p.V, heading: p.heading, skill: settings.botSkill });
     pilot.reset(tr.lever);
-    battle.add(ac, team, `AI ${data.name.split(' ')[0]} ${this.count}`, pilot);
+    const bot = battle.add(ac, team, `AI ${data.name.split(' ')[0]} ${this.count}`, pilot);
+    const { structures } = battle.ground;
+    if ([...structures.teams.values()].includes(team)) {
+      pilot.recovery.baseTeams = structures.teams;
+      pilot.recovery.servicePolicy = { structures, neutral: 'none', degradeFacilities: true };
+      pilot.configureRecovery(bot, { loadout: roomLoadout(data, this.host.weapons, settings.weapons) }, this.host.weapons);
+    }
     // briefed: the AI knows every aircraft's side as the players do
     if (settings.identification === 'briefed') for (const e of battle.aircraft) battle.knownHostiles.add(e.id);
     this.host.battleView.sync(battle, battle.player);

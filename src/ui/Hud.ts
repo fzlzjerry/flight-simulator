@@ -23,6 +23,8 @@ import type { MissileCameraHud } from '../render/camera/MissileCamera';
 import type { GroundServiceSnapshot } from '../sim/service/GroundService';
 import type { HitCue } from '../sim/feedback/HitFeedback';
 import type { RadioCall } from '../control/WingmanRadio';
+import type { HudAperture } from '../render/aircraft/CockpitShell';
+import { stallWarningState } from '../sim/stallWarning';
 
 export type HudUnits = 'metric' | 'imperial';
 
@@ -31,7 +33,7 @@ export interface GroundPicture {
   /** the selected store's guidance state: UNGUIDED, GPS · IN RANGE 18 km, LASER ON, RADAR SILENT, LOCK… */
   weaponStatus?: string;
   incomingFire?: boolean;
-  targets: { id: number; name: string; direction: Vec3; range: number; destroyed: boolean; health: number; selected: boolean }[];
+  targets: { id: number; name: string; direction: Vec3; range: number; destroyed: boolean; health: number; selected: boolean; affiliation?: 'friendly' | 'unknown' }[];
   selected: GroundPicture['targets'][number] | null;
   impact: { direction: Vec3; time_s: number } | null;
   home: { direction: Vec3; range: number; bearing: number };
@@ -47,6 +49,12 @@ export interface HudFrame {
   aim: Vec3 | null;
   mode: 'MOUSE AIM' | 'FULL REAL';
   view: string;
+  hudAperture?: HudAperture | null;
+  lipY?: number | null;
+  stallWarning?: boolean;
+  highContrast?: boolean;
+  declutterMfd?: boolean;
+  deck?: { height_m: number; forward_ms: number; right_ms: number } | null;
   fps: number;
   paused: boolean;
   limiterOn: boolean;
@@ -81,7 +89,7 @@ export interface HudFrame {
   hit?: HitCue | null;
   battleTime?: number;
   radio?: RadioCall | null;
-  missionCue?: { name: string; range: number; bearing: number } | null;
+  missionCue?: { name: string; range: number; bearing: number; affiliation?: 'friendly' | 'unknown' } | null;
   refuel?: RefuelPicture | null;
 }
 
@@ -93,6 +101,7 @@ export interface RefuelPicture {
   /** e.g. 'PRE-CONTACT', 'CONTACT · 820 kg/min · +640 kg', 'LIMITS DISCONNECT' */
   status: string;
   contact: boolean;
+  busy?: boolean;
   /** within 60 m: the director cue, e.g. 'UP 2.1 · FWD 4.3 · RIGHT 0.5 m · CLOSURE 0.6 m/s' */
   director: string;
 }
@@ -147,6 +156,7 @@ export class Hud {
   private readonly d = new Vec3();
   private readonly qInv = new THREE.Quaternion();
   private readonly displays: TacticalDisplays;
+  private highContrast = false;
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -154,6 +164,16 @@ export class Hud {
     parent.appendChild(this.canvas);
     this.g = this.canvas.getContext('2d')!;
     localizeCanvas(this.g);
+    const g = this.g, fill = g.fillText.bind(g);
+    g.fillText = (text, x, y, maxWidth) => {
+      if (this.highContrast) {
+        g.save();
+        g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = '#080b08';
+        g.strokeText(text, x, y, maxWidth);
+        g.restore();
+      }
+      fill(text, x, y, maxWidth);
+    };
     this.displays = new TacticalDisplays(this.g);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -171,8 +191,9 @@ export class Hud {
     // camera space first (three looks along −z): with the reversed depth buffer a point behind the camera projects
     // to a depth just below 0, inside [−1, 1], and would be drawn mirrored through the screen centre
     nedToThree(dir.x, dir.y, dir.z, this.v).multiplyScalar(1e4).applyMatrix4(cam.matrixWorldInverse);
-    if (this.v.z >= 0) return null;
+    if (!(this.v.z < 0)) return null;
     this.v.applyMatrix4(cam.projectionMatrix);
+    if (!Number.isFinite(this.v.x) || !Number.isFinite(this.v.y)) return null;
     return [((this.v.x + 1) / 2) * window.innerWidth, ((1 - this.v.y) / 2) * window.innerHeight];
   }
 
@@ -186,6 +207,7 @@ export class Hud {
       H = window.innerHeight;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, W, H);
+    this.highContrast = !!f.highContrast;
     g.lineWidth = 1.5;
     g.lineCap = 'round';
     this.font(14);
@@ -198,20 +220,39 @@ export class Hud {
     const cx = W / 2,
       cy = H / 2;
     const met = this.units === 'metric';
-    // cockpit view: symbology stays above the glareshield (its lip is ~14° below the boresight), the readouts
-    // that normally sit below the tapes move above them, the status flags under the heading tape
+    // Keep room for the instrument labels above and below each tape before the glareshield lip.
     const cockpit = f.view === 'cockpit';
-    const lipY = cy + (H / 2) * (Math.tan(13 * DEG) / Math.tan(((f.camera.fov / 2) * Math.PI) / 180));
-    const tapeH = cockpit ? 110 : TAPE_H;
+    const lip = f.lipY != null && Number.isFinite(f.lipY) ? f.lipY : cy + cy * Math.tan(13 * DEG) / Math.tan(f.camera.getEffectiveFOV() * DEG / 2);
+    const lipY = Math.max(0, Math.min(H, lip));
+    const compactS = Math.round(Math.min(Math.max(H * 0.3, 220), 420));
+    const compactR = Math.round(Math.min(Math.max(H * 0.115, 80), 150));
+    const leftDeckEdge = f.declutterMfd ? 125 : compactS + 86;
+    const rightDeckEdge = f.declutterMfd ? 125 : Math.max(compactR * 2 + 96, 220);
+    const clearTapeX = Math.min(cx - leftDeckEdge, cx - rightDeckEdge);
+    const tapeX = cockpit
+      ? Math.max(120, Math.min(TAPE_X, clearTapeX >= 145 ? clearTapeX : Math.min(190, cx - 125)))
+      : Math.max(30, Math.min(TAPE_X, cx - 125));
+    const mfdOverlap = cockpit && !f.declutterMfd && H >= 520 && (cx - tapeX - 68 < 16 + compactS || cx + tapeX + 68 > W - 28 - compactR * 2);
+    const panelTop = lipY < 100 ? lipY : 0;
+    const mfdTop = mfdOverlap ? H - Math.max(compactS + 32, compactR * 2 + 72) : H;
+    const panelBottom = Math.min(lipY < 100 ? H : lipY, mfdTop);
+    const tapeH = cockpit ? Math.max(24, Math.min(100, (panelBottom - panelTop - 168) / 2)) : TAPE_H;
+    const minTapeY = panelBottom - panelTop >= 300 ? panelTop + tapeH + 124 : panelTop + tapeH + 28;
+    const tapeY = cockpit ? Math.min(panelBottom - tapeH - 42, Math.max(Math.min(cy, panelBottom - tapeH - 42), minTapeY)) : cy;
     if (cockpit) {
       g.save();
       g.beginPath();
-      g.rect(0, 0, W, lipY);
+      if (f.hudAperture === undefined) g.rect(0, 0, W, lipY);
+      else if (f.hudAperture?.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) {
+        const [start, ...rest] = f.hudAperture;
+        g.moveTo(...start);
+        for (const point of rest) g.lineTo(...point);
+        g.closePath();
+      }
       g.clip();
     }
 
     this.ladder(f, cx, cy, H);
-    this.contacts(f, cx, cy, W, H);
     if (f.landing) this.approach(f, cx, cy);
 
     // ---- markers ----
@@ -223,9 +264,11 @@ export class Hud {
       // view put it on the readouts below the speed tape. Held at the edge, it is crossed out
       const dx = fpm[0] - cx,
         dy = fpm[1] - cy;
-      const k = Math.max(Math.abs(dx) / (TAPE_X - 40), Math.abs(dy) / (tapeH + 10), 1);
+      const k = Math.max(Math.abs(dx) / Math.max(16, tapeX - 40), Math.abs(dy) / (tapeH + 10), 1);
       this.fpm(cx + dx / k, cy + dy / k, GREEN, k > 1);
     }
+    if (cockpit) g.restore();
+    this.contacts(f, cx, cy, W, H);
     if (f.aim) {
       const a = this.project(f.aim, f.camera);
       if (a) this.circle(a[0], a[1], 14, '#ffffff');
@@ -270,37 +313,42 @@ export class Hud {
     }
 
     // ---- speed (left) ----
-    const xs = cx - TAPE_X;
+    const xs = cx - tapeX;
     const spd = met ? o.cas / KMH : o.cas / KT;
-    this.tape(xs, cy, spd, met ? 50 : 20, -1, tapeH, 0);
-    this.valueBox(xs, cy, `${Math.round(spd)}`, -1);
+    this.tape(xs, tapeY, spd, met ? 50 : 20, -1, tapeH, 0);
+    this.valueBox(xs, tapeY, `${Math.round(spd)}`, -1);
     g.fillStyle = GREEN;
     g.textAlign = 'right';
     this.font(11);
-    g.fillText(met ? 'IAS km/h' : 'IAS kt', xs, cy - tapeH - 14);
+    g.fillText(met ? 'IAS km/h' : 'IAS kt', xs, tapeY - tapeH - 14);
     this.font(14);
-    g.fillText(`M ${o.mach.toFixed(2)}`, xs, cy + tapeH + 16);
-    g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, xs, cy + tapeH + 34);
+    g.fillText(`M ${o.mach.toFixed(2)}`, xs, tapeY + tapeH + 16);
+    g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, xs, tapeY + tapeH + 34);
 
     // ---- altitude (right) ----
-    const xa = cx + TAPE_X;
+    const xa = cx + tapeX;
     const alt = met ? o.alt : o.alt / FT;
-    this.tape(xa, cy, alt, met ? 100 : 500, 1, tapeH, 0);
-    this.valueBox(xa, cy, `${Math.round(alt)}`, 1);
+    this.tape(xa, tapeY, alt, met ? 100 : 500, 1, tapeH, 0);
+    this.valueBox(xa, tapeY, `${Math.round(alt)}`, 1);
     g.fillStyle = GREEN;
     g.textAlign = 'left';
     this.font(11);
-    g.fillText(met ? 'ALT m' : 'ALT ft', xa, cy - tapeH - 14);
+    g.fillText(met ? 'ALT m' : 'ALT ft', xa, tapeY - tapeH - 14);
     this.font(14);
     const vs = met ? o.vs : (o.vs / FT) * 60;
-    g.fillText(`VS ${vs >= 0 ? '+' : ''}${Math.round(vs)}${met ? ' m/s' : ' fpm'}`, xa, cy + tapeH + 16);
-    g.fillText(`AGL ${Math.round(met ? o.agl : o.agl / FT)}`, xa, cy + tapeH + 34);
+    g.fillText(`VS ${vs >= 0 ? '+' : ''}${Math.round(vs)}${met ? ' m/s' : ' fpm'}`, xa, tapeY + tapeH + 16);
+    g.fillText(`AGL ${Math.round(met ? o.agl : o.agl / FT)}`, xa, tapeY + tapeH + 34);
 
     // ---- heading (top) ----
     this.headingTape(cx, 46, o.heading * RAD);
 
     // ---- G / AoA (left, below the speed readouts; above the tape label in the cockpit) ----
-    const yb = cockpit ? cy - tapeH - 116 : cy + tapeH + 66;
+    const topSafe = 50;
+    const yb = cockpit
+      ? tapeY - tapeH >= topSafe + 108
+        ? Math.max(topSafe, tapeY - tapeH - 124)
+        : Math.max(topSafe, panelTop + 8)
+      : cy + tapeH + 66;
     const gCol = o.nz > f.ac.data.fcs.limits.nzMax + 0.05 || o.nz < f.ac.data.fcs.limits.nzMin - 0.05 ? RED : GREEN;
     g.textAlign = 'right';
     g.fillStyle = gCol;
@@ -370,15 +418,38 @@ export class Hud {
     // a carriage limit is the pilot's to keep (the F-16's flight controls still give 9 g with its tanks on)
     const storesG = f.ac.stores.limitG;
     if (Number.isFinite(storesG) && o.nz > storesG) flags.push([`OVER G · STORES ${storesG} G`, RED]);
-    if (alphaValid && o.alpha * RAD > 30 && o.V < 150) flags.push(['STALL', RED]);
+    if (f.stallWarning ?? stallWarningState(f.ac).active) flags.push(['STALL', RED]);
+    if (f.ac.damage.avionicsDegraded) {
+      flags.push(['AVIONICS DEGRADED', AMBER]);
+      if (f.ac.data.sensors?.radar) flags.push(['RADAR DAMAGED', AMBER]);
+    }
+    const fires = f.ac.damage.modules.filter((m) => m.fire > 0);
+    if (fires.length) {
+      flags.push(['AIRFRAME FIRE', RED]);
+      for (const zone of fires) flags.push([`${zone.label.toUpperCase()} FIRE`, RED]);
+    }
     if (f.paused) flags.push(['PAUSED', AMBER]);
-    if (cockpit) g.restore();
-    this.displays.draw(f.radar, f.rwr, W, H, this.units);
+    const showRwr = !f.declutterMfd || f.rwr?.missiles.length || f.rwr?.emitters.some((e) => e.level === 'track' || e.level === 'launch');
+    let picture = f.radar;
+    if (picture && f.ground?.active && !picture.groundObservation) {
+      const marker = f.ground.selected;
+      picture = { ...picture, groundObservation: { source: 'briefing', label: marker?.name ?? null, affiliation: marker?.affiliation } };
+    }
+    this.displays.draw(picture, showRwr ? f.rwr : null, W, H, this.units, !!f.declutterMfd);
     g.textAlign = 'center';
     this.font(14);
+    const flagWidth = Math.min(620, W - 32);
+    const columns = !cockpit && flags.length >= 5 ? Math.max(1, Math.min(3, Math.floor(flagWidth / 170))) : 1;
+    const rows = Math.ceil(flags.length / columns);
+    const flagTop = H - 70 - (rows - 1) * 19;
+    const missionOffset = cockpit ? 0 : Math.max(0, H - 110 - flagTop + 18);
+    const cockpitFlagTop = f.combat?.incoming ? 136 : 92;
+    const topFlagsBottom = cockpit ? cockpitFlagTop + flags.length * 19 : 92;
     flags.forEach(([t, c], i) => {
       g.fillStyle = c;
-      g.fillText(t, cx, cockpit ? (f.combat?.incoming ? 136 : 92) + i * 19 : H - 70 - (flags.length - 1 - i) * 19);
+      const row = Math.floor(i / columns), count = Math.min(columns, flags.length - row * columns);
+      const x = cx + (i % columns - (count - 1) / 2) * flagWidth / columns;
+      g.fillText(t, x, cockpit ? cockpitFlagTop + i * 19 : flagTop + row * 19, flagWidth / columns - 8);
     });
     if (f.message) {
       this.font(22, 700);
@@ -401,8 +472,8 @@ export class Hud {
     g.textAlign = 'right';
     g.fillStyle = 'rgba(255,255,255,0.75)';
     g.fillText(`${f.fps.toFixed(0)} FPS  ${f.view.toUpperCase()}`, W - 14, 18);
-    this.combatStatus(f, W, H);
-    this.groundStatus(f, W, H);
+    this.combatStatus(f, W, H, missionOffset);
+    this.groundStatus(f, W, H, missionOffset, topFlagsBottom);
     if (f.wingmen) { this.font(11); g.textAlign = 'left'; g.fillStyle = FRIEND; g.fillText(`${actionKey('wingmanMenu')} WINGMEN · ${f.wingmen} AVAILABLE`, 18, 235); }
     this.font(10); g.textAlign = 'left'; g.fillStyle = GREEN;
     g.fillText(`${actionKey('engagementPage')} AIR CONTACTS · HOLD ${actionKey('padlock')} TARGET VIEW`, 18, 253, Math.max(180, W / 2 - 35));
@@ -421,33 +492,39 @@ export class Hud {
       lines.forEach((line, i) => g.fillText(line.trimEnd(), 18, top - 57 + i * 14, maxWidth));
     }
     if (f.refuel) this.refuelCue(f, f.refuel, W, H);
+    if (f.deck && [f.deck.height_m, f.deck.forward_ms, f.deck.right_ms].every(Number.isFinite)) {
+      const speed = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(met ? v : v / KT).toFixed(1)}`;
+      g.textAlign = 'center'; g.fillStyle = FRIEND; this.font(12);
+      g.fillText(`DECK ${Math.round(met ? f.deck.height_m : f.deck.height_m / FT)} ${met ? 'm' : 'ft'} · FWD ${speed(f.deck.forward_ms)} · RIGHT ${speed(f.deck.right_ms)} ${met ? 'm/s' : 'kt'}`, cx, H * 0.62 + (f.refuel ? 38 : 0), W - 36);
+    }
     if (f.missionCue) {
       const cue = f.missionCue;
-      g.textAlign = 'center'; g.fillStyle = AMBER; this.font(10);
-      g.fillText(`${cue.name} · ${Math.round(cue.bearing).toString().padStart(3, '0')}° · ${(cue.range / 1000).toFixed(1)} km · ${actionKey('tacticalPage')} MAP`, W / 2, H - 110, Math.min(W - 48, 650));
+      g.textAlign = 'center'; g.fillStyle = cue.affiliation === 'friendly' ? FRIEND : AMBER; this.font(10);
+      g.fillText(`${cue.name}${cue.affiliation ? ` · ${cue.affiliation.toUpperCase()}` : ''} · ${Math.round(cue.bearing).toString().padStart(3, '0')}° · ${(cue.range / 1000).toFixed(1)} km · ${actionKey('tacticalPage')} MAP`, W / 2, H - 110 - missionOffset, Math.min(W - 48, 650));
     }
     this.impactFeedback(f, W, H);
-    this.flightNotice(f, W, H);
+    this.flightNotice(f, W, H, missionOffset);
     g.shadowBlur = 0;
   }
 
   /** the tanker boxed where it is, the refuelling state and the director cue under the flight-path marker */
   private refuelCue(f: HudFrame, r: RefuelPicture, W: number, H: number): void {
     const g = this.g, p = this.project(r.direction, f.camera);
-    g.strokeStyle = g.fillStyle = r.contact ? GREEN : AMBER; g.lineWidth = 1.5; g.textAlign = 'center';
+    const busy = r.busy ?? r.status === 'BUSY';
+    g.strokeStyle = g.fillStyle = r.contact && !busy ? GREEN : AMBER; g.lineWidth = 1.5; g.textAlign = 'center';
     if (p && r.range > 150) {
       g.strokeRect(p[0] - 14, p[1] - 9, 28, 18);
       this.font(10, 600); g.fillText(`TANKER ${r.range >= 1000 ? `${(r.range / 1000).toFixed(1)} km` : `${Math.round(r.range)} m`}`, p[0], p[1] - 14);
     }
-    this.font(13, 700); g.fillText(`${r.point} · ${r.status}`, W / 2, H * 0.62);
-    if (r.director) { this.font(12, 600); g.fillText(r.director, W / 2, H * 0.62 + 18); }
+    this.font(13, 700); g.fillText(`${r.point} · ${busy ? 'BUSY' : r.status}`, W / 2, H * 0.62);
+    if (!busy && r.director) { this.font(12, 600); g.fillText(r.director, W / 2, H * 0.62 + 18); }
   }
 
-  private flightNotice(f: HudFrame, W: number, H: number): void {
+  private flightNotice(f: HudFrame, W: number, H: number, missionOffset = 0): void {
     if (!f.notice) return;
     const g = this.g;
     this.font(13, 700); g.textAlign = 'center'; g.fillStyle = AMBER;
-    g.fillText(f.notice, W / 2, H - 185, Math.min(760, W - 36));
+    g.fillText(f.notice, W / 2, H - 185 - missionOffset, Math.min(760, W - 36));
   }
 
   private impactFeedback(f: HudFrame, W: number, H: number): void {
@@ -469,7 +546,7 @@ export class Hud {
     g.stroke(); g.restore();
   }
 
-  private groundStatus(f: HudFrame, W: number, H: number): void {
+  private groundStatus(f: HudFrame, W: number, H: number, missionOffset: number, topFlagsBottom = 140): void {
     const picture = f.ground;
     if (!picture) return;
     const g = this.g;
@@ -482,12 +559,19 @@ export class Hud {
         const point = this.project(target.direction, f.camera);
         if (!point || point[0] < 28 || point[0] > W - 28 || point[1] < 70 || point[1] > H - 80) continue;
         const size = target.selected ? 13 : 8;
-        g.strokeStyle = g.fillStyle = target.destroyed ? '#96a49b' : AMBER;
+        g.strokeStyle = g.fillStyle = target.destroyed ? '#96a49b' : target.affiliation === 'friendly' ? FRIEND : AMBER;
         g.lineWidth = target.selected ? 2 : 1;
-        g.strokeRect(point[0] - size, point[1] - size, size * 2, size * 2);
+        if (target.affiliation === 'friendly') {
+          g.beginPath();
+          g.moveTo(point[0], point[1] - size); g.lineTo(point[0] + size, point[1]);
+          g.lineTo(point[0], point[1] + size); g.lineTo(point[0] - size, point[1]);
+          g.closePath(); g.stroke();
+        } else {
+          g.strokeRect(point[0] - size, point[1] - size, size * 2, size * 2);
+        }
         if (target.destroyed) { g.beginPath(); g.moveTo(point[0] - size, point[1] - size); g.lineTo(point[0] + size, point[1] + size); g.stroke(); }
         this.font(10, 600); g.textAlign = 'center';
-        if (target.selected) g.fillText(`${target.name} · ${(target.range / 1000).toFixed(1)} km${target.destroyed ? ' · DESTROYED' : ''}`, point[0], point[1] - size - 10);
+        if (target.selected) g.fillText(`${target.name}${target.affiliation ? ` · ${target.affiliation.toUpperCase()}` : ''} · ${(target.range / 1000).toFixed(1)} km${target.destroyed ? ' · DESTROYED' : ''}`, point[0], point[1] - size - 10);
       }
       if (picture.impact) {
         const point = this.project(picture.impact.direction, f.camera);
@@ -497,7 +581,7 @@ export class Hud {
           g.fillText(`IMPACT ≈${picture.impact.time_s.toFixed(1)}s`, point[0], point[1] + 28);
         } else {
           this.font(11); g.textAlign = 'center'; g.fillStyle = AMBER;
-          g.fillText('BOMB IMPACT CUE OUTSIDE VIEW', W / 2, H - 209);
+          g.fillText('BOMB IMPACT CUE OUTSIDE VIEW', W / 2, H - 209 - missionOffset);
         }
       }
     }
@@ -510,17 +594,17 @@ export class Hud {
         g.lineTo(point[0], point[1] + 8); g.lineTo(point[0] - 8, point[1]); g.closePath(); g.stroke();
       }
       g.fillStyle = FRIEND; this.font(11); g.textAlign = 'center';
-      g.fillText(`BASE ${(home.range / 1000).toFixed(1)} km · HDG ${String(Math.round(home.bearing)).padStart(3, '0')} · ${actionKey('tacticalPage')} MAP`, W / 2, picture.active && f.ac.wow === 0 ? 196 : H - 166);
+      g.fillText(`BASE ${(home.range / 1000).toFixed(1)} km · HDG ${String(Math.round(home.bearing)).padStart(3, '0')} · ${actionKey('tacticalPage')} MAP`, W / 2, picture.active && f.ac.wow === 0 ? 196 : H - 166 - missionOffset);
     }
     const service = picture.service;
     if (service.active || f.ac.wow > 0 && picture.home.range < RUNWAY_SERVICE_DISPLAY_RANGE) {
-      const width = Math.min(520, W - 36), x = (W - width) / 2;
-      g.fillStyle = 'rgba(7,17,22,.85)'; g.fillRect(x, 146, width, 67);
+      const width = Math.min(520, W - 36), x = (W - width) / 2, y = Math.max(146, topFlagsBottom + 6);
+      g.fillStyle = 'rgba(7,17,22,.85)'; g.fillRect(x, y, width, 67);
       this.font(13, 700); g.textAlign = 'center'; g.fillStyle = service.active ? AMBER : GREEN;
-      g.fillText(service.active ? `GROUND SERVICE ${Math.round(service.progress * 100)}% · ${Math.ceil(service.remaining_s)}s${f.paused ? ' · PAUSED' : ''}` : `${actionKey('groundService')} GROUND SERVICE`, W / 2, 164, width - 16);
+      g.fillText(service.active ? `GROUND SERVICE ${Math.round(service.progress * 100)}% · ${Math.ceil(service.remaining_s)}s${f.paused ? ' · PAUSED' : ''}` : `${actionKey('groundService')} GROUND SERVICE`, W / 2, y + 18, width - 16);
       this.font(11, 500); g.fillStyle = '#c4d1d7';
-      g.fillText(service.active ? `${actionKey('groundService')} CANCEL · IDLE AND STAY STOPPED` : service.state === 'complete' || service.state === 'cancelled' ? service.message : service.availability.reason, W / 2, 186, width - 16);
-      if (service.active) { g.fillStyle = 'rgba(134,255,106,.2)'; g.fillRect(x + 8, 204, width - 16, 3); g.fillStyle = GREEN; g.fillRect(x + 8, 204, (width - 16) * service.progress, 3); }
+      g.fillText(service.active ? `${actionKey('groundService')} CANCEL · IDLE AND STAY STOPPED` : service.state === 'complete' || service.state === 'cancelled' ? service.message : service.availability.reason, W / 2, y + 40, width - 16);
+      if (service.active) { g.fillStyle = 'rgba(134,255,106,.2)'; g.fillRect(x + 8, y + 58, width - 16, 3); g.fillStyle = GREEN; g.fillRect(x + 8, y + 58, (width - 16) * service.progress, 3); }
     }
   }
 
@@ -601,11 +685,17 @@ export class Hud {
     this.flightNotice(f, W, H);
   }
 
-  private combatStatus(f: HudFrame, W: number, H: number): void {
+  private combatStatus(f: HudFrame, W: number, H: number, missionOffset: number): void {
     const c = f.combat;
     if (!c) return;
     const g = this.g;
-    const maxWidth = Math.min(340, W * 0.4);
+    const cockpit = f.view === 'cockpit';
+    const compactS = Math.round(Math.min(Math.max(H * 0.3, 220), 420));
+    const leftEdge = f.declutterMfd ? 125 : compactS + 86;
+    const rightEdge = f.declutterMfd ? 125 : Math.max(Math.round(Math.min(Math.max(H * 0.115, 80), 150)) * 2 + 96, 220);
+    const clearX = Math.min(W / 2 - leftEdge, W / 2 - rightEdge);
+    const tx = cockpit ? Math.max(120, Math.min(TAPE_X, clearX >= 145 ? clearX : Math.min(190, W / 2 - 125))) : TAPE_X;
+    const maxWidth = cockpit ? Math.min(320, Math.max(150, W / 2 - tx - 92)) : Math.min(340, W * 0.4);
     g.textAlign = 'left';
     this.font(14);
     g.fillStyle = GREEN;
@@ -674,9 +764,10 @@ export class Hud {
       const mission = c.scenario;
       g.textAlign = 'center'; this.font(11, 600); g.fillStyle = mission.state === 'failed' ? RED : mission.state === 'complete' ? GREEN : '#e8edf2';
       const title = mission.state === 'running' ? mission.title : `${mission.state.toUpperCase()} · ${actionKey('respawn')} retry · ${actionKey('menu')} setup`;
-      const missionY = f.ground?.active && f.ac.wow === 0 ? 154 : H - 146;
-      g.fillText(title, W / 2, missionY, Math.min(650, W - 460));
-      this.font(10, 500); g.fillText(mission.progress || mission.goal, W / 2, missionY + 19, Math.min(760, W - 460));
+      const missionY = f.ground?.active && f.ac.wow === 0 ? 154 : H - 146 - missionOffset;
+      const missionWidth = Math.max(W * 0.45, W - 460);
+      g.fillText(title, W / 2, missionY, Math.min(650, missionWidth));
+      this.font(10, 500); g.fillText(mission.progress || mission.goal, W / 2, missionY + 19, Math.min(760, missionWidth));
     }
     // A brief hit flash, with opacity capped so the flight scene stays readable.
     if (c.notice === 'AIRCRAFT HIT' && !f.ac.damage.destroyed) {

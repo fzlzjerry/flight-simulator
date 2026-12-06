@@ -3,6 +3,7 @@ import { Aircraft } from '../src/sim/Aircraft';
 import { defaultWorld, flatTerrain } from '../src/sim/World';
 import { Battlespace } from '../src/sim/combat/Battlespace';
 import { BattleScenario } from '../src/sim/combat/Scenario';
+import { GroundCombat } from '../src/sim/combat/GroundCombat';
 import { setupGroundMission } from '../src/sim/combat/GroundMission';
 import { Shell } from '../src/sim/combat/Guns';
 import { Vec3 } from '../src/sim/math/vec3';
@@ -26,6 +27,34 @@ function destroyObjectives(world: Battlespace, player: ReturnType<typeof fixture
 }
 
 describe('ground mission integration', () => {
+  it('retains the first convoy outcome after arrival or premature destruction', () => {
+    const { world, terrain } = fixture();
+    const spec = { kind: 'vehicle' as const, north: 0, east: 0, route: [[10, 0] as [number, number]], speed_ms: 10 };
+    const escaped = world.ground.addTarget(spec, terrain), stopped = world.ground.addTarget(spec, terrain);
+    stopped.health = 0; stopped.drive(2); escaped.drive(2); escaped.health = 0;
+    expect(escaped.snapshot()).toMatchObject({ escaped: true, intercepted: false, destroyed: true });
+    expect(stopped.snapshot()).toMatchObject({ escaped: false, intercepted: true, destroyed: true });
+  });
+
+  it('expires stale markers, preserves refreshed ones, and clears ejected owners immediately', () => {
+    const { world: { ground }, player } = fixture(), ttl = GroundCombat.DESIGNATION_TIMEOUT_S;
+    const spot = new Vec3(1, 2, 3);
+    ground.lasers.set(player.id, spot); ground.lasers.set(-1, spot); ground.step(ttl / 2);
+    ground.lasers.set(player.id, spot); ground.step(ttl / 2);
+    expect(ground.lasers.has(-1)).toBe(false); expect(ground.designationFor(player)).toBe(spot);
+    player.ejected = true; expect(ground.designationFor(player)).toBeNull();
+    ground.lasers.set(player.id, spot); ground.step(0.1, [player]); expect(ground.lasers.has(player.id)).toBe(false);
+    ground.lasers.set(player.id, spot); ground.clearDesignation(player.id); expect(ground.lasers.size).toBe(0);
+  });
+
+  it('queries inventory without requiring open doors or consuming an item', () => {
+    const world = new Battlespace(), ac = new Aircraft(loadAircraftData('f35a'));
+    ac.loadStores('JDAM strike', catalog);
+    const owner = world.add(ac, 0, 'player', null), before = ac.stores.snapshot();
+    expect(world.ground.selectedBomb(owner)?.bay).toBeTruthy();
+    expect(world.ground.selectedBomb(owner, 'unknown')).toBeNull();
+    expect(ac.stores.snapshot()).toEqual(before);
+  });
   it('builds briefing targets and preserves bombs/service in the normal battle snapshot', () => {
     const { world, terrain, player } = fixture(); setupGroundMission(world, terrain, 'ground-training');
     expect(world.ground.targets.map((target) => target.kind)).toEqual(['warehouse', 'vehicle']);

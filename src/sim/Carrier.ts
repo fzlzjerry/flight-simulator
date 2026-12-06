@@ -11,7 +11,8 @@
  * velocity — so the landing gear, the airframe's ground contact, the crash rules and the ditching all treat it as
  * moving ground with no special case. The ship frame: x toward the bow from amidships, y to starboard.
  */
-import type { Terrain } from './World';
+import { SURFACE_UP, type Terrain, type TerrainSurface } from './World';
+import { Vec3 } from './math/vec3';
 
 export class Carrier {
   north: number;
@@ -69,10 +70,19 @@ export class Carrier {
   /** the ski-jump's rise at x (0 off the ramp) */
   static rise(x: number): number {
     const R = Carrier.RAMP;
-    if (x <= R[0][0]) return 0;
+    const toe = 2 * R[0][0] - R[2][0];
+    if (x < R[2][0]) return R[2][1] * (Math.max(0, x - toe) / (R[2][0] - toe)) ** 2;
     if (x >= R[R.length - 1][0]) return R[R.length - 1][1];
     const i = Math.floor((x - R[0][0]) / 4), t = (x - R[i][0]) / 4;
     return R[i][1] + (R[i + 1][1] - R[i][1]) * t;
+  }
+
+  static rampSlope(x: number): number {
+    const r = Carrier.RAMP, toe = 2 * r[0][0] - r[2][0];
+    if (x < r[2][0]) return 2 * r[2][1] * Math.max(0, x - toe) / (r[2][0] - toe) ** 2;
+    if (x >= r[r.length - 1][0]) return 0;
+    const i = Math.floor((x - r[0][0]) / 4);
+    return (r[i + 1][1] - r[i][1]) / 4;
   }
 
   onDeck(n: number, e: number): boolean {
@@ -101,11 +111,18 @@ export class CarrierTerrain implements Terrain {
   readonly maxHeight: number;
   constructor(private readonly base: Terrain) { this.maxHeight = Math.max(base.maxHeight ?? 4000, Carrier.DECK + Math.max(...Carrier.ISLANDS.map((i) => i.h))); }
   heightAt(n: number, e: number): number { return this.carrier?.heightAt(n, e) ?? this.base.heightAt(n, e); }
-  surfaceAt(n: number, e: number): 'runway' | 'ground' | 'water' {
+  normalAt(n: number, e: number): Vec3 {
+    const c = this.carrier;
+    if (!c?.onDeck(n, e)) return this.base.normalAt?.(n, e) ?? SURFACE_UP;
+    const [x, y] = c.toShip(n, e), slope = Carrier.rampSlope(x);
+    if (!slope || Carrier.ISLANDS.some(i => x >= i.x0 && x <= i.x1 && y >= i.y0 && y <= i.y1)) return SURFACE_UP;
+    return new Vec3(-slope * Math.cos(c.heading), -slope * Math.sin(c.heading), -1).normalize();
+  }
+  surfaceAt(n: number, e: number): TerrainSurface {
     return this.carrier?.onDeck(n, e) ? 'runway' : this.base.surfaceAt?.(n, e) ?? 'ground';
   }
   /** the ground's own velocity north/east (m/s): the ship's on its deck, none elsewhere */
-  surfaceVelocity(n: number, e: number): [number, number] | null { return this.carrier?.onDeck(n, e) ? this.carrier.velocity : null; }
+  surfaceVelocity(n: number, e: number): [number, number] | null { return this.carrier?.onDeck(n, e) ? this.carrier.velocity : this.base.surfaceVelocity?.(n, e) ?? null; }
   /**
    * the velocity a STOVL hover holds over (the ship's, within 500 m of it and 300 m above its deck — a ship-relative
    * hover — else none)

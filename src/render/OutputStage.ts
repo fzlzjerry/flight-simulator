@@ -15,6 +15,10 @@
  */
 import * as THREE from 'three';
 
+export function canvasPixelRatio(cssWidth: number, cssHeight: number, dpr: number, maxDimension: number): number {
+  return Math.min(Number.isFinite(dpr) && dpr > 0 ? dpr : 1, maxDimension / Math.max(1, cssWidth, cssHeight));
+}
+
 const VERTEX = /* glsl */ `
 precision highp float;
 in vec3 position;
@@ -65,12 +69,12 @@ export class OutputStage {
   calls = 0;
   triangles = 0;
 
-  constructor(samples: number) {
+  constructor(samples: number, sceneTarget = true) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.UnsignedByteType,
-      colorSpace: THREE.SRGBColorSpace,
+      colorSpace: sceneTarget ? THREE.SRGBColorSpace : THREE.NoColorSpace,
       samples,
-      depthBuffer: true,
+      depthBuffer: sceneTarget,
       stencilBuffer: false,
       resolveDepthBuffer: false,
       minFilter: THREE.LinearFilter,
@@ -79,7 +83,7 @@ export class OutputStage {
     });
     this.target.texture.internalFormat = 'RGBA8';
     // three.js tone-maps and sRGB-encodes for XR targets as for the canvas (see above)
-    (this.target as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    (this.target as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = sceneTarget;
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -119,6 +123,11 @@ export class OutputStage {
     renderer.render(scene, camera);
     this.calls = renderer.info.render.calls;
     this.triangles = renderer.info.render.triangles;
+    this.present(renderer, prev);
+  }
+
+  /** CAS operates on the target's display-encoded texels, regardless of which scene pipeline wrote them. */
+  present(renderer: THREE.WebGLRenderer, prev = renderer.getRenderTarget()): void {
     renderer.setRenderTarget(null);
     const u = this.quad.material.uniforms;
     (u.uSrcSize.value as THREE.Vector2).set(this.target.width, this.target.height);
@@ -126,9 +135,12 @@ export class OutputStage {
     const autoClear = renderer.autoClear;
     // the pass covers every pixel: nothing to clear
     renderer.autoClear = false;
-    renderer.render(this.quad, this.quadCamera);
-    renderer.autoClear = autoClear;
-    renderer.setRenderTarget(prev);
+    try {
+      renderer.render(this.quad, this.quadCamera);
+    } finally {
+      renderer.autoClear = autoClear;
+      renderer.setRenderTarget(prev);
+    }
   }
 
   dispose(): void {

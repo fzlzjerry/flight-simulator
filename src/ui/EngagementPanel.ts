@@ -2,6 +2,25 @@ import type { TacticalPicture } from './TacticalDisplays';
 import type { SensorSource, SensorSuite } from '../sim/combat/Sensors';
 import { actionKey } from '../input/bindings';
 
+const escapePanels = new WeakMap<Window, Set<HTMLElement>>();
+
+export function capturePanelEscape(el: HTMLElement, close: () => void): () => void {
+  const win = window, panels = escapePanels.get(win) ?? new Set<HTMLElement>();
+  escapePanels.set(win, panels); panels.add(el);
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const active = document.activeElement;
+    const stack = [...panels], focused = stack.find((panel) => panel.contains(active));
+    if ((focused ?? stack.at(-1)) !== el) return;
+    const overlays = document.querySelectorAll<HTMLElement>('.menu[data-open="true"], dialog[open], [role="dialog"]:not([hidden]), [aria-modal="true"]:not([hidden]), .chatform:not([hidden])');
+    if ([...overlays].some((overlay) => overlay.checkVisibility()) || !focused && active?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (!event.repeat) close();
+  };
+  win.addEventListener('keydown', onKey, true);
+  return () => { win.removeEventListener('keydown', onKey, true); panels.delete(el); };
+}
+
 export interface EngagementAssignment { name: string; targetId: number | null; status: string }
 export interface EngagementRow {
   id: number; affiliation: 'unknown' | 'friendly' | 'hostile'; range: number | null;
@@ -52,6 +71,8 @@ export class EngagementPanel {
   readonly el = document.createElement('section');
   onSelect: (row: EngagementRow) => void = () => {};
   onInteraction: () => void = () => {};
+  private readonly title = document.createElement('h2');
+  private readonly hint = document.createElement('p');
   private readonly body = document.createElement('tbody');
   private readonly summary = document.createElement('p');
   private readonly flights = document.createElement('p');
@@ -60,15 +81,15 @@ export class EngagementPanel {
   private visibleRows: EngagementRow[] = [];
   private lastStamp = '';
   private time = -Infinity;
+  private releaseEscape?: () => void;
 
   constructor(parent: HTMLElement) {
-    this.el.hidden = true; this.el.className = 'engagement-panel'; this.el.setAttribute('aria-label', 'Air engagement management');
+    this.el.hidden = true; this.el.className = 'engagement-panel'; this.el.tabIndex = -1; this.el.setAttribute('aria-label', 'Air engagement management');
     const close = document.createElement('button'); close.type = 'button'; close.className = 'panel-close'; close.textContent = 'Close'; close.addEventListener('click', () => { this.onInteraction(); this.hide(); });
-    const title = document.createElement('h2'); title.textContent = `AIR CONTACTS · ${actionKey('engagementPage')} CLOSE`;
     const label = document.createElement('label'); label.textContent = 'Show '; this.filter.setAttribute('aria-label', 'Contact filter');
     for (const [value, text] of [['all', 'All contacts'], ['hostile', 'Hostile'], ['assigned', 'Engaged / assigned']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; this.filter.append(option); }
-    this.filter.addEventListener('change', () => { this.renderRows(); this.filter.blur(); }); label.append(this.filter);
-    const hint = document.createElement('p'); hint.className = 'panel-note'; hint.textContent = `${actionKey('panelPrevious')} / ${actionKey('panelNext')} select a contact, or click its row. Selection switches observation source and cancels unfinished acquisition. An established STT stays on its LOCKED contact; ${actionKey('lock')} releases it. Weapons are inhibited while this panel is open.`;
+    this.filter.addEventListener('change', () => { this.renderRows(); this.el.focus({ preventScroll: true }); }); label.append(this.filter);
+    this.hint.className = 'panel-note';
     const table = document.createElement('table'), head = document.createElement('thead'), header = document.createElement('tr');
     for (const text of ['CONTACT', 'OBSERVATION', 'OUR MISSILES', 'WINGMEN']) { const cell = document.createElement('th'); cell.textContent = text; header.append(cell); }
     head.append(header); table.append(head, this.body);
@@ -76,13 +97,24 @@ export class EngagementPanel {
     this.el.addEventListener('pointerdown', () => this.onInteraction());
     this.el.addEventListener('keydown', (event) => {
       if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) { event.stopPropagation(); this.onInteraction(); }
-      if (event.key === 'Escape') { event.stopPropagation(); this.onInteraction(); this.hide(); }
     });
-    this.el.append(close, title, label, this.summary, hint, table, this.flights); parent.append(this.el);
+    this.refreshKeys();
+    this.el.append(close, this.title, label, this.summary, this.hint, table, this.flights); parent.append(this.el);
+  }
+  refreshKeys(): void {
+    this.title.textContent = `AIR CONTACTS · ${actionKey('engagementPage')} CLOSE`;
+    this.hint.textContent = `${actionKey('panelPrevious')} / ${actionKey('panelNext')} select a contact, or click its row. Selection switches observation source and cancels unfinished acquisition. An established STT stays on its LOCKED contact; ${actionKey('lock')} releases it. Weapons are inhibited while this panel is open.`;
   }
   get visible(): boolean { return !this.el.hidden; }
-  toggle(): void { if (this.visible) this.hide(); else { this.el.hidden = false; this.time = -Infinity; this.lastStamp = ''; } }
-  hide(): void { this.el.hidden = true; if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); }
+  toggle(): void {
+    if (this.visible) { this.hide(); return; }
+    this.el.hidden = false; this.releaseEscape = capturePanelEscape(this.el, () => { this.onInteraction(); this.hide(); });
+    this.el.focus({ preventScroll: true }); this.time = -Infinity; this.lastStamp = '';
+  }
+  hide(): void {
+    this.releaseEscape?.(); this.releaseEscape = undefined;
+    this.el.hidden = true; if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
   reset(): void { this.hide(); this.rows = this.visibleRows = []; this.lastStamp = ''; this.time = -Infinity; }
   scroll(pixels: number): void { this.el.scrollTop += pixels; }
   cycle(direction: number): void {
@@ -105,10 +137,14 @@ export class EngagementPanel {
     this.flights.textContent = unassigned.length ? `OTHER OWN MISSILES\n${unassigned.map((m) => `${m.weapon} · ${m.state}${m.targetId !== null ? ` · TN${m.targetId}, no current contact` : ''}`).join('\n')}` : '';
   }
   private renderRows(): void {
+    const focusedId = this.body.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.contact : undefined;
+    let focusTarget: HTMLElement = this.el;
     this.visibleRows = this.rows.filter((row) => this.filter.value === 'hostile' ? row.affiliation === 'hostile' : this.filter.value === 'assigned' ? row.missiles.length > 0 || row.wingmen.length > 0 : true);
     this.body.replaceChildren(...this.visibleRows.map((row) => {
       const tr = document.createElement('tr'); tr.className = row.selected ? 'selected' : row.affiliation;
       const td = document.createElement('td'), button = document.createElement('button'); button.type = 'button';
+      button.dataset.contact = String(row.id);
+      if (button.dataset.contact === focusedId) focusTarget = button;
       button.textContent = `TN${row.id}${row.locked ? ' · LOCKED' : ''}\n${row.affiliation.toUpperCase()}`; button.setAttribute('aria-pressed', String(row.selected));
       button.addEventListener('click', () => { this.onSelect(row); this.time = -Infinity; }); td.append(button); tr.append(td);
       for (const text of [`${row.source.toUpperCase()}${row.memory ? ' · MEMORY' : ''}\n${row.range === null ? 'RANGE UNKNOWN' : `≈${(row.range / 1000).toFixed(1)} km`} · Q ${Math.round(row.quality * 100)}%`, row.missiles.join('\n') || '—', row.wingmen.join('\n') || '—']) {
@@ -117,5 +153,6 @@ export class EngagementPanel {
       return tr;
     }));
     if (!this.visibleRows.length) { const row = document.createElement('tr'), td = document.createElement('td'); td.colSpan = 4; td.textContent = 'No contacts match this filter.'; row.append(td); this.body.append(row); }
+    if (focusedId !== undefined) focusTarget.focus({ preventScroll: true });
   }
 }

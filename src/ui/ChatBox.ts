@@ -66,4 +66,4 @@ export class ChatBox {
 }
 
 export const chatLine = (name: string, text: string, team: boolean, teamClass: string): string =>
-  `<span class="who ${teamClass}">${team ? '[TEAM] ' : ''}${escapeHtml(name)}:</span> ${escapeHtml(text)}`;
+  `<span class="who ${teamClass}">${team ? '[TEAM] ' : ''}<span data-no-i18n="true">${escapeHtml(name)}</span>:</span> <span data-no-i18n="true">${escapeHtml(text)}</span>`;

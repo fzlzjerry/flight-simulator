@@ -3,7 +3,7 @@ import { Battlespace } from '../src/sim/combat/Battlespace';
 import { Parachute } from '../src/sim/combat/Parachute';
 import { defaultWorld } from '../src/sim/World';
 import { Vec3 } from '../src/sim/math/vec3';
-import { stallTable, stallWarningAlpha, STALL_MARGIN } from '../src/sim/stallWarning';
+import { stallTable, stallWarningAlpha, stallWarningState, STALL_MARGIN } from '../src/sim/stallWarning';
 import { warnings } from '../src/audio/soundModel';
 import { DEG } from '../src/sim/units';
 import { jet, run } from './helpers/combat';
@@ -50,6 +50,15 @@ describe('ejection', () => {
 });
 
 describe('stall warning', () => {
+  it('uses the same threshold and inhibit state for display and audio', () => {
+    const { ac } = trimmedAircraft('f16c', { alt: 3000, V: 210 });
+    stallTable(ac.data);
+    ac.obs.alpha = stallWarningState(ac).threshold + DEG;
+    expect(stallWarningState(ac).active).toBe(true);
+    expect(warnings(ac).stall).toBe(stallWarningState(ac).active);
+    ac.fcs.status.hoverMode = true;
+    expect(warnings(ac).stall).toBe(false); expect(stallWarningState(ac).active).toBe(false);
+  });
   it('sounds a few degrees short of each type\'s maximum-lift α, never at the F-16\'s limiter', () => {
     for (const id of ['f16c', 'su27', 'f22a']) {
       const data = loadAircraftData(id), t = stallTable(data);

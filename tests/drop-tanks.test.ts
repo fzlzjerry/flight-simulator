@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { Battlespace } from '../src/sim/combat/Battlespace';
+import { fuelStatus } from '../src/sim/FuelStatus';
 import { catalog, jet } from './helpers/combat';
 
 describe('drop tanks', () => {
+  it('previews tank-only jettison without identifying a tank as ECM or changing inventory', () => {
+    const own = jet(new Battlespace(), 'f16c', 0), stores = own.ac.stores;
+    own.ac.loadStores({ centre: 'tank300' }, catalog);
+    const version = stores.version;
+    const list = stores.jettisonableExternalStores();
+    expect(list).toHaveLength(1); expect(list[0]).toMatchObject({ stationId: 'centre', kind: 'tank' });
+    expect(stores.hasJammerPod()).toBe(false); expect(stores.version).toBe(version);
+    expect(own.weapons.jettisonExternal().items).toEqual(list);
+    own.ac.loadStores({ centre: 'ecm-pod' }, catalog);
+    expect(stores.hasJammerPod()).toBe(true); expect(stores.jettisonableExternalStores()).toEqual([]);
+  });
+  it('uses the menu reserve in kg regardless of mounted tank capacity', () => {
+    const own = jet(new Battlespace(), 'f16c', 0), internal = own.ac.massModel.fuelCapacity;
+    own.ac.loadStores('ferry', catalog);
+    own.ac.massModel.setFuelFraction(0.25);
+    const external = own.ac.massModel.externalFuel;
+    expect(fuelStatus(own.ac)).toMatchObject({ internalCapacityKg: internal, internalFuelKg: internal * 0.25, externalFuelKg: external, bingoKg: internal * 0.2 });
+    own.ac.massModel.burn(external);
+    expect(fuelStatus(own.ac).level).toBe('normal');
+    own.ac.massModel.burn(internal * 0.06);
+    expect(fuelStatus(own.ac).level).toBe('bingo');
+  });
   it('the F-16 tank fit adds 2240 kg of fuel the engine burns first, the internal tanks after', () => {
     const b = new Battlespace(), own = jet(b, 'f16c', 0), mm = own.ac.massModel;
     const internal = mm.fuelCapacity;

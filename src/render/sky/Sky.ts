@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { ATMOSPHERE_GLSL, SKY_SAMPLE_GLSL } from './atmosphereGlsl';
+export const SUN_ANGULAR_RADIUS = 0.53 * Math.PI / 360;
 
 const R_PLANET = 6360000;
 const R_ATMOS = 6460000;
@@ -209,8 +210,10 @@ export class Sky {
           float cm = dot(d, uMoonDir);
           col += vec3(0.9, 0.92, 1.0) * smoothstep(0.99996, 0.999985, cm) * 3.0e-3 * s.a;
           // sun disk (0.53°) with soft limb, attenuated by the view-path transmittance
-          float c = dot(d, uSunDir);
-          float disk = smoothstep(0.999955, 0.999985, c);
+          float chord = length(d - uSunDir);
+          float radius = ${(2 * Math.sin(SUN_ANGULAR_RADIUS / 2)).toFixed(10)};
+          float aa = max(fwidth(chord) * 0.5, 1e-6);
+          float disk = 1.0 - smoothstep(radius - aa, radius + aa, chord);
           col += uSunColor * disk * 60.0;
           // below the geometric horizon fade to a dark sea-level haze (terrain/ocean normally cover it)
           gl_FragColor = vec4(col, 1.0);
@@ -232,12 +235,15 @@ export class Sky {
     return out.set(ce * Math.sin(this.sunAzimuth), Math.sin(this.sunElevation), -ce * Math.cos(this.sunAzimuth)).normalize();
   }
 
+  invalidateIrradiance(): void { this.ambientTimer = 0; }
+
   /**
    * Update uniforms, and re-render the LUT when its inputs moved: the camera altitude by more than 0.5 % (10 m at
    * least), the sun, or its intensity. It was re-rendered every frame although level flight leaves it unchanged.
    */
   update(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, camAlt: number, dt: number): void {
     const sun = this.sunDirection(this.shared.uSunDir.value);
+    if (this.lutSun.distanceToSquared(sun) > 1e-4 || this.lutIntensity !== this.sunIntensity) this.invalidateIrradiance();
     this.shared.uCamAlt.value = camAlt;
     if (!(Math.abs(camAlt - this.lutAlt) <= Math.max(10, 0.005 * Math.abs(camAlt))) || this.lutSun.distanceToSquared(sun) > 1e-10 || this.lutIntensity !== this.sunIntensity) {
       (this.lutMat.uniforms.uSunIntensity.value as number) = this.sunIntensity;

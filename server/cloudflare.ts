@@ -8,7 +8,7 @@ declare const WebSocketPair: { new(): { 0: WorkerSocket; 1: WorkerSocket } };
 interface Attachment { code: string; connectedAt: number; slot?: number; budget?: PeerBudget }
 interface Bound { connection: Connection; socket: Socket; attachment: Attachment }
 interface DirectoryEntry { code: string; mode: string; players: number; max: number; host: string; expires: number }
-const STATEFUL = new Set(['hello', 'died', 'aiLost', 'groundLost', 'settings', 'team']);
+const STATEFUL = new Set(['hello', 'leave', 'died', 'aiLost', 'groundLost', 'settings', 'team']);
 const HELLO_TIMEOUT_MS = 10000, DIRECTORY_LEASE_MS = 90000, DIRECTORY_REFRESH_MS = 60000;
 
 export default {
@@ -56,6 +56,7 @@ export class RoomRelay {
       const room = Room.restore(saved, sockets, this.hub.clock);
       this.hub.adopt(room);
       for (const { connection, attachment } of this.connections.values()) if (!room.closed && attachment.slot !== undefined && room.peers[attachment.slot]) connection.restore(room, attachment.slot, attachment.budget);
+      if (room.closed || saved.peers.some((p) => !sockets.has(p.slot))) await this.checkpoint();
     });
   }
 
@@ -90,6 +91,7 @@ export class RoomRelay {
         if (!bound.connection.identity && (type !== 'hello' || m?.room !== bound.attachment.code)) { await this.drop(ws, 1008, 'WRONG ROOM HELLO'); return; }
       } catch { if (!bound.connection.identity) await this.drop(ws, 1008, 'INVALID HELLO'); return; }
     } else if (!bound.connection.identity) { await this.drop(ws, 1008, 'HELLO REQUIRED'); return; }
+    const sortieBefore = bound.connection.sortieRevision;
     bound.connection.message(data);
     const id = bound.connection.identity;
     if (id) {
@@ -99,7 +101,7 @@ export class RoomRelay {
       ws.serializeAttachment(bound.attachment);
     }
     const ticked = this.tick();
-    if (STATEFUL.has(type) || ticked) await this.checkpoint();
+    if (STATEFUL.has(type) || sortieBefore !== bound.connection.sortieRevision || ticked) await this.checkpoint();
   }
 
   async webSocketClose(ws: WorkerSocket): Promise<void> { await this.ready; await this.drop(ws, 1000, ''); }
@@ -120,7 +122,7 @@ export class RoomRelay {
   private async drop(ws: WorkerSocket, code: number, reason: string): Promise<void> {
     const bound = this.connections.get(ws);
     if (!bound) return;
-    this.connections.delete(ws); bound.connection.close();
+    this.connections.delete(ws); bound.connection.close(code === 1008 || code === 1009);
     try { ws.close(code, reason); } catch { /* already closed by the peer */ }
     await this.checkpoint();
   }
@@ -128,9 +130,9 @@ export class RoomRelay {
     const second = Math.floor(Date.now() / 1000);
     if (this.lastTick === second) return false;
     this.lastTick = second;
-    const room = this.hub.rooms.get(this.code), before = JSON.stringify(room?.match);
+    const before = this.hub.rooms.get(this.code)?.match;
     this.hub.tick();
-    return before !== JSON.stringify(room?.match);
+    return before !== this.hub.rooms.get(this.code)?.match;
   }
   private async checkpoint(): Promise<void> {
     const room = this.hub.rooms.get(this.code);
@@ -150,12 +152,14 @@ export class RoomRelay {
   }
   private async ensureAlarm(): Promise<void> {
     const room = this.hub.rooms.get(this.code);
+    for (const [ws, bound] of this.connections) if (!bound.connection.identity && ws.readyState >= 2) this.connections.delete(ws);
     if (!room && !this.connections.size) { await this.ctx.storage.deleteAlarm(); return; }
     let at = Date.now() + DIRECTORY_REFRESH_MS;
     for (const { attachment, connection } of this.connections.values()) if (!connection.identity) at = Math.min(at, attachment.connectedAt + HELLO_TIMEOUT_MS);
     if (room) {
-      const next = room.match.state === 'ended' ? room.match.restartAt : room.settings.mode === 'coop' ? null : room.match.endsAt;
-      if (next !== null) at = Math.min(at, Date.now() + next * 1000 - room.now());
+      const roundEnd_s = room.match.state === 'ended' ? room.match.restartAt : room.settings.mode === 'coop' ? null : room.match.endsAt;
+      const deadline_ms = room.hostGraceUntil ?? (roundEnd_s === null ? Infinity : roundEnd_s * 1000);
+      at = Math.min(at, Date.now() + deadline_ms - room.now());
     }
     at = Math.max(Date.now() + 100, at);
     const previous = await this.ctx.storage.getAlarm();

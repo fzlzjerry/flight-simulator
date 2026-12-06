@@ -74,6 +74,7 @@ export class GroundTarget {
   readonly vel = new Vec3();
   private readonly route: [number, number][];
   private leg = 0;
+  private remoteEscaped = false;
   private readonly speed: number;
   /** for the view: a turret's / tracking antenna's bearing, a search antenna's rotation (rad), rounds on the rails */
   aim = 0;
@@ -115,6 +116,9 @@ export class GroundTarget {
   }
   /** it has driven its whole route (a convoy that got through) */
   get arrived(): boolean { return this.route.length > 0 && this.leg >= this.route.length; }
+  get escaped(): boolean { return this.arrived || this.remoteEscaped; }
+  get intercepted(): boolean { return this.destroyed && !this.escaped; }
+  applyRemoteEscaped(value: boolean): void { this.remoteEscaped = this.remoteEscaped || value; }
   /** Drive along the route (terrain-following); destroyed or at the end, it stops. */
   drive(dt: number): void {
     this.vel.set(0, 0, 0);
@@ -125,7 +129,7 @@ export class GroundTarget {
     this.pos.z = -this.terrain.heightAt(this.pos.x, this.pos.y) - this.half.z;
   }
   get destroyed(): boolean { return this.health <= 0; }
-  snapshot() { return { id: this.id, kind: this.kind, variant: this.variant, name: this.name, team: this.team, heading: this.heading, pos: this.pos.toArray(), half: this.half.toArray(), health: this.health, maxHealth: this.maxHealth, destroyed: this.destroyed }; }
+  snapshot() { return { id: this.id, kind: this.kind, variant: this.variant, name: this.name, team: this.team, heading: this.heading, pos: this.pos.toArray(), half: this.half.toArray(), health: this.health, maxHealth: this.maxHealth, destroyed: this.destroyed, escaped: this.escaped, intercepted: this.intercepted }; }
 }
 
 export class GameBomb {
@@ -177,7 +181,20 @@ export interface GroundEvent {
   net?: boolean;
 }
 
+class Designations extends Map<number, Vec3> {
+  private readonly refreshed = new Map<number, number>();
+  constructor(private readonly now: () => number) { super(); }
+  override set(id: number, spot: Vec3): this { this.refreshed.set(id, this.now()); return super.set(id, spot); }
+  override delete(id: number): boolean { this.refreshed.delete(id); return super.delete(id); }
+  override clear(): void { this.refreshed.clear(); super.clear(); }
+  expire(id: number): void {
+    const refreshed = this.refreshed.get(id);
+    if (refreshed !== undefined && this.now() - refreshed >= GroundCombat.DESIGNATION_TIMEOUT_S) this.delete(id);
+  }
+}
+
 export class GroundCombat {
+  static readonly DESIGNATION_TIMEOUT_S = 60;
   mode: 'authority' | 'replica' = 'authority';
   /** Incremented when the host rebuilds the mission; entity/event ids may start afresh. */
   generation = 0;
@@ -204,7 +221,7 @@ export class GroundCombat {
   private readonly cooldownUntil = new Map<AircraftEntity, number>();
   private readonly kills = new Map<number, number>();
   /** laser spots by designating aircraft id (a targeting pod marking a point) */
-  readonly lasers = new Map<number, Vec3>();
+  readonly lasers = new Designations(() => this.time);
   /** is this ground target's radar transmitting now (set by the battlespace, which knows the SAM sites) */
   emitting: (target: GroundTarget) => boolean = () => false;
   /** a store left its rail (the battlespace warns the SAM site an anti-radiation missile is aimed at) */
@@ -232,6 +249,16 @@ export class GroundCombat {
   }
   killsFor(ownerId: number): number { return this.kills.get(ownerId) ?? 0; }
   incomingFire(owner: AircraftEntity): boolean { return this.fire.incomingFire(owner); }
+  clearDesignation(ownerId: number): void { this.lasers.delete(ownerId); }
+  designationFor(owner: AircraftEntity): Readonly<Vec3> | null {
+    if (!owner.alive) this.clearDesignation(owner.id);
+    else this.lasers.expire(owner.id);
+    return this.lasers.get(owner.id) ?? null;
+  }
+
+  selectedBomb(owner: AircraftEntity, preferredType?: string): Readonly<Station> | null {
+    return this.nextStation(owner, preferredType);
+  }
   /** the next station with an air-to-ground store (of this type when given): external first */
   nextStation(owner: AircraftEntity, type?: string): Station | null {
     const ok = (s: Station) => !!s.bomb && (type === undefined || s.bomb.id === type);
@@ -317,6 +344,10 @@ export class GroundCombat {
   step(dt: number, aircraft: readonly AircraftEntity[] = [], seed = 1): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.time += dt;
+    for (const id of this.lasers.keys()) {
+      if (aircraft.some((owner) => owner.id === id && !owner.alive)) this.clearDesignation(id);
+      else this.lasers.expire(id);
+    }
     for (const [owner, until] of this.cooldownUntil) if (until <= this.time) this.cooldownUntil.delete(owner);
     if (this.mode === 'authority') for (const t of this.targets) { t.drive(dt); t.turn(dt, this.time); }
     this.artillery.step(dt, this.time, this.mode === 'authority' ? this.targets : [], seed, {

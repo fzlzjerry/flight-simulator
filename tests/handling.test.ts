@@ -2,6 +2,37 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Aircraft } from '../src/sim/Aircraft';
 import { handlingMetrics, type HandlingMetrics } from '../src/sim/analysis/handling';
 import { allAircraftIds, loadAircraftData } from './helpers/load';
+import { trimmedAircraft, fly } from './helpers/sim';
+import { WindField } from '../src/sim/weather/Wind';
+import { RAD } from '../src/sim/units';
+
+describe('Su-57 roll-pull-release recovery', () => {
+  for (const [alt, V] of [[1000, 120], [3000, 160], [5000, 210], [6500, 250]]) for (const delay of [0, 1.5]) {
+    it(`recovers at ${alt} m / ${V} m/s with roll delayed ${delay} s in still air and crosswind`, () => {
+      for (const wind of [0, 15]) {
+        const { ac, cmd } = trimmedAircraft('su57', { alt, V });
+        if (wind) {
+          ac.world.wind = new WindField();
+          ac.world.wind.registerSource('uniform', { velocityAt: (_, v) => v.set(0, wind, 0) });
+        }
+        let peakRoll = 0;
+        fly(ac, 4, t => ({ ...cmd, throttle: 1, pitch: 1, roll: t >= delay ? 1 : 0 }), () => {
+          peakRoll = Math.max(peakRoll, Math.abs(ac.obs.p) * RAD);
+        });
+        expect(peakRoll).toBeGreaterThan(35);
+        fly(ac, 4, () => ({ ...cmd, throttle: 1 }));
+        const o = ac.obs;
+        expect(Math.abs(o.beta) * RAD).toBeLessThan(7);
+        expect(Math.abs(o.p) * RAD).toBeLessThan(4); expect(Math.abs(o.r) * RAD).toBeLessThan(16);
+        expect(Math.abs(o.q) * RAD).toBeLessThan(8);
+        fly(ac, 6, () => ({ ...cmd, throttle: 1 }));
+        expect(ac.crashed).toBe(false); expect(Math.abs(o.beta) * RAD).toBeLessThan(0.3);
+        expect(Math.abs(o.p) * RAD).toBeLessThan(0.3); expect(Math.abs(o.r) * RAD).toBeLessThan(4.5);
+        expect(Math.abs(o.q) * RAD).toBeLessThan(3);
+      }
+    });
+  }
+});
 
 /**
  * "The six aircraft must feel clearly different" (plan §12): every pair differs by more than 10 % in at least one

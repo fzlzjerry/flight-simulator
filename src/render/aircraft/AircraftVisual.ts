@@ -18,7 +18,7 @@ import type { BodyState } from '../../sim/body/RigidBody6DOF';
 import { axesToQuaternion, bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { buildProceduralAircraft } from './ProceduralAircraft';
-import { CockpitShell, TUB } from './CockpitShell';
+import { canopySurface, CockpitShell, TUB, type HudAperture } from './CockpitShell';
 import { buildPilotFigure } from './PilotFigure';
 import type { RwrPicture, TacticalPicture } from '../../ui/TacticalDisplays';
 import type { HudUnits } from '../../ui/Hud';
@@ -201,6 +201,10 @@ export class AircraftVisual {
     if (this.cockpitView) this.cockpitShell?.update(ac, pic, rwr, units);
   }
 
+  projectHudAperture(camera: THREE.PerspectiveCamera, width: number, height: number): HudAperture | null {
+    return this.cockpitView && this.pilotAboard ? this.cockpitShell?.projectHudAperture(camera, width, height) ?? null : null;
+  }
+
   /**
    * Cockpit view: the exterior model stays visible but renders front faces only, so the fuselage around the
    * eye (seen from inside) drops out while wings, tails and effects remain; the generic cockpit is shown.
@@ -379,7 +383,7 @@ export class AircraftVisual {
     for (const s of ac.stores.stations) {
       if (!s.store) continue;
       const pylon = st.find((x) => x.id === s.id)?.pylon_m;
-      const m = s.weapon ? missileMesh(s.weapon, pylon) : s.bomb ? bombMesh(s.bomb, pylon) : equipmentMesh(s.equipment!, pylon);
+      const m = s.weapon ? missileMesh(s.weapon, pylon) : s.bomb ? bombMesh(s.bomb, pylon, 'carried') : equipmentMesh(s.equipment!, pylon);
       m.position.set(s.pos.x, s.pos.y, s.pos.z);
       this.storesGroup.add(m);
       if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });
@@ -497,24 +501,25 @@ function cloneTemplate(template: THREE.Object3D): THREE.Object3D {
   return scene;
 }
 
-function tunePbr(scene: THREE.Object3D, paint?: { albedoScale: number; roughness?: number }): void {
+export function tunePbr(scene: THREE.Object3D, paint?: { albedoScale: number; roughness?: number }): void {
   const metalRe = /nozzle|petal|exhaust|engine|burner|turbine/i;
-  const glassRe = /canopy|glass|window|windshield|hud/i;
-  const byKind = new Map<string, THREE.Material>();
-  const used = new Set<THREE.Material>();
+  const byKind = new Map<string, THREE.MeshStandardMaterial>();
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const src = mesh.material as THREE.MeshStandardMaterial;
-    if (!src || !src.isMeshStandardMaterial) return;
-    const label = `${mesh.name} ${mesh.parent?.name ?? ''} ${src.name}`;
-    const kind = (src.transparent && src.opacity < 0.6) || glassRe.test(label) ? 'glass' : metalRe.test(label) ? 'metal' : 'paint';
-    const key = `${src.uuid}:${kind}`;
-    let m = byKind.get(key) as THREE.MeshStandardMaterial | undefined;
-    if (!m) {
-      // the first use edits the material in place, a second treatment of the same material gets a clone
-      m = used.has(src) ? (src.clone() as THREE.MeshStandardMaterial) : src;
-      used.add(src);
+    const tune = (input: THREE.Material) => {
+      const src = input as THREE.MeshStandardMaterial;
+      if (!src?.isMeshStandardMaterial) return input;
+      const node = `${mesh.name} ${mesh.parent?.name ?? ''}`;
+      const surface = src.userData.canopySurface ?? canopySurface(node, src.name, src.opacity, src.transparent);
+      const label = `${node} ${src.name}`;
+      const unnamedGlazing = src.transparent && src.opacity < 0.6 && !/logo|decal|stencil|flame|smoke/i.test(label);
+      const kind = surface ?? (unnamedGlazing ? 'glass' : metalRe.test(label) ? 'metal' : 'paint');
+      const key = `${src.uuid}:${surface === 'paint' ? 'frame' : kind}`;
+      const cached = byKind.get(key);
+      if (cached) return cached;
+      const m = src.clone();
+      if (surface === 'paint') { m.transparent = false; m.opacity = 1; m.depthWrite = true; }
       if (kind === 'metal') {
         m.metalness = 0.85;
         m.roughness = 0.35;
@@ -529,8 +534,9 @@ function tunePbr(scene: THREE.Object3D, paint?: { albedoScale: number; roughness
       }
       m.userData.kind = kind;
       byKind.set(key, m);
-    }
-    mesh.material = m;
+      return m;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tune) : tune(mesh.material);
   });
 }
 

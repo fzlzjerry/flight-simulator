@@ -21,7 +21,8 @@ import { DEG, clamp } from '../units';
 import type { AircraftEntity, Battlespace } from './Battlespace';
 
 export type RefuelPoint = 'boom' | 'left' | 'right';
-export type RefuelState = 'approach' | 'contact' | 'disconnect' | 'full';
+export type RefuelState = 'approach' | 'contact' | 'busy' | 'disconnect' | 'full';
+export type TankerOccupancy = Readonly<Record<RefuelPoint, number | null>>;
 export interface RefuelLink {
   point: RefuelPoint;
   state: RefuelState;
@@ -51,9 +52,9 @@ export class Tanker {
   heading: number;
   bank = 0;
   /** the boom as drawn: elevation below the tanker, azimuth, telescoped length (m) */
-  readonly boom = { elevation: 30 * DEG, azimuth: 0, length: 11 };
+  readonly boom = { elevation: 30 * DEG, azimuth: 0, length: 11, occupiedBy: null as number | null };
   /** drogue centres (world NED) and whether a probe is in each */
-  readonly drogues = { left: { pos: new Vec3(), connected: false }, right: { pos: new Vec3(), connected: false } };
+  readonly drogues = { left: { pos: new Vec3(), connected: false, occupiedBy: null as number | null }, right: { pos: new Vec3(), connected: false, occupiedBy: null as number | null } };
   readonly links = new Map<number, RefuelLink>();
   name = 'Tanker';
   private legLeft: number;
@@ -121,24 +122,40 @@ export class Tanker {
     this.refuel(dt, world);
   }
   /** The host places the tanker; each receiver still owns its fuel and collision damage. */
-  stepReplica(dt: number, world: Battlespace): void { this.time += dt; this.refuel(dt, world); }
+  stepReplica(dt: number, world: Battlespace): void { this.time += dt; this.refuel(dt, world, true); }
+
+  occupancySnapshot(): TankerOccupancy {
+    return { boom: this.boom.occupiedBy, left: this.drogues.left.occupiedBy, right: this.drogues.right.occupiedBy };
+  }
+
+  applyOccupancy(snapshot: TankerOccupancy): void {
+    this.boom.occupiedBy = snapshot.boom;
+    this.drogues.left.occupiedBy = snapshot.left;
+    this.drogues.right.occupiedBy = snapshot.right;
+  }
 
   private orient(): void {
     // nose up by the cruise α (~3°)
     Quat.fromEuler(this.heading, 3 * DEG, this.bank, this.quat);
   }
 
-  private refuel(dt: number, world: Battlespace): void {
+  private refuel(dt: number, world: Battlespace, replica = false): void {
+    const authoritative = !replica;
+    for (const id of this.links.keys()) if (!world.aircraft.some((e) => e.id === id)) this.links.delete(id);
+    if (authoritative) for (const port of [this.boom, this.drogues.left, this.drogues.right]) {
+      if (port.occupiedBy !== null && !this.links.has(port.occupiedBy)) port.occupiedBy = null;
+    }
     this.drogues.left.connected = this.drogues.right.connected = false;
     let boomTracking = false;
     for (const e of world.aircraft) {
-      if (e.driver) continue;
+      if (replica && e.driver) continue;
       const fit = e.ac.data.avionics?.refuelling;
-      if (!fit || fit.type === 'none' || !e.alive || e.team !== this.team) { this.links.delete(e.id); continue; }
+      if (!fit || fit.type === 'none' || !e.alive || e.team !== this.team) { this.dropLink(e.id, authoritative); continue; }
       const probe = e.curr.quat.rotate(Vec3.sub(Vec3.from(fit.pos_m), e.ac.massModel.cg, this.tmp), this.tmp).add(e.curr.pos);
       const local = this.toLocal(probe, this.tmp2);
-      if (local.lengthSq() > 3000 * 3000) { this.links.delete(e.id); continue; }
-      this.collide(e, world);
+      if (local.lengthSq() > 3000 * 3000) { this.dropLink(e.id, authoritative); continue; }
+      if (!e.driver) this.collide(e, world);
+      if (!e.alive) { this.dropLink(e.id, authoritative); continue; }
       let link = this.links.get(e.id);
       if (!link) {
         const point: RefuelPoint = fit.type === 'boom' ? 'boom' : local.y < 0 ? 'left' : 'right';
@@ -147,7 +164,15 @@ export class Tanker {
       }
       // the probe's velocity relative to the tanker, in the tanker frame (rotation of the receiver neglected)
       const relVel = this.quat.rotateInverse(e.curr.quat.rotate(e.curr.vel).sub(this.vel));
+      if (link.state === 'busy') { link.state = 'approach'; link.reason = ''; }
       if (link.point !== 'boom' && link.state !== 'contact') link.point = local.y < 0 ? 'left' : 'right';
+      const port = link.point === 'boom' ? this.boom : this.drogues[link.point];
+      const busy = port.occupiedBy !== null && port.occupiedBy !== e.id;
+      if (!authoritative) {
+        if (port.occupiedBy === e.id && link.state !== 'contact') {
+          link.state = 'contact'; link.reason = ''; link.received = 0;
+        } else if (port.occupiedBy !== e.id && link.state === 'contact') this.disconnect(link, 'DISCONNECT');
+      }
       const ideal = Tanker.contactPoint(link.point);
       link.forward = ideal.x - local.x; link.right = ideal.y - local.y; link.up = local.z - ideal.z;
       link.rate = 0;
@@ -160,40 +185,49 @@ export class Tanker {
         const inside = el >= E.elMin - margin && el <= E.elMax + margin && Math.abs(az) <= E.az + margin && len >= E.lenMin - lenMargin && len <= E.lenMax + lenMargin;
         const speed = relVel.length();
         // the operator tracks a receiver closing on pre-contact with the boom, within the boom's limits
-        if (len < 40 && link.state !== 'disconnect') {
+        if (!busy && len < 40 && link.state !== 'disconnect') {
           boomTracking = true;
           this.boom.elevation = clamp(el, E.elMin - 4 * DEG, E.elMax + 4 * DEG); this.boom.azimuth = clamp(az, -E.az - 3 * DEG, E.az + 3 * DEG);
           this.boom.length = link.state === 'contact' ? clamp(len, E.lenMin, E.lenMax) : clamp(len - 2, 8.5, 12);
         }
-        if (link.state === 'contact') {
+        if (busy && inside) {
+          link.state = 'busy'; link.reason = 'BUSY'; link.stableFor = 0;
+        } else if (link.state === 'contact') {
           if (!inside) this.disconnect(link, 'LIMITS DISCONNECT');
           else if (speed > 3) this.disconnect(link, 'DISCONNECT · RELATIVE MOTION');
           else if (full) { link.state = 'full'; link.reason = 'FUEL FULL'; }
           else link.rate = BOOM_RATE;
         } else if (link.state === 'approach') {
           link.stableFor = inside && speed < 1.5 ? link.stableFor + dt : 0;
-          if (link.stableFor >= 1.5 && !full) { link.state = 'contact'; link.received = 0; link.reason = ''; }
+          if (authoritative && link.stableFor >= 1.5 && !full) { link.state = 'contact'; link.received = 0; link.reason = ''; }
         }
       } else {
         const pod = Tanker.PODS[link.point], trail = Vec3.add(pod, Tanker.TRAIL);
         const d = Vec3.sub(local, trail), offLine = Math.hypot(d.y, d.z);
         link.closure = relVel.x;
-        if (link.state === 'contact') {
-          const drogue = this.drogues[link.point];
-          drogue.connected = true; this.toWorld(local, drogue.pos);
+        if (busy && d.x > -0.6 && d.x <= 7 && offLine < 0.35) {
+          link.state = 'busy'; link.reason = 'BUSY'; link.stableFor = 0;
+        } else if (link.state === 'contact') {
           if (d.x < -0.8) this.disconnect(link, 'PROBE OUT · DROPPED BACK');
           else if (d.x > 7) this.disconnect(link, 'PROBE OUT · HOSE OVERRUN');
           else if (offLine > 3) this.disconnect(link, 'PROBE OUT · OFF THE HOSE LINE');
           else if (full) { link.state = 'full'; link.reason = 'FUEL FULL'; }
           else link.rate = d.x >= 1.5 ? DROGUE_RATE : 0;
         } else if (link.state === 'approach' && Math.abs(d.x) < 0.6 && offLine < 0.35 && !full) {
-          if (relVel.x >= 0.5 && relVel.x <= 3.5) { link.state = 'contact'; link.received = 0; link.reason = ''; }
+          if (authoritative && relVel.x >= 0.5 && relVel.x <= 3.5) { link.state = 'contact'; link.received = 0; link.reason = ''; }
           else if (relVel.x > 3.5) link.reason = 'TOO FAST INTO THE BASKET';
         }
+        if (link.state === 'contact') {
+          this.drogues[link.point].connected = true; this.toWorld(local, this.drogues[link.point].pos);
+        }
+      }
+      if (authoritative) {
+        if (link.state === 'contact') port.occupiedBy = e.id;
+        else if (port.occupiedBy === e.id) port.occupiedBy = null;
       }
       if (link.state === 'disconnect' && this.time >= link.disconnectUntil) link.state = 'approach';
       if (link.state === 'full' && !full) link.state = 'approach';
-      if (link.rate > 0) {
+      if (link.rate > 0 && !e.driver) {
         const added = e.ac.massModel.addFuel(link.rate * dt);
         link.received += added; link.total += added;
       }
@@ -210,6 +244,13 @@ export class Tanker {
       const w = this.tmp.copy(Tanker.PODS[side]).add(Tanker.TRAIL);
       w.y += 0.25 * Math.sin(this.time * 0.9 + (side === 'left' ? 0 : 2)); w.z += 0.2 * Math.sin(this.time * 0.7 + (side === 'left' ? 1 : 3));
       this.toWorld(w, drogue.pos);
+    }
+  }
+
+  private dropLink(id: number, authoritative: boolean): void {
+    this.links.delete(id);
+    if (authoritative) for (const port of [this.boom, this.drogues.left, this.drogues.right]) {
+      if (port.occupiedBy === id) port.occupiedBy = null;
     }
   }
 

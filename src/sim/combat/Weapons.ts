@@ -116,7 +116,7 @@ export class WeaponControl {
     };
     if (!this.self.alive) return refuse('disabled', 'JETTISON UNAVAILABLE — AIRCRAFT DISABLED');
     if (this.self.ac.wow > 0) return refuse('ground', 'JETTISON INHIBITED — ON GROUND');
-    if (!stores.stations.some((s) => s.bay === null && (s.weapon || s.bomb || s.equipment?.role === 'fuel'))) return refuse('empty', 'NO EXTERNAL ORDNANCE');
+    if (!stores.jettisonableExternalStores().length) return refuse('empty', 'NO JETTISONABLE EXTERNAL STORES');
     const previousType = this.station?.weapon?.id;
     this.cancel(''); this.disableSeeker();
     if (this.closeBay) { stores.setBay(this.closeBay.id, false); this.closeBay = null; }
@@ -126,7 +126,7 @@ export class WeaponControl {
     this.normalForSelectedWeapon();
     this.currentSolution = this.emptySolution(this.station ? 'SEEKER OFF' : 'NO MISSILES');
     const mass_kg = items.reduce((sum, item) => sum + item.mass_kg, 0);
-    const message = `JETTISONED ${items.length} EXTERNAL ORDNANCE`;
+    const message = `JETTISONED ${items.length} EXTERNAL STORES`;
     this.notify(message);
     return { count: items.length, mass_kg, items, reason: 'released', message };
   }

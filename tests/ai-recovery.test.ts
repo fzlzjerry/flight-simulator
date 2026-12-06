@@ -4,7 +4,7 @@ import { Battlespace } from '../src/sim/combat/Battlespace';
 import { AiPilot } from '../src/control/AiPilot';
 import { defaultWorld, flatTerrain } from '../src/sim/World';
 import { trimGround, trimLevel } from '../src/sim/trim';
-import { RUNWAY } from '../src/world/runway';
+import { RUNWAY, SOUTHFIELD } from '../src/world/runway';
 import { loadAircraftData, loadWeapons, allAircraftIds } from './helpers/load';
 import { surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../src/world/terrainHeight';
 
@@ -22,6 +22,29 @@ function setup(id = 'f16c', team = 0, allowRecovery = true, side = false) {
 }
 
 describe('friendly AI physical recovery', () => {
+  it('can enter service on the other team’s assigned runway', () => {
+    const { self, ac, pilot, world } = setup('f16c', 1);
+    ac.world.terrain = flatTerrain(SOUTHFIELD.elevation);
+    const [north, east] = SOUTHFIELD.point(150);
+    trimGround(ac, { north, east, heading: SOUTHFIELD.heading, power: 0 }); self.resync();
+    pilot.recovery.baseTeams = new Map([[SOUTHFIELD.id, 1]]);
+    expect(pilot.configureRecovery(self, {}, catalog)).toBe(true);
+    expect(pilot.requestReturn(self).accepted).toBe(true);
+    for (let i = 0; i < 3 / DT && pilot.recovery.phase !== 'servicing'; i++) world.step(DT);
+    expect(pilot.recovery.phase).toBe('servicing');
+    expect(self.service.active).toBe(true);
+  });
+  it('uses the assigned field of either side and aborts when it is no longer friendly', () => {
+    const { self, pilot, world } = setup('f16c', 1);
+    const fields = new Map([['south', 1], ['north', 0]]);
+    pilot.recovery.baseTeams = fields;
+    expect(pilot.configureRecovery(self, {}, catalog)).toBe(true);
+    expect(pilot.recoverySnapshot().baseId).toBe('south');
+    expect(pilot.requestReturn(self).accepted).toBe(true);
+    fields.delete('south');
+    pilot.recovery.command(self, world, DT, false);
+    expect(pilot.recoverySnapshot()).toMatchObject({ phase: 'aborted', reason: 'NO FRIENDLY RECOVERY BASE' });
+  });
   for (const id of allAircraftIds()) it(`${id}: flies the approach, stops for service and takes off again without a live respawn`, () => {
     const { world, ac, pilot, self } = setup(id);
     const fit = ac.stores.snapshot();

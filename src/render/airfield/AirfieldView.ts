@@ -18,6 +18,7 @@ import type { CloudField } from '../sky/Clouds';
 import { groundPaint } from '../runway/RunwayMesh';
 import { curved } from '../curvature';
 import { privateModel, privateModelMissing } from '../privateModels';
+import { enhanceAtmosphere, enhanceAtmosphereObject, visualCurvatureDrop } from '../terrain/TerrainMaterial';
 import { ParkedJet, type ParkedType } from './ParkedAircraft';
 import { sandbagTint } from '../weapons/GroundCombatView';
 
@@ -226,6 +227,8 @@ export class AirfieldView {
   private radar: THREE.Object3D | null = null;
   private readonly socks: THREE.Object3D[] = [];
   private readonly models: { name: string; place: (o: THREE.Object3D) => void; done: boolean }[] = [];
+  private readonly external: { mesh: THREE.Object3D; y: number; n: number; e: number }[] = [];
+  private localAtmosphere = false;
   private readonly mats = new Map<string, THREE.Material>();
   /** every static piece, kept unmerged (with the building it belongs to, −1 none) so a ruin can be taken out */
   private readonly pieces: { mat: THREE.Material; geom: THREE.BufferGeometry; building: number }[] = [];
@@ -246,6 +249,12 @@ export class AirfieldView {
     private readonly parkedType: (id: string) => Promise<ParkedType | null> = async () => null, private readonly ruins = new Ruins()) {
     this.group.name = `airfield:${layout.field.id}`;
     this.group.visible = false;
+  }
+
+  enableAtmosphere(): void {
+    this.localAtmosphere = true;
+    enhanceAtmosphereObject(this.group, this.sky, this.clouds);
+    for (const m of this.mats.values()) if (m instanceof THREE.MeshStandardMaterial) enhanceAtmosphere(m, this.sky, this.clouds);
   }
 
   /**
@@ -275,13 +284,24 @@ export class AirfieldView {
     for (const m of this.models) {
       if (m.done) continue;
       const o = privateModel(m.name);
-      if (o) { m.place(o); m.done = true; } else if (privateModelMissing(m.name)) m.done = true;
+      if (o) {
+        m.place(o);
+        if (this.localAtmosphere) enhanceAtmosphereObject(o, this.sky, this.clouds);
+        const [n, e] = f.point(-o.position.z, o.position.x);
+        this.external.push({ mesh: o, y: o.position.y, n, e });
+        m.done = true;
+      } else if (privateModelMissing(m.name)) m.done = true;
     }
+    for (const prop of this.external) prop.mesh.position.y = prop.y - visualCurvatureDrop(prop.e - origin.e, prop.n - origin.n);
   }
 
   private mat(key: string, make: () => THREE.Material): THREE.Material {
     let m = this.mats.get(key);
-    if (!m) { m = make(); this.mats.set(key, m); }
+    if (!m) {
+      m = make();
+      if (this.localAtmosphere && m instanceof THREE.MeshStandardMaterial) enhanceAtmosphere(m, this.sky, this.clouds);
+      this.mats.set(key, m);
+    }
     return m;
   }
   private tex(c: HTMLCanvasElement): THREE.CanvasTexture {

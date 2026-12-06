@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { OutputStage } from './OutputStage';
+import { SHARPEN_DEFAULT } from './graphicsSettings';
 
 type Uniforms = Record<string, THREE.IUniform>;
 const BLUR_X = new THREE.Vector2(1, 0);
@@ -75,8 +77,11 @@ export class GlowPass extends UnrealBloomPass {
 
 /** OutputPass (tone mapping, sRGB) that first adds the glow. */
 export class BloomOutputPass extends OutputPass {
-  constructor(private readonly glow: GlowPass) {
+  readonly output = new OutputStage(0, false);
+
+  constructor(private readonly glow: GlowPass, sharpness = SHARPEN_DEFAULT) {
     super();
+    this.output.sharpness = sharpness;
     const src = this.material.fragmentShader;
     const read = 'gl_FragColor = texture2D( tDiffuse, vUv );';
     if (!src.includes(read)) throw new Error('BloomOutputPass: unexpected OutputShader source');
@@ -88,6 +93,23 @@ export class BloomOutputPass extends OutputPass {
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
     this.uniforms.tBloom.value = this.glow.texture;
-    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    if (!this.renderToScreen) {
+      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      return;
+    }
+    this.output.setSize(Math.floor(readBuffer.width), Math.floor(readBuffer.height));
+    const prev = renderer.getRenderTarget();
+    this.renderToScreen = false;
+    try {
+      super.render(renderer, this.output.target, readBuffer, deltaTime, maskActive);
+      this.output.present(renderer, prev);
+    } finally {
+      this.renderToScreen = true;
+    }
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.output.dispose();
   }
 }

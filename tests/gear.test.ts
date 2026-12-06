@@ -6,6 +6,8 @@ import { neutralCommand, type PilotCommand } from '../src/sim/control';
 import { DEG, RAD } from '../src/sim/units';
 import { allAircraftIds, loadAircraftData } from './helpers/load';
 import { DT } from './helpers/sim';
+import { Vec3 } from '../src/sim/math/vec3';
+import { WindField } from '../src/sim/weather/Wind';
 
 const ID = 'f16c';
 
@@ -32,6 +34,63 @@ const run = (ac: Aircraft, T: number, cmd: (t: number) => PilotCommand, each?: (
 };
 
 describe(`landing gear and ground handling (${ID})`, () => {
+  it('releases pressure on spin-up but does not keep dumping pressure on a rolling dry tire', () => {
+    const { ac } = onRunway(), s = ac.readState(newBodyState()), brake = { steer: 0, brakeL: 1, brakeR: 1 };
+    s.quat.rotateInverse(new Vec3(40, 0, 0), s.vel);
+    let min = 1;
+    for (let i = 0; i < 500; i++) {
+      ac.gear.evaluate(s, ac.massModel.cg, ac.world.terrain, brake, new Vec3(), new Vec3(), true);
+      ac.gear.advanceWheels(DT, brake);
+      min = Math.min(min, ac.gear.wheels[1].brakePressure);
+    }
+    expect(min).toBeLessThan(0.85); expect(ac.gear.wheels[1].brakePressure).toBeGreaterThan(0.98);
+    expect(ac.gear.wheels[1].slipRatio).toBeLessThan(0.18);
+  });
+  it('resolves belly reactions along the slope normal with friction only against relative tangential motion', () => {
+    const ac = new Aircraft(loadAircraftData(ID)), slope = 0.2, up = new Vec3(-slope, 0, -1).normalize();
+    ac.world.terrain = { heightAt: n => n * slope, normalAt: () => up, surfaceVelocity: () => [8, 0] };
+    ac.spawn({ pos: [0, 0, -1], V: 8, heading: 0, pitch: 0, alpha: 0 });
+    const s = ac.readState(newBodyState()), fm = { F: new Vec3(), M: new Vec3() };
+    const p = ac.massModel.cg.clone().add(new Vec3(0, 0, 1.05)), tangent = new Vec3(1, 0, -slope).normalize();
+    const contactForce = () => {
+      ac.contactPoints.splice(0); ac.computeForces(s, ac.effPos, fm, null); const base = fm.F.clone();
+      ac.contactPoints.push(p); ac.computeForces(s, ac.effPos, fm, null);
+      return fm.F.clone().sub(base);
+    };
+    const resting = contactForce();
+    expect(resting.dot(up)).toBeGreaterThan(100); expect(resting.dot(tangent)).toBeCloseTo(0, 8);
+    s.vel.addScaled(tangent, 12);
+    const sliding = contactForce();
+    expect(sliding.dot(up)).toBeCloseTo(resting.dot(up), 6); expect(sliding.dot(tangent)).toBeLessThan(0);
+  });
+  it('a frictionless translating slope does no work along its relative tangent', () => {
+    const { ac } = onRunway(), s = ac.readState(newBodyState()), slope = 0.1;
+    const terrain = { heightAt: (n: number) => n * slope, normalAt: () => new Vec3(-slope, 0, -1).normalize(), surfaceVelocity: (): [number, number] => [4, 0] };
+    for (const u of ac.gear.units) u.muRoll = u.muLat = u.muBrake = 0;
+    const tangent = new Vec3(20, 0, -20 * slope); s.quat.rotateInverse(tangent.clone().add(new Vec3(4, 0, 0)), s.vel);
+    const f = new Vec3(), m = new Vec3();
+    expect(ac.gear.evaluate(s, ac.massModel.cg, terrain, ac.gearCmd, f, m, true)).toBeGreaterThan(0);
+    expect(f.length()).toBeGreaterThan(100); expect(s.quat.rotate(f).dot(tangent)).toBeCloseTo(0, 7);
+    for (const wheel of ac.gear.wheels.filter(w => w.contact)) expect(wheel.sinkRate).toBeCloseTo(0, 8);
+  });
+  it('stops in a crosswind with ABS pressure relief and a longer roll on soft ground', () => {
+    const stop = (surface: 'ground' | 'runway') => {
+      const { ac } = onRunway(); ac.world.terrain.surfaceAt = () => surface;
+      const s = ac.readState(newBodyState()); s.quat.rotateInverse(new Vec3(32, 0, 0), s.vel);
+      ac.body.spawn(s); ac.observe(0);
+      ac.world.wind = new WindField();
+      ac.world.wind.registerSource('uniform', { velocityAt: (_, out) => out.set(0, 8, 0) });
+      let min = 1;
+      run(ac, 35, () => ({ ...neutralCommand(), gearDown: true, throttle: 0, brakeL: 1, brakeR: 1 }), () => {
+        min = Math.min(min, ...ac.gear.wheels.map(w => w.brakePressure));
+        return Math.hypot(ac.obs.vn, ac.obs.ve) < 0.2;
+      });
+      expect(ac.crashed).toBe(false); expect(Math.hypot(ac.obs.vn, ac.obs.ve)).toBeLessThan(0.25);
+      expect(min).toBeLessThan(0.85);
+      return ac.readState(s).pos.x;
+    };
+    const paved = stop('runway'); expect(stop('ground')).toBeGreaterThan(1.2 * paved);
+  });
   it('static equilibrium on the gear: converged, struts within stroke, nose-wheel load share plausible', () => {
     const { ac, r } = onRunway();
     expect(r.converged).toBe(true);

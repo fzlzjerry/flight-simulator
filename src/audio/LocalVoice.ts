@@ -1,13 +1,13 @@
-import type { CombatVoiceEvent } from './CombatAudioModel';
-import { lang, onLangChange, tr } from '../i18n';
+import type { RadioVoiceEvent } from '../control/WingmanRadio';
+import { formatRadioCall, lang, onLangChange, tr } from '../i18n';
 
 export type LocalVoiceStatus = 'ready' | 'unavailable';
 
 /** Local system voices of the interface language only (English or Chinese): never asks an online TTS service to
  * synthesize cockpit calls. */
 export class LocalVoice {
-  private queue: CombatVoiceEvent[] = [];
-  private current: CombatVoiceEvent | null = null;
+  private queue: RadioVoiceEvent[] = [];
+  private current: RadioVoiceEvent | null = null;
   private generation = 0;
   private readonly speech: SpeechSynthesis | null;
   private readonly utterance: typeof SpeechSynthesisUtterance | null;
@@ -35,7 +35,7 @@ export class LocalVoice {
     this.current = null;
   }
 
-  update(events: readonly CombatVoiceEvent[], time: number, volume: number, enabled: boolean): void {
+  update(events: readonly RadioVoiceEvent[], time: number, volume: number, enabled: boolean): void {
     const voice = this.voice;
     if (!enabled || !voice || volume <= 0) { this.clear(); return; }
     this.queue = this.queue.filter((e) => e.expiresAt > time);
@@ -52,7 +52,8 @@ export class LocalVoice {
     if (this.current || !this.queue.length) return;
     const event = this.queue.shift()!;
     const Utterance = this.utterance!;
-    const u = new Utterance(tr(event.text)), generation = ++this.generation;
+    const text = event.callsign && event.phrase ? formatRadioCall(event.callsign, event.phrase, event.trackId, event.text) : tr(event.text);
+    const u = new Utterance(text), generation = ++this.generation;
     u.voice = voice; u.lang = voice.lang; u.volume = Math.max(0, Math.min(1, volume)); u.rate = 1.05;
     u.onend = u.onerror = () => { if (this.generation === generation) this.current = null; };
     this.current = event;

@@ -96,6 +96,11 @@ export class AeroModel {
   private readonly iP: number;
   private readonly iQ: number;
   private readonly iR: number;
+  freeAir = false;
+  private readonly groundHeight: number;
+  private readonly inputValues: Float64Array;
+  private readonly controlled = newCoefficients();
+  private readonly neutral = newCoefficients();
 
   constructor(data: AeroData) {
     this.ref = { S: data.ref.S_m2, b: data.ref.b_m, cbar: data.ref.cbar_m };
@@ -108,6 +113,9 @@ export class AeroModel {
       this.varIndex.set(n, i);
     });
     this.vars = new Float64Array(names.length);
+    this.inputValues = new Float64Array(this.inputNames.length);
+    this.groundHeight = this.index('hagl_b');
+    this.vars[this.groundHeight] = Infinity;
     this.coefIdx = Object.fromEntries(COEF_VARS.map((c) => [c, this.varIndex.get(c)!])) as AeroModel['coefIdx'];
     this.iAlpha = this.varIndex.get('alpha_deg')!;
     this.iBeta = this.varIndex.get('beta_deg')!;
@@ -228,7 +236,40 @@ export class AeroModel {
    * qbar, hats…) and the aero inputs into `vars` beforehand. `alpha`/`beta` are the TRUE angles (rad),
    * which may lie outside the table range; table lookups use clamped values.
    */
-  evaluate(alpha: number, beta: number, out: AeroCoefficients): AeroCoefficients {
+  evaluate(alpha: number, beta: number, out: AeroCoefficients, options?: { freeAir?: boolean }): AeroCoefficients {
+    const hi = this.hiA, b = beta * RAD;
+    const bc = Math.max(hi.validBeta_deg[0], Math.min(hi.validBeta_deg[1], b));
+    if (bc !== b && Math.abs(Math.cos(beta)) > 1e-8) {
+      const start = STATE_VARS.length;
+      this.evaluateBody(alpha, bc * DEG, this.controlled);
+      this.inputValues.set(this.vars.subarray(start, start + this.inputValues.length));
+      this.vars.fill(0, start, start + this.inputValues.length);
+      this.evaluateBody(alpha, bc * DEG, this.neutral);
+      this.vars.set(this.inputValues, start);
+      this.evaluateBody(alpha, beta, out);
+      const retained = smoothstep(0, hi.blend_deg, Math.abs(b - bc)) * Math.cos(beta) ** 2;
+      for (const key of ['CX', 'CY', 'CZ', 'Cl', 'Cm', 'Cn'] as const) out[key] += retained * (this.controlled[key] - this.neutral[key]);
+    } else this.evaluateBody(alpha, beta, out);
+    const ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta);
+    const cl = -out.CZ * ca + out.CX * sa;
+    const h = this.vars[this.groundHeight];
+    if (!(options?.freeAir ?? this.freeAir) && h < 1.2 && h >= 0) {
+      const ge = (1 - smoothstep(0, 1.2, h)) * out.dataWeight / (1 + (16 * h) ** 2);
+      const ar = this.ref.b ** 2 / this.ref.S;
+      const drag = Math.max(0, -out.CX * ca * cb - out.CY * sb - out.CZ * sa * cb);
+      const recovered = ge * Math.min(0.7 * cl ** 2 / (Math.PI * ar), 0.65 * drag);
+      const lift = ge * 0.08 * cl;
+      out.CX += recovered * ca * cb + lift * sa;
+      out.CY += recovered * sb;
+      out.CZ += recovered * sa * cb - lift * ca;
+    }
+    out.CL = -out.CZ * ca + out.CX * sa;
+    out.CD = -out.CX * ca * cb - out.CY * sb - out.CZ * sa * cb;
+    out.CYw = -out.CX * ca * sb + out.CY * cb - out.CZ * sa * sb;
+    return out;
+  }
+
+  private evaluateBody(alpha: number, beta: number, out: AeroCoefficients): AeroCoefficients {
     const v = this.vars;
     const hi = this.hiA;
     const aDeg = alpha * RAD;

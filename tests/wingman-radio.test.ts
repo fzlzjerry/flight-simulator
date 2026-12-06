@@ -3,6 +3,16 @@ import { WingmanRadio, type WingmanRadioFrame } from '../src/control/WingmanRadi
 const mate = (extra: Partial<WingmanRadioFrame> = {}): WingmanRadioFrame => ({ id: 2, name: 'Wingman 1', connected: true,
   status: 'READY', reason: '', contacts: [], ...extra });
 describe('wingman radio reports', () => {
+  it('selects by urgency across the whole squad and does not mark losing candidates heard', () => {
+    const r = new WingmanRadio();
+    r.update(0, true, [mate(), mate({ id: 3 }), mate({ id: 4 })]);
+    const frames = [mate({ contacts: [{ id: 9, fresh: true, hostile: true }] }),
+      mate({ id: 3, status: 'ENGAGED' }), mate({ id: 4, name: 'AI F-14 3', status: 'DEFENDING' })];
+    expect(r.update(1, true, frames)[0]).toMatchObject({ phrase: 'defending', callsign: { kind: 'ai', aircraft: 'F-14', number: 3 } });
+    expect(r.latest(1)).toMatchObject({ phrase: 'defending', callsign: { kind: 'ai', aircraft: 'F-14', number: 3 } });
+    r.update(3, true, frames); expect(r.latest(3)?.phrase).toBe('engaged');
+    r.update(5, true, frames); expect(r.latest(5)).toMatchObject({ phrase: 'contact', trackId: 9, callsign: { kind: 'wingman', number: 1 } });
+  });
   it('only reports received fresh hostile observations', () => {
     const r = new WingmanRadio();
     expect(r.update(0, true, [mate({ connected: false, contacts: [{ id: 8, fresh: true, hostile: true }] })])).toEqual([]);

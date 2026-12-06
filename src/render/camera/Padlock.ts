@@ -23,24 +23,32 @@ export class Padlock {
     this.wasHeld = f.held;
     if (!f.held) { this.targetId = null; this.status = ''; return; }
     if (!f.permitted) { this.targetId = null; this.status = 'TARGET VIEW UNAVAILABLE'; return; }
-    const fresh = (c: PadlockContact) => c.visible && c.observation?.source === 'visual'
-      && f.time >= c.observation.time && f.time - c.observation.time <= Padlock.MAX_AGE;
+    const sightline = (c: PadlockContact): Vec3 | null => {
+      const o = c.observation, age = o ? f.time - o.time : NaN;
+      if (!c.visible || o?.source !== 'visual' || !(age >= 0 && age <= Padlock.MAX_AGE)) return null;
+      const line = o.position.clone().addScaled(o.velocity, age).sub(f.eye), d2 = line.lengthSq();
+      return Number.isFinite(d2) && d2 > 1e-8 ? line.normalize() : null;
+    };
+    let wanted: Vec3 | null = null;
     if (pressed) {
-      const contacts = f.contacts.filter(fresh);
-      const selected = contacts.find((c) => c.id === f.selectedId);
-      const closestToView = contacts.sort((a, b) => {
-        const angle = (c: PadlockContact) => Vec3.sub(c.observation!.position, f.eye).normalize().dot(f.look);
-        return angle(b) - angle(a) || a.id - b.id;
-      })[0];
-      this.targetId = (selected ?? closestToView)?.id ?? null;
+      let best = -Infinity;
+      for (const contact of f.contacts) {
+        const line = sightline(contact);
+        if (!line) continue;
+        const angle = line.dot(f.look);
+        if (contact.id === f.selectedId || angle > best || (angle === best && contact.id < this.targetId!)) {
+          this.targetId = contact.id; wanted = line; best = angle;
+          if (contact.id === f.selectedId) break;
+        }
+      }
       this.direction.copy(f.look);
       this.status = this.targetId === null ? 'NO VISUAL CONTACT' : `TARGET VIEW · TN${this.targetId}`;
+    } else if (this.targetId !== null) {
+      const contact = f.contacts.find((c) => c.id === this.targetId);
+      wanted = contact ? sightline(contact) : null;
     }
     if (this.targetId === null) return;
-    const contact = f.contacts.find((c) => c.id === this.targetId && fresh(c));
-    if (!contact) { this.targetId = null; this.status = 'VISUAL CONTACT LOST · RELEASE TO REACQUIRE'; return; }
-    const o = contact.observation!;
-    const wanted = o.position.clone().addScaled(o.velocity, Math.min(Padlock.MAX_AGE, f.time - o.time)).sub(f.eye).normalize();
+    if (!wanted) { this.targetId = null; this.status = 'VISUAL CONTACT LOST · RELEASE TO REACQUIRE'; return; }
     const k = 1 - Math.exp(-Math.max(0, f.dt) / 0.10);
     Vec3.lerp(this.direction, wanted, k, this.direction);
     if (this.direction.lengthSq() < 1e-8) this.direction.copy(wanted);

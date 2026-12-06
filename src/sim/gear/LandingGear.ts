@@ -16,7 +16,7 @@
  */
 import type { AircraftData } from '../data/schema';
 import type { BodyState } from '../body/RigidBody6DOF';
-import type { Terrain } from '../World';
+import { SURFACE_UP, type Terrain } from '../World';
 import { Vec3 } from '../math/vec3';
 import { DEG } from '../units';
 
@@ -40,6 +40,9 @@ export interface WheelState {
   sinkRate: number;
   /** contact point velocity along the rolling direction (m/s) */
   rollSpeed: number;
+  treadSpeed: number;
+  slipRatio: number;
+  brakePressure: number;
   /** ground surface type under the wheel */
   surface: string;
   /** steering angle (rad) */
@@ -65,6 +68,7 @@ const DAMP_RAMP = 0.02; // m
 const BUMP = 20; // bump-stop stiffness multiple
 
 const sat = (x: number) => x / Math.sqrt(1 + x * x);
+const surfaceGrip = (surface: string) => surface === 'mud' ? 0.4 : surface === 'ground' || surface === 'grass' || surface === 'dirt' ? 0.6 : 1;
 
 export class LandingGear {
   readonly units: Unit[];
@@ -75,6 +79,7 @@ export class LandingGear {
   private readonly w = new Vec3();
   private readonly vc = new Vec3();
   private readonly f = new Vec3();
+  private readonly side = new Vec3();
 
   constructor(data: GearData) {
     this.units = data.units.map((u) => ({
@@ -89,8 +94,25 @@ export class LandingGear {
       muBrake: u.brakeFriction,
       muLat: u.lateralFriction,
     }));
-    this.wheels = this.units.map((u) => ({ id: u.id, contact: false, compression: 0, normal: 0, sinkRate: 0, rollSpeed: 0, surface: '', steer: 0 }));
+    this.wheels = this.units.map((u) => ({ id: u.id, contact: false, compression: 0, normal: 0, sinkRate: 0, rollSpeed: 0, treadSpeed: 0, slipRatio: 0, brakePressure: 1, surface: '', steer: 0 }));
     this.reach = Math.max(...this.units.map((u) => Math.hypot(u.p0.x, u.p0.y, u.p0.z)), 1) + 2;
+  }
+
+  reset(): void {
+    for (const w of this.wheels) { w.treadSpeed = w.slipRatio = 0; w.brakePressure = 1; w.contact = false; }
+  }
+
+  advanceWheels(dt: number, cmd: GearCommand): void {
+    for (let i = 0; i < this.wheels.length; i++) {
+      const w = this.wheels[i], u = this.units[i];
+      if (!w.contact) { w.treadSpeed *= Math.exp(-dt); w.brakePressure = 1; continue; }
+      const brake = u.brakeSide < 0 ? cmd.brakeL : u.brakeSide > 0 ? cmd.brakeR : 0;
+      const target = Math.abs(w.rollSpeed) > 4 && w.slipRatio > 0.18 ? 0.4 : 1;
+      w.brakePressure += (target - w.brakePressure) * -Math.expm1(-dt / (target < w.brakePressure ? 0.035 : 0.15));
+      const grip = surfaceGrip(w.surface);
+      const tread = w.rollSpeed * Math.max(0, 1 - 0.145 * brake * w.brakePressure / grip);
+      w.treadSpeed += (tread - w.treadSpeed) * -Math.expm1(-dt / 0.055);
+    }
   }
 
   /**
@@ -116,41 +138,43 @@ export class LandingGear {
       if (pen <= 0) continue;
       // strut axis (body +z) in world: cos(tilt) = its down component
       const ez = q.rotate(this.f.set(0, 0, 1), this.f);
-      const cosT = Math.max(ez.z, 0.3);
-      const x = pen / cosT;
+      const up = terrain.normalAt?.(pw.x, pw.y) ?? SURFACE_UP;
+      const cosT = Math.max(-ez.dot(up), 0.3);
+      const x = pen * -up.z / cosT;
       // contact-point velocity (body → world)
       const vb = this.vc.copy(s.omega).cross(r).add(s.vel);
       const vw = q.rotate(vb, this.vc);
       // relative to the surface (a carrier's deck moves under the wheels)
       const sv = terrain.surfaceVelocity?.(pw.x, pw.y);
       if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
-      const xDot = vw.z / cosT;
+      const sink = -vw.dot(up);
+      const xDot = sink / cosT;
       let N = u.k * x + u.c * xDot * Math.min(1, x / DAMP_RAMP);
       if (x > u.stroke) N += BUMP * u.k * (x - u.stroke);
       if (N <= 0) continue;
       n++;
-      // rolling / side directions on the (horizontal) ground plane
+      // rolling / side directions on the local surface tangent
       const steer = u.steerMax * cmd.steer;
       const ex = q.rotate(this.f.set(Math.cos(steer), Math.sin(steer), 0), this.f);
-      const lh = Math.hypot(ex.x, ex.y) || 1;
-      const rx = ex.x / lh,
-        ry = ex.y / lh; // rolling direction (N, E)
-      const sx = -ry,
-        sy = rx; // side direction (to the right of the wheel)
-      const vRoll = vw.x * rx + vw.y * ry;
-      const vSide = vw.x * sx + vw.y * sy;
+      ex.addScaled(up, -ex.dot(up)).normalize();
+      const side = Vec3.cross(ex, up, this.side);
+      const vRoll = vw.dot(ex), vSide = vw.dot(side);
+      const surface = terrain.surfaceAt?.(pw.x, pw.y) ?? 'runway';
+      const grip = surfaceGrip(surface);
       const brake = u.brakeSide < 0 ? cmd.brakeL : u.brakeSide > 0 ? cmd.brakeR : 0;
-      const muX = u.muRoll + Math.min(Math.max(brake, 0), 1) * (u.muBrake - u.muRoll);
+      const roll = u.muRoll * (grip < 1 ? 2 : 1);
+      const pressure = Math.abs(vRoll) > 4 ? wh.brakePressure : 1;
+      const muX = roll + Math.min(Math.max(brake, 0), 1) * pressure * (grip * u.muBrake - roll);
       let fRoll = -muX * N * sat(vRoll / V0);
-      let fSide = -u.muLat * N * sat(vSide / Math.max(Math.abs(vRoll), 1) / SLIP_SAT);
-      const fMax = Math.max(u.muBrake, u.muLat) * N;
+      let fSide = -grip * u.muLat * N * sat(vSide / Math.max(Math.abs(vRoll), 1) / SLIP_SAT);
+      const fMax = grip * Math.max(u.muBrake, u.muLat) * N;
       const fT = Math.hypot(fRoll, fSide);
       if (fT > fMax) {
         fRoll *= fMax / fT;
         fSide *= fMax / fT;
       }
       // world force (NED): tangential + normal (up = −z), → body
-      const fw = this.f.set(fRoll * rx + fSide * sx, fRoll * ry + fSide * sy, -N);
+      const fw = ex.scale(fRoll).addScaled(side, fSide).addScaled(up, N);
       const fb = q.rotateInverse(fw, this.f);
       // application point: compressed contact point
       const ax = r.x,
@@ -166,9 +190,10 @@ export class LandingGear {
         wh.contact = true;
         wh.compression = x;
         wh.normal = N;
-        wh.sinkRate = vw.z;
+        wh.sinkRate = sink;
         wh.rollSpeed = vRoll;
-        wh.surface = terrain.surfaceAt ? terrain.surfaceAt(pw.x, pw.y) : 'ground';
+        wh.surface = surface;
+        wh.slipRatio = Math.abs(vRoll) > 1 ? 1 - wh.treadSpeed / vRoll : 0;
         wh.steer = steer;
       }
     }
@@ -184,8 +209,11 @@ export class LandingGear {
       const pw = q.rotate(r, this.w).add(s.pos);
       const vb = this.vc.copy(s.omega).cross(r).add(s.vel);
       const vw = q.rotate(vb, this.vc);
-      out[i].height = -pw.z - terrain.heightAt(pw.x, pw.y);
-      out[i].sink = vw.z;
+      const up = terrain.normalAt?.(pw.x, pw.y) ?? SURFACE_UP;
+      const sv = terrain.surfaceVelocity?.(pw.x, pw.y);
+      if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
+      out[i].height = (-pw.z - terrain.heightAt(pw.x, pw.y)) * -up.z;
+      out[i].sink = -vw.dot(up);
     }
   }
 }

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CombatAudioModel, irSeekerTone, type CombatAudioFrame } from '../src/audio/CombatAudioModel';
 import { LocalVoice } from '../src/audio/LocalVoice';
 import { AudioEngine } from '../src/audio/AudioEngine';
+import { setLang } from '../src/i18n';
 
 const frame = (override: Partial<CombatAudioFrame> = {}): CombatAudioFrame => ({ sessionId: 1, time: 0, active: true, irSeeker: null, threats: [], rwr: [], countermeasures: { flares: 36, chaff: 36 }, ...override });
 const missile = { id: 1, sources: ['maws'] as ('maws' | 'rwr')[], kind: 'unknown' as const, state: 'fresh' as const, az: Math.PI / 2, el: 0.5, estimatedTime: 5 };
@@ -83,17 +84,68 @@ describe('combat audio events', () => {
   });
 });
 
+describe('directional combat effects', () => {
+  const graph = (stereo: boolean) => {
+    const node = () => ({ connect: vi.fn((dest: unknown) => dest), disconnect: vi.fn() });
+    const param = () => ({ value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() });
+    const createStereoPanner = vi.fn(() => ({ ...node(), pan: param() }));
+    const createBiquadFilter = vi.fn(() => ({ ...node(), type: '', Q: param(), frequency: param() }));
+    const createBufferSource = vi.fn(() => ({ ...node(), start: vi.fn(), stop: vi.fn(), buffer: '', onended: () => {} }));
+    const createGain = vi.fn(() => ({ ...node(), gain: param() })), fxBus = node(), audio = new AudioEngine();
+    Object.assign(audio, { ctx: { currentTime: 1, createStereoPanner: stereo ? createStereoPanner : undefined, createBiquadFilter, createBufferSource, createGain },
+      noiseBuf: 'white', pinkBuf: 'pink', fxBus });
+    return { audio, createStereoPanner, createBiquadFilter, createBufferSource, createGain, fxBus };
+  };
+  it('uses fixed left/right buses without moving overlapping bursts, with distinct cannon, impact and ground explosion envelopes', () => {
+    const g = graph(true);
+    g.audio.gunSound(true, 20, 1, -Math.PI / 2);
+    g.audio.combatEvent('hit', 20, Math.PI / 2, 'cannon');
+    g.audio.combatEvent('detonation', 20, -Math.PI / 2, 'ground');
+    const pans = g.createStereoPanner.mock.results.map((r) => r.value);
+    expect(pans.map((p) => p.pan.value)).toEqual([-1, 1]);
+    expect(g.createGain.mock.results.map((r) => r.value.connect.mock.calls[0][0])).toEqual([pans[0], pans[1], pans[0]]);
+    const filters = g.createBiquadFilter.mock.results.map((r) => r.value);
+    expect(filters[0].frequency.value).toBe(650); expect(filters[1].frequency.setValueAtTime).toHaveBeenCalledWith(1800, 1);
+    expect(filters[2].frequency.setValueAtTime).toHaveBeenCalledWith(420, 1);
+    const src = g.createBufferSource.mock.results[2].value;
+    expect(src.buffer).toBe('pink'); expect(src.stop).toHaveBeenCalledWith(2.6);
+    src.onended(); expect(src.disconnect).toHaveBeenCalledOnce();
+    for (let i = 0; i < 24; i++) g.audio.combatEvent('launch', 20, i * Math.PI / 12);
+    expect(g.createStereoPanner).toHaveBeenCalledTimes(4);
+  });
+  it('falls back to the effects bus without stereo, or silently skips the effect without Web Audio', () => {
+    const g = graph(false); g.audio.combatEvent('detonation', 30, -0.5);
+    expect(g.createGain.mock.results[0].value.connect).toHaveBeenCalledWith(g.fxBus);
+    const silent = new AudioEngine(); expect(() => { silent.resume(); silent.gunSound(true, 1, 1); silent.combatEvent('hit', 1); }).not.toThrow();
+  });
+  it('rate-limits gun bursts per direction, not across the whole stereo field', () => {
+    const g = graph(true);
+    g.audio.gunSound(true, 20, 1, -Math.PI / 2); g.audio.gunSound(true, 20, 1, -Math.PI / 2);
+    g.audio.gunSound(true, 20, 1, Math.PI / 2, 'ground');
+    expect(g.createBufferSource).toHaveBeenCalledTimes(2);
+    expect(g.createBiquadFilter.mock.results[1].value.frequency.value).toBe(350);
+  });
+});
+
 describe('local English voice playback', () => {
-  function speaker(local = true) {
+  function speaker(local = true, lang = 'en-US') {
     const spoken: { text: string; volume: number; onend: (() => void) | null }[] = [];
     let cancelled = 0;
     class Utterance { volume = 1; onend: (() => void) | null = null; constructor(public text: string) {} }
-    const service = { getVoices: () => [{ lang: 'en-US', localService: local, default: true, name: 'Local' }], speak: (u: typeof spoken[number]) => spoken.push(u), cancel: () => { cancelled++; } };
+    const service = { getVoices: () => [{ lang, localService: local, default: true, name: 'Local' }], speak: (u: typeof spoken[number]) => spoken.push(u), cancel: () => { cancelled++; } };
     const voice = new LocalVoice(service as unknown as SpeechSynthesis, Utterance as unknown as typeof SpeechSynthesisUtterance);
     return { voice, spoken, cancelled: () => cancelled };
   }
   const event = (key: string, priority = 10) => ({ key, text: key, priority, expiresAt: 2 });
 
+  it('speaks structured multiplayer calls with the selected local Chinese voice', () => {
+    setLang('zh');
+    try {
+      const { voice, spoken } = speaker(true, 'zh-CN');
+      voice.update([{ ...event('unused fallback'), callsign: { kind: 'ai', aircraft: 'F-16C', number: 1 }, phrase: 'contact', trackId: 7 }], 0, 1, true);
+      expect(spoken[0].text).toBe('电脑僚机 F-16C 1，发现敌方目标，编号 7。');
+    } finally { setLang('en'); }
+  });
   it('refuses remote voices and reports unavailable without speaking', () => {
     const { voice, spoken } = speaker(false); expect(voice.status).toBe('unavailable');
     voice.update([event('Missile')], 0, 1, true); expect(spoken).toHaveLength(0);

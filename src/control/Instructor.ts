@@ -52,6 +52,7 @@ export interface InstructorDebug {
 }
 
 export class Instructor {
+  constructor(public reference: 'nose' | 'track' = 'nose') {}
   /** gains (live-tunable) */
   readonly gains = {
     kRoll: 2.2, // rad/s per rad of roll error
@@ -184,8 +185,14 @@ export class Instructor {
     // which removes the roll↔heading feedback that otherwise limit-cycles at low dynamic pressure.
     const aimPitch = Math.asin(clamp(-aimNED.z, -1, 1));
     const aimHdg = Math.atan2(aimNED.y, aimNED.x);
-    const eElev = wrapPi(aimPitch - this.alpha1g - o.gamma);
-    const eHdg = wrapPi(aimHdg - o.track) * Math.cos(aimPitch);
+    let pathHdg = o.track, pathGamma = o.gamma;
+    if (this.reference === 'nose' && ac.world.wind && !ac.world.wind.calm && !o.onGround) {
+      const air = this.q.rotate(ac.airVelocity(this.st, this.vW), this.vW);
+      pathHdg = Math.atan2(air.y, air.x);
+      pathGamma = Math.atan2(-air.z, Math.hypot(air.x, air.y));
+    }
+    const eElev = wrapPi(aimPitch - this.alpha1g - pathGamma);
+    const eHdg = wrapPi(aimHdg - pathHdg) * Math.cos(aimPitch);
     const pathErr = Math.hypot(eElev, eHdg);
     // near-vertical geometry makes headings meaningless → stay in the lift-plane regime
     const vertical = Math.max(Math.abs(o.gamma), Math.abs(aimPitch)) > 70 * DEG;
@@ -236,7 +243,7 @@ export class Instructor {
     const offNose = Math.acos(clamp(d.x, -1, 1));
     const offPath = Math.acos(clamp(d.x * Math.cos(o.alpha) * cosB + d.y * Math.sin(o.beta) + d.z * Math.sin(o.alpha) * cosB, -1, 1));
     const antipodal = smoothstep(135 * DEG, 165 * DEG, Math.max(thetaE, offNose, offPath));
-    const phiTurn = this.turnPlane(aimNED, nzAvail, ux, uz, phiLift, wrapPi(aimHdg - o.track) * Math.cos(aimPitch), eElev, Math.max(Math.abs(o.gamma), Math.abs(aimPitch)), antipodal);
+    const phiTurn = this.turnPlane(aimNED, nzAvail, ux, uz, phiLift, eHdg, eElev, Math.max(Math.abs(o.gamma), Math.abs(aimPitch)), antipodal);
 
     // ---- large-error regime: roll the target into the lift plane, pull for the part already in it ----
     const pStab = o.p * Math.cos(o.alpha) + o.r * Math.sin(o.alpha); // FCS rolls about the velocity vector

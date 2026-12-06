@@ -3,6 +3,7 @@ import { WingmanRecipients } from '../control/WingmanOrders';
 import type { RadioCall } from '../control/WingmanRadio';
 import { actionKey } from '../input/bindings';
 import type { Action } from '../input/bindings';
+import { capturePanelEscape } from './EngagementPanel';
 
 export type WingmanCommand = WingmanOrderKind | 'return';
 export const WINGMAN_COMMANDS: readonly { action: Action; kind: WingmanCommand; label: string }[] = [
@@ -24,6 +25,11 @@ export class WingmanPanel {
   readonly recipients = new WingmanRecipients();
   onCommand: (command: WingmanCommand) => void = () => {};
   onInteraction: () => void = () => {};
+  private readonly title = document.createElement('h2');
+  private readonly note = document.createElement('p');
+  private readonly commandButtons = new Map<WingmanCommand, HTMLButtonElement>();
+  private returnAvailable = true;
+  private releaseEscape?: () => void;
   private readonly target = document.createElement('p');
   private readonly roster = document.createElement('div');
   private readonly recipientButtons = document.createElement('div');
@@ -32,35 +38,50 @@ export class WingmanPanel {
   private recipientsStamp = '';
   private stamp = '';
   constructor(parent: HTMLElement) {
-    this.el.className = 'wingman-panel'; this.el.hidden = true; this.el.setAttribute('aria-label', 'Wingman commands');
+    this.el.className = 'wingman-panel'; this.el.hidden = true; this.el.tabIndex = -1; this.el.setAttribute('aria-label', 'Wingman commands');
     this.el.addEventListener('pointerdown', () => this.onInteraction());
     this.el.addEventListener('keydown', (event) => {
       if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) { event.stopPropagation(); this.onInteraction(); }
-      if (event.key === 'Escape') { event.stopPropagation(); this.onInteraction(); this.hide(); }
     });
-    const title = document.createElement('h2'); title.textContent = `WINGMEN · ${actionKey('wingmanMenu')} CLOSE`;
     const close = document.createElement('button'); close.type = 'button'; close.className = 'panel-close'; close.textContent = 'Close'; close.addEventListener('click', () => { this.onInteraction(); this.hide(); });
     this.recipientButtons.className = 'wingman-recipients'; this.recipientButtons.setAttribute('aria-label', 'Command recipients');
     const commands = document.createElement('ol');
     for (const command of WINGMAN_COMMANDS) {
       const row = document.createElement('li'), button = document.createElement('button'); button.type = 'button';
-      button.textContent = `${actionKey(command.action)}  ${command.label}`;
+      this.commandButtons.set(command.kind, button);
       button.addEventListener('click', () => this.onCommand(command.kind)); row.append(button); commands.append(row);
     }
-    const note = document.createElement('p'); note.className = 'wingman-note';
-    note.textContent = `${actionKey('panelPrevious')} / ${actionKey('panelNext')} choose a recipient; 0 selects all. Defence and support of missiles already launched take priority.`;
+    this.note.className = 'wingman-note';
     this.radio.className = 'wingman-radio';
-    this.el.append(close, title, note, this.recipientButtons, this.target, commands, this.roster, this.radio); parent.append(this.el);
+    this.refreshKeys();
+    this.el.append(close, this.title, this.note, this.recipientButtons, this.target, commands, this.roster, this.radio); parent.append(this.el);
+  }
+  refreshKeys(): void {
+    this.title.textContent = `WINGMEN · ${actionKey('wingmanMenu')} CLOSE`;
+    this.note.textContent = `${actionKey('panelPrevious')} / ${actionKey('panelNext')} choose a recipient; ${actionKey('countermeasureType')} selects all. Defence and support of missiles already launched take priority.`;
+    for (const command of WINGMAN_COMMANDS) {
+      const button = this.commandButtons.get(command.kind)!;
+      button.disabled = command.kind === 'return' && !this.returnAvailable;
+      button.textContent = `${actionKey(command.action)}  ${command.label}${button.disabled ? ' · UNAVAILABLE' : ''}`;
+    }
   }
   get visible(): boolean { return !this.el.hidden; }
-  toggle(): void { if (this.visible) this.hide(); else this.el.hidden = false; this.stamp = ''; }
-  hide(): void { this.el.hidden = true; if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); }
+  toggle(): void {
+    if (this.visible) { this.hide(); return; }
+    this.el.hidden = false; this.releaseEscape = capturePanelEscape(this.el, () => { this.onInteraction(); this.hide(); });
+    this.el.focus({ preventScroll: true }); this.stamp = '';
+  }
+  hide(): void {
+    this.releaseEscape?.(); this.releaseEscape = undefined;
+    this.el.hidden = true; if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
   reset(): void { this.hide(); this.recipients.reset(); this.rows = []; this.stamp = this.recipientsStamp = ''; }
   cycleRecipient(direction: number): void { this.recipients.cycle(this.rows.map((row) => row.id), direction); this.renderRecipients(); }
   selectAll(): void { this.recipients.reset(); this.renderRecipients(); }
   scroll(pixels: number): void { this.el.scrollTop += pixels; }
-  update(rows: readonly WingmanRow[], targetName: string | null, history: readonly RadioCall[] = []): void {
+  update(rows: readonly WingmanRow[], targetName: string | null, history: readonly RadioCall[] = [], returnAvailable = true): void {
     this.rows = rows;
+    if (returnAvailable !== this.returnAvailable) { this.returnAvailable = returnAvailable; this.refreshKeys(); }
     if (!this.visible) return;
     this.renderRecipients();
     const stamp = JSON.stringify([rows.map((row) => ({ ...row, fuel: row.fuel === null ? null : Math.round(row.fuel * 100) })), targetName, history.at(-1)?.id]);
@@ -87,10 +108,14 @@ export class WingmanPanel {
     this.recipientsStamp = stamp;
     const choices: { id: number | null; name: string }[] = [{ id: null, name: 'All wingmen' }, ...this.rows];
     if (this.recipients.selectedId !== null && !this.rows.some((row) => row.id === this.recipients.selectedId)) choices.push({ id: this.recipients.selectedId, name: 'Unavailable recipient' });
-    this.recipientButtons.replaceChildren(...choices.map((choice) => {
+    const focusedId = this.recipientButtons.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.recipient : undefined;
+    const buttons = choices.map((choice) => {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = choice.name;
+      button.dataset.recipient = String(choice.id ?? 'all');
       button.setAttribute('aria-pressed', String(choice.id === this.recipients.selectedId));
       button.addEventListener('click', () => { this.recipients.select(choice.id); this.renderRecipients(); }); return button;
-    }));
+    });
+    this.recipientButtons.replaceChildren(...buttons);
+    if (focusedId !== undefined) (buttons.find((button) => button.dataset.recipient === focusedId) ?? buttons[0]).focus({ preventScroll: true });
   }
 }

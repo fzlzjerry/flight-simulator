@@ -13,6 +13,9 @@ export class GpuTimer {
   private readonly pending: WebGLQuery[] = [];
   private readonly free: WebGLQuery[] = [];
   private active: WebGLQuery | null = null;
+  private generation = 0;
+
+  get epoch(): number { return this.generation; }
 
   private constructor(private readonly gl: WebGL2RenderingContext, private readonly ext: TimerExt) {}
 
@@ -22,9 +25,7 @@ export class GpuTimer {
   }
 
   begin(): void {
-    if (this.active) return;
-    // results not collected for a long time (a hidden tab) are abandoned rather than piled up
-    if (this.pending.length > 12) this.free.push(...this.pending.splice(0, this.pending.length - 4));
+    if (this.active || this.pending.length >= 12) return;
     const q = this.free.pop() ?? this.gl.createQuery();
     if (!q) return;
     this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q);
@@ -43,13 +44,30 @@ export class GpuTimer {
     const gl = this.gl;
     // (read once per poll: it reports whether anything since the last read was disjoint)
     const disjoint = gl.getParameter(this.ext.GPU_DISJOINT_EXT) as boolean;
+    if (disjoint) {
+      this.reset();
+      return out;
+    }
     while (this.pending.length > 0) {
       const q = this.pending[0];
       if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
       this.pending.shift();
-      if (!disjoint) out.push((gl.getQueryParameter(q, gl.QUERY_RESULT) as number) / 1e6);
+      out.push((gl.getQueryParameter(q, gl.QUERY_RESULT) as number) / 1e6);
       this.free.push(q);
     }
     return out;
+  }
+
+  reset(): void {
+    this.generation++;
+    this.end();
+    for (const q of this.pending) this.gl.deleteQuery(q);
+    this.pending.length = 0;
+  }
+
+  dispose(): void {
+    this.reset();
+    for (const q of this.free) this.gl.deleteQuery(q);
+    this.free.length = 0;
   }
 }

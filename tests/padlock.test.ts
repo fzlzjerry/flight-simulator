@@ -8,6 +8,18 @@ const frame = (extra: Partial<PadlockFrame> = {}): PadlockFrame => ({ held: true
   ], ...extra });
 
 describe('view-only target tracking', () => {
+  it('does not take the mouse on an empty acquisition, even while the button stays down', () => {
+    const p = new Padlock(); p.update(frame({ contacts: [] }));
+    expect(p.status).toBe('NO VISUAL CONTACT'); expect(p.active).toBe(false);
+    p.update(frame()); expect(p.active).toBe(false);
+    p.update(frame({ held: false })); p.update(frame()); expect(p.active).toBe(true);
+  });
+  it('only takes the view for a usable sightline and drops the view if the observation reaches the eye', () => {
+    const p = new Padlock(), f = frame(); f.contacts[0].observation!.position.copy(f.eye);
+    p.update(f); expect(p.active).toBe(false); expect(p.status).toBe('NO VISUAL CONTACT');
+    p.update(frame({ held: false })); p.update(frame()); expect(p.active).toBe(true);
+    p.update(f); expect(p.active).toBe(false); expect(p.status).toContain('LOST');
+  });
   it('tracks a fresh visual observation without changing the input look or observation', () => {
     const p = new Padlock(), f = frame(); p.update(f);
     expect(p.targetId).toBe(2); expect(p.direction.y).toBeGreaterThan(0.3);

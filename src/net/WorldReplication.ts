@@ -7,7 +7,7 @@ import { GameBomb, type GroundEvent, type GroundTargetSpec } from '../sim/combat
 import { GameGroundProjectile } from '../sim/combat/GroundFire';
 import { Shell, artilleryCharge } from '../sim/combat/Artillery';
 import { SamSite, SAM_SYSTEMS, type SamRemoteState, type SamSystemId } from '../sim/combat/SamSite';
-import { Tanker } from '../sim/combat/Tanker';
+import { Tanker, type TankerOccupancy } from '../sim/combat/Tanker';
 import type { StructureSnapshot } from '../sim/combat/AirfieldStructures';
 import { Vec3 } from '../sim/math/vec3';
 import { Quat } from '../sim/math/quat';
@@ -17,8 +17,8 @@ import type { NetEvent } from './protocol';
 
 type V = [number, number, number];
 type Q = [number, number, number, number];
-interface TargetFrame { id: number; pos: V; vel: V; heading: number; aim: number; spin: number; health: number; rounds: number }
-interface TankerFrame { id: number; pos: V; vel: V; quat: Q; heading: number; bank: number; boom: Tanker['boom']; drogues: { left: V; right: V } }
+interface TargetFrame { id: number; pos: V; vel: V; heading: number; aim: number; spin: number; health: number; rounds: number; escaped?: boolean }
+interface TankerFrame { id: number; pos: V; vel: V; quat: Q; heading: number; bank: number; boom: Omit<Tanker['boom'], 'occupiedBy'>; drogues: { left: V; right: V }; occupancy?: TankerOccupancy }
 export interface WorldFrame {
   revision: number; t: number; targets: TargetFrame[]; sams: { id: number; state: SamRemoteState }[]; tankers: TankerFrame[];
   structures: StructureSnapshot; kills: [number, number][];
@@ -33,7 +33,7 @@ export interface WorldManifest {
 export interface BombFrame { id: number; owner: number; weapon: string; pos: V; vel: V; quat: Q; age: number }
 interface ReplicationHooks {
   send(event: NetEvent, to?: number): void;
-  schedule(t: number, apply: () => void): void;
+  schedule(t: number, apply: () => void, from: number): void;
   mine(id: number): boolean;
   ownerSlot(id: number): number;
   host(): number;
@@ -114,6 +114,11 @@ export class WorldReplication {
 
   resend(to: number): void { if (this.battle.worldAuthority) this.hooks.send({ k: 'world-manifest', manifest: this.manifest() }, to); }
   removePeer(slot: number): void {
+    if (slot === this.hooks.host() && !this.battle.worldAuthority) {
+      this.revision = 0;
+      this.receivedGeneration = -1;
+      this.frames.length = 0;
+    }
     this.bombFrames.delete(slot);
     for (const bomb of this.battle.ground.bombs) if (bomb.ghost && this.hooks.ownerSlot(bomb.id) === slot) bomb.dead = true;
   }
@@ -128,10 +133,11 @@ export class WorldReplication {
   private snapshot(): WorldFrame {
     const b = this.battle;
     return { revision: this.revision, t: b.netTime,
-      targets: b.ground.targets.map((t) => ({ id: t.id, pos: t.pos.toArray(), vel: t.vel.toArray(), heading: t.heading, aim: t.aim, spin: t.spin, rounds: t.rounds, health: t.health })),
+      targets: b.ground.targets.map((t) => ({ id: t.id, pos: t.pos.toArray(), vel: t.vel.toArray(), heading: t.heading, aim: t.aim, spin: t.spin, rounds: t.rounds, health: t.health, escaped: t.escaped })),
       sams: b.sams.map((s) => ({ id: s.id, state: s.remoteState() })),
       tankers: b.tankers.map((t) => ({ id: t.id, pos: t.pos.toArray(), vel: t.vel.toArray(), quat: [t.quat.w, t.quat.x, t.quat.y, t.quat.z], heading: t.heading, bank: t.bank,
-        boom: { ...t.boom }, drogues: { left: t.drogues.left.pos.toArray(), right: t.drogues.right.pos.toArray() } })),
+        boom: { elevation: t.boom.elevation, azimuth: t.boom.azimuth, length: t.boom.length },
+        drogues: { left: t.drogues.left.pos.toArray(), right: t.drogues.right.pos.toArray() }, occupancy: t.occupancySnapshot() })),
       structures: b.ground.structures.snapshot(), kills: b.ground.killSnapshot() };
   }
 
@@ -171,7 +177,7 @@ export class WorldReplication {
         if (this.hooks.ownerSlot(ev.e.source) !== from) return true;
         // Only the host reports ground damage, AAA and artillery; a client reports its own weapon's flight effects.
         if (!host && !['release', 'detonation', 'expired'].includes(ev.e.kind)) return true;
-        this.hooks.schedule(ev.t, () => this.applyEvent(ev.e));
+        this.hooks.schedule(ev.t, () => this.applyEvent(ev.e), from);
         return true;
       case 'building':
         if (host && !b.worldAuthority) {
@@ -217,7 +223,12 @@ export class WorldReplication {
   private addFrame(f: WorldFrame): void {
     this.frames.push(f); if (this.frames.length > 12) this.frames.shift();
     const g = this.battle.ground;
-    for (const s of f.targets) { const t = g.targets.find((t) => t.id === s.id); if (t) t.health = s.health; }
+    for (const s of f.targets) {
+      const target = g.targets.find((t) => t.id === s.id);
+      if (!target) continue;
+      target.health = s.health;
+      if (typeof s.escaped === 'boolean') target.applyRemoteEscaped?.(s.escaped);
+    }
     g.structures.apply(f.structures); g.applyKills(f.kills);
   }
 
@@ -242,6 +253,7 @@ export class WorldReplication {
         if (Vec3.sub(tanker.prevPos, tanker.pos).length() > 30) { tanker.prevPos.copy(tanker.pos); tanker.prevQuat.copy(tanker.quat); }
         tanker.vel.set(...s.vel); tanker.heading = angle(s.heading, end.heading, f); tanker.bank = s.bank; Object.assign(tanker.boom, s.boom);
         tanker.drogues.left.pos.set(...s.drogues.left); tanker.drogues.right.pos.set(...s.drogues.right);
+        if (s.occupancy) tanker.applyOccupancy(s.occupancy);
       }
     }
     this.placeBombs(t);

@@ -35,8 +35,14 @@ export class AircraftEffects {
   readonly navLights: NavLights;
   private readonly root: THREE.Object3D;
   private readonly span: number;
+  private readonly attached = new THREE.Group();
+  private readonly ownAttached: THREE.Object3D[];
+  private readonly trails = new THREE.Group();
+  private visible = true;
 
   constructor(ac: Aircraft, visual: AircraftVisual, sky: Sky, scene: THREE.Object3D) {
+    const beforeRoot = visual.root.children.length;
+    scene.add(this.trails);
     // flame radiance relative to a white Lambertian surface under the unattenuated sun (E_TOA / π)
     this.afterburner = new AfterburnerEffect(ac, visual.root, () => sky.sunIntensity / Math.PI);
     this.vapour = new VapourEffect(ac.data, visual.root, sky, visual.drawn);
@@ -44,16 +50,30 @@ export class AircraftEffects {
       .filter((k) => k.startsWith('wingtip'))
       .map((k) => visual.anchors[k]);
     this.tips = tips; this.tipStrengths = tips.map(() => 0);
-    this.vortex = new WingtipVortexEffect(tips, scene, sky);
-    this.contrail = new ContrailEffect(ac, visual.root, scene, sky);
+    this.vortex = new WingtipVortexEffect(tips, this.trails, sky);
+    this.contrail = new ContrailEffect(ac, visual.root, this.trails, sky);
     // the white tail light: the data's position, else just behind the nozzles on the centre line
     const eng = ac.data.propulsion.engines;
     const tail = ac.data.effects?.tailLight_m
       ? new THREE.Vector3(...ac.data.effects.tailLight_m)
       : new THREE.Vector3(Math.min(...eng.map((e) => e.pos_m[0])) - 0.3, 0, eng.reduce((a, e) => a + e.pos_m[2], 0) / eng.length);
     this.navLights = new NavLights(visual.root, tips.map((t) => t.position.clone()), tail);
+    this.ownAttached = visual.root.children.slice(beforeRoot);
     this.root = visual.root;
     this.span = ac.data.geometry.span_m;
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    if (this.attached) this.attached.visible = visible;
+    if (this.trails) this.trails.visible = visible;
+    if (!visible && this.ownAttached) {
+      for (const o of this.ownAttached) o.visible = false;
+    }
+  }
+
+  setLocalLightsEnabled(on: boolean): void {
+    this.afterburner.setLocalLightsEnabled(on);
   }
 
   dispose(): void {
@@ -62,6 +82,7 @@ export class AircraftEffects {
     this.vortex.dispose();
     this.contrail.dispose();
     this.navLights.dispose();
+    this.trails.removeFromParent();
   }
 
   /** A spawn can reuse the same aircraft visual; old world-space trails must not survive that lifecycle. */
@@ -109,5 +130,9 @@ export class AircraftEffects {
     this.vortex.update(this.tipStrengths, time, origin, camera, this.span, ac.world.windNED, o.V, this.contrailQuality);
     L.contrail = this.contrail.update(ac, time, origin, camera, this.contrailHumidity, this.contrailQuality);
     this.navLights.update(camera as THREE.PerspectiveCamera, this.root);
+    if (!this.visible) {
+      this.trails.visible = false;
+      for (const o of this.ownAttached) o.visible = false;
+    }
   }
 }

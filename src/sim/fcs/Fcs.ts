@@ -57,6 +57,8 @@ export interface FcsObservables {
   /** the velocity the STOVL hover holds relative to (a carrier's near its deck; 0 over still ground) */
   refVn?: number;
   refVe?: number;
+  north?: number;
+  east?: number;
   /** attitude (rad) */
   pitch: number;
   heading: number;
@@ -198,6 +200,10 @@ export class Fcs {
   /** STOVL hover mode (hysteresis on airspeed) and its blend weight */
   private hoverMode = false;
   private hoverW = 0;
+  private anchorN = NaN;
+  private anchorE = NaN;
+  private driftIntN = 0;
+  private driftIntE = 0;
   /** effectors acting only through the lift system (1), live while any conversion is in progress or done */
   private readonly stovlOnly: Uint8Array;
   private stovlLive = false;
@@ -404,6 +410,8 @@ export class Fcs {
 
   /** Reset internal state so that the outputs equal the given channel commands (trim / spawn). */
   reset(u: [number, number, number], o: FcsObservables): void {
+    this.anchorN = this.anchorE = NaN;
+    this.driftIntN = this.driftIntE = 0;
     this.u.set(u);
     this.stovlLive = o.stovl > 0;
     this.nzInt = 0;
@@ -724,6 +732,10 @@ export class Fcs {
     let resting = false;
     st.hover = wH;
     st.autoPowerW = wH;
+    if (!this.hoverMode || Math.abs(c.pitch) > 0.015 || Math.abs(c.roll) > 0.015 || o.onGround) {
+      this.anchorN = this.anchorE = NaN;
+      this.driftIntN = this.driftIntE = 0;
+    }
     if (stv && wH > 0) {
       const g0 = G0 * o.gRatio;
       const ch = Math.cos(o.heading),
@@ -736,8 +748,22 @@ export class Fcs {
       // command) would read as "fly backwards" — the hover law's last tilt and nozzle angle are held instead
       const hm = this.hoverMode;
       const vfCmd = c.pitch < 0 ? -c.pitch * stv.vFwdMax_ms : -c.pitch * stv.vBackMax_ms;
-      const af = hm ? clamp(stv.kVel * (vfCmd - vf), -stv.accelMax_ms2, stv.accelMax_ms2) : 0;
-      const al = hm ? clamp(stv.kVel * (c.roll * stv.vLatMax_ms - vl), -stv.accelMax_ms2, stv.accelMax_ms2) : 0;
+      let aN = 0, aE = 0;
+      if (hm && !o.onGround && Math.abs(c.pitch) <= 0.015 && Math.abs(c.roll) <= 0.015 && o.north !== undefined && o.east !== undefined) {
+        if (Number.isFinite(this.anchorN)) {
+          this.anchorN += (o.refVn ?? 0) * dt;
+          this.anchorE += (o.refVe ?? 0) * dt;
+        } else if (Math.hypot(rvn, rve) < 1.5) { this.anchorN = o.north; this.anchorE = o.east; }
+        if (Number.isFinite(this.anchorN)) {
+          const en = this.anchorN - o.north, ee = this.anchorE - o.east;
+          const kp = 0.35 * stv.kVel ** 2, lim = 0.5 * stv.accelMax_ms2;
+          this.driftIntN = clamp(this.driftIntN + 0.12 * kp * en * dt, -lim, lim);
+          this.driftIntE = clamp(this.driftIntE + 0.12 * kp * ee * dt, -lim, lim);
+          aN = kp * en + this.driftIntN; aE = kp * ee + this.driftIntE;
+        }
+      }
+      const af = hm ? clamp(stv.kVel * (vfCmd - vf) + aN * ch + aE * sh, -stv.accelMax_ms2, stv.accelMax_ms2) : 0;
+      const al = hm ? clamp(stv.kVel * (c.roll * stv.vLatMax_ms - vl) - aN * sh + aE * ch, -stv.accelMax_ms2, stv.accelMax_ms2) : 0;
       // the jet tilts to translate. The nose-down tilt shrinks as speed builds (negative α would make the wing push
       // down) and so does the nose-up braking tilt (the wing would balloon the jet up); the swivelling nozzle gives
       // what the limited tilt does not

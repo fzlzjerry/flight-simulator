@@ -9,6 +9,43 @@ import { neutralCommand } from '../src/sim/control';
 import { jet, run, DT } from './helpers/combat';
 
 describe('spatial aircraft damage', () => {
+  it('avionics failure alone is not destruction; one bottle selects exactly one fire', () => {
+    const d = new DamageState(loadAircraftData('su57'));
+    d.hitModule('avionics', 1);
+    expect(d.destroyed).toBe(false); expect(d.radarHealth).toBe(0); expect(d.avionicsDegraded).toBe(true);
+    d.module('engine0').fire = 0.4; d.module('fuel').fire = 0.8;
+    expect(d.extinguish('missing')).toBe(false); expect(d.extinguishers).toBe(2);
+    expect(d.extinguish()).toBe(true); expect(d.module('engine0').fire).toBe(0.4); expect(d.module('fuel').fire).toBe(0);
+    d.module('fuel').fire = 1;
+    expect(d.extinguish('engine0')).toBe(true); expect(d.module('fuel').fire).toBe(1);
+  });
+  it('wing lift asymmetry reverses under negative lift; separation sheds mass, inertia and local LEVCON', () => {
+    const ac = new Aircraft(loadAircraftData('su57'));
+    const delta = (a: number) => {
+      ac.spawn({ pos: [0, 0, -3000], V: 180, heading: 0, alpha: a });
+      const clean = ac.forces.aeroM.x;
+      ac.damage.hitModule('leftWing', 0.5); ac.observe(0);
+      return ac.forces.aeroM.x - clean;
+    };
+    expect(delta(0.12)).toBeLessThan(0); expect(delta(-0.15)).toBeGreaterThan(0);
+    const m = ac.massModel.mass, i = ac.massModel.inertia.e[0], fuel = ac.massModel.fuelMass;
+    ac.freezeFuel = true; ac.damage.hitModule('leftWing', 1); ac.step(DT, neutralCommand());
+    expect(ac.damage.effectorScale('levcon_L')).toBe(0); expect(ac.damage.effectorScale('levcon_R')).toBe(1);
+    expect(ac.massModel.mass).toBeLessThan(m); expect(ac.massModel.inertia.e[0]).toBeLessThan(i);
+    expect(ac.massModel.cg.y).toBeGreaterThan(0);
+    ac.spawn({ pos: [0, 0, -3000], V: 180, heading: 0 });
+    expect(ac.massModel.fuelMass).toBeCloseTo(fuel); expect(ac.massModel.mass).toBeCloseTo(m);
+  });
+  it('hydraulic failure removes physical nozzle vectoring, not just command authority', () => {
+    const ac = new Aircraft(loadAircraftData('f22a')); ac.spawn({ pos: [0, 0, -3000], V: 180, heading: 0 });
+    const i = ac.effIndex.get(ac.engines[0].data.tvc!.pitchEffector!)!;
+    ac.effPos[i] = 0.25; ac.observe(0);
+    expect(Math.abs(ac.thrustDirection(0, new Vec3()).z)).toBeGreaterThan(0.1);
+    const fz = ac.forces.thrustF.z;
+    ac.damage.hitModule('controls', 1); ac.observe(0);
+    expect(ac.thrustDirection(0, new Vec3())).toEqual(ac.engines[0].axis);
+    expect(ac.forces.thrustF.z).not.toBeCloseTo(fz, 1);
+  });
   it('creates valid body-space parts for every aircraft', () => {
     for (const id of allAircraftIds()) {
       const d = new DamageState(loadAircraftData(id));

@@ -58,6 +58,7 @@ export class NetSession implements ClaimSink, BattleObserver {
   closedReason = '';
   slot = -1;
   room = '';
+  private roomResumeToken?: string;
   host = -1;
   settings: RoomSettings = DEFAULT_SETTINGS;
   roster: PeerInfo[] = [];
@@ -83,7 +84,7 @@ export class NetSession implements ClaimSink, BattleObserver {
   private readonly tracks = new Map<number, RemoteAircraftTrack>();
   private readonly ghosts = new Map<number, GhostMissileTrack>();
   private readonly spawns = new Map<number, { from: number; ev: SpawnEvent; damage?: Extract<NetEvent, { k: 'damage' }>['d'] }>();
-  private readonly timeline: { t: number; apply: () => void }[] = [];
+  private readonly timeline: { t: number; from: number; apply: () => void }[] = [];
   private outbox: NetEvent[] = [];
   private readonly direct = new Map<number, NetEvent[]>();
   private own: AircraftEntity | null = null;
@@ -109,7 +110,7 @@ export class NetSession implements ClaimSink, BattleObserver {
         if (to === undefined) this.outbox.push(ev);
         else this.direct.set(to, [...(this.direct.get(to) ?? []), ev]);
       },
-      schedule: (t, apply) => this.schedule(t, apply), mine: (id) => this.mine(id), ownerSlot: (id) => this.ownerSlot(id), host: () => this.host,
+      schedule: (t, apply, from) => this.schedule(t, from, apply), mine: (id) => this.mine(id), ownerSlot: (id) => this.ownerSlot(id), host: () => this.host,
       destroyed: (killer, weapon, name, team, target, run) => this.sendJson({ t: 'groundLost', killer, weapon, name, team, target, run }),
     });
     transport.onmessage = (d) => this.receive(d);
@@ -117,19 +118,23 @@ export class NetSession implements ClaimSink, BattleObserver {
   }
 
   get battle(): Battlespace { return this.deps.battle; }
+  get resumeToken(): string | undefined { return this.roomResumeToken; }
   get isHost(): boolean { return this.slot >= 0 && this.slot === this.host; }
   /** this player's team (the room assigns it) */
-  get team(): number { return this.roster.find((p) => p.slot === this.slot)?.team ?? this.slot + 1; }
+  get team(): number {
+    const peer = this.roster.find((p) => p.slot === this.slot);
+    return this.own?.team ?? peer?.pendingTeam ?? peer?.team ?? this.slot + 1;
+  }
   get name(): string { return this.roster.find((p) => p.slot === this.slot)?.name ?? ''; }
   get player(): AircraftEntity | null { return this.own; }
   /** co-op: the mission run under way (the host's count; elsewhere the last the host reported) */
   get currentRun(): number { return this.isHost ? this.missionRun : this.scenarioRun; }
 
   /** Join a room (or create it with `create`); resolves once the room has welcomed this player. */
-  join(name: string, room: string, create?: RoomSettings): Promise<void> {
+  join(name: string, room: string, create?: RoomSettings, resumeToken?: string): Promise<void> {
     return new Promise((resolve, reject) => {
       this.joinWait = { resolve, reject };
-      const hello: ClientMessage = { t: 'hello', v: PROTOCOL_VERSION, build: this.deps.build, name, room, create };
+      const hello: ClientMessage = { t: 'hello', v: PROTOCOL_VERSION, build: this.deps.build, name, room, create, reconnect: true, resumeToken };
       const go = () => { this.helloAt = this.deps.now(); this.sendJson(hello); };
       if (this.transport.ready) go(); else this.transport.onopen = go;
     });
@@ -137,11 +142,13 @@ export class NetSession implements ClaimSink, BattleObserver {
 
   /** Leave: the battle forgets the network (the app clears it). */
   close(): void {
+    if (this.state === 'open') { this.sendJson({ t: 'leave' }); this.roomResumeToken = undefined; }
     if (this.state !== 'closed') { this.state = 'closed'; this.transport.close(); }
     this.detach();
   }
 
   private detach(): void {
+    if (this.battle.observer !== this) return;
     this.worldReplication.disconnect();
     const b = this.battle;
     if (b.claims === this) b.claims = null;
@@ -196,7 +203,7 @@ export class NetSession implements ClaimSink, BattleObserver {
       for (const g of this.ghosts.values()) g.snapNext = true;
     } else b.netTime += error * 0.1;
     // missiles whose launch never came (this player joined after it), long gone
-    for (const [id, g] of this.ghosts) if (b.netTime - g.latest > 10 && !b.missiles.some((m) => m.id === id)) this.ghosts.delete(id);
+    for (const [id, g] of this.ghosts) if (b.netTime - Math.max(g.latest, g.end?.t ?? -Infinity, g.expiresAt ?? -Infinity) > 10 && !b.missiles.some((m) => m.id === id)) this.ghosts.delete(id);
     this.flush();
   }
 
@@ -296,6 +303,7 @@ export class NetSession implements ClaimSink, BattleObserver {
 
   private welcome(m: Extract<ServerMessage, { t: 'welcome' }>): void {
     this.slot = m.slot; this.room = m.room; this.host = m.host; this.settings = m.settings;
+    this.roomResumeToken = m.resumeToken;
     this.roster = m.roster; this.scores = m.scores; this.teamScores = m.teams; this.match = m.match;
     this.state = 'open';
     this.clock.add(this.helloAt, this.deps.now(), m.now);
@@ -326,8 +334,12 @@ export class NetSession implements ClaimSink, BattleObserver {
     }
     if (m.left !== undefined) {
       this.notice(`PLAYER LEFT: ${before.get(m.left)?.name ?? '?'}`);
-      for (const e of [...this.battle.aircraft]) if (e.driver && ownerOfId(e.id) === m.left) this.removeEntity(e.id);
-      for (const missile of this.battle.missiles) if (missile.ghost && ownerOfId(missile.id) === m.left) missile.dead = true;
+      for (const e of [...this.battle.aircraft]) if (e.driver && this.ownerSlot(e.id) === m.left) this.removeEntity(e.id);
+      for (const id of this.tracks.keys()) if (this.ownerSlot(id) === m.left) this.removeEntity(id);
+      for (const s of this.spawns.values()) if (s.from === m.left) this.removeEntity(s.ev.id);
+      for (const missile of this.battle.missiles) if (missile.ghost && this.ownerSlot(missile.id) === m.left) missile.dead = true;
+      for (const id of this.ghosts.keys()) if (this.ownerSlot(id) === m.left) this.ghosts.delete(id);
+      for (let i = this.timeline.length - 1; i >= 0; i--) if (this.timeline[i].from === m.left) this.timeline.splice(i, 1);
       this.worldReplication.removePeer(m.left);
     }
     this.refreshIdentities();
@@ -344,6 +356,11 @@ export class NetSession implements ClaimSink, BattleObserver {
       list.push(this.spawnEvent(e, e === this.own ? this.ownName : e.name));
       list.push({ k: 'damage', id: e.id, d: e.ac.damage.snapshot() });
     }
+    for (const m of this.battle.missiles) {
+      if (m.dead || m.ghost || !this.mine(m.id)) continue;
+      list.push({ k: 'missile-snapshot', id: m.id, source: m.owner.id, pos: m.pos.toArray(), vel: m.vel.toArray(), weapon: m.data.id,
+        remaining_s: Math.max(0, m.profile.life_s - m.age), t: this.battle.netTime });
+    }
     if (list.length) this.direct.set(slot, [...(this.direct.get(slot) ?? []), ...list]);
   }
 
@@ -357,10 +374,16 @@ export class NetSession implements ClaimSink, BattleObserver {
         this.materialize(ev.id);
         break;
       case 'despawn': if (this.ownerSlot(ev.id) === from) this.removeEntity(ev.id); break;
-      case 'launch': if (this.ownerSlot(ev.id) === from) this.schedule(ev.t, () => this.ghostLaunch(ev)); break;
+      case 'launch': if (this.ownerSlot(ev.id) === from) this.schedule(ev.t, from, () => this.ghostLaunch(ev)); break;
+      case 'missile-snapshot':
+        if (this.ownerSlot(ev.id) === from && this.ownerSlot(ev.source) === from && Number.isFinite(ev.t) && Number.isFinite(ev.remaining_s) && ev.remaining_s > 0 &&
+          [ev.pos, ev.vel].every((v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))) {
+          this.schedule(ev.t, from, () => this.ghostSnapshot(ev));
+        }
+        break;
       case 'decoy':
         if (this.ownerSlot(ev.id) !== from) return;
-        this.schedule(ev.t, () => {
+        this.schedule(ev.t, from, () => {
           const owner = b.aircraft.find((x) => x.id === ev.owner);
           if (owner && !b.decoys.some((d) => d.id === ev.id)) b.addRemoteDecoy(ev.id, owner, ev.kind, Vec3.from(ev.pos), Vec3.from(ev.vel));
         });
@@ -398,9 +421,8 @@ export class NetSession implements ClaimSink, BattleObserver {
     const b = this.battle, e = ev.e as Stripped;
     if ((e.kind === 'detonation' || e.kind === 'expired') && e.missile !== undefined) {
       if (this.ownerSlot(e.missile) !== from) return;
-      const g = this.ghosts.get(e.missile);
-      if (g) g.end = { t: ev.t, pos: Vec3.from(e.pos) };
-      this.schedule(ev.t, () => b.injectEvent(e));
+      this.ghostTrack(e.missile).end = { t: ev.t, pos: Vec3.from(e.pos) };
+      this.schedule(ev.t, from, () => b.injectEvent(e));
       return;
     }
     if (e.target === null || this.ownerSlot(e.target) !== from) return;
@@ -410,6 +432,30 @@ export class NetSession implements ClaimSink, BattleObserver {
       const shooter = b.aircraft.find((x) => x.id === e.source && !x.driver), victim = b.aircraft.find((x) => x.id === e.target);
       if (shooter && victim && shooter.team !== victim.team) shooter.kills++;
     }
+  }
+
+  private ghostTrack(id: number): GhostMissileTrack {
+    let track = this.ghosts.get(id);
+    if (!track) this.ghosts.set(id, track = new GhostMissileTrack(this.battle));
+    return track;
+  }
+
+  private ghostSnapshot(ev: Extract<NetEvent, { k: 'missile-snapshot' }>): void {
+    const b = this.battle, now = b.netTime - b.playbackDelay;
+    const data = this.deps.catalog[ev.weapon], expiresAt = ev.t + ev.remaining_s;
+    if (data?.kind !== 'missile' || now >= expiresAt || b.missiles.some((m) => m.id === ev.id)) return;
+    const track = this.ghostTrack(ev.id);
+    if (track.end && track.end.t <= now) return;
+    const spawn = this.spawns.get(ev.source)?.ev;
+    const owner = b.ownerById(ev.source, spawn?.team, spawn?.name, this.deps.world);
+    const station = { pos: new Vec3(), launch: 'rail' } as Station;
+    const dir = Vec3.from(ev.vel).normalize();
+    const m = b.addGhostMissile(ev.id, owner, null, data, station, { cueDirection: dir }, track);
+    track.expiresAt = Math.min(expiresAt, ev.t + m.profile.life_s);
+    track.push({ id: ev.id, t: ev.t, pos: ev.pos, vel: ev.vel, age: Math.max(0, m.profile.life_s - ev.remaining_s), seeker: dir.toArray(), active: false, target: 0 }, false);
+    track.snapNext = true;
+    track.place(m, 0, now);
+    m.prevPos.copy(m.pos); m.prevQuat.copy(m.quat);
   }
 
   private ghostLaunch(ev: Extract<NetEvent, { k: 'launch' }>): void {
@@ -423,8 +469,8 @@ export class NetSession implements ClaimSink, BattleObserver {
       : { id: ev.station, pos: new Vec3(), launch: 'rail' } as Station;
     if (!station) return;
     const target = ev.target !== null ? b.aircraft.find((x) => x.id === ev.target) ?? null : null;
-    let track = this.ghosts.get(ev.id);
-    if (!track) this.ghosts.set(ev.id, track = new GhostMissileTrack(b));
+    const track = this.ghostTrack(ev.id);
+    if (Math.min(track.end?.t ?? Infinity, track.expiresAt ?? Infinity) <= b.netTime - b.playbackDelay) return;
     const missile = b.addGhostMissile(ev.id, owner, target, data, station, { mode: ev.mode, designatedId: ev.designated, cueDirection: ev.cue ? Vec3.from(ev.cue) : undefined }, track);
     missile.pos.set(...ev.event.pos); missile.prevPos.copy(missile.pos);
     b.injectEvent(ev.event);
@@ -441,9 +487,7 @@ export class NetSession implements ClaimSink, BattleObserver {
         track.push(r);
         if (!this.battle.aircraft.some((x) => x.id === r.id)) this.materialize(r.id, r);
       } else {
-        let g = this.ghosts.get(r.id);
-        if (!g) this.ghosts.set(r.id, g = new GhostMissileTrack(this.battle));
-        g.push(r);
+        this.ghostTrack(r.id).push(r);
       }
     }
   }
@@ -493,11 +537,11 @@ export class NetSession implements ClaimSink, BattleObserver {
   }
   private refreshIdentities(): void { for (const e of this.battle.aircraft) this.briefIdentity(e); }
 
-  private schedule(t: number, apply: () => void): void {
+  private schedule(t: number, from: number, apply: () => void): void {
     if (t <= this.battle.netTime - this.battle.playbackDelay) { apply(); return; }
     let i = this.timeline.length;
     while (i > 0 && this.timeline[i - 1].t > t) i--;
-    this.timeline.splice(i, 0, { t, apply });
+    this.timeline.splice(i, 0, { t, from, apply });
   }
   private applyTimeline(): void {
     const now = this.battle.netTime - this.battle.playbackDelay;

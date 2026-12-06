@@ -157,15 +157,18 @@ export class GhostMissileTrack implements GhostDriver {
   private readonly pose: Pose = { pos: new Vec3(), vel: new Vec3(), quat: new Quat(), omega: new Vec3() };
   /** its end as its owner reported it (burst or expiry): network time and where */
   end: { t: number; pos: Vec3 } | null = null;
+  expiresAt: number | null = null;
   snapNext = false;
   get latest(): number { return this.samples.length ? this.samples[this.samples.length - 1].t : -Infinity; }
 
   constructor(private readonly battle: Battlespace) {}
 
-  push(r: MissileRecord): void {
+  push(r: MissileRecord, replace = true): void {
     let i = this.samples.length;
     while (i > 0 && this.samples[i - 1].t > r.t) i--;
-    if (i > 0 && this.samples[i - 1].t === r.t) this.samples[i - 1] = r; else this.samples.splice(i, 0, r);
+    if (i > 0 && this.samples[i - 1].t === r.t) {
+      if (replace) this.samples[i - 1] = r;
+    } else this.samples.splice(i, 0, r);
     const newest = this.samples[this.samples.length - 1].t;
     while (this.samples.length > 2 && this.samples[0].t < newest - KEEP_S) this.samples.shift();
   }
@@ -174,7 +177,7 @@ export class GhostMissileTrack implements GhostDriver {
     m.prevPos.copy(m.pos); m.prevQuat.copy(m.quat);
     if (this.end && t >= this.end.t) { m.pos.copy(this.end.pos); m.dead = true; return; }
     // its owner stopped reporting it (left the game): gone
-    if (this.samples.length && t - this.latest > 3) { m.dead = true; return; }
+    if (this.expiresAt !== null ? t >= this.expiresAt : this.samples.length && t - this.latest > 3) { m.dead = true; return; }
     if (!this.samples.length) { m.age += dt; return; }
     const p = this.pose;
     const near = poseAt(this.samples, t, p, (_s, out) => out.set(1, 0, 0, 0), (_s, out) => out.set(0, 0, 0), () => null);

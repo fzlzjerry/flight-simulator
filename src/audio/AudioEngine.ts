@@ -17,7 +17,10 @@ import { Music, type MusicMood } from './Music';
 import type { Boom } from './SonicBoom';
 import { CombatAudioModel, irSeekerTone, type CombatAudioFrame } from './CombatAudioModel';
 import { LocalVoice } from './LocalVoice';
+import type { RadioVoiceEvent } from '../control/WingmanRadio';
 export type { CombatAudioFrame } from './CombatAudioModel';
+export type CombatSoundKind = 'launch' | 'detonation' | 'hit';
+export type WeaponSoundFamily = 'cannon' | 'missile' | 'ground';
 
 /** smoothing time constant of the parameter changes (s) */
 const TAU = 0.06;
@@ -44,7 +47,7 @@ class AircraftVoice {
   readonly bus: GainNode;
   readonly air: BiquadFilterNode;
   readonly delay: DelayNode;
-  readonly panner: StereoPannerNode;
+  readonly panner: StereoPannerNode | null;
   readonly out: GainNode;
   readonly windFilter: BiquadFilterNode;
   readonly windGain: GainNode;
@@ -71,10 +74,10 @@ class AircraftVoice {
     const c = ctx;
     this.out = c.createGain();
     this.out.connect(dest);
-    this.panner = c.createStereoPanner();
-    this.panner.connect(this.out);
+    this.panner = c.createStereoPanner?.() ?? null;
+    this.panner?.connect(this.out);
     this.delay = c.createDelay(MAX_DELAY + 1);
-    this.delay.connect(this.panner);
+    this.delay.connect(this.panner ?? this.out);
     this.air = c.createBiquadFilter();
     this.air.type = 'lowpass';
     this.air.frequency.value = 18000;
@@ -210,7 +213,7 @@ class AircraftVoice {
       this.delay.delayTime.setValueAtTime(p.delay, t);
     } else to(this.delay.delayTime, p.delay, 0.03);
     this.lastDelay = p.delay;
-    to(this.panner.pan, p.pan, 0.05);
+    if (this.panner) to(this.panner.pan, p.pan, 0.05);
     // military power from the chase view at about −24 dBFS RMS, the afterburner ~10 dB above it (the compressor and the
     // limiter hold the peaks)
     to(this.out.gain, 2 * p.distGain, 0.05);
@@ -254,6 +257,7 @@ export class AudioEngine {
   private warnBus!: GainNode;
   private aircraftBus!: GainNode;
   private fxBus!: GainNode;
+  private readonly fxPanners = new Map<number, StereoPannerNode>();
   private comp!: DynamicsCompressorNode;
   private noiseBuf!: AudioBuffer;
   private pinkBuf!: AudioBuffer;
@@ -284,6 +288,7 @@ export class AudioEngine {
   }
 
   private init(): void {
+    if (typeof window === 'undefined') return;
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     const c = (this.ctx = new AC());
@@ -481,11 +486,11 @@ export class AudioEngine {
   private seekerOsc: OscillatorNode | null = null;
   private seekerGain: GainNode | null = null;
   private rwrPulseUntil = 0;
-  private lastGunSound = -Infinity;
+  private readonly lastGunSound = new Map<number, number>();
 
   /** New flight / respawn: discard old event identities, pending speech and scheduled alert beeps together. */
   resetCombatAudio(sessionId = 0): void {
-    this.combatAudio.reset(sessionId); this.rwrHeard.clear(); this.silenceCombatAudio();
+    this.combatAudio.reset(sessionId); this.lastGunSound.clear(); this.rwrHeard.clear(); this.silenceCombatAudio();
   }
 
   private suspendCombatAudio(): void {
@@ -501,7 +506,7 @@ export class AudioEngine {
   }
 
   /** Receives observable cockpit state only. Search, lock and incoming sounds have independent voices. */
-  updateCombatAudio(frame: CombatAudioFrame, radio: readonly import('./CombatAudioModel').CombatVoiceEvent[] = []): void {
+  updateCombatAudio(frame: CombatAudioFrame, radio: readonly RadioVoiceEvent[] = []): void {
     const active = frame.active && !this.pageHidden;
     const state = this.combatAudio.update({ ...frame, active });
     if (!active || this.muted) { this.silenceCombatAudio(); return; }
@@ -521,16 +526,32 @@ export class AudioEngine {
     this.voice.update([...state.voice, ...radio], frame.time, this.volume * this.voiceVolume, this.voiceEnabled && c?.state === 'running');
   }
 
-  gunSound(firing: boolean, distance: number, time: number): void {
+  /** Listener-relative azimuth in radians: positive is right. Fixed buses never repan another live sound. */
+  private pan(azimuth: number): number { return Number.isFinite(azimuth) ? Math.round(Math.sin(azimuth) * 2) / 2 : 0; }
+
+  private effectBus(azimuth: number): AudioNode {
+    const pan = this.pan(azimuth);
+    if (!pan || !this.ctx?.createStereoPanner) return this.fxBus;
+    let node = this.fxPanners.get(pan);
+    if (!node) {
+      node = this.ctx.createStereoPanner();
+      node.pan.value = pan;
+      node.connect(this.fxBus);
+      this.fxPanners.set(pan, node);
+    }
+    return node;
+  }
+
+  gunSound(firing: boolean, distance: number, time: number, azimuth = 0, family: WeaponSoundFamily = 'cannon'): void {
     const c = this.ctx;
-    if (time < this.lastGunSound) this.lastGunSound = -Infinity;
-    if (!c || this.muted || !firing || distance > 6000 || time - this.lastGunSound < 0.08) return;
-    this.lastGunSound = time;
+    const pan = this.pan(azimuth), last = this.lastGunSound.get(pan) ?? -Infinity;
+    if (!c || this.muted || !firing || distance > 6000 || (time >= last && time - last < 0.08)) return;
+    this.lastGunSound.set(pan, time);
     const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain();
-    source.buffer = this.noiseBuf; filter.type = 'bandpass'; filter.frequency.value = 650; filter.Q.value = 0.7;
+    source.buffer = this.noiseBuf; filter.type = 'bandpass'; filter.frequency.value = family === 'ground' ? 350 : 650; filter.Q.value = 0.7;
     const t = c.currentTime;
     gain.gain.setValueAtTime(0.6 / (1 + distance / 300), t); gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    source.connect(filter).connect(gain).connect(this.fxBus); source.start(t); source.stop(t + 0.14);
+    source.connect(filter).connect(gain).connect(this.effectBus(azimuth)); source.start(t); source.stop(t + 0.14);
     source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
   }
 
@@ -546,19 +567,19 @@ export class AudioEngine {
     this.missileGain!.gain.setTargetAtTime(incoming ? 0.5 : irReady ? 0.08 : 0, c.currentTime, 0.025);
   }
 
-  combatEvent(kind: 'launch' | 'detonation', distance: number): void {
+  combatEvent(kind: CombatSoundKind, distance: number, azimuth = 0, family: WeaponSoundFamily = 'missile'): void {
     const c = this.ctx;
     if (!c || this.muted || distance > 18000) return;
-    const source = c.createBufferSource(); source.buffer = this.noiseBuf;
-    const filter = c.createBiquadFilter(); filter.type = 'lowpass';
+    const source = c.createBufferSource(); source.buffer = family === 'ground' && kind === 'detonation' ? this.pinkBuf : this.noiseBuf;
+    const filter = c.createBiquadFilter(); filter.type = kind === 'hit' ? 'bandpass' : 'lowpass';
     const gain = c.createGain();
-    const t = c.currentTime, duration = kind === 'launch' ? 0.5 : 1.2;
+    const t = c.currentTime, duration = kind === 'launch' ? 0.5 : kind === 'hit' ? 0.16 : family === 'ground' ? 1.6 : 1.2;
     const level = (kind === 'launch' ? 0.9 : 2) / (1 + distance / 700);
-    filter.frequency.setValueAtTime(kind === 'launch' ? 2500 : 700, t);
+    filter.frequency.setValueAtTime(kind === 'launch' ? 2500 : kind === 'hit' ? (family === 'cannon' ? 1800 : 1250) : family === 'ground' ? 420 : 700, t);
     filter.frequency.exponentialRampToValueAtTime(60, t + duration);
     gain.gain.setValueAtTime(Math.max(0.001, level), t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    source.connect(filter).connect(gain).connect(this.fxBus);
+    source.connect(filter).connect(gain).connect(this.effectBus(azimuth));
     source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
     source.start(t); source.stop(t + duration);
   }

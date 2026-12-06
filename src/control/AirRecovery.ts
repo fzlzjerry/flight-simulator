@@ -2,19 +2,20 @@
 import { Aircraft } from '../sim/Aircraft';
 import type { AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
-import type { GroundServiceChoice } from '../sim/service/GroundService';
+import type { GroundServiceChoice, GroundServicePolicy } from '../sim/service/GroundService';
 import { neutralCommand, type PilotCommand } from '../sim/control';
 import { trimLevel } from '../sim/trim';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, G0, clamp, wrapPi } from '../sim/units';
-import { RUNWAY, toRunwayFrame } from '../world/runway';
+import { AIRFIELDS, RUNWAY, type Airfield } from '../world/runway';
 import { Instructor, alphaOneG } from './Instructor';
 
 export type RecoveryPhase = 'idle' | 'pending' | 'transit' | 'holding' | 'approach' | 'final' | 'go-around' | 'rollout' | 'servicing' | 'taxi-turn' | 'taxi-align' | 'takeoff' | 'climb' | 'aborted';
-export interface RecoverySnapshot { phase: RecoveryPhase; reason: string; cycles: number; attempts: number; configured: boolean; }
+export interface RecoverySnapshot { phase: RecoveryPhase; reason: string; cycles: number; attempts: number; configured: boolean; baseId?: string; }
 interface Plan { choice: GroundServiceChoice; catalog: WeaponCatalog; fuel: number; }
 interface RunwayLease { owner: AircraftEntity; expires: number; }
-const leases = new WeakMap<Battlespace, RunwayLease>();
+const leases = new WeakMap<Battlespace, Map<string, RunwayLease>>();
+const homeTeams: ReadonlyMap<string, number> = new Map([[RUNWAY.id, 0]]);
 
 export class AirRecovery {
   phase: RecoveryPhase = 'idle';
@@ -26,6 +27,9 @@ export class AirRecovery {
   private owner: AircraftEntity | null = null;
   private world: Battlespace | null = null;
   private plan: Plan | null = null;
+  baseTeams: ReadonlyMap<string, number> = homeTeams;
+  servicePolicy?: Omit<GroundServicePolicy, 'teams'>;
+  private base: Airfield = RUNWAY;
   private began = 0;
   private stoppedFor = 0;
   private retryAfter = 0;
@@ -36,7 +40,7 @@ export class AirRecovery {
   private departureSign = 1;
   private departureHeading = RUNWAY.heading;
   private taxiTurnSign = 1;
-  private readonly instructor = new Instructor();
+  private readonly instructor = new Instructor('track');
   private readonly output = neutralCommand();
   static readonly MAX_ATTEMPTS = 3;
   static readonly MAX_FLIGHT_S = 900;
@@ -44,19 +48,26 @@ export class AirRecovery {
   get configured(): boolean { return this.plan !== null; }
   get active(): boolean { return this.phase !== 'idle' && this.phase !== 'aborted'; }
   get lowFuelThreshold(): number { return Math.min(0.2, Math.max(0.035, (this.plan?.fuel ?? 0.5) * 0.6)); }
-  snapshot(): RecoverySnapshot { return { phase: this.phase, reason: this.reason, cycles: this.cycles, attempts: this.attempts, configured: this.configured }; }
+  snapshot(): RecoverySnapshot { return { phase: this.phase, reason: this.reason, cycles: this.cycles, attempts: this.attempts, configured: this.configured, baseId: this.plan ? this.base.id : undefined }; }
 
-  configure(self: AircraftEntity, choice: GroundServiceChoice, catalog: WeaponCatalog): boolean {
-    if (self.team !== 0 || !self.ac.data.gear || self.ac.gear.units.length < 3) return false;
+  configure(self: AircraftEntity, choice: GroundServiceChoice, catalog: WeaponCatalog, teams = this.baseTeams): boolean {
     this.reset();
+    this.baseTeams = teams;
+    const base = AIRFIELDS.filter((f) => teams.get(f.id) === self.team)
+      .sort((a, b) => a.distance(self.curr.pos.x, self.curr.pos.y) - b.distance(self.curr.pos.x, self.curr.pos.y))[0];
+    if (!base) { this.reason = 'NO FRIENDLY RECOVERY BASE'; return false; }
+    if (!self.ac.data.gear || self.ac.gear.units.length < 3) { this.reason = 'RECOVERY UNAVAILABLE'; return false; }
+    this.base = base;
     const fuel = choice.fuelFraction ?? self.ac.massModel.fuelMass / Math.max(1, self.ac.massModel.fuelCapacity);
     const loadout = choice.loadout ?? Object.fromEntries(self.ac.stores.stations.filter((s) => s.store).map((s) => [s.id, s.store!.id]));
     const saved = { ...choice, fuelFraction: fuel, loadout, equipment: { ...(choice.equipment ?? self.ac.stores.upgrades) } };
+    if (teams !== homeTeams || this.servicePolicy) self.service.configurePolicy({ neutral: 'none', ...this.servicePolicy, teams });
     self.service.configure(saved, catalog);
     this.owner = self; this.plan = { choice: saved, catalog, fuel }; return true;
   }
   request(self: AircraftEntity, reason = 'RETURN ORDER'): { accepted: boolean; message: string } {
-    if (self !== this.owner || !this.plan || self.team !== 0 || !self.alive) return { accepted: false, message: 'RECOVERY UNAVAILABLE' };
+    if (self !== this.owner || !this.plan || !self.alive) return { accepted: false, message: this.reason || 'RECOVERY UNAVAILABLE' };
+    if (this.baseTeams.get(this.base.id) !== self.team) return { accepted: false, message: 'NO FRIENDLY RECOVERY BASE' };
     if (self.ac.damage.modules.some((m) => m.detached)) return { accepted: false, message: 'STRUCTURAL DAMAGE · CANNOT AUTO-RECOVER' };
     if (this.active) return { accepted: true, message: this.reason || 'RETURN ALREADY REQUESTED' };
     this.phase = 'pending'; this.reason = reason; this.attempts = 0; this.stoppedFor = 0;
@@ -76,37 +87,38 @@ export class AirRecovery {
       this.groundCommands(self, self.ac.obs.heading, 0, this.output); return this.output;
     }
     if (!this.active || !this.plan || self !== this.owner) return null;
-    if (!self.alive || self.team !== 0 || world.time < this.began) { this.abort('RECOVERY ENDED'); return null; }
+    if (!self.alive || world.time < this.began) { this.abort('RECOVERY ENDED'); return null; }
+    if (this.baseTeams.get(this.base.id) !== self.team) { this.abort('NO FRIENDLY RECOVERY BASE'); return null; }
     if (this.phase === 'pending') {
       if (blocked) return null;
       this.world = world; this.began = world.time; this.throttle = self.ac.cmd.throttle; this.instructor.reset();
       this.landingSpeed = this.estimateLandingSpeed(self);
-      this.phase = self.ac.wow > 0 && RUNWAY.contains(self.curr.pos.x, self.curr.pos.y) ? 'rollout' : 'transit';
-      const [along, across] = toRunwayFrame(self.curr.pos.x, self.curr.pos.y);
+      this.phase = self.ac.wow > 0 && this.base.contains(self.curr.pos.x, self.curr.pos.y) ? 'rollout' : 'transit';
+      const [along, across] = this.base.toFrame(self.curr.pos.x, self.curr.pos.y);
       this.entryStage = 0; this.entrySide = across < 0 ? -1 : 1;
       if (this.phase === 'transit' && along < -1800 && along > -9500 && Math.abs(across) < 400
-        && Math.abs(wrapPi(self.ac.obs.track - RUNWAY.heading)) < 30 * DEG && self.ac.obs.V < 170) this.entryStage = 2;
+        && Math.abs(wrapPi(self.ac.obs.track - this.base.heading)) < 30 * DEG && self.ac.obs.V < 170) this.entryStage = 2;
     }
     if (world.time - this.began > AirRecovery.MAX_FLIGHT_S) { this.abort('RECOVERY TIME LIMIT'); return null; }
     if (blocked && ['transit', 'holding', 'approach'].includes(this.phase)) { this.reason = 'RETURN HELD · CURRENT DEFENCE'; return null; }
-    const ac = self.ac, o = ac.obs, [along, across] = toRunwayFrame(self.curr.pos.x, self.curr.pos.y);
-    const heading = RUNWAY.heading, c = this.output;
+    const ac = self.ac, o = ac.obs, [along, across] = this.base.toFrame(self.curr.pos.x, self.curr.pos.y);
+    const heading = this.base.heading, c = this.output;
     Object.assign(c, neutralCommand(), { throttle: 0, gearDown: true, brakeL: 0, brakeR: 0, pitchByInstructor: true });
     self.gun.stop(); self.weapons.cancel('RETURN TO BASE');
     if (self.weapons.seekerOn) self.weapons.toggleSeeker();
     const occupied = this.runwayOccupied(world, self);
     if (occupied && (this.phase === 'approach' || this.phase === 'final') && ac.wow === 0) this.goAround(self, c);
     if (this.phase === 'transit' || this.phase === 'holding') {
-      const entry = this.entryStage === 0 ? this.runwayPoint(-12000, this.entrySide * 3500, RUNWAY.elevation + 550)
-        : this.entryStage === 1 ? this.runwayPoint(-9500, 0, RUNWAY.elevation + 400) : this.runwayPoint(-6500, 0, RUNWAY.elevation + 310);
+      const entry = this.entryStage === 0 ? this.runwayPoint(-12000, this.entrySide * 3500, this.base.elevation + 550)
+        : this.entryStage === 1 ? this.runwayPoint(-9500, 0, this.base.elevation + 400) : this.runwayPoint(-6500, 0, this.base.elevation + 310);
       const distance = Vec3.sub(entry, self.curr.pos).length();
-      const lease = leases.get(world), available = !occupied && (!lease || lease.owner === self || !lease.owner.alive || !world.aircraft.includes(lease.owner) || lease.expires < world.time);
-      if (available && distance < 13000) leases.set(world, { owner: self, expires: world.time + 3 });
-      const reserved = !occupied && leases.get(world)?.owner === self;
+      const lease = leases.get(world)?.get(this.base.id), available = !occupied && (!lease || lease.owner === self || !lease.owner.alive || !world.aircraft.includes(lease.owner) || lease.expires < world.time);
+      if (available && distance < 13000) this.refreshLease(world, self);
+      const reserved = !occupied && leases.get(world)?.get(this.base.id)?.owner === self;
       if (!reserved) {
         this.phase = 'holding'; this.reason = 'HOLDING · RUNWAY OCCUPIED';
         const side = self.id % 2 ? 1 : -1;
-        const centre = this.runwayPoint(-7500, side * 3000, RUNWAY.elevation + 550 + (self.id % 3) * 150);
+        const centre = this.runwayPoint(-7500, side * 3000, this.base.elevation + 550 + (self.id % 3) * 150);
         const dx = self.curr.pos.x - centre.x, dy = self.curr.pos.y - centre.y, bearing = Math.atan2(dy, dx);
         const orbit = bearing + Math.PI / 2 + clamp((Math.hypot(dx, dy) - 1700) / 1700, -1, 1) * 0.7;
         this.fly(self, dt, orbit, clamp((-centre.z - o.alt) / 20, -12, 12), 145, false, c);
@@ -114,7 +126,7 @@ export class AirRecovery {
         this.phase = 'transit'; this.reason = `RETURNING TO BASE · ENTRY ${this.entryStage + 1}/3`;
         const delta = Vec3.sub(entry, self.curr.pos);
         const pathHeading = this.entryStage === 2 ? heading + clamp(Math.atan2(-across, 2200), -0.7, 0.7) : Math.atan2(delta.y, delta.x);
-        const entryHeight = this.entryStage === 2 ? RUNWAY.elevation + 20 + Math.max(300 - along, 0) * 0.044 : -entry.z;
+        const entryHeight = this.entryStage === 2 ? this.base.elevation + 20 + Math.max(300 - along, 0) * 0.044 : -entry.z;
         const wantedAlt = Math.max(entryHeight, this.forwardTerrain(self) + 180);
         this.fly(self, dt, pathHeading, clamp((wantedAlt - o.alt) / 18, -18, 18), 135, false, c);
         if (distance < 900 || this.entryStage === 2 && along < -1800 && along > -15000) {
@@ -133,17 +145,17 @@ export class AirRecovery {
       this.reason = this.phase === 'final' ? 'FINAL APPROACH' : 'ALIGNING WITH RUNWAY';
       const correction = clamp(-across / (this.phase === 'final' ? 900 : 1400), -0.3, 0.3);
       const gearHeight = Math.max(...ac.gear.units.map((u) => u.p0.z - ac.massModel.cg.z)) - 0.08;
-      const referenceAlt = RUNWAY.elevation + gearHeight + Math.max(300 - along, 0) * 0.044;
+      const referenceAlt = this.base.elevation + gearHeight + Math.max(300 - along, 0) * 0.044;
       let descent = -o.V * 0.044 + clamp((referenceAlt - o.alt) * 0.13, -5, 5);
-      if (o.alt - RUNWAY.elevation < 9) descent = Math.max(descent, -1.1);
+      if (o.alt - this.base.elevation < 9) descent = Math.max(descent, -1.1);
       this.fly(self, dt, heading + correction, descent, this.landingSpeed, true, c);
       c.speedbrake = o.V > this.landingSpeed + 12 ? 1 : 0;
       if (along > -2300) this.phase = 'final';
       if (ac.wow > 0) { this.phase = 'rollout'; this.stoppedFor = 0; this.groundCommands(self, heading, across, c); }
-      else if (along > RUNWAY.length - 600 || along > -700 && (Math.abs(across) > 35 || o.alt - referenceAlt > 70 || o.V > this.landingSpeed + 30)) this.goAround(self, c);
+      else if (along > this.base.length - 600 || along > -700 && (Math.abs(across) > 35 || o.alt - referenceAlt > 70 || o.V > this.landingSpeed + 30)) this.goAround(self, c);
     } else if (this.phase === 'rollout') {
       this.refreshLease(world, self); this.reason = 'BRAKING ON RUNWAY'; this.groundCommands(self, heading, across, c);
-      this.stoppedFor = RUNWAY.contains(self.curr.pos.x, self.curr.pos.y) && Math.hypot(o.vn, o.ve) < 0.4 && ac.wow >= 2 ? this.stoppedFor + dt : 0;
+      this.stoppedFor = this.base.contains(self.curr.pos.x, self.curr.pos.y) && Math.hypot(o.vn, o.ve) < 0.4 && ac.wow >= 2 ? this.stoppedFor + dt : 0;
       if (this.stoppedFor > 1) {
         if (self.service.request()) { this.phase = 'servicing'; this.reason = 'GROUND SERVICE'; }
         else if (this.stoppedFor > 3) this.abort(self.service.message || 'SERVICE UNAVAILABLE');
@@ -153,7 +165,7 @@ export class AirRecovery {
       if (self.service.state === 'complete') {
         if (ac.massModel.fuelMass <= 0) this.abort('REARMED · NO TAKEOFF FUEL');
         else {
-          this.departureSign = along > RUNWAY.length / 2 ? -1 : 1;
+          this.departureSign = along > this.base.length / 2 ? -1 : 1;
           this.departureHeading = heading + (this.departureSign < 0 ? Math.PI : 0);
           this.taxiTurnSign = Math.sign(wrapPi(this.departureHeading - o.heading)) || 1;
           this.phase = this.departureSign < 0 ? 'taxi-turn' : 'takeoff'; this.reason = this.departureSign < 0 ? 'TAXI · TURNING FOR DEPARTURE' : 'TAKING OFF'; this.instructor.reset();
@@ -182,7 +194,7 @@ export class AirRecovery {
       c.yaw = clamp(wrapPi(this.departureHeading - o.heading) * 2 - across * this.departureSign * 0.02, -0.5, 0.5);
       c.pitch = o.cas > Math.max(75, this.landingSpeed) ? 0.4 : 0; c.pitchByInstructor = false;
       if (ac.wow === 0 && o.agl > 8) { this.phase = 'climb'; this.instructor.reset(); }
-      else if ((this.departureSign > 0 ? RUNWAY.length - along : along) < 50 && ac.wow > 0) { this.abort('TAKEOFF RUNWAY LIMIT'); this.groundCommands(self, this.departureHeading, across * this.departureSign, c); }
+      else if ((this.departureSign > 0 ? this.base.length - along : along) < 50 && ac.wow > 0) { this.abort('TAKEOFF RUNWAY LIMIT'); this.groundCommands(self, this.departureHeading, across * this.departureSign, c); }
     } else if (this.phase === 'climb') {
       this.refreshLease(world, self); this.reason = 'CLIMBING · REJOINING';
       this.fly(self, dt, this.departureHeading, 12, 175, false, c); c.throttle = ac.data.propulsion.throttle.max;
@@ -228,8 +240,8 @@ export class AirRecovery {
     c.throttle = self.ac.data.propulsion.throttle.max; c.pitch = 0.25; c.gearDown = false;
   }
   private runwayPoint(along: number, across: number, altitude: number): Vec3 {
-    const c = Math.cos(RUNWAY.heading), s = Math.sin(RUNWAY.heading);
-    return new Vec3(RUNWAY.north0 + along * c - across * s, RUNWAY.east0 + along * s + across * c, -altitude);
+    const [n, e] = this.base.point(along, across);
+    return new Vec3(n, e, -altitude);
   }
   private forwardTerrain(self: AircraftEntity): number {
     const o = self.ac.obs, terrain = self.ac.world.terrain;
@@ -245,22 +257,27 @@ export class AirRecovery {
     let lo = 60, hi = 125;
     for (let i = 0; i < 9; i++) {
       const speed = (lo + hi) / 2;
-      const tr = trimLevel(copy, { alt: RUNWAY.elevation + 40, V: speed, gamma: -2.5 * DEG, gearDown: true, fuelFraction: fuel });
+      const tr = trimLevel(copy, { alt: this.base.elevation + 40, V: speed, gamma: -2.5 * DEG, gearDown: true, fuelFraction: fuel });
       if (!tr.converged || tr.alpha > 10.5 * DEG) lo = speed; else hi = speed;
     }
     return clamp(hi + 3, 70, 125);
   }
-  private refreshLease(world: Battlespace, self: AircraftEntity): void { leases.set(world, { owner: self, expires: world.time + 3 }); }
+  private refreshLease(world: Battlespace, self: AircraftEntity): void {
+    let fields = leases.get(world);
+    if (!fields) leases.set(world, fields = new Map());
+    fields.set(this.base.id, { owner: self, expires: world.time + 3 });
+  }
   private runwayOccupied(world: Battlespace, self: AircraftEntity): boolean {
     return world.aircraft.some((other) => {
       if (other === self) return false;
-      const [along, across] = toRunwayFrame(other.curr.pos.x, other.curr.pos.y);
-      return along >= -100 && along <= RUNWAY.length + 100 && Math.abs(across) <= RUNWAY.width / 2 + other.ac.data.geometry.span_m * 0.5
+      const [along, across] = this.base.toFrame(other.curr.pos.x, other.curr.pos.y);
+      return along >= -100 && along <= this.base.length + 100 && Math.abs(across) <= this.base.width / 2 + other.ac.data.geometry.span_m * 0.5
         && (other.ac.wow > 0 || other.ac.crashed || other.ac.obs.agl < 80);
     });
   }
   private releaseLease(): void {
-    if (this.world && leases.get(this.world)?.owner === this.owner) leases.delete(this.world);
+    const fields = this.world && leases.get(this.world);
+    if (fields?.get(this.base.id)?.owner === this.owner) fields.delete(this.base.id);
     this.world = null;
   }
   private abort(reason: string): void {

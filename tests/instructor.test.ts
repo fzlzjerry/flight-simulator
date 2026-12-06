@@ -6,6 +6,30 @@ import { AimState } from '../src/control/AimState';
 import { Vec3 } from '../src/sim/math/vec3';
 import { newBodyState } from '../src/sim/body/RigidBody6DOF';
 import { DEG, RAD } from '../src/sim/units';
+import { WindField } from '../src/sim/weather/Wind';
+
+describe('steady aim reference in crosswind', () => {
+  it.each([-15, -8, 0, 8, 15])('centres the nose, not the ground track, in %s m/s', speed => {
+    const { ac, cmd } = trimmedAircraft('f16c', { alt: 300, V: 150 });
+    const ins = new Instructor(), aim = new Vec3(Math.cos(ac.obs.pitch), 0, -Math.sin(ac.obs.pitch));
+    const wind = new WindField();
+    wind.registerSource('uniform', { velocityAt: (_, out) => out.set(0, speed, 0) });
+    ac.world.wind = wind;
+    fly(ac, 30, () => ({ ...cmd, ...ins.update(aim, ac, DT) }));
+    const nose = ac.readState(newBodyState()).quat.rotate(new Vec3(1, 0, 0));
+    expect(Math.acos(Math.min(1, nose.dot(aim))) * RAD).toBeLessThan(1);
+    if (speed !== 0) expect(Math.abs(ac.obs.track - ac.obs.heading) * RAD).toBeGreaterThan(2);
+  });
+  it('keeps the ground track for a navigation director', () => {
+    const { ac, cmd } = trimmedAircraft('f16c', { alt: 300, V: 150 });
+    const ins = new Instructor('track'), aim = new Vec3(Math.cos(ac.obs.pitch), 0, -Math.sin(ac.obs.pitch));
+    ac.world.wind = new WindField();
+    ac.world.wind.registerSource('uniform', { velocityAt: (_, out) => out.set(0, 15, 0) });
+    fly(ac, 30, () => ({ ...cmd, ...ins.update(aim, ac, DT) }));
+    expect(Math.abs(Math.sin(ac.obs.track)) * RAD).toBeLessThan(1);
+    expect(Math.abs(Math.sin(ac.obs.heading)) * RAD).toBeGreaterThan(4);
+  });
+});
 
 interface Result {
   t2: number;

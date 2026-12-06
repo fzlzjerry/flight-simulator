@@ -3,7 +3,7 @@ import { Vec3 } from '../math/vec3';
 import { clamp } from '../units';
 import { COMBAT } from './tuning';
 
-export type DamageKind = 'hull' | 'cockpit' | 'wing' | 'tail' | 'engine' | 'controls' | 'fuel';
+export type DamageKind = 'hull' | 'cockpit' | 'wing' | 'tail' | 'engine' | 'controls' | 'fuel' | 'avionics';
 export type DamageSeverity = 'intact' | 'hit' | 'critical' | 'severe' | 'destroyed';
 export interface DamageModule {
   id: string;
@@ -32,11 +32,16 @@ export class DamageState {
   version = 0;
   hasDamage = false;
   private engineCount: number;
+  private readonly nozzleEffectors = new Set<string>();
 
   constructor(data: AircraftData) {
     const cg = Vec3.from(data.mass.cgEmpty_m);
     const L = data.geometry.length_m, B = data.geometry.span_m;
     this.engineCount = data.propulsion.engines.length;
+    for (const e of data.propulsion.engines) {
+      if (e.tvc?.pitchEffector) this.nozzleEffectors.add(e.tvc.pitchEffector);
+      if (e.tvc?.yawEffector) this.nozzleEffectors.add(e.tvc.yawEffector);
+    }
     const add = (id: string, label: string, kind: DamageKind, pos: Vec3, half: Vec3, resistance: number) => {
       const m: DamageModule = { id, label, kind, pos, half, resistance, health: 1, fire: 0, detached: false };
       this.modules.push(m); this.byId.set(id, m);
@@ -56,6 +61,7 @@ export class DamageState {
     const fuelPos = tanks.length ? Vec3.from(tanks[0].pos_m) : cg.clone();
     add('fuel', 'Fuel system', 'fuel', fuelPos, new Vec3(L * 0.1, B * 0.065, 0.5), 1.1);
     data.propulsion.engines.forEach((e, i) => add(`engine${i}`, `Engine ${i + 1}`, 'engine', Vec3.from(e.pos_m).add(new Vec3(L * 0.09, 0, 0)), new Vec3(L * 0.09, 0.55, 0.6), 0.9));
+    add('avionics', 'Avionics', 'avionics', cg.clone(), new Vec3(L * 0.04, B * 0.025, L * 0.015), 1);
   }
 
   module(id: string): DamageModule { return this.byId.get(id)!; }
@@ -77,10 +83,12 @@ export class DamageState {
   get liftScale(): number { return 0.12 + 0.44 * (this.wingLift('leftWing') + this.wingLift('rightWing')); }
   private wingLift(id: string): number { const m = this.module(id); return m.detached ? 0 : 0.35 + 0.65 * m.health; }
   get controls(): number { return this.health('controls'); }
+  get radarHealth(): number { return this.health('avionics'); }
+  get avionicsDegraded(): boolean { return this.radarHealth < 0.99; }
   get fuelSystem(): number { return this.health('fuel'); }
   get leakRate(): number { return (1 - this.fuelSystem) ** 2 * COMBAT.damage.leak_kgs; }
   get fireFuelRate(): number { return this.modules.reduce((sum, m) => sum + m.fire * 0.7, 0); }
-  get dragArea(): number { return this.hasDamage ? this.modules.reduce((sum, m) => sum + (1 - m.health) * (m.kind === 'wing' ? 0.6 : 0.12), 0) : 0; }
+  get dragArea(): number { return this.hasDamage ? this.modules.reduce((sum, m) => sum + (1 - m.health) * (m.kind === 'wing' ? 0.6 : m.kind === 'avionics' ? 0 : 0.12), 0) : 0; }
   get smoke(): number { return Math.max(...this.modules.map((m) => m.fire || (m.kind === 'engine' ? (1 - m.health) * 0.5 : 0))); }
   engineScale(i: number): number { return this.health(`engine${i}`) ** 1.4; }
 
@@ -90,9 +98,9 @@ export class DamageState {
     if (this.destroyed) return 0;
     const hydraulic = this.health('controls');
     const left = /_L$/.test(id), right = /_R$/.test(id);
-    if (/^(ail|flaperon|lef)/.test(id)) return hydraulic * (left ? this.leftWing : right ? this.rightWing : (this.leftWing + this.rightWing) / 2);
+    if (/^(ail|flaperon|lef|levcon)/.test(id)) return hydraulic * (left ? this.leftWing : right ? this.rightWing : (this.leftWing + this.rightWing) / 2);
     if (/^(stab|elev|canard)/.test(id)) return hydraulic * (left ? this.health('leftTail') : right ? this.health('rightTail') : Math.max(this.health('leftTail'), this.health('rightTail')));
-    if (/^(rudder|vtail|tvc)/.test(id)) return hydraulic;
+    if (/^(rudder|vtail)/.test(id) || this.nozzleEffectors.has(id)) return hydraulic;
     return 1;
   }
 
@@ -136,10 +144,11 @@ export class DamageState {
     }
   }
 
-  extinguish(): boolean {
-    if (this.extinguishers <= 0 || !this.modules.some((m) => m.fire > 0)) return false;
+  extinguish(moduleId?: string): boolean {
+    const zone = moduleId !== undefined ? this.byId.get(moduleId) : this.modules.reduce((a, b) => a.fire >= b.fire ? a : b);
+    if (this.extinguishers <= 0 || !zone || zone.fire <= 0) return false;
     this.extinguishers--;
-    for (const m of this.modules) m.fire = 0;
+    zone.fire = 0;
     this.version++;
     return true;
   }

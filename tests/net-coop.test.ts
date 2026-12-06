@@ -21,6 +21,27 @@ function bot(host: Player, type: string, team: number, n: number, e: number, hea
 }
 
 describe('the host\'s AI aircraft', () => {
+  it('uses the pending team only for the next sortie, including its initial remote spawn', async () => {
+    const loop = new Loopback(), a = player(loop), b = player(loop);
+    await join(loop, a, 'Alpha', 'TEAMS', { mode: 'tdm' });
+    await join(loop, b, 'Bravo', 'TEAMS');
+    fly(a, 'f16c', 0, 0, 0); fly(b, 'f16c', 8000, 0, Math.PI);
+    frames(loop, [a, b], 0.3);
+    const old = b.jet!;
+    const pending = a.session.team;
+    b.session.switchTeam(pending);
+    frames(loop, [a, b], 0.3);
+    expect(b.session.team).toBe(old.team);
+    expect(seen(a, old.id)?.team).toBe(old.team);
+    b.session.detachPlayer(); b.battle.remove(old);
+    expect(b.session.team).toBe(pending);
+    const next = fly(b, 'f16c', 15000, 0, 0);
+    frames(loop, [a, b], 0.4);
+    expect(seen(a, old.id)).toBeNull();
+    expect(next.team).toBe(pending);
+    expect(seen(a, next.id)?.team).toBe(pending);
+  });
+
   it('get world ids, appear on every machine, and their kills and losses are scored by the room', async () => {
     const loop = new Loopback();
     const a = player(loop), b = player(loop);

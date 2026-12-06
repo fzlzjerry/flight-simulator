@@ -14,6 +14,7 @@ import { SCENARIOS, scenarioDefinition, type ScenarioId } from '../sim/combat/Sc
 import { AIRFIELDS } from '../world/runway';
 import { CAMPAIGN, hoursMinutes, nextStage, stageOpen, type CareerRecord } from '../app/career';
 import { isAirMissionId } from '../sim/combat/AirMission';
+import type { RoomSettings } from '../net/protocol';
 import { DESKTOP, SHARPEN_LEVELS, type GraphicsSettings } from '../render/graphicsSettings';
 import { COMBAT, missileProfile } from '../sim/combat/tuning';
 import type { ShotRecord } from '../sim/combat/Battlespace';
@@ -103,12 +104,33 @@ const keyHelp = (): [string, string][] => [
 
 /** the last flight's choices and each type's fit and fuel, kept for the next session */
 const LAST_KEY = 'flightsim.lastFlight';
+const HUD_KEY = 'flightsim.hudDisplay';
+const EFFECTS = { shadowCascades: 'Environment shadows', softParticles: 'Soft particles', localLights: 'Local dynamic lights' } as const;
+const TABS = { quick: 'Quick Fly', mission: 'Loadout & Mission', online: 'Multiplayer', settings: 'Settings' } as const;
+type MenuTab = keyof typeof TABS;
+export interface HudPreferences { highContrast: boolean; hideCockpitMfds: boolean }
+type RoomRules = Pick<RoomSettings, 'mode' | 'mission' | 'weapons' | 'aircraft'>;
+function storeLabel(w: WeaponCatalog[string]): string {
+  if (w.kind === 'gun') return w.name;
+  const role = w.kind === 'equipment' ? w.role === 'fuel' ? 'Fuel tank' : 'ECM' : w.kind === 'bomb' ? 'Air-to-ground' : 'Air-to-air';
+  return `${w.name} · ${role} · ${w.mass_kg} kg`;
+}
+const groundRoom = (r: RoomRules) => r.mode === 'pvp-ground' || r.mode === 'coop' && ['cas', 'sead', 'convoy-strike'].includes(r.mission);
+function roomSummary(r: RoomRules | null): string {
+  if (!r) return 'Multiplayer';
+  return [r.mode === 'coop' ? `CO-OP · ${r.mission}` : r.mode.toUpperCase(),
+    r.weapons === 'guns' ? groundRoom(r) ? 'A/A: CANNON ONLY' : 'CANNON ONLY' : r.weapons === 'ir' ? 'IR + CANNON' : null,
+    groundRoom(r) ? 'AIR & GROUND' : 'AIR-TO-AIR'].filter(Boolean).join(' · ');
+}
 interface Remembered { choice?: SpawnChoice; fits?: Record<string, { loadout: Record<string, string>; equipment: EquipmentFit }>; fuel?: Record<string, FuelSelection> }
 
 export class Menu {
   readonly el: HTMLDivElement;
   onStart: (c: SpawnChoice) => void = () => {};
   onReplay: () => void = () => {};
+  onResume: (() => void) | null = null;
+  readonly hudPreferences: HudPreferences = { highContrast: false, hideCockpitMfds: false };
+  private roomRules: RoomRules | null = null;
   /** set by the app: the graphics section reads and changes the settings through it */
   graphics: GraphicsSource | null = null;
   audio: AudioSource | null = null;
@@ -128,6 +150,7 @@ export class Menu {
   constructor(parent: HTMLElement, private readonly aircraft: AircraftData[], private readonly weapons: WeaponCatalog) {
     this.el = document.createElement('div');
     this.el.className = 'menu';
+    this.el.dataset.open = 'true';
     const opts = aircraft
       .map(
         (a, i) => `<label class="ac"><input type="radio" name="ac" value="${a.id}" ${i === 0 ? 'checked' : ''}/>
@@ -139,20 +162,32 @@ export class Menu {
         <label class="lang-select">Language / 语言 <select name="lang"><option value="en">English</option><option value="zh">中文</option></select></label>
         <h1>Jet Fighter Flight Simulator</h1>
         <p class="sub">6-DOF · data-driven aerodynamics · Mouse Aim &amp; Full Real</p>
-        <div class="cols">
+        <nav class="menu-tabs" role="tablist" aria-label="Flight menu">${Object.entries(TABS).map(([id, title]) =>
+          `<button type="button" role="tab" id="flight-tab-${id}" aria-controls="flight-page-${id}" data-tab="${id}">${title}</button>`).join('')}</nav>
+        <div class="menu-pages">
+        <section class="cols" data-page="quick" id="flight-page-quick" role="tabpanel" aria-labelledby="flight-tab-quick">
           <div>
             <h2>Aircraft</h2>
             <div class="aclist">${opts}</div>
-            <h2 class="offline-only">Encounter</h2>
-            <label class="scenario-label offline-only">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
+          </div><div>
+            <h2 class="offline-only">Mission briefing</h2>
+            <p class="hint scenario-goal offline-only"></p>
+            <p class="hint campaign-briefing offline-only" hidden></p>
             <details class="career offline-only"><summary>Career &amp; campaign</summary>
               <p class="hint career-stats"></p>
               <h2>Campaign · Operation Northern Shield</h2>
               <ol class="campaign-stages"></ol>
               <button class="career-reset" type="button">Reset career</button>
             </details>
-            <p class="hint campaign-briefing offline-only" hidden></p>
-            <p class="hint scenario-goal offline-only"></p>
+            <details class="debrief" hidden><summary>Encounter debrief</summary><p class="hint debrief-summary"></p><div class="debrief-rows"></div></details>
+            <button class="replay-launch" type="button" hidden>Open tactical replay</button>
+            <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
+          </div>
+        </section>
+        <section class="cols" data-page="mission" id="flight-page-mission" role="tabpanel" aria-labelledby="flight-tab-mission" hidden>
+          <div>
+            <h2 class="offline-only">Encounter</h2>
+            <label class="scenario-label offline-only">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
             <p class="hint mission-config-note offline-only" hidden>Mission routes and reinforcement waves set the opponent count, starting range and behaviour. You can choose aircraft, skill, wingmen and seed.</p>
             <label class="scenario-label offline-only">Opponent skill <select name="oppSkill"><option value="rookie">Rookie — slow to react, shoots early</option><option value="regular" selected>Regular</option><option value="ace">Ace — times its defence, waits for the kill shot</option></select></label>
             <details class="encounter-options offline-only"><summary>Spawn &amp; opponents</summary>
@@ -176,15 +211,6 @@ export class Menu {
               <label>Seed <input name="seed" type="number" value="1" min="1" max="999999" step="1"/></label>
             </div>
             </details>
-            <details class="online-options"><summary>Online battle</summary><div class="online-body"></div></details>
-            <p class="setup-error" role="alert" hidden></p>
-            <button class="go">Fly</button>
-            <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
-            <p class="hint resume" style="display: none">${k('menu')}: back to the flight (paused)</p>
-          </div>
-          <div>
-            <h2>Weapons &amp; equipment</h2>
-            <div class="loadout-editor"></div>
             <h2>Fuel</h2>
             <div class="spawn fuel-options">
               <label>Internal fuel <select name="fuel">${START_FUEL_PERCENTAGES.map((p) => `<option value="${p}">${p}%</option>`).join('')}</select></label>
@@ -192,6 +218,16 @@ export class Menu {
             </div>
             <p class="hint fuel-summary"></p>
             <p class="hint">Internal fuel only. Bingo is your reserve reminder; critical fuel still warns at 5%. Fuel and payload both change take-off mass.</p>
+          </div><div>
+            <h2>Weapons &amp; equipment</h2>
+            <div class="loadout-editor"></div>
+          </div>
+        </section>
+        <section data-page="online" id="flight-page-online" role="tabpanel" aria-labelledby="flight-tab-online" hidden>
+          <details class="online-options" open><summary>Online battle</summary><div class="online-body"></div></details>
+        </section>
+        <section class="cols" data-page="settings" id="flight-page-settings" role="tabpanel" aria-labelledby="flight-tab-settings" hidden>
+          <div>
             <details class="weather-options"><summary>Weather &amp; time</summary>
               <div class="spawn">
                 <label>Time of day <select name="wxHour"><option value="5.75">05:45 · dawn</option><option value="7.5">07:30 · morning</option><option value="10">10:00</option><option value="12">12:00 · noon</option><option value="14.5">14:30 · afternoon</option><option value="17">17:00</option><option value="18">18:00 · sunset</option><option value="18.6">18:36 · dusk</option><option value="22">22:00 · night</option></select></label>
@@ -208,6 +244,7 @@ export class Menu {
             <p class="hint">Rebind keys and set up a gamepad or joystick under Controls.</p>
             </details>
             <details class="controls-settings"><summary>Controls</summary><div class="controls-body"></div></details>
+          </div><div>
             <details class="graphics-options"><summary>Graphics</summary>
             <div class="spawn">
               <label>Resolution <select name="resolution"></select></label>
@@ -217,9 +254,14 @@ export class Menu {
               <label>Fullscreen <select name="fullscreen"><option value="1">On Fly (keys locked)</option><option value="0">Off</option></select></label>
               <label>Persistent trails <select name="trails"><option value="high">High</option><option value="low">Low</option><option value="off">Off</option></select></label>
               <label>Camera buffet <select name="cameraBuffet"><option value="1">On</option><option value="0">Off</option></select></label>
+              ${Object.entries(EFFECTS).map(([id, title]) => `<label>${title}<select name="${id}"><option value="0">Off</option><option value="1">On</option></select></label>`).join('')}
             </div>
-            <p class="hint">Auto lowers the resolution only when the graphics card is what holds the frame rate back, and never below one pixel per CSS pixel; below the full ratio the picture is upscaled with contrast-adaptive sharpening.</p>
+            <p class="hint">Auto adjusts resolution when GPU-limited. Contrast-adaptive sharpening works with or without bloom.</p>
             <p class="hint graphics-note"></p>
+            </details>
+            <details class="hud-options"><summary>Flight display</summary>
+              <label class="equipment-fit"><input type="checkbox" name="highContrast"/> High contrast HUD</label>
+              <label class="equipment-fit"><input type="checkbox" name="hideCockpitMfds"/> Hide duplicate 2D cockpit displays</label>
             </details>
             <details class="audio-options"><summary>Sound &amp; voice</summary>
               <div class="spawn">
@@ -233,12 +275,33 @@ export class Menu {
               </div>
               <p class="hint voice-status">English voice availability is checked on this device.</p>
             </details>
-            <details class="debrief" hidden><summary>Encounter debrief</summary><p class="hint debrief-summary"></p><div class="debrief-rows"></div></details>
-            <button class="replay-launch" type="button" hidden>Open tactical replay</button>
           </div>
+        </section>
         </div>
+        <footer class="flight-actions">
+          <p class="setup-error" role="alert" hidden></p>
+          <div class="launch-summary"><strong class="launch-fit"></strong><span class="launch-rule"></span></div>
+          <button type="button" class="resume" style="display:none">Resume</button>
+          <button type="button" class="go">Fly</button>
+        </footer>
       </div>`;
     parent.appendChild(this.el);
+    this.initTabs();
+    this.onlineBody.addEventListener('room-rules', (e) => {
+      this.roomRules = (e as CustomEvent<RoomRules | null>).detail;
+      this.refreshLaunchSummary();
+    });
+    this.el.querySelector('.resume')!.addEventListener('click', () => this.onResume?.());
+    let hud: Partial<HudPreferences> | null = null;
+    try { hud = JSON.parse(localStorage.getItem(HUD_KEY) ?? 'null'); } catch { /* use defaults */ }
+    for (const id of ['highContrast', 'hideCockpitMfds'] as const) {
+      const input = this.el.querySelector<HTMLInputElement>(`[name="${id}"]`)!;
+      this.hudPreferences[id] = input.checked = hud?.[id] === true;
+      input.onchange = () => {
+        this.hudPreferences[id] = input.checked;
+        try { localStorage.setItem(HUD_KEY, JSON.stringify(this.hudPreferences)); } catch { /* session only */ }
+      };
+    }
     const audioChanged = () => {
       const value = (name: string) => this.el.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value;
       this.audio?.apply({ volume: Number(value('audioVolume')), voiceEnabled: value('voiceEnabled') === '1', voiceVolume: Number(value('voiceVolume')),
@@ -255,7 +318,8 @@ export class Menu {
       const id = this.el.querySelector<HTMLInputElement>('input[name="ac"]:checked')!.value;
       const sel = (n: string) => this.el.querySelector<HTMLSelectElement>(`select[name="${n}"]`)!.value;
       const fit = this.readFit();
-      const scenario = sel('scenario') as ScenarioId;
+      const online = this.el.classList.contains('online');
+      const scenario = online ? 'free' : sel('scenario') as ScenarioId;
       const choice: SpawnChoice = {
         id,
         start: (sel('start') as SpawnChoice['start']) ?? 'air',
@@ -267,7 +331,7 @@ export class Menu {
         scenario, loadout: fit.loadout, equipment: fit.equipment, ...this.readFuelSelection(),
         ...(this.campaignStage !== null && CAMPAIGN[this.campaignStage]?.scenario === scenario ? { campaignStage: this.campaignStage } : {}),
       };
-      try { this.validateChoice(choice); this.remember(choice); this.setBusy(true); this.onStart(choice); }
+      try { this.validateChoice(choice); if (!online) this.remember(choice); this.setBusy(true); this.onStart(choice); }
       catch (error) { this.showError(error instanceof Error ? error.message : String(error)); }
     };
     this.el.querySelectorAll<HTMLInputElement>('input[name="ac"]').forEach((radio) => radio.addEventListener('change', () => {
@@ -305,10 +369,41 @@ export class Menu {
       if (!this.graphics) return;
       const r = this.el.querySelector<HTMLSelectElement>('select[name="resolution"]')!.value;
       this.graphics.apply({ resolution: r === 'auto' ? 'auto' : Number(r), msaa: this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value === '1', sharpen: Number(this.el.querySelector<HTMLSelectElement>('select[name="sharpen"]')!.value), bloom: this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value === '1', fullscreen: this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value === '1',
-        trails: this.el.querySelector<HTMLSelectElement>('select[name="trails"]')!.value as GraphicsSettings['trails'], cameraBuffet: this.el.querySelector<HTMLSelectElement>('select[name="cameraBuffet"]')!.value === '1' });
+        trails: this.el.querySelector<HTMLSelectElement>('select[name="trails"]')!.value as GraphicsSettings['trails'], cameraBuffet: this.el.querySelector<HTMLSelectElement>('select[name="cameraBuffet"]')!.value === '1',
+        ...Object.fromEntries(Object.keys(EFFECTS).map((key) => [key, this.el.querySelector<HTMLSelectElement>(`[name="${key}"]`)!.value === '1'])) });
       this.refreshGraphics();
     };
-    this.el.querySelectorAll('select[name="resolution"], select[name="msaa"], select[name="sharpen"], select[name="bloom"], select[name="fullscreen"], select[name="trails"], select[name="cameraBuffet"]').forEach((e) => e.addEventListener('change', graphicsChanged));
+    this.el.querySelector('.graphics-options')!.addEventListener('change', graphicsChanged);
+  }
+
+  private initTabs(): void {
+    const buttons = [...this.el.querySelectorAll<HTMLButtonElement>('[data-tab]')];
+    buttons.forEach((b, i) => {
+      b.onclick = () => this.openTab(b.dataset.tab as MenuTab);
+      b.onkeydown = (e) => {
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+          : e.key === 'ArrowRight' ? (i + 1) % buttons.length : e.key === 'ArrowLeft' ? (i + buttons.length - 1) % buttons.length : -1;
+        if (next < 0) return;
+        e.preventDefault(); buttons[next].click(); buttons[next].focus();
+      };
+    });
+    this.openTab('quick');
+  }
+  openTab(tab: MenuTab): void {
+    this.controlsSection?.abortCapture();
+    this.el.querySelectorAll<HTMLElement>('[data-page]').forEach((page) => { page.hidden = page.dataset.page !== tab; });
+    this.el.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
+      const selected = b.dataset.tab === tab;
+      b.setAttribute('aria-selected', String(selected)); b.tabIndex = selected ? 0 : -1;
+    });
+    this.el.querySelector('.menu-pages')!.scrollTop = 0;
+  }
+  private refreshLaunchSummary(): void {
+    const ac = this.aircraft.find((a) => a.id === this.fitAircraft);
+    const preset = this.el.querySelector<HTMLSelectElement>('[name="loadoutPreset"]')?.selectedOptions[0];
+    this.el.querySelector('.launch-fit')!.textContent = [ac?.name, preset?.text].filter(Boolean).join(' · ');
+    this.el.querySelector('.launch-rule')!.textContent = this.el.classList.contains('online')
+      ? roomSummary(this.roomRules) : this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.selectedOptions[0]?.text ?? '';
   }
 
   /** The weather section from the current weather. */
@@ -368,11 +463,12 @@ export class Menu {
     this.el.querySelector<HTMLSelectElement>('select[name="msaa"]')!.value = g.settings.msaa ? '1' : '0';
     const sharpen = this.el.querySelector<HTMLSelectElement>('select[name="sharpen"]')!;
     sharpen.value = String(SHARPEN_LEVELS.reduce((a, b) => (Math.abs(b - g.settings.sharpen) < Math.abs(a - g.settings.sharpen) ? b : a)));
-    sharpen.disabled = bloomActive;
+    sharpen.disabled = false;
     this.el.querySelector<HTMLSelectElement>('select[name="fullscreen"]')!.value = g.settings.fullscreen ? '1' : '0';
     this.el.querySelector<HTMLSelectElement>('select[name="bloom"]')!.value = g.settings.bloom ? '1' : '0';
     this.el.querySelector<HTMLSelectElement>('select[name="trails"]')!.value = g.settings.trails;
     this.el.querySelector<HTMLSelectElement>('select[name="cameraBuffet"]')!.value = g.settings.cameraBuffet ? '1' : '0';
+    for (const key of Object.keys(EFFECTS) as (keyof typeof EFFECTS)[]) this.el.querySelector<HTMLSelectElement>(`[name="${key}"]`)!.value = g.settings[key] ? '1' : '0';
     this.el.querySelector<HTMLElement>('.graphics-note')!.textContent =
       (g.settings.msaa !== msaaActive || g.settings.bloom !== bloomActive ? 'Reload the page to apply the anti-aliasing / bloom change. ' : '') +
       (DESKTOP ? 'Desktop app: every key reaches the game, fullscreen is optional (Ctrl+⌘F). ' : 'Fullscreen locks the keyboard so ⌘W (radar cue up) reaches the game — outside it the browser closes the tab; hold Esc to leave fullscreen. ') +
@@ -388,12 +484,21 @@ export class Menu {
     if (!record) return;
     const stats = this.el.querySelector<HTMLElement>('.career-stats')!;
     const totals = document.createElement('span');
-    totals.textContent = `${record.sorties} sorties · ${hoursMinutes(record.time_s)} airborne · ${record.airKills} air kills · ${record.groundKills} ground kills · ${record.losses} aircraft lost · ${record.ejections} ejections · ${record.landings} landings`;
+    totals.textContent = `${record.sorties} sorties · ${hoursMinutes(record.time_s)} airborne · ${record.airKills} air kills · ${record.groundKills} ground kills · ${record.friendlyKills} friendly kills · ${record.losses} aircraft lost · ${record.ejections} ejections · ${record.landings} landings`;
+    const best = (rules: CareerRecord['campaignByRule'][number]) => (['standard', 'assisted'] as const).map((rule) => {
+      const t = rules?.[rule]?.best_s;
+      return `${rule}: ${t === undefined ? '—' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`}`;
+    }).join(' / ');
     // each completed mission its own element (mission names contain the " · " a translated line is split at)
     const missions = (Object.entries(record.missions) as [ScenarioId, { completed: number; best_s: number }][]).filter(([, m]) => m.completed > 0)
-      .map(([id, m]) => { const s = document.createElement('span'); s.className = 'career-mission'; s.textContent = `${scenarioDefinition(id).name} ×${m.completed}`; return s; });
+      .map(([id, m]) => { const s = document.createElement('span'); s.className = 'career-mission'; s.textContent = `${scenarioDefinition(id).name} ×${m.completed} · ${best(record.missionsByRule[id])}`; return s; });
     const done = document.createElement('span'); done.textContent = missions.length ? 'Missions completed:' : '';
-    stats.replaceChildren(totals, document.createElement('br'), done, ...missions);
+    const types = Object.entries(record.types).map(([id, r]) => {
+      const row = document.createElement('span'); row.className = 'career-type';
+      row.textContent = `${this.aircraft.find((a) => a.id === id)?.name ?? id} · ${r.sorties} sorties · ${r.airKills} air / ${r.groundKills} ground / ${r.friendlyKills} friendly kills · ${r.losses} losses`;
+      return row;
+    });
+    stats.replaceChildren(totals, document.createElement('br'), done, ...missions, ...types);
     const list = this.el.querySelector<HTMLOListElement>('.campaign-stages')!;
     list.replaceChildren(...CAMPAIGN.map((stage, i) => {
       const li = document.createElement('li'), done = record.campaign.includes(i), open = stageOpen(record, i);
@@ -404,7 +509,8 @@ export class Menu {
       button.addEventListener('click', () => this.chooseStage(i));
       const state = document.createElement('span'); state.className = 'stage-state';
       state.textContent = done ? 'Completed' : open ? i === nextStage(record) ? 'Next' : 'Open' : 'Locked';
-      li.append(button, state);
+      const times = document.createElement('small'); times.textContent = best(record.campaignByRule[i]);
+      li.append(button, state, times);
       return li;
     }));
   }
@@ -466,15 +572,17 @@ export class Menu {
   /** the Fly button's label (online: "Fly online", "Respawn") */
   private flyLabel = 'Fly';
   /** in a room: the encounter's settings give way to the room's, and Fly enters the room's game */
-  setOnline(label: string | null): void {
+  setOnline(label: string | null, settings?: RoomRules | null): void {
     this.el.classList.toggle('online', label !== null);
+    if (settings !== undefined || label === null) this.roomRules = settings ?? null;
     this.flyLabel = label ?? 'Fly';
     const button = this.el.querySelector<HTMLButtonElement>('.go')!;
     if (!button.disabled) button.textContent = this.flyLabel;
+    this.refreshLaunchSummary();
   }
   /** the Online section's container (app/Online.ts fills it) */
   get onlineBody(): HTMLElement { return this.el.querySelector<HTMLElement>('.online-body')!; }
-  openOnline(): void { this.el.querySelector<HTMLDetailsElement>('.online-options')!.open = true; }
+  openOnline(): void { this.openTab('online'); this.el.querySelector<HTMLDetailsElement>('.online-options')!.open = true; }
 
   setBusy(busy: boolean): void {
     const button = this.el.querySelector<HTMLButtonElement>('.go')!;
@@ -489,6 +597,20 @@ export class Menu {
     const data = this.aircraft.find((a) => a.id === choice.id);
     if (!data) throw new Error('Choose an aircraft.');
     resolveFuelSelection(data.mass, choice);
+    const stores = new Stores(data.stores, data.avionics); stores.load(choice.loadout, this.weapons, choice.equipment);
+    if (this.el?.classList?.contains('online') ?? !!this.roomRules) {
+      Menu.prototype.validateRoom.call(this, choice, stores);
+    } else Menu.prototype.validateEncounter.call(this, choice, data, stores);
+  }
+  private validateRoom(choice: SpawnChoice, stores: Stores): void {
+    const r = this.roomRules;
+    if (!r) return;
+    if (r.aircraft && !r.aircraft.includes(choice.id)) throw new Error('This aircraft is not allowed in this room.');
+    if (!groundRoom(r) && stores.stations.some((s) => s.bomb)) throw new Error('This is an air-to-air room. Remove air-to-ground stores.');
+    if (r.weapons === 'guns' && stores.stations.some((s) => s.weapon)) throw new Error('This room is cannon only for air-to-air stores. Remove the missiles.');
+    if (r.weapons === 'ir' && stores.stations.some((s) => s.weapon && s.weapon.seekerType !== 'ir')) throw new Error('This room allows IR missiles and cannon only.');
+  }
+  private validateEncounter(choice: SpawnChoice, data: AircraftData, stores: Stores): void {
     if (![choice.alt, choice.speedKmh, choice.heading, choice.opponents.distance_m ?? 10000, choice.opponents.bearing_deg ?? 0, choice.opponents.seed ?? 1].every(Number.isFinite)) throw new Error('Enter finite values for the encounter.');
     const seed = choice.opponents.seed ?? 1;
     if (!Number.isInteger(seed) || seed < 1 || seed > 999999) throw new Error('Seed must be an integer from 1 to 999999.');
@@ -497,14 +619,14 @@ export class Menu {
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
-    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'cas' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
+    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'cas' || choice.scenario === 'airfield-strike' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
     if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !strikeMission && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
     if (isAirMissionId(choice.scenario ?? '') && choice.start !== 'air') throw new Error('This timed air mission uses an air start.');
-    const stores = new Stores(data.stores, data.avionics); stores.load(choice.loadout, this.weapons, choice.equipment);
     const missiles = stores.stations.flatMap((s) => s.weapon ? [s.weapon] : []);
     const bombs = stores.stations.filter((s) => s.bomb).length;
     if (choice.scenario === 'ground-training' && !bombs) throw new Error('Ground-attack training needs bombs. Choose the ground-attack preset on F-16C or Su-27S.');
     if (choice.scenario === 'ground-strike' && !bombs && !stores.gun) throw new Error('Ground strike needs bombs or a cannon.');
+    if (choice.scenario === 'airfield-strike' && !bombs && !stores.gun) throw new Error('Northfield facility challenge needs bombs or a cannon.');
     const guided = stores.stations.flatMap((s) => s.bomb?.guidance ? [s.bomb.guidance.type] : []);
     if (choice.scenario === 'sead' && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
     if (choice.scenario === 'convoy-strike' && !bombs && !stores.gun) throw new Error('The convoy strike needs air-to-ground stores or a cannon.');
@@ -537,36 +659,58 @@ export class Menu {
     const fit = this.fits.get(id) ?? { loadout: stores?.loadouts[stores.defaultLoadout] ?? {}, equipment: defaultEquipment() };
     const editor = this.el.querySelector<HTMLElement>('.loadout-editor')!;
     editor.innerHTML = `<label class="scenario-label">Preset <select name="loadoutPreset"><option value="custom">Custom</option>${Object.keys(stores?.loadouts ?? {}).map((name) => `<option value="${name}">${name}</option>`).join('')}<option value="ir-only">IR missiles</option><option value="bvr-only">Radar missiles</option><option value="gun-only">Cannon only / clean</option></select></label>
-      <div class="station-list">${(stores?.stations ?? []).map((station) => `<label><span>${station.id}<small>${station.bay ? `Bay ${station.bay}` : 'External'}</small></span><select data-station="${station.id}" aria-label="Station ${station.id}"><option value="">Empty</option>${station.types.filter((type) => this.weapons[type]).map((type) => `<option value="${type}" ${fit.loadout[station.id] === type ? 'selected' : ''}>${this.weapons[type].name}</option>`).join('')}</select></label>`).join('')}</div>
+      <div class="station-list">${(stores?.stations ?? []).map((station) => `<label><span>${station.id}<small>${station.bay ? `Bay ${station.bay}` : 'External'}</small></span><select data-station="${station.id}" aria-label="Station ${station.id}" aria-describedby="fit-delta-${station.id}"><option value="">Empty</option>${station.types.filter((type) => this.weapons[type]).map((type) => `<option value="${type}" ${fit.loadout[station.id] === type ? 'selected' : ''}>${storeLabel(this.weapons[type])}</option>`).join('')}</select><small class="station-delta" id="fit-delta-${station.id}"></small></label>`).join('')}</div>
       ${data.avionics?.hmd === 'optional' ? `<label class="equipment-fit"><input type="checkbox" name="fitHmd" ${fit.equipment.hmd ? 'checked' : ''}/> Helmet sight retrofit (game)</label>` : ''}
       ${data.avionics?.towed ? `<label class="equipment-fit"><input type="checkbox" name="fitTowed" ${fit.equipment.towed ? 'checked' : ''}/> Towed decoy kit · 2 decoys (game)</label>` : ''}
       ${data.avionics?.targetingPod === 'pod' ? `<label class="equipment-fit"><input type="checkbox" name="fitTgp" ${fit.equipment.tgp ? 'checked' : ''}/> Targeting pod · laser designation (210 kg)</label>` : ''}
-      <p class="fit-summary"></p><p class="hint">Equipment capabilities are game estimates; optional fits are game modifications. External stores add weight, drag and radar reflection.</p>`;
+      <p class="fit-summary"></p><p class="hint fit-comparison"></p><p class="hint">Equipment capabilities are game estimates; optional fits are game modifications. External stores add weight, drag and radar reflection.</p>`;
     editor.querySelector<HTMLSelectElement>('[name="loadoutPreset"]')!.addEventListener('change', (event) => {
       this.applyPreset((event.target as HTMLSelectElement).value); this.updateFitSummary();
     });
-    editor.querySelectorAll('select[data-station], input').forEach((e) => e.addEventListener('change', () => { this.fits.set(id, this.readFit()); this.updateFitSummary(); }));
+    editor.querySelectorAll('select[data-station], input').forEach((e) => e.addEventListener('change', () => {
+      this.fits.set(id, this.readFit()); this.syncPreset(); this.updateFitSummary();
+    }));
+    this.syncPreset(stores?.defaultLoadout);
     this.updateFitSummary();
+  }
+  private presetFit(name: string): Record<string, string> {
+    const data = this.aircraft.find((a) => a.id === this.fitAircraft)!.stores;
+    if (data?.loadouts[name]) return data.loadouts[name];
+    if (name === 'gun-only' || !data) return {};
+    return Object.fromEntries(data.stations.flatMap((s) => {
+      const item = s.types.find((id) => {
+        const w = this.weapons[id]; return w?.kind === 'missile' && (name === 'ir-only' ? w.seekerType === 'ir' : w.seekerType !== 'ir');
+      });
+      return item ? [[s.id, item]] : [];
+    }));
+  }
+  private syncPreset(preferred?: string): void {
+    const select = this.el.querySelector<HTMLSelectElement>('[name="loadoutPreset"]')!;
+    const fit = this.readFit().loadout;
+    select.value = [preferred ?? select.value, ...Array.from(select.options, (o) => o.value)].find((key) => {
+      if (key === 'custom') return false;
+      const p = this.presetFit(key);
+      return Object.keys(fit).length === Object.keys(p).length && Object.keys(fit).every((id) => fit[id] === p[id]);
+    }) ?? 'custom';
   }
   private applyPreset(name: string): void {
     if (name === 'custom') return;
-    const data = this.aircraft.find((a) => a.id === this.fitAircraft)!;
-    const map = data.stores?.loadouts[name];
+    const map = this.presetFit(name);
     this.el.querySelectorAll<HTMLSelectElement>('[data-station]').forEach((select) => {
-      const station = data.stores!.stations.find((s) => s.id === select.dataset.station)!;
-      select.value = map ? map[station.id] ?? '' : name === 'gun-only' ? '' : station.types.find((id) => {
-        const w = this.weapons[id]; return w?.kind === 'missile' && (name === 'ir-only' ? w.seekerType === 'ir' : w.seekerType !== 'ir');
-      }) ?? '';
+      select.value = map[select.dataset.station!] ?? '';
     });
     // laser bombs come with the pod that designates for them
     const tgp = this.el.querySelector<HTMLInputElement>('[name="fitTgp"]');
     if (tgp && Object.values(map ?? {}).some((id) => { const w = this.weapons[id]; return w?.kind === 'bomb' && w.guidance?.type === 'laser'; })) tgp.checked = true;
     this.fits.set(this.fitAircraft, this.readFit());
+    this.syncPreset(name);
   }
   private updateFitSummary(): void {
     const data = this.aircraft.find((a) => a.id === this.fitAircraft)!, fit = this.readFit(), stores = new Stores(data.stores, data.avionics);
     const summary = this.el.querySelector<HTMLElement>('.fit-summary')!;
     const fuelSummary = this.el.querySelector<HTMLElement>('.fuel-summary')!;
+    const comparison = this.el.querySelector<HTMLElement>('.fit-comparison')!;
+    this.refreshLaunchSummary();
     try {
       stores.load(fit.loadout, this.weapons, fit.equipment);
       const fuel = resolveFuelSelection(data.mass, this.readFuelSelection());
@@ -574,14 +718,37 @@ export class Menu {
       const dropFuel = stores.masses.reduce((sum, m) => sum + (m.fuel_kg ?? 0), 0);
       fuelSummary.textContent = `${Math.round(mass.fuelKg)} / ${Math.round(mass.capacityKg)} kg internal fuel${dropFuel ? ` · ${Math.round(dropFuel)} kg in drop tanks` : ''} · ${Math.round(mass.takeoffMassKg + dropFuel)} kg take-off mass · Bingo ${fuel.bingoFuelFraction ? `${Math.round(mass.capacityKg * fuel.bingoFuelFraction)} kg` : 'off'}${fuel.bingoFuelFraction > 0 && fuel.fuelFraction <= fuel.bingoFuelFraction ? ' · already at reserve' : ''}`;
       const missiles = stores.stations.filter((s) => s.weapon).length;
-      const ecm = data.avionics?.jammer === 'standard' || stores.stations.some((s) => s.equipment);
+      const ecm = data.avionics?.jammer === 'standard' || stores.hasJammerPod();
       const bombs = stores.stations.filter((s) => s.bomb).length;
       summary.textContent = `${missiles} missiles${bombs ? ` · ${bombs} air-to-ground` : ''} · ${stores.gun ? `${stores.gun.rounds} cannon rounds` : 'No cannon'} · ${Math.round(stores.masses.reduce((sum, m) => sum + m.mass, 0))} kg payload\nHMD ${data.avionics?.hmd === 'standard' || fit.equipment.hmd ? 'fitted' : 'not fitted'} · MAWS ${data.avionics?.maws.range_m ? 'fitted' : 'none'} · ECM ${ecm ? 'fitted' : 'not fitted'} · TGP ${data.avionics?.targetingPod === 'internal' ? 'internal' : data.avionics?.targetingPod === 'pod' && fit.equipment.tgp ? 'fitted' : 'none'}`;
-    } catch (error) { summary.textContent = error instanceof Error ? error.message : String(error); fuelSummary.textContent = ''; }
+      const base = new Stores(data.stores, data.avionics);
+      base.load(data.stores?.loadouts['air-to-air'] ?? data.stores?.loadouts[data.stores.defaultLoadout], this.weapons, defaultEquipment());
+      const baseMass = fuelLoadSummary(data.mass, fuel.fuelFraction, base.masses.reduce((s, m) => s + m.mass + (m.fuel_kg ?? 0), 0)).takeoffMassKg;
+      const currentMass = mass.takeoffMassKg + dropFuel;
+      const signed = (n: number, precision: number) => `${n >= 0 ? '+' : ''}${n.toFixed(precision)}`;
+      const drag = (s: Stores) => s.drag.reduce((n, d) => n + d.area, 0);
+      const relative = (n: number) => Math.abs(n) < 1e-8 ? 'unchanged' : n > 0 ? 'higher' : 'lower';
+      comparison.textContent = `Compared with baseline air-to-air fit at the same internal fuel: ${signed(currentMass - baseMass, 0)} kg · thrust/weight ${signed((baseMass / currentMass - 1) * 100, 1)}% · simulated store drag ${relative(drag(stores) - drag(base))} · game RCS ${relative(stores.rcsAdded - base.rcsAdded)}`;
+      this.el.querySelectorAll<HTMLSelectElement>('select[data-station]').forEach((select) => {
+        const baseline = base.stations.find((s) => s.id === select.dataset.station)!;
+        const loadedMass = (w: typeof baseline.store) => w ? w.mass_kg + (w.kind === 'equipment' ? w.fuel_kg ?? 0 : 0) : 0;
+        const describe = (id: string) => {
+          if (id === (baseline.store?.id ?? '')) return 'Baseline fit';
+          const w = this.weapons[id], store = w?.kind === 'gun' ? null : w ?? null;
+          const kg = loadedMass(store) - loadedMass(baseline.store);
+          const delta = (key: 'dragArea_m2' | 'rcs_m2') => baseline.bay ? 0 : (store?.carriage[key] ?? 0) - (baseline.store?.carriage[key] ?? 0);
+          return `vs baseline: ${signed(kg, 0)} kg · T/W ${signed((baseMass / (baseMass + kg) - 1) * 100, 1)}% · drag ${relative(delta('dragArea_m2'))} · game RCS ${relative(delta('rcs_m2'))}`;
+        };
+        for (const option of select.options) option.title = describe(option.value);
+        const caption = this.el.querySelector<HTMLElement>(`#fit-delta-${baseline.id}`)!;
+        caption.textContent = describe(select.value);
+      });
+    } catch (error) { summary.textContent = error instanceof Error ? error.message : String(error); fuelSummary.textContent = comparison.textContent = ''; }
   }
   private applyScenario(): void {
     const id = this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.value as ScenarioId, scenario = scenarioDefinition(id);
     this.updateMissionFields(id);
+    this.refreshLaunchSummary();
     this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = withKeys(scenario.goal);
     const set = (name: string, value: string) => { this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!.value = value; };
     this.el.querySelector<HTMLDetailsElement>('.encounter-options')!.open = id === 'custom';
@@ -612,9 +779,9 @@ export class Menu {
       }
       set('speed', '720'); set('hdg', '0'); set('fuel', '30'); this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
     }
-    if (id === 'sead' || id === 'convoy-strike' || id === 'cas') {
+    if (id === 'sead' || id === 'convoy-strike' || id === 'cas' || id === 'airfield-strike') {
       // the first preset this aircraft has for the job; the F-16C's otherwise
-      const wanted = id === 'sead' ? ['SEAD'] : ['Maverick', 'laser strike', 'strike', 'JDAM strike', 'ground-attack'];
+      const wanted = id === 'sead' ? ['SEAD'] : id === 'airfield-strike' ? ['JDAM strike', 'laser strike', 'strike', 'ground-attack'] : ['Maverick', 'laser strike', 'strike', 'JDAM strike', 'ground-attack'];
       let preset = wanted.find((name) => data.stores?.loadouts[name]);
       if (!preset) {
         this.fits.set(this.fitAircraft, this.readFit());
@@ -647,10 +814,13 @@ export class Menu {
   }
   show(): void {
     this.el.style.display = '';
+    this.el.dataset.open = 'true';
     this.refreshGraphics();
     this.refreshAudio();
   }
   hide(): void {
+    this.controlsSection?.abortCapture();
+    this.el.dataset.open = 'false';
     this.el.style.display = 'none';
   }
   /** show a spawn choice in the form (the flight under way, when the menu is opened from it) */
@@ -681,6 +851,9 @@ export class Menu {
 
   /** a flight is under way: say how to get back to it */
   setResumable(on: boolean): void {
-    this.el.querySelector<HTMLElement>('.resume')!.style.display = on ? '' : 'none';
+    const b = this.el.querySelector<HTMLButtonElement>('.resume')!;
+    b.style.display = on ? '' : 'none';
+    b.textContent = this.onResume ? 'Resume' : `${k('menu')} · Resume`;
+    b.disabled = !this.onResume;
   }
 }

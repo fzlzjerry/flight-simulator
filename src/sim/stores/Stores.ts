@@ -153,20 +153,39 @@ export class Stores {
   /** Bomb release is separate from missile launch and never arms a seeker. The aircraft owner updates its mass model. */
   releaseBomb(stationId: string): BombData | null {
     const s = this.stations.find((station) => station.id === stationId);
-    if (!s?.bomb || s.bay !== null) return null;
+    if (!s?.bomb) return null;
+    if (s.bay !== null) {
+      if (!s.bomb.guidance) return null;
+      const bay = this.bays.find((b) => b.id === s.bay);
+      if (!bay || bay.want === 0 || bay.open < 0.99) return null;
+    }
     const bomb = s.bomb;
     s.bomb = null; this.rebuild(); return bomb;
   }
 
-  /** Emergency removal of external missiles, bombs and drop tanks. Internal stores, pods and gun ammunition stay. */
-  jettisonExternalWeapons(): JettisonedWeapon[] {
-    const removed: JettisonedWeapon[] = [];
+  hasJammerPod(): boolean {
+    return this.stations.some((s) => s.equipment?.role === 'jammer');
+  }
+
+  jettisonableExternalStores(): JettisonedWeapon[] {
+    const items: JettisonedWeapon[] = [];
     for (const station of this.stations) {
       const tank = station.equipment?.role === 'fuel' ? station.equipment : null;
       const weapon = station.weapon ?? station.bomb ?? tank;
       if (station.bay !== null || !weapon) continue;
-      removed.push({ stationId: station.id, weaponId: weapon.id, name: weapon.name, mass_kg: weapon.mass_kg, kind: weapon.kind === 'equipment' ? 'tank' : weapon.kind });
-      station.weapon = null; station.bomb = null; if (tank) station.equipment = null;
+      items.push({ stationId: station.id, weaponId: weapon.id, name: weapon.name, mass_kg: weapon.mass_kg, kind: weapon.kind === 'equipment' ? 'tank' : weapon.kind });
+    }
+    return items;
+  }
+
+  /** Emergency removal of external missiles, bombs and drop tanks. Internal stores, pods and gun ammunition stay. */
+  jettisonExternalWeapons(): JettisonedWeapon[] {
+    const removed = this.jettisonableExternalStores();
+    for (const item of removed) {
+      const station = this.stations.find((s) => s.id === item.stationId)!;
+      if (item.kind === 'tank') station.equipment = null;
+      else if (item.kind === 'bomb') station.bomb = null;
+      else station.weapon = null;
     }
     if (removed.length) this.rebuild();
     return removed;

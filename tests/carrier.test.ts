@@ -9,6 +9,17 @@ import { loadAircraftData } from './helpers/load';
 import { DT } from './helpers/sim';
 
 const sea: Terrain = { heightAt: () => 0, surfaceAt: () => 'water', maxHeight: 0 };
+it('rotates the actual ski-jump gradient and rigid deck velocity into NED', () => {
+  const terrain = new CarrierTerrain(sea), c = new Carrier(30, 80, 1.2);
+  terrain.carrier = c;
+  for (const x of [0, 110, 125]) {
+    const [n,e] = c.toWorld(x, -6), normal = terrain.normalAt(n,e);
+    const dhDn = (terrain.heightAt(n + 0.001,e) - terrain.heightAt(n - 0.001,e)) / 0.002;
+    const dhDe = (terrain.heightAt(n,e + 0.001) - terrain.heightAt(n,e - 0.001)) / 0.002;
+    expect(normal.x / normal.z).toBeCloseTo(dhDn, 5); expect(normal.y / normal.z).toBeCloseTo(dhDe, 5);
+    expect(terrain.surfaceVelocity(n,e)).toEqual(c.velocity);
+  }
+});
 function onDeck(fromBow = 200) {
   const carrier = new Carrier(0, 0, 0), terrain = new CarrierTerrain(sea);
   terrain.carrier = carrier;

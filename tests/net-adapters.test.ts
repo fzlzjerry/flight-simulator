@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { startRelay } from '../server/node';
 import worker from '../server/cloudflare';
+import type { RoomSnapshot } from '../server/room';
 import { BIN_STATE, DEFAULT_SETTINGS, LIMITS, PROTOCOL_VERSION, idBaseFor, type ClientMessage, type ServerMessage } from '../src/net/protocol';
 import { roomSocketUrl, roomsHttpUrl } from '../src/net/address';
 import { DurableHarness, installDurableGlobals, type ShimSocket } from './helpers/durable';
@@ -48,6 +49,32 @@ async function durableAdapter(): Promise<Adapter> {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe.each([['Node', nodeAdapter], ['Durable Object', durableAdapter]] as const)('%s room contract', (_name, factory) => {
+  it('reserves the host for the issued token after transport loss; explicit leave still closes immediately', async () => {
+    const adapter = await factory();
+    try {
+      const a = await adapter.connect('RULES'), b = await adapter.connect('RULES');
+      await a.send({ ...hello('Alpha', true), reconnect: true } as ClientMessage);
+      const token = (await take(a, 'welcome')).resumeToken;
+      expect(token).toBeTruthy();
+      await b.send(hello('Bravo')); expect((await take(b, 'welcome')).resumeToken).toBeUndefined();
+      await b.send({ t: 'died', killer: idBaseFor(0) + 1, weapon: 'game' });
+      await take(a, 'score');
+      await a.close();
+      await take(b, 'roster', (m) => m.left === 0);
+      const intruder = await adapter.connect('RULES');
+      await intruder.send({ ...hello('Alpha'), resumeToken: 'invalid' } as ClientMessage);
+      expect((await take(intruder, 'refused')).reason).toContain('RECONNECT');
+      const resumed = await adapter.connect('RULES');
+      await resumed.send({ ...hello('new name'), resumeToken: token } as ClientMessage);
+      const welcome = await take(resumed, 'welcome');
+      expect(welcome).toMatchObject({ slot: 0, host: 0, teams: [1, 0] });
+      expect(welcome.scores).toMatchObject([{ name: 'Alpha', score: 1 }, { name: 'Bravo', deaths: 1 }]);
+      await resumed.send({ t: 'leave' });
+      expect((await take(b, 'closed')).reason).toContain('HOST');
+      expect(await adapter.list()).toEqual([]);
+    } finally { await adapter.close(); }
+  });
+
   it('joins, lists, relays binary and chat, refuses a different version, scores victims and ends with its host', async () => {
     const adapter = await factory();
     try {
@@ -77,6 +104,72 @@ describe.each([['Node', nodeAdapter], ['Durable Object', durableAdapter]] as con
 });
 
 describe('Durable Object lifecycle', () => {
+  it('persists sortie/team transitions without writing every relay frame and migrates legacy AI/peer scores', async () => {
+    installDurableGlobals(); const h = new DurableHarness();
+    const a = shimPeer(h, await h.connect('RULES')), b = shimPeer(h, await h.connect('RULES'));
+    await a.send(hello('Alpha', true)); await b.send(hello('Bravo'));
+    await b.send({ t: 'relay', list: [{ k: 'spawn', id: idBaseFor(1) + 1, team: 1, human: true,
+      name: 'Bravo', type: 'test', upgrades: { hmd: false, towed: false }, stores: [], t: 0 }] });
+    h.hibernate('RULES');
+    await b.send({ t: 'team', team: 0 });
+    expect((await take(a, 'roster', (m) => m.roster[1]?.pendingTeam === 0)).roster[1].team).toBe(1);
+    await a.send({ t: 'died', killer: idBaseFor(1) + 1, weapon: 'game' });
+    await b.send({ t: 'relay', list: [{ k: 'despawn', id: idBaseFor(1) + 1 }] });
+    h.hibernate('RULES');
+    const c = shimPeer(h, await h.connect('RULES')); await c.send(hello('Charlie'));
+    const welcome = await take(c, 'welcome');
+    expect(welcome.roster[1]).toMatchObject({ team: 1, pendingTeam: 0 });
+    expect(welcome.teams).toEqual([0, 1]);
+    const { ctx } = h.room('RULES'), legacy = (await ctx.storage.get<RoomSnapshot>('room'))!;
+    delete legacy.teamScore; delete legacy.departed;
+    legacy.aiKills = [2, 4]; legacy.peers[1].team = 1;
+    await ctx.storage.put('room', legacy);
+    h.hibernate('RULES');
+    const d = shimPeer(h, await h.connect('RULES')); await d.send(hello('Delta'));
+    expect((await take(d, 'welcome')).teams).toEqual([2, 5]);
+  });
+
+  it('wakes on the original grace deadline across hibernation and never grants another grace window', async () => {
+    installDurableGlobals(); const h = new DurableHarness();
+    let now = 3_000_000; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const a = shimPeer(h, await h.connect('RULES')), b = shimPeer(h, await h.connect('RULES'));
+    await a.send({ ...hello('Alpha', true), reconnect: true } as ClientMessage);
+    const token = (await take(a, 'welcome')).resumeToken;
+    await b.send(hello('Bravo'));
+    now += 10_000; await a.close();
+    const { ctx } = h.room('RULES');
+    expect(ctx.alarmAt).toBe(now + 15000);
+    h.hibernate('RULES');
+    now += 14999; await h.room('RULES').relay.alarm();
+    expect(ctx.data.has('room')).toBe(true);
+    h.hibernate('RULES');
+    now += 1; await h.room('RULES').relay.alarm();
+    expect((await take(b, 'closed')).reason).toContain('HOST');
+    expect(ctx.data.has('room')).toBe(false);
+    expect(await h.list()).toEqual([]);
+    const late = shimPeer(h, await h.connect('RULES')); await late.send({ ...hello('Alpha'), resumeToken: token } as ClientMessage);
+    expect((await take(late, 'refused')).reason).toContain('NO SUCH ROOM');
+  });
+
+  it('can resume a hibernated room when the host socket vanished without a close callback', async () => {
+    installDurableGlobals(); const h = new DurableHarness();
+    let now = 4_000_000; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const hostSocket = await h.connect('RULES'), host = shimPeer(h, hostSocket), guest = shimPeer(h, await h.connect('RULES'));
+    await host.send({ ...hello('Host', true), reconnect: true } as ClientMessage);
+    const token = (await take(host, 'welcome')).resumeToken;
+    await guest.send(hello('Guest'));
+    await guest.send({ t: 'died', killer: idBaseFor(0) + 1, weapon: 'game' });
+    hostSocket.close(); h.hibernate('RULES');
+    await guest.send({ t: 'ping', c: 1 });
+    const saved = await h.room('RULES').ctx.storage.get<RoomSnapshot>('room');
+    expect(saved?.suspended).toMatchObject({ until: 15000, peer: { slot: 0, name: 'Host', kills: 1 } });
+    now += 14999; h.hibernate('RULES');
+    const resumed = shimPeer(h, await h.connect('RULES'));
+    await resumed.send({ ...hello('Host'), resumeToken: token } as ClientMessage);
+    expect(await take(resumed, 'welcome')).toMatchObject({ slot: 0, host: 0, teams: [1, 0] });
+    expect((await h.room('RULES').ctx.storage.get<RoomSnapshot>('room'))?.suspended).toBeUndefined();
+  });
+
   it('restores seats, scores, room time and chat/rate limits after hibernation, without storing every state frame', async () => {
     installDurableGlobals(); const h = new DurableHarness();
     let now = 1_000_000; vi.spyOn(Date, 'now').mockImplementation(() => now);

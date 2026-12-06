@@ -42,19 +42,26 @@ export interface TrimResult {
 
 const ANG_W = 10; // weight of angular accelerations (rad/s²) vs linear (m/s²) in the residual
 
+function internalFuelFraction(ac: Aircraft): number {
+  let mass = 0, cap = 0;
+  for (const t of ac.massModel.tanks) if (!t.external) { mass += t.mass; cap += t.capacity; }
+  return cap > 0 ? mass / cap : 0;
+}
+
 /** Adjust fuel so that total mass equals `mass` (clamped to tank capacity). */
 export function setMass(ac: Aircraft, mass: number): void {
   const mm = ac.massModel;
-  const dry = mm.mass - mm.fuelMass;
-  const cap = mm.fuelCapacity;
-  mm.setFuelFraction(cap > 0 ? (mass - dry) / cap : 0);
+  let intMass = 0, intCap = 0;
+  for (const t of mm.tanks) if (!t.external) { intMass += t.mass; intCap += t.capacity; }
+  const nonInternal = mm.mass - intMass;
+  mm.setFuelFraction(intCap > 0 ? (mass - nonInternal) / intCap : 0);
 }
 
 export function trimLevel(ac: Aircraft, req: TrimRequest, maxIter = 60): TrimResult {
   const gamma = req.gamma ?? 0;
   if (req.mass !== undefined) setMass(ac, req.mass);
   else if (req.fuelFraction !== undefined) ac.massModel.setFuelFraction(req.fuelFraction);
-  const fuelFrac = ac.massModel.fuelCapacity > 0 ? ac.massModel.fuelMass / ac.massModel.fuelCapacity : 0;
+  const fuelFrac = internalFuelFraction(ac);
   const atm = isa(req.alt);
   const qS = 0.5 * atm.rho * req.V * req.V * ac.aero.ref.S;
   const W = ac.massModel.mass * G0;
@@ -205,7 +212,7 @@ export interface GroundTrimResult {
  */
 export function trimGround(ac: Aircraft, req: GroundTrimRequest, maxIter = 40): GroundTrimResult {
   if (req.fuelFraction !== undefined) ac.massModel.setFuelFraction(req.fuelFraction);
-  const fuelFrac = ac.massModel.fuelCapacity > 0 ? ac.massModel.fuelMass / ac.massModel.fuelCapacity : 0;
+  const fuelFrac = internalFuelFraction(ac);
   const h0 = ac.world.terrain.heightAt(req.north, req.east);
   ac.massModel.update();
   const cg = ac.massModel.cg;

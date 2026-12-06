@@ -5,6 +5,7 @@
  * before respawning/replacing its aircraft, so temporary engine cutoffs cannot survive into a new flight.
  */
 import type { AircraftEntity } from '../combat/Battlespace';
+import type { AirfieldStructures, FieldIntegrity } from '../combat/AirfieldStructures';
 import type { WeaponCatalog } from '../data/weaponSchema';
 import type { EquipmentFit } from '../stores/Stores';
 import { resolveFuelSelection } from '../FuelStatus';
@@ -19,16 +20,24 @@ export interface GroundServiceChoice {
   equipment?: EquipmentFit;
 }
 export interface GroundServiceAvailability { ready: boolean; reason: string }
+export interface GroundServicePolicy {
+  teams?: ReadonlyMap<string, number>;
+  structures?: AirfieldStructures;
+  neutral?: 'team-zero' | 'all' | 'none';
+  degradeFacilities?: boolean;
+}
 export interface GroundServiceSnapshot {
   state: 'idle' | 'servicing' | 'complete' | 'cancelled';
   active: boolean; progress: number; remaining_s: number; message: string;
   availability: GroundServiceAvailability;
+  fieldIntegrity: FieldIntegrity | null;
+  duration_s: number;
 }
 interface ServicePlan {
   fuelFraction: number; loadout: Record<string, string>; equipment: EquipmentFit; catalog: WeaponCatalog;
 }
 interface Session {
-  origin: Vec3; initialFuel: number; targetFuel: number;
+  origin: Vec3; fuel: { id: string; initial: number; target: number }[];
   cutoff: boolean[]; automatic: 'off' | 'auto'; selectedWeapon: string | null;
   damageVersion: number; lastDamage: AircraftEntity['lastDamage'];
 }
@@ -38,18 +47,30 @@ export class GroundService {
   state: GroundServiceSnapshot['state'] = 'idle';
   message = '';
   private elapsed = 0;
+  private durationFactor = 1;
   private plan: ServicePlan | null = null;
   private session: Session | null = null;
   static readonly MAX_GROUND_SPEED = 0.5;
   static readonly IDLE_LEVER = 0.05;
   static readonly MAX_DRIFT = 1;
 
-  constructor(readonly self: AircraftEntity, readonly duration_s = 30) {
+  constructor(readonly self: AircraftEntity, readonly duration_s = 30, private policy: GroundServicePolicy = {}) {
     if (!Number.isFinite(duration_s) || duration_s <= 0) throw new Error('Ground service duration must be positive.');
   }
   get active(): boolean { return this.state === 'servicing' && this.session !== null; }
-  get progress(): number { return Math.min(1, this.elapsed / this.duration_s); }
-  get remaining_s(): number { return this.active ? Math.max(0, this.duration_s - this.elapsed) : 0; }
+  private get sessionDuration(): number { return this.duration_s * this.durationFactor; }
+  get progress(): number { return Math.min(1, this.elapsed / this.sessionDuration); }
+  get remaining_s(): number { return this.active ? Math.max(0, this.sessionDuration - this.elapsed) : 0; }
+
+  configurePolicy(policy: GroundServicePolicy): void {
+    if (this.active) this.cancel('SERVICE CANCELLED — BASE POLICY CHANGED');
+    this.policy = policy;
+  }
+
+  private fieldIntegrity(): FieldIntegrity | null {
+    const field = airfieldAt(this.self.curr.pos.x, this.self.curr.pos.y);
+    return field ? this.policy.structures?.fieldIntegrity(field.id) ?? null : null;
+  }
 
   configure(choice: GroundServiceChoice, catalog: WeaponCatalog): void {
     const ac = this.self.ac;
@@ -59,17 +80,21 @@ export class GroundService {
     const loadout = ac.stores.validate(choice.loadout, catalog, equipment);
     if (this.active) this.cancel('SERVICE CANCELLED — LOADOUT CHANGED');
     this.plan = { fuelFraction: fuel.fuelFraction, equipment, loadout: { ...loadout }, catalog };
-    this.state = 'idle'; this.message = ''; this.elapsed = 0;
+    this.state = 'idle'; this.message = ''; this.elapsed = 0; this.durationFactor = 1;
   }
 
   eligibility(): GroundServiceAvailability {
     const ac = this.self.ac;
     const no = (reason: string): GroundServiceAvailability => ({ ready: false, reason });
     if (!this.plan) return no('SERVICE NOT CONFIGURED');
-    if (this.self.team !== 0) return no('FRIENDLY BASE SERVICE ONLY');
     if (!this.self.alive || ac.damage.health('cockpit') <= 0) return no('AIRCRAFT LOST — SERVICE UNAVAILABLE');
     if (ac.damage.modules.some((m) => m.detached)) return no('DETACHED STRUCTURE — CANNOT SERVICE THIS AIRCRAFT');
-    if (!airfieldAt(this.self.curr.pos.x, this.self.curr.pos.y)) return no('LAND ON BASE RUNWAY');
+    const field = airfieldAt(this.self.curr.pos.x, this.self.curr.pos.y);
+    if (!field) return no('LAND ON BASE RUNWAY');
+    const team = this.policy.teams?.get(field.id) ?? this.policy.structures?.teams.get(field.id);
+    if (team !== undefined && team !== this.self.team) return no('ENEMY BASE — SERVICE UNAVAILABLE');
+    const neutral = this.policy.neutral ?? 'team-zero';
+    if (team === undefined && (neutral === 'none' || neutral === 'team-zero' && this.self.team !== 0)) return no('FRIENDLY BASE SERVICE ONLY');
     if (ac.wow <= 0 || ac.gearPos < 0.99) return no('WHEELS MUST BE ON THE RUNWAY');
     if (!Number.isFinite(ac.obs.vn) || !Number.isFinite(ac.obs.ve) || Math.hypot(ac.obs.vn, ac.obs.ve) > GroundService.MAX_GROUND_SPEED) return no('STOP THE AIRCRAFT');
     if (!Number.isFinite(ac.cmd.throttle) || ac.cmd.throttle > GroundService.IDLE_LEVER) return no('THROTTLE TO IDLE');
@@ -85,9 +110,15 @@ export class GroundService {
     // A second validation keeps a changed catalog from partially applying an obsolete plan at completion.
     try { ac.stores.validate(this.plan.loadout, this.plan.catalog, this.plan.equipment); }
     catch (error) { this.message = `SERVICE UNAVAILABLE — ${error instanceof Error ? error.message : String(error)}`; return false; }
+    const tanks = ac.massModel.tanks, internal = tanks.filter((t) => !t.external);
+    const capacity = internal.reduce((sum, t) => sum + t.capacity, 0), current = internal.reduce((sum, t) => sum + t.mass, 0);
+    const fill = current < capacity ? Math.max(0, capacity * this.plan.fuelFraction - current) / (capacity - current) : 0;
+    const integrity = this.fieldIntegrity();
+    this.durationFactor = this.policy.degradeFacilities && (integrity?.fuelDegraded || integrity?.repairDegraded) ? 2 : 1;
     this.session = {
-      origin: this.self.curr.pos.clone(), initialFuel: ac.massModel.fuelMass,
-      targetFuel: Math.max(ac.massModel.fuelMass, ac.massModel.fuelCapacity * this.plan.fuelFraction),
+      origin: this.self.curr.pos.clone(), fuel: tanks.map((t) => ({
+        id: t.id, initial: t.mass, target: t.external ? t.capacity : t.mass + fill * (t.capacity - t.mass),
+      })),
       cutoff: ac.engines.map((e) => e.cutoff), automatic: this.self.defense.automatic,
       selectedWeapon: this.self.weapons.selectedId, damageVersion: ac.damage.version, lastDamage: this.self.lastDamage,
     };
@@ -113,10 +144,12 @@ export class GroundService {
     }
     this.stopEngines(); this.self.defense.automatic = 'off'; this.self.defense.jammerRequested = false;
     this.self.countermeasures.stop();
-    this.elapsed = Math.min(this.duration_s, this.elapsed + dt);
-    const desiredFuel = session.initialFuel + (session.targetFuel - session.initialFuel) * this.progress;
-    if (ac.massModel.fuelCapacity > 0 && desiredFuel > ac.massModel.fuelMass)
-      ac.massModel.setTotalFuelFraction(desiredFuel / ac.massModel.fuelCapacity);
+    this.elapsed = Math.min(this.sessionDuration, this.elapsed + dt);
+    for (const tank of ac.massModel.tanks) {
+      const plan = session.fuel.find((p) => p.id === tank.id);
+      if (plan) tank.mass = Math.max(tank.mass, plan.initial + (plan.target - plan.initial) * this.progress);
+    }
+    ac.massModel.update();
     // Crews suppress an existing fire progressively. Natural fire damage does not alter DamageState.version;
     // an external hit/manual damage action does and cancels before any completion repair can erase it.
     let fireChanged = false;
@@ -124,7 +157,7 @@ export class GroundService {
     if (fireChanged) ac.damage.version++;
     session.damageVersion = ac.damage.version;
     this.message = `GROUND SERVICE · ${Math.ceil(this.remaining_s)}s REMAINING`;
-    if (this.elapsed >= this.duration_s) this.complete();
+    if (this.elapsed >= this.sessionDuration) this.complete();
     else ac.observe(0);
   }
 
@@ -136,11 +169,12 @@ export class GroundService {
   }
 
   reset(): void {
-    this.cancel(''); this.state = 'idle'; this.message = ''; this.elapsed = 0; this.plan = null;
+    this.cancel(''); this.state = 'idle'; this.message = ''; this.elapsed = 0; this.durationFactor = 1; this.plan = null;
   }
 
   snapshot(): GroundServiceSnapshot {
-    return { state: this.state, active: this.active, progress: this.progress, remaining_s: this.remaining_s, message: this.message, availability: this.eligibility() };
+    return { state: this.state, active: this.active, progress: this.progress, remaining_s: this.remaining_s, message: this.message,
+      availability: this.eligibility(), fieldIntegrity: this.fieldIntegrity(), duration_s: this.sessionDuration };
   }
 
   private stopEngines(): void {

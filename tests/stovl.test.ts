@@ -3,6 +3,7 @@ import { Aircraft } from '../src/sim/Aircraft';
 import { neutralCommand } from '../src/sim/control';
 import { Vec3 } from '../src/sim/math/vec3';
 import { DEG } from '../src/sim/units';
+import { WindField } from '../src/sim/weather/Wind';
 import { loadAircraftData } from './helpers/load';
 
 /**
@@ -126,6 +127,23 @@ function run(ac: Aircraft, cmd: PilotCommand, T: number, input: (t: number, c: P
 }
 
 describe('F-35B hover law', () => {
+  it('recaptures its position in a steady 15 m/s crosswind', () => {
+    const { ac, cmd } = hover(100);
+    ac.world.wind = new WindField();
+    ac.world.wind.registerSource('uniform', { velocityAt: (_, out) => out.set(0, 15, 0) });
+    let peak = 0;
+    run(ac, cmd, 30, () => {}, () => { peak = Math.max(peak, Math.hypot(posOf(ac).x, posOf(ac).y)); });
+    expect(peak).toBeLessThan(2);
+    expect(Math.hypot(posOf(ac).x, posOf(ac).y)).toBeLessThan(2);
+  });
+  it('limits near-ground jet force corrections and can disable them', () => {
+    const ac = hoverAircraft(), lift = ac.lift!;
+    const total = (h: number) => lift.verticalThrusts(10000, ac.effPos, [0, 0, 0], h).reduce((a,b) => a+b);
+    const free = total(Infinity);
+    expect(total(0)).toBeGreaterThan(free); expect(total(0)).toBeLessThan(1.05 * free);
+    expect(total(Math.abs(lift.postR.y))).toBeLessThan(free);
+    lift.jetGroundEffect = false; expect(total(0)).toBe(free);
+  });
   it('holds a hover hands-off: position within 2 m, height within 1 m, wings level', () => {
     const { ac, cmd } = hover(100);
     let drift = 0,

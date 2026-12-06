@@ -26,13 +26,14 @@ export function fuelLoadSummary(mass: AircraftData['mass'], fuelFraction: number
 }
 
 interface FuelSource {
-  massModel: { fuelMass: number; fuelCapacity: number };
+  massModel: { fuelMass: number; fuelCapacity: number; tanks?: readonly { external?: boolean; capacity: number; mass: number }[] };
   engines: readonly { fuelFlow: number; running: boolean; cutoff: boolean }[];
   damage: { leakRate: number; fireFuelRate: number };
   freezeFuel?: boolean;
 }
 export interface FuelStatus {
   fuelKg: number; capacityKg: number; fraction: number;
+  internalCapacityKg: number; internalFuelKg: number; externalFuelKg: number;
   engineFlowKgS: number; leakFlowKgS: number; fireFlowKgS: number; totalFlowKgS: number;
   /** Current consumption held constant; null with fuel present but no consumption. Not a route/range forecast. */
   remainingSeconds: number | null;
@@ -45,15 +46,23 @@ export interface FuelStatus {
 export function fuelStatus(ac: FuelSource, bingoFuelFraction = DEFAULT_BINGO_FUEL_FRACTION): FuelStatus {
   const positive = (value: number) => Number.isFinite(value) ? Math.max(0, value) : 0;
   const capacityKg = positive(ac.massModel.fuelCapacity), fuelKg = positive(ac.massModel.fuelMass);
+  let internalCapacityKg = capacityKg, internalFuelKg = fuelKg, externalFuelKg = 0;
+  if (ac.massModel.tanks) {
+    internalCapacityKg = internalFuelKg = 0;
+    for (const tank of ac.massModel.tanks) {
+      if (tank.external) externalFuelKg += tank.mass;
+      else { internalCapacityKg += tank.capacity; internalFuelKg += tank.mass; }
+    }
+  }
   const fraction = capacityKg > 0 ? Math.min(1, fuelKg / capacityKg) : 0;
   const bingo = Number.isFinite(bingoFuelFraction) ? Math.max(0, Math.min(0.5, bingoFuelFraction)) : DEFAULT_BINGO_FUEL_FRACTION;
-  const bingoKg = capacityKg * bingo, criticalKg = capacityKg * CRITICAL_FUEL_FRACTION;
+  const bingoKg = internalCapacityKg * bingo, criticalKg = capacityKg * CRITICAL_FUEL_FRACTION;
   const engineFlowKgS = fuelKg > 0 ? ac.engines.reduce((sum, engine) => sum + (engine.running && !engine.cutoff ? positive(engine.fuelFlow) : 0), 0) : 0;
   const leakFlowKgS = fuelKg > 0 ? positive(ac.damage.leakRate) : 0, fireFlowKgS = fuelKg > 0 ? positive(ac.damage.fireFuelRate) : 0;
   const totalFlowKgS = ac.freezeFuel ? 0 : engineFlowKgS + leakFlowKgS + fireFlowKgS;
   const remainingSeconds = fuelKg === 0 ? 0 : totalFlowKgS > 0 ? fuelKg / totalFlowKgS : null;
   const secondsToBingo = bingo === 0 ? null : fuelKg <= bingoKg ? 0 : totalFlowKgS > 0 ? (fuelKg - bingoKg) / totalFlowKgS : null;
   const level = fuelKg === 0 ? 'empty' : fraction <= CRITICAL_FUEL_FRACTION ? 'critical' : bingo > 0 && fuelKg <= bingoKg ? 'bingo' : 'normal';
-  return { fuelKg, capacityKg, fraction, engineFlowKgS, leakFlowKgS, fireFlowKgS, totalFlowKgS, remainingSeconds, secondsToBingo,
+  return { fuelKg, capacityKg, fraction, internalCapacityKg, internalFuelKg, externalFuelKg, engineFlowKgS, leakFlowKgS, fireFlowKgS, totalFlowKgS, remainingSeconds, secondsToBingo,
     bingoFuelFraction: bingo, bingoKg, criticalKg, level };
 }

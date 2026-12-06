@@ -23,6 +23,13 @@ import type { Sky } from './Sky';
 
 const COV_TILE = 24000; // m
 const DET_TILE = 1500; // m
+const MAX_DISTANCE = 38000;
+const SLAB_DROP = MAX_DISTANCE ** 2 / 12742000;
+export interface CloudCameraMask { mode?: 'attached' | 'free'; distance?: number }
+export function cloudMaskDistance(defaultDistance: number, mask?: CloudCameraMask): number {
+  const distance = mask?.distance ?? (mask?.mode === 'free' ? 0 : defaultDistance);
+  return Number.isFinite(distance) ? Math.max(0, distance) : 0;
+}
 const COV_SIZE = 512;
 const DET_SIZE = 256;
 
@@ -210,14 +217,14 @@ export class CloudField {
         uniform float uJitter;
         // transmittance-weighted cloud distance (m), for the temporal reprojection
         layout(location = 1) out highp vec4 gDist;
-        const float MAXD = 38000.0;
+        const float MAXD = ${MAX_DISTANCE.toFixed(1)};
         const float SIGMA = 0.028;
         float hg(float mu, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+        float cloudAltitude(vec3 pos) { return uCamAlt + pos.y + dot(pos.xz, pos.xz) / 12742000.0; }
         // cloud density (0..1) at distance t along rd; also the coverage sample, the (earth-curved) altitude, base and top
         float cloudDensity(float t, vec3 rd, out vec3 cc, out float alt, out float top, out float bot) {
           vec3 pos = rd * t;
-          float hd = length(pos.xz);
-          alt = uCamAlt + pos.y - hd * hd / 12742000.0;
+          alt = cloudAltitude(pos);
           // level of detail from the pixel footprint at this distance vs the detail texel (5.9 m)
           float lod = clamp(log2(max(t * 0.0006, 1.0) / 5.9), 0.0, 5.0);
           cc = cloudCover3(vec2(-pos.z, pos.x), lod);
@@ -231,7 +238,7 @@ export class CloudField {
         void main() {
           #include <logdepthbuf_fragment>
           vec3 rd = normalize(vPos);
-          float lo = uCloudBase - uCamAlt, hi = uCloudBase + uCloudThick - uCamAlt;
+          float lo = uCloudBase - uCamAlt - ${SLAB_DROP}, hi = uCloudBase + uCloudThick - uCamAlt;
           float t0, t1;
           if (abs(rd.y) < 1e-5) {
             if (lo > 0.0 || hi < 0.0) discard;
@@ -294,7 +301,7 @@ export class CloudField {
                 float sd = k == 1 ? 150.0 : 450.0;
                 vec3 q = pos + uSunDir * sd;
                 vec3 cq = cloudCover3(vec2(-q.z, q.x), lod);
-                float aq = alt + uSunDir.y * sd;
+                float aq = cloudAltitude(q);
                 float inq = cq.y > 0.0 ? smoothstep(-30.0, 60.0, cloudTop(cq.x, cq.z) - aq) * smoothstep(0.0, 0.08, cq.y) : 0.0;
                 tauS += SIGMA * inq * (k == 1 ? 150.0 : 300.0);
               }
@@ -317,7 +324,7 @@ export class CloudField {
           if (alpha < 0.004) discard;
           float tm = tw / max(w, 1e-6);
           vec3 Ta;
-          vec3 ins = aerialPerspective(rd, tm, uCamAlt, max(uCamAlt + rd.y * tm, 0.0), Ta);
+          vec3 ins = aerialPerspective(rd, tm, uCamAlt, max(cloudAltitude(rd * tm), 0.0), Ta);
           gl_FragColor = vec4(L * Ta + ins * alpha, alpha);
           gDist = vec4(tm, 0.0, 0.0, 1.0);
         }`,
@@ -489,7 +496,7 @@ export class CloudField {
    * `keepClear` (m): nothing nearer than this is ever hidden by cloud (the player's aircraft). `size`: the device
    * pixels the scene is drawn at (the drawing buffer's by default).
    */
-  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, keepClear = 0, size?: THREE.Vector2): void {
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, keepClear = 0, size?: THREE.Vector2, mask?: CloudCameraMask): void {
     if (!this.mesh.visible) {
       this.historyValid = false;
       return;
@@ -558,7 +565,7 @@ export class CloudField {
     const cu = this.mesh.material.uniforms;
     cu.uCloudTex.value = dst.texture;
     cu.uCloudDist.value = this.march.textures[1];
-    cu.uKeepClear.value = keepClear;
+    cu.uKeepClear.value = cloudMaskDistance(keepClear, mask);
     (cu.uInvBuf.value as THREE.Vector2).set(1 / this.bufSize.x, 1 / this.bufSize.y);
     (cu.uDistTexel.value as THREE.Vector2).set(1 / w, 1 / h);
   }
@@ -574,15 +581,15 @@ export class CloudField {
     const m = (x: number, tile: number) => x - Math.floor(x / tile) * tile;
     // texture u ↔ N, v ↔ E (the field moves with the wind: sample at position − drift)
     u.uCloudCovOff.value.set(m(camN - this.drift.x, COV_TILE), m(camE - this.drift.y, COV_TILE));
-    u.uCloudDetOff.value.set(m(camN - this.drift.x, DET_TILE), m(camE - this.drift.y, DET_TILE));
+    u.uCloudDetOff.value.set(m(camN - this.drift.x, DET_TILE * 2), m(camE - this.drift.y, DET_TILE * 2));
     const base = u.uCloudBase.value,
       thick = u.uCloudThick.value;
     // from inside the layer the entry faces are behind the camera: draw the exit faces instead
-    const inside = camAlt > base - 2 && camAlt < base + thick + 2;
+    const inside = camAlt > base - SLAB_DROP - 2 && camAlt < base + thick + 2;
     for (const m of [this.mesh, this.marchMesh]) {
       m.visible = u.uCloudCover.value > 0;
-      m.scale.y = thick;
-      m.position.set(0, base + thick / 2 - camAlt, 0);
+      m.scale.y = thick + SLAB_DROP;
+      m.position.set(0, base + (thick - SLAB_DROP) / 2 - camAlt, 0);
       m.material.side = inside ? THREE.BackSide : THREE.FrontSide;
     }
   }

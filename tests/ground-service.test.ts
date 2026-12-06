@@ -6,23 +6,75 @@ import { defaultWorld, flatTerrain } from '../src/sim/World';
 import { trimGround } from '../src/sim/trim';
 import { neutralCommand } from '../src/sim/control';
 import { RUNWAY } from '../src/world/runway';
+import { LAYOUTS, buildingKey } from '../src/world/airfieldLayout';
 import { loadAircraftData, loadWeapons } from './helpers/load';
 import { COMBAT } from '../src/sim/combat/tuning';
 
 const catalog = loadWeapons(), DT = 1 / 240;
-function parked(id = 'f16c', fraction = 0.2) {
+function parked(id = 'f16c', fraction = 0.2, team = 0) {
   const world = new Battlespace();
   const ac = new Aircraft(loadAircraftData(id), defaultWorld(flatTerrain(RUNWAY.elevation)));
   ac.loadStores(undefined, catalog);
   const trim = trimGround(ac, { north: 150, east: 0, heading: 0, fuelFraction: fraction, power: 0 });
   if (!trim.converged) throw new Error('Ground-service fixture must sit on its wheels');
   ac.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
-  const owner = world.add(ac, 0, 'player', null), service = new GroundService(owner);
+  const owner = world.add(ac, team, 'player', null), service = new GroundService(owner);
   service.configure({ fuelFraction: 0.5 }, catalog);
   return { world, ac, owner, service };
 }
 
 describe('ground service admission', () => {
+  it.each([0, 1])('serves team %i only on its own or policy-approved neutral field', (team) => {
+    const { world, service } = parked('f16c', 0.2, team), structures = world.ground.structures;
+    service.configurePolicy({ structures });
+    expect(service.eligibility().ready).toBe(team === 0);
+    structures.teams.set(RUNWAY.id, team);
+    expect(service.eligibility().ready).toBe(true);
+    structures.teams.set(RUNWAY.id, 1 - team);
+    expect(service.eligibility()).toEqual({ ready: false, reason: 'ENEMY BASE — SERVICE UNAVAILABLE' });
+    structures.teams.clear(); service.configurePolicy({ structures, neutral: 'none' });
+    expect(service.request()).toBe(false);
+    service.configurePolicy({ structures, neutral: 'all' }); expect(service.request()).toBe(true);
+  });
+
+  it.each(['tank', 'hangar'] as const)('reports total %s loss without closing the field', (kind) => {
+    const { world, service } = parked(), structures = world.ground.structures;
+    const layout = LAYOUTS.find((l) => l.field.id === RUNWAY.id)!;
+    const health = layout.buildings.flatMap((b, i): [string, number][] => b.kind === kind ? [[buildingKey(layout, i), 0]] : []);
+    expect(health.length).toBeGreaterThan(0);
+    structures.apply({ health, teams: [] });
+    service.configurePolicy({ structures, degradeFacilities: true });
+    expect(service.snapshot().fieldIntegrity).toMatchObject({ fuelDegraded: kind === 'tank', repairDegraded: kind === 'hangar', tower: 1 });
+    expect(service.request()).toBe(true);
+    service.step(service.duration_s);
+    expect(service.snapshot()).toMatchObject({ state: 'servicing', progress: 0.5, remaining_s: service.duration_s });
+    service.step(service.duration_s); expect(service.state).toBe('complete');
+  });
+
+  it.each([0.2, 0.8])('fills mounted tanks and never removes excess internal fuel (%s initial)', (initial) => {
+    const { ac, owner, service } = parked(), mm = ac.massModel, internal = mm.fuelCapacity;
+    ac.loadStores('ferry', catalog);
+    expect(trimGround(ac, { north: 150, east: 0, heading: 0, fuelFraction: initial, power: 0 }).converged).toBe(true);
+    mm.setFuelFraction(initial);
+    const external = mm.externalFuel;
+    mm.burn(external * 0.6); mm.update();
+    const advance = (s: number) => {
+      for (let i = 0; i < Math.round(s / DT); i++) {
+        ac.step(DT, { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 });
+        ac.readState(owner.curr); service.step(DT);
+      }
+    };
+    ac.freezeFuel = true; advance(2);
+    service.configure({ fuelFraction: 0.5, loadout: 'ferry' }, catalog);
+    expect(service.request(), service.eligibility().reason).toBe(true); advance(service.duration_s / 2);
+    expect(service.active, service.message).toBe(true);
+    expect(mm.externalFuel).toBeCloseTo(external * 0.7);
+    expect(mm.fuelMass - mm.externalFuel).toBeCloseTo(internal * (initial + Math.max(0, 0.5 - initial) / 2));
+    advance(service.duration_s / 2 + DT);
+    expect(service.state, service.message).toBe('complete');
+    expect(mm.externalFuel).toBeCloseTo(external);
+    expect(mm.fuelMass - mm.externalFuel).toBeCloseTo(internal * Math.max(initial, 0.5));
+  });
   it('requires the configured home runway, wheels down, stopped motion and idle throttle', () => {
     const { ac, owner, service } = parked();
     expect(service.eligibility().ready).toBe(true);

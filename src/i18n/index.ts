@@ -10,6 +10,7 @@
  * lines with. Unknown text passes through unchanged (key names, numbers, contact numbers, aircraft and weapon names).
  */
 import { ZH_EXACT, ZH_PATTERNS } from './zh';
+import type { RadioCallsign, RadioPhrase } from '../control/WingmanRadio';
 
 export type Lang = 'en' | 'zh';
 const KEY = 'flightsim.lang';
@@ -83,9 +84,28 @@ export function tr(s: string): string {
   return out;
 }
 
+const RADIO: Record<Exclude<RadioPhrase, 'contact' | 'order'>, string> = {
+  defending: 'Defending. Under threat.', engaged: 'Engaged.', splash: 'Splash.', winchester: 'Winchester.',
+  supporting: 'Supporting our missile.', leaderLost: 'Leader contact lost.', waiting: 'Target contact unavailable. Waiting.',
+  fuelReturn: 'Low fuel. Returning to base.', emptyReturn: 'Weapons empty. Returning to base.', returning: 'Returning to base.',
+  following: 'Rejoining formation.', covering: 'Covering you.', holdFire: 'Holding fire.',
+  orderEngage: 'FREE ENGAGEMENT', orderAttack: 'ATTACK DESIGNATED CONTACT', orderCover: 'COVER LEADER', orderRejoin: 'REJOIN LEADER',
+  orderHoldFire: 'HOLD FIRE', orderReturn: 'Return, service and rejoin',
+};
+
+export function formatRadioCall(callsign: RadioCallsign, phrase: RadioPhrase, trackId?: number, fallback = ''): string {
+  const name = callsign.kind === 'ai' ? `AI ${callsign.aircraft} ${callsign.number}` : callsign.kind === 'wingman' ? `Wingman ${callsign.number}` : callsign.name;
+  const text = phrase === 'contact' ? (trackId === undefined ? 'Hostile contact.' : `Hostile contact, track ${trackId}.`)
+    : phrase === 'order' ? (fallback.startsWith(`${name}. `) ? fallback.slice(name.length + 2) : fallback) || 'Roger.' : RADIO[phrase];
+  if (current === 'en') return `${name}. ${text}`;
+  const label = callsign.kind === 'ai' ? `电脑僚机 ${callsign.aircraft} ${callsign.number}` : callsign.kind === 'wingman' ? `僚机${callsign.number}` : callsign.name;
+  return `${label}，${tr(text)}`;
+}
+
 // ---- DOM ----
-const original = new WeakMap<Node, string>();
-const originalAttr = new WeakMap<Element, Map<string, string>>();
+type SourceText = { en: string; rendered: string };
+const original = new WeakMap<Node, SourceText>();
+const originalAttr = new WeakMap<Element, Map<string, SourceText>>();
 const ATTRS = ['title', 'placeholder', 'aria-label', 'aria-valuetext'];
 let applying = false;
 
@@ -93,9 +113,9 @@ function translateText(node: Text): void {
   const text = node.data;
   const known = original.get(node);
   // the node's English: what it had when first seen, or what the game wrote into it since
-  const en = known !== undefined && (text === known || text === tr(known)) ? known : text;
-  original.set(node, en);
+  const en = known?.rendered === text ? known.en : text;
   const out = tr(en);
+  original.set(node, { en, rendered: out });
   if (out !== text) node.data = out;
 }
 
@@ -105,24 +125,26 @@ function translateElement(el: Element): void {
     if (v === null) continue;
     let map = originalAttr.get(el);
     if (!map) originalAttr.set(el, (map = new Map()));
-    const known = map.get(a), en = known !== undefined && (v === known || v === tr(known)) ? known : v;
-    map.set(a, en);
+    const known = map.get(a), en = known?.rendered === v ? known.en : v;
     const out = tr(en);
+    map.set(a, { en, rendered: out });
     if (out !== v) el.setAttribute(a, out);
   }
 }
 
 function translateTree(root: Node): void {
+  const skip = '[data-no-i18n], script, style, code';
+  if ((root.nodeType === 1 ? root as Element : root.parentElement)?.closest(skip)) return;
   applying = true;
   try {
     if (root.nodeType === 3) { translateText(root as Text); return; }
     if (root.nodeType === 1) translateElement(root as Element);
-    const walker = document.createTreeWalker(root, 5 /* SHOW_ELEMENT | SHOW_TEXT */);
+    const walker = (root.ownerDocument ?? document).createTreeWalker(root, 5 /* SHOW_ELEMENT | SHOW_TEXT */, {
+      acceptNode: (n) => n.nodeType === 1 && (n as Element).matches(skip) ? 2 : 1,
+    });
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.nodeType === 3) {
-        const p = n.parentElement?.tagName;
-        if (p !== 'SCRIPT' && p !== 'STYLE' && p !== 'CODE') translateText(n as Text);
-      } else translateElement(n as Element);
+      if (n.nodeType === 3) translateText(n as Text);
+      else translateElement(n as Element);
     }
   } finally { applying = false; }
 }

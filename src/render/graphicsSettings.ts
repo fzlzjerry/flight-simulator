@@ -10,6 +10,7 @@
  *    multisampled target, half the blur) — over a 100 Hz display's 10 ms — and ≤ ~0.5 ms without MSAA (within run-to-run noise);
  *  - fullscreen: go fullscreen on Fly (with the keyboard locked, so ⌘W — the radar cue — reaches the game instead of
  *    closing the tab).
+ *  - shadowCascades, softParticles and localLights: optional higher-cost effects, all off by default.
  * The ratio that 'auto' settled on is remembered per display, so the next session starts there.
  */
 export interface GraphicsSettings {
@@ -20,6 +21,9 @@ export interface GraphicsSettings {
   fullscreen: boolean;
   trails: 'off' | 'low' | 'high';
   cameraBuffet: boolean;
+  shadowCascades?: boolean;
+  softParticles?: boolean;
+  localLights?: boolean;
 }
 
 const KEY = 'flightsim.graphics';
@@ -31,9 +35,9 @@ export const SHARPEN_DEFAULT = 0.7;
 export const DESKTOP = typeof navigator !== 'undefined' && /Electron\//.test(navigator.userAgent);
 const AUTO_KEY = 'flightsim.autoRatio.';
 
-export function loadGraphics(): GraphicsSettings {
+export function loadGraphics(): Required<GraphicsSettings> {
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const g: GraphicsSettings = { resolution: 'auto', msaa: true, sharpen: SHARPEN_DEFAULT, bloom: false, fullscreen: !DESKTOP, trails: 'high', cameraBuffet: !reducedMotion };
+  const g: Required<GraphicsSettings> = { resolution: 'auto', msaa: true, sharpen: SHARPEN_DEFAULT, bloom: false, fullscreen: !DESKTOP, trails: 'high', cameraBuffet: !reducedMotion, shadowCascades: false, softParticles: false, localLights: false };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<GraphicsSettings>;
     if (typeof s.resolution === 'number' && s.resolution > 0) g.resolution = s.resolution;
@@ -43,6 +47,9 @@ export function loadGraphics(): GraphicsSettings {
     if (typeof s.fullscreen === 'boolean') g.fullscreen = s.fullscreen;
     if (s.trails === 'off' || s.trails === 'low' || s.trails === 'high') g.trails = s.trails;
     if (typeof s.cameraBuffet === 'boolean') g.cameraBuffet = s.cameraBuffet;
+    for (const key of ['shadowCascades', 'softParticles', 'localLights'] as const) {
+      if (typeof s[key] === 'boolean') g[key] = s[key];
+    }
   } catch {
     /* storage unavailable or corrupt: defaults */
   }

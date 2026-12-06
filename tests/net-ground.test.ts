@@ -21,6 +21,31 @@ async function pair(mode: 'coop' | 'pvp-ground' = 'pvp-ground') {
 }
 
 describe('replicated ground world', () => {
+  it('replicates a completed route even when the vehicle is destroyed after escaping', async () => {
+    const { loop, a, b } = await pair();
+    const target = a.battle.ground.addTarget({ kind: 'vehicle', team: 1, north: 500, east: 0, route: [[501, 0]], speed_ms: 10 }, a.world.terrain);
+    frames(loop, [a, b], 0.6);
+    expect(target.escaped).toBe(true);
+    expect(b.battle.ground.targets.find((t) => t.id === target.id)?.escaped).toBe(true);
+    target.health = 0;
+    const c = player(loop); await join(loop, c, 'Visitor', 'EARTH');
+    frames(loop, [a, b, c], 0.5);
+    for (const p of [b, c]) expect(p.battle.ground.targets.find((t) => t.id === target.id)).toMatchObject({ escaped: true, intercepted: false, destroyed: true });
+  });
+  it('replicates all tanker port holders and releases through manifests and regular frames', async () => {
+    const { loop, a, b } = await pair();
+    const tanker = a.battle.addTanker(0, -60000, -10000, 6000, 0);
+    frames(loop, [a, b], 0.5);
+    const holders = { boom: a.jet!.id, left: b.jet!.id, right: a.battle.newId() };
+    tanker.applyOccupancy(holders);
+    a.session.worldReplication.resend(b.session.slot);
+    a.session.frame();
+    frames(loop, [b], 0.4);
+    expect(b.battle.tankers[0].occupancySnapshot()).toEqual(holders);
+    frames(loop, [a, b], 0.7);
+    expect(b.battle.tankers[0].occupancySnapshot()).toEqual({ boom: null, left: null, right: null });
+  });
+
   it('ruins and solid roofs belong to one world, never a module global', () => {
     const a = new AirfieldStructures(), b = new AirfieldStructures();
     const layout = LAYOUTS[0], i = layout.buildings.findIndex((b) => b.kind === 'tower'), building = layout.buildings[i];

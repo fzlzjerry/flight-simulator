@@ -17,6 +17,10 @@ const PROTECTION: Record<Building['kind'], Armour | null> = {
 export interface StructureCredit { id: number; team: number; weapon: string }
 export interface StructureEvent { key: string; time: number; field: string; index: number; pos: [number, number, number]; kind: Building['kind']; source?: number; team?: number; weapon?: string }
 export interface StructureSnapshot { health: [string, number][]; teams: [string, number][] }
+export interface FieldIntegrity {
+  fieldId: string; fuel: number; hangars: number; tower: number;
+  fuelDegraded: boolean; repairDegraded: boolean;
+}
 
 export class AirfieldStructures {
   readonly ruins = new Ruins();
@@ -93,4 +97,16 @@ export class AirfieldStructures {
 
   /** the strength left in a building (1 untouched, 0 a ruin) */
   strength(key: string): number { return this.health.get(key) ?? 1; }
+
+  fieldIntegrity(fieldId: string): FieldIntegrity | null {
+    const layout = LAYOUTS.find((l) => l.field.id === fieldId);
+    if (!layout) return null;
+    const mean = (kind: Building['kind']) => {
+      let total = 0, count = 0;
+      layout.buildings.forEach((b, i) => { if (b.kind === kind) { total += this.strength(buildingKey(layout, i)); count++; } });
+      return count ? total / count : 1;
+    };
+    const fuel = mean('tank'), hangars = mean('hangar');
+    return { fieldId, fuel, hangars, tower: mean('tower'), fuelDegraded: fuel === 0, repairDegraded: hangars === 0 };
+  }
 }

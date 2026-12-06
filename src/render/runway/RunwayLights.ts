@@ -12,6 +12,7 @@ import { RUNWAY, type Airfield } from '../../world/runway';
 import { papiUnits } from '../../world/ils';
 import { layoutOf } from '../../world/airfieldLayout';
 import type { FloatingOrigin } from '../FloatingOrigin';
+import { CURVATURE_GLSL } from '../terrain/TerrainMaterial';
 
 interface Light { n: number; e: number; color: [number, number, number]; size: number; radiance?: number; height?: number }
 
@@ -61,21 +62,27 @@ export class RunwayLights {
     this.lights.forEach((l, i) => this.paint(i, l.color, i >= this.papiStart ? PAPI : l.radiance ?? EDGE, l.size));
     const material = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        ${CURVATURE_GLSL}
         attribute vec4 aColor;
         varying vec3 vColor;
         uniform float uPixelRatio;
         void main() {
           vColor = aColor.rgb;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec4 mv = viewMatrix * curve(modelMatrix * vec4(position, 1.0));
           gl_Position = projectionMatrix * mv;
+          #include <logdepthbuf_vertex>
           // a few pixels across at any distance (a lamp is far smaller than a pixel beyond a few hundred metres)
           gl_PointSize = aColor.a * uPixelRatio * clamp(400.0 / max(-mv.z, 1.0), 0.6, 2.5);
         }`,
       fragmentShader: /* glsl */ `
+        #include <logdepthbuf_pars_fragment>
         varying vec3 vColor;
         void main() {
+          #include <logdepthbuf_fragment>
           float r = length(gl_PointCoord - 0.5) * 2.0;
-          float a = smoothstep(1.0, 0.0, r);
+          float a = 1.0 - smoothstep(0.0, 1.0, r);
           gl_FragColor = vec4(vColor * a * a, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

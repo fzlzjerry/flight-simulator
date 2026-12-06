@@ -25,6 +25,57 @@ function setup(id: string, alt = 6000) {
 const step = (b: Battlespace, t: Tanker, s: number, each: () => void) => { for (let i = 0; i < Math.round(s / DT); i++) { each(); t.step(DT, b); } };
 
 describe('air-to-air refuelling', () => {
+  it('reserves the boom for one receiver and releases it after the owner leaves the world', () => {
+    const { b, e, t } = setup('f16c'), other = jet(b, 'f16c', 0);
+    other.ac.massModel.setFuelFraction(0.3);
+    const initial = other.ac.massModel.fuelMass, contact = Tanker.contactPoint('boom');
+    step(b, t, 3, () => { hold(t, e, contact); hold(t, other, contact); });
+    expect(t.occupancySnapshot()).toEqual({ boom: e.id, left: null, right: null });
+    expect(t.links.get(other.id)).toMatchObject({ state: 'busy', rate: 0, reason: 'BUSY' });
+    expect(other.ac.massModel.fuelMass).toBe(initial);
+    b.aircraft.splice(b.aircraft.indexOf(e), 1);
+    step(b, t, 2, () => hold(t, other, contact));
+    expect(t.occupancySnapshot().boom).toBe(other.id);
+    expect(other.ac.massModel.fuelMass).toBeGreaterThan(initial);
+    other.ac.massModel.setFuelFraction(1); step(b, t, DT, () => hold(t, other, contact));
+    expect(t.boom.occupiedBy).toBeNull();
+  });
+
+  it('locks each basket independently and releases the basket of an ejected receiver', () => {
+    const { b, e, t } = setup('j20'), other = jet(b, 'j20', 0), third = jet(b, 'j20', 0);
+    for (const owner of [other, third]) owner.ac.massModel.setFuelFraction(0.3);
+    const left = Vec3.add(Tanker.PODS.left, Tanker.TRAIL), right = Vec3.add(Tanker.PODS.right, Tanker.TRAIL);
+    const meet = () => { hold(t, e, left, new Vec3(1, 0, 0)); hold(t, other, left, new Vec3(1, 0, 0)); hold(t, third, right, new Vec3(1, 0, 0)); };
+    step(b, t, 0.1, meet);
+    expect(t.occupancySnapshot()).toEqual({ boom: null, left: e.id, right: third.id });
+    expect(t.links.get(other.id)).toMatchObject({ state: 'busy', rate: 0 });
+    e.ejected = true; step(b, t, 0.1, meet);
+    expect(t.occupancySnapshot()).toEqual({ boom: null, left: other.id, right: third.id });
+  });
+
+  it('gates replica fuel flow on the received port owner, including revocation', () => {
+    const { b, e, t } = setup('f16c'), contact = Tanker.contactPoint('boom');
+    const initial = e.ac.massModel.fuelMass, rep = () => { hold(t, e, contact); t.stepReplica(DT, b); };
+    t.applyOccupancy({ boom: -1, left: null, right: null });
+    rep(); expect(t.links.get(e.id)?.state).toBe('busy');
+    t.applyOccupancy({ boom: null, left: null, right: null });
+    for (let i = 0; i < 2 / DT; i++) rep();
+    expect(e.ac.massModel.fuelMass).toBe(initial); expect(t.boom.occupiedBy).toBeNull();
+    t.applyOccupancy({ boom: e.id, left: null, right: null });
+    rep(); expect(e.ac.massModel.fuelMass).toBeGreaterThan(initial);
+    const released = e.ac.massModel.fuelMass;
+    t.applyOccupancy({ boom: null, left: null, right: null });
+    rep(); expect(e.ac.massModel.fuelMass).toBe(released);
+  });
+
+  it('lets the host reserve a remote receiver’s port without filling its replica', () => {
+    const { b, e, t } = setup('f16c'), initial = e.ac.massModel.fuelMass;
+    e.driver = { place: () => false };
+    step(b, t, 3, () => hold(t, e, Tanker.contactPoint('boom')));
+    expect(t.boom.occupiedBy).toBe(e.id); expect(e.ac.massModel.fuelMass).toBe(initial);
+    e.ejected = true; step(b, t, DT, () => {});
+    expect(t.boom.occupiedBy).toBeNull(); expect(t.links.has(e.id)).toBe(false);
+  });
   it('boom: steady in the envelope, the operator plugs in after 1.5 s and fuel flows at ~1400 kg/min; out of limits, it disconnects', () => {
     const { b, e, t } = setup('f16c');
     const contact = Tanker.contactPoint('boom'), fuel0 = e.ac.massModel.fuelMass;

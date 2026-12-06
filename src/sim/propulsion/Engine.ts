@@ -42,6 +42,10 @@ export class Engine {
   private readonly tIdle?: Table;
   private readonly tMil?: Table;
   private readonly tMax?: Table;
+  private rundownTime = Infinity;
+  private rundownThrust = 0;
+  private rundownH = 0;
+  private readonly tableEdges: { alt: number; rho: number }[] = [];
   readonly tvcCant: number;
   /** multiplicative thrust knob (installation factor calibration) */
   thrustScale = 1;
@@ -62,6 +66,10 @@ export class Engine {
       this.tIdle = get(data.thrust.idle);
       this.tMil = get(data.thrust.mil);
       this.tMax = get(data.thrust.max);
+      for (const t of [this.tIdle, this.tMil, this.tMax]) {
+        const alt = t.bp[0][t.bp[0].length - 1];
+        this.tableEdges.push({ alt, rho: isa(alt).rho });
+      }
     }
   }
 
@@ -69,9 +77,13 @@ export class Engine {
   levels(atm: AtmosphereState, mach: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
     const th = this.data.thrust;
     if (th.model === 'table') {
-      out[0] = this.tIdle!.lookup2(atm.alt, mach);
-      out[1] = this.tMil!.lookup2(atm.alt, mach);
-      out[2] = this.tMax!.lookup2(atm.alt, mach);
+      const sample = (t: Table, i: number) => {
+        const e = this.tableEdges[i];
+        return atm.alt <= e.alt ? t.lookup2(atm.alt, mach) : t.lookup2(e.alt, mach) * Math.min(1, atm.rho / e.rho);
+      };
+      out[0] = sample(this.tIdle!, 0);
+      out[1] = sample(this.tMil!, 1);
+      out[2] = sample(this.tMax!, 2);
     } else {
       const m2 = 1 + 0.2 * mach * mach;
       const theta0 = atm.theta * m2;
@@ -117,9 +129,18 @@ export class Engine {
   }
 
   /** Shut the engine down (fuel off): it spools down to a stop. */
-  shutdown(): void { this.running = false; this.starting = Number.NaN; }
+  shutdown(): void {
+    if (this.running) {
+      this.rundownH = this.rotorH();
+      this.rundownThrust = this.thrust;
+      this.rundownTime = 0;
+    }
+    this.running = false; this.starting = Number.NaN;
+  }
 
   reset(power: number): void {
+    this.rundownTime = Infinity;
+    this.rundownThrust = this.rundownH = 0;
     this.starting = Number.NaN;
     this.power = this.powerCmd = Math.min(Math.max(power, 0), 100);
     this.abTimer = this.power > 50 ? 1e3 : 0;
@@ -141,7 +162,7 @@ export class Engine {
   step(powerCmd: number, atm: AtmosphereState, mach: number, dt: number, fuelAvailable: boolean): void {
     this.powerCmd = powerCmd;
     if (this.cutoff || !fuelAvailable) {
-      this.running = false;
+      this.shutdown();
     }
     if (!this.running && !Number.isNaN(this.starting)) {
       // starting: the spool comes up to idle (faster in flight, the ram air helping); a fraction of idle thrust and fuel
@@ -160,9 +181,11 @@ export class Engine {
       }
     }
     if (!this.running) {
-      // spool down; windmilling thrust ignored → exactly zero net thrust (no ram-drag model)
+      this.rundownTime += dt;
       this.power = Math.max(0, this.power - 10 * dt);
-      this.thrust = 0;
+      const windmillDrag = Math.min(0, this.levels(atm, mach, this.lv)[0]) * 0.35;
+      const f = Math.max(0, 1 - this.rundownTime / (1.5 * (this.data.spool.timeScale ?? 1)));
+      this.thrust = this.cutoff ? 0 : windmillDrag + (this.rundownThrust - windmillDrag) * f * f;
       this.fuelFlow = 0;
       this.abFraction = 0;
       return;
@@ -232,7 +255,7 @@ export class Engine {
 
   /** Rotor angular momentum magnitude (scales with spool speed ≈ 70% at idle, 100% at MIL+). */
   rotorH(): number {
-    if (!this.running) return 0;
+    if (!this.running) return this.cutoff ? 0 : this.rundownH * Math.exp(-this.rundownTime / (4 * (this.data.spool.timeScale ?? 1)));
     return this.data.rotorH_kgm2s * (0.7 + 0.3 * Math.min(this.power, 50) / 50);
   }
 

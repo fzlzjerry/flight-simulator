@@ -11,6 +11,39 @@ import { catalog, jet } from './helpers/combat';
 import { loadAircraftData } from './helpers/load';
 
 const START = { n: 0, e: 0, alt: 4000, hdg: 0, V: 220 };
+describe('single-target training outcomes', () => {
+  it('a wrong-method destruction ends training immediately; later hits cannot reverse it', () => {
+    const world = new Battlespace(), player = jet(world, 'f16c', 0), target = jet(world, 'su27', 1);
+    const mission = new BattleScenario('missile-training');
+    const event = { source: player.id, target: target.id, weapon: 'fixture', pos: [0, 0, 0] as [number, number, number], strength: 1, modules: [] };
+    world.pushEvent({ ...event, kind: 'hit', weaponKind: 'gun' });
+    world.pushEvent({ ...event, kind: 'kill', weaponKind: 'gun' });
+    mission.step(0.1, world, player);
+    expect(mission.snapshot()).toMatchObject({ state: 'failed', progress: 'TRAINING TARGET DESTROYED BEFORE OBJECTIVE MET' });
+    world.pushEvent({ ...event, kind: 'launch', seekerType: 'arh', missile: 1 });
+    world.pushEvent({ ...event, kind: 'hit', missile: 1 });
+    mission.step(0.1, world, player);
+    expect(mission.state).toBe('failed');
+  });
+  it('reports a target crash without needing a kill event', () => {
+    const world = new Battlespace(), player = jet(world, 'f16c', 0), target = jet(world, 'su27', 1);
+    const mission = new BattleScenario('radar-training');
+    target.ac.crashed = true;
+    mission.step(0.1, world, player);
+    expect(mission.snapshot()).toMatchObject({ state: 'failed', progress: 'TRAINING TARGET CRASHED' });
+  });
+  it('ignores a hit on the wrong aircraft but credits a qualifying lethal hit on the training target', () => {
+    const world = new Battlespace(), player = jet(world, 'f16c', 0), target = jet(world, 'su27', 1), friend = jet(world, 'f16c', 0);
+    const mission = new BattleScenario('gun-training'), hit = { source: player.id, kind: 'hit' as const, weaponKind: 'gun' as const, weapon: 'fixture', pos: [0, 0, 0] as [number, number, number], strength: 1, modules: [] };
+    world.pushEvent({ ...hit, target: friend.id });
+    mission.step(0.1, world, player);
+    expect(mission.state).toBe('running');
+    target.ac.damage.hitModule('cockpit', 1);
+    world.pushEvent({ ...hit, target: target.id }); world.pushEvent({ ...hit, kind: 'kill', target: target.id });
+    mission.step(0.1, world, player);
+    expect(mission.snapshot()).toMatchObject({ state: 'complete', progress: 'TARGET HIT' });
+  });
+});
 function setup(id: AirMissionId, seed = 9) {
   const world = new Battlespace(), player = jet(world, 'f16c', 0, 0, 0, 0, START.alt);
   player.controller = null; world.scenario = new BattleScenario(id, seed);

@@ -24,10 +24,47 @@ export interface WindSettings {
 export const CALM: WindSettings = { speed_ms: 0, from_deg: 0, turbulence: 0 };
 const FT = 0.3048;
 
+export interface SpatialWindSource {
+  velocityAt(positionNED: Readonly<Vec3>, out: Vec3): Vec3;
+}
+
+export interface WakeSettings {
+  origin: Vec3;
+  heading: number;
+  width: number;
+  length: number;
+  downwash: number;
+  turbulence?: number;
+}
+
+export class SpatialWake implements SpatialWindSource {
+  constructor(readonly settings: WakeSettings) {}
+
+  velocityAt(p: Readonly<Vec3>, out: Vec3): Vec3 {
+    const s = this.settings, c = Math.cos(s.heading), sn = Math.sin(s.heading);
+    const dn = p.x - s.origin.x, de = p.y - s.origin.y, dz = p.z - s.origin.z;
+    const aft = -dn * c - de * sn, side = -dn * sn + de * c;
+    if (aft <= 0 || s.width <= 0 || s.length <= 0) return out.set(0, 0, 0);
+    const width = s.width * (1 + aft / s.length);
+    const weight = -Math.expm1(-aft / s.width) * Math.exp(-aft / s.length - (side * side + dz * dz) / (width * width));
+    const lateral = (s.turbulence ?? 0) * Math.sin(aft / width + dz / width) * weight;
+    return out.set(-sn * lateral, c * lateral, weight * (s.downwash + (s.turbulence ?? 0) * Math.sin(2 * aft / width - side / width)));
+  }
+}
+
 export class WindField {
+  private readonly sources = new Map<string, SpatialWindSource>();
+  private readonly contribution = new Vec3();
   constructor(public settings: WindSettings = { ...CALM }) {}
 
-  get calm(): boolean { return this.settings.speed_ms <= 0 && this.settings.turbulence === 0; }
+  get calm(): boolean { return this.settings.speed_ms <= 0 && this.settings.turbulence === 0 && !this.sources.size; }
+  registerSource(id: string, source: SpatialWindSource): void { this.sources.set(id, source); }
+  removeSource(id: string): void { this.sources.delete(id); }
+  velocityAt(positionNED: Readonly<Vec3>, agl: number, out = new Vec3()): Vec3 {
+    this.meanAt(agl, -positionNED.z, out);
+    for (const source of this.sources.values()) out.add(source.velocityAt(positionNED, this.contribution));
+    return out;
+  }
 
   /** mean wind (NED, m/s) at a height above ground (m) */
   meanAt(agl: number, alt: number, out = new Vec3()): Vec3 {

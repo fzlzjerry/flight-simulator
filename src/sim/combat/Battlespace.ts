@@ -250,6 +250,7 @@ export interface BattleSnapshot {
 /** Session debrief data. Full outcomes are shown only after an encounter, never as live seeker telemetry. */
 export interface ShotRecord {
   missile: number | null;
+  readonly missileId: number | null;
   owner: number;
   weapon: string;
   mode: string;
@@ -257,6 +258,7 @@ export interface ShotRecord {
   designatedId: number | null;
   started: number;
   ended: number | null;
+  awaitingConfirm: boolean;
   result: string;
   impacts: number[];
   transitions: { age: number; from: string; to: string; reason: string }[];
@@ -269,6 +271,9 @@ export class Battlespace {
   /** Identities explicitly supplied by the encounter briefing, not an automatic enemy-team lookup. */
   readonly knownHostiles = new Set<number>();
   readonly shots: ShotRecord[] = [];
+  private readonly claimedTargets = new WeakMap<ShotRecord, Set<number>>();
+  private readonly awaitingShots = new Set<ShotRecord>();
+  static readonly CONFIRM_TIMEOUT_S = 2;
   readonly ground = new GroundCombat();
   // the ground system asks the SAM sites what transmits, and tells them of an anti-radiation missile aimed at them
   private readonly groundLinks = (() => {
@@ -353,6 +358,7 @@ export class Battlespace {
   }
 
   remove(e: AircraftEntity): void {
+    this.ground.clearDesignation(e.id);
     const i = this.aircraft.indexOf(e);
     if (i >= 0) { this.aircraft.splice(i, 1); this.observer?.removed?.(e); }
     this.history.delete(e);
@@ -372,9 +378,9 @@ export class Battlespace {
   humans(): AircraftEntity[] { return this.aircraft.filter((e) => e.human); }
 
   /** whoever fired with this id: an aircraft or a SAM site still here, else a stand-in that keeps the kill credit */
-  ownerById(id: number, team = -1, name = ''): MissileOwner {
+  ownerById(id: number, team = -1, name = '', world = this.player?.ac.world ?? this.aircraft[0]?.ac.world): MissileOwner {
     const ground = this.ground.targets.find((t) => t.id === id);
-    return this.aircraft.find((e) => e.id === id) ?? this.sams.find((s) => s.id === id) ?? departedOwner(id, ground?.team ?? team, ground?.name ?? name, this.player?.ac.world ?? this.aircraft[0]?.ac.world);
+    return this.aircraft.find((e) => e.id === id) ?? this.sams.find((s) => s.id === id) ?? departedOwner(id, ground?.team ?? team, ground?.name ?? name, world);
   }
 
   clear(): void {
@@ -394,6 +400,7 @@ export class Battlespace {
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
     this.events.length = 0;
     this.shots.length = 0;
+    this.awaitingShots.clear();
     this.recorder.reset();
     this.ground.reset(); this.lastGroundEvent = 0;
     this.time = 0;
@@ -484,6 +491,13 @@ export class Battlespace {
       e.ac.readState(e.curr);
     }
     this.time += dt;
+    for (const shot of this.awaitingShots) {
+      if (shot.ended !== null && this.time - shot.ended >= Battlespace.CONFIRM_TIMEOUT_S) {
+        shot.awaitingConfirm = false;
+        shot.result = 'unconfirmed';
+        this.awaitingShots.delete(shot);
+      }
+    }
     this.netTime += dt;
     if (this.claims) for (const e of this.aircraft) if (!e.driver && e.alive) {
       let ring = this.history.get(e);
@@ -553,6 +567,7 @@ export class Battlespace {
   eject(e: AircraftEntity): void {
     if (e.ejected || !e.alive) return;
     e.ejected = true;
+    this.ground.clearDesignation(e.id);
     e.ac.canopyJettisoned = true;
     e.ac.cmd = { ...neutralCommand(), throttle: 0, roll: 0.35, pitch: -0.25, alphaLimiter: true };
     e.gun.stop(); e.countermeasures.stop(); e.defense.jammerRequested = false; e.weapons.cancel('');
@@ -584,27 +599,30 @@ export class Battlespace {
     const m = new Missile(this.newId(), owner, target, data, station, options);
     this.missiles.push(m);
     this.observer?.launched?.(m, station, options);
-    this.shots.push({ missile: m.id, owner: owner.id, weapon: data.id, mode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false, designatedId: m.designatedId, started: this.time, ended: null, result: 'in-flight', impacts: [], transitions: [], metrics: null });
+    this.shots.push({ missile: m.id, missileId: m.id, owner: owner.id, weapon: data.id, mode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false, designatedId: m.designatedId, started: this.time, ended: null, awaitingConfirm: false, result: 'in-flight', impacts: [], transitions: [], metrics: null });
     this.trimShots();
     this.pushEvent({ kind: 'launch', source: owner.id, target: m.designatedId, weapon: data.id, pos: m.pos.toArray(), strength: 1, modules: [], weaponKind: 'missile', seekerType: data.seekerType, offAxis: owner.weapons.currentSolution?.offAxis ?? 0, missile: m.id, launchMode: options.mode ?? 'normal', controlledLaunch: options.controlled ?? false });
     return m;
   }
   recordRejectedLaunch(owner: AircraftEntity, weapon: string, reason: string): void {
-    this.shots.push({ missile: null, owner: owner.id, weapon, mode: owner.weapons.launchMode, controlledLaunch: true, designatedId: owner.sensors.selectedId, started: this.time, ended: this.time, result: `not-launched: ${reason}`, impacts: [], transitions: [], metrics: null });
+    this.shots.push({ missile: null, missileId: null, owner: owner.id, weapon, mode: owner.weapons.launchMode, controlledLaunch: true, designatedId: owner.sensors.selectedId, started: this.time, ended: this.time, awaitingConfirm: false, result: `not-launched: ${reason}`, impacts: [], transitions: [], metrics: null });
     this.trimShots();
   }
   private trimShots(): void {
     if (this.shots.length > 256) {
       const done = this.shots.findIndex((s) => s.ended !== null);
-      if (done >= 0) this.shots.splice(done, 1);
+      if (done >= 0) this.awaitingShots.delete(this.shots.splice(done, 1)[0]);
     }
   }
   private finishShot(m: Missile): void {
     const shot = this.shots.find((s) => s.missile === m.id);
     if (!shot || shot.ended !== null) return;
     shot.ended = this.time;
-    shot.impacts = [...new Set(this.events.filter((e) => e.kind === 'hit' && e.missile === m.id && e.target !== null).map((e) => e.target!))];
-    shot.result = shot.impacts.length ? 'hit' : m.endReason ?? 'unknown';
+    const localHits = this.events.filter((e) => !e.net && e.kind === 'hit' && e.missile === m.id && e.target !== null);
+    shot.impacts = [...new Set([...shot.impacts, ...localHits.map((e) => e.target!)])];
+    shot.awaitingConfirm = !shot.impacts.length && this.claimedTargets.has(shot);
+    if (shot.awaitingConfirm) this.awaitingShots.add(shot);
+    shot.result = shot.impacts.length ? 'hit' : shot.awaitingConfirm ? 'awaiting' : m.endReason ?? 'unknown';
     shot.transitions = m.transitions.map((t) => ({ ...t }));
     shot.metrics = { ...m.metrics };
   }
@@ -668,6 +686,15 @@ export class Battlespace {
    * battle's log at this moment, for everything that reads the log (HUD, sound, effects, identity by attack).
    */
   injectEvent(event: Omit<CombatEvent, 'id' | 'time'>): CombatEvent {
+    if (event.kind === 'hit' && event.missile !== undefined && event.target !== null) {
+      const shot = this.shots.find((s) => s.missileId === event.missile && s.owner === event.source && s.weapon === event.weapon);
+      if (shot && this.claimedTargets.get(shot)?.has(event.target)) {
+        if (!shot.impacts.includes(event.target)) shot.impacts.push(event.target);
+        shot.awaitingConfirm = false;
+        shot.result = 'hit';
+        this.awaitingShots.delete(shot);
+      }
+    }
     const e: CombatEvent = { ...event, net: true, id: this.nextEventId++, time: this.time };
     this.events.push(e);
     if (this.events.length > COMBAT.events.max) this.events.splice(0, this.events.length - COMBAT.events.max);
@@ -802,7 +829,14 @@ export class Battlespace {
       const local = e.curr.quat.rotateInverse(delta).add(e.ac.massModel.cg);
       if (e.driver) {
         // another machine's aircraft: its owner decides, from where the jet really was
-        this.claims?.detonation({ target: e.id, owner: m.owner.id, ownerTeam: m.owner.team, weapon: m.data.id, missile: m.id, time: this.netTime - this.playbackDelay - (1 - fraction) * dt,
+        if (!this.claims) continue;
+        const shot = this.shots.find((s) => s.missile === m.id);
+        if (shot) {
+          let targets = this.claimedTargets.get(shot);
+          if (!targets) this.claimedTargets.set(shot, targets = new Set());
+          targets.add(e.id);
+        }
+        this.claims.detonation({ target: e.id, owner: m.owner.id, ownerTeam: m.owner.team, weapon: m.data.id, missile: m.id, time: this.netTime - this.playbackDelay - (1 - fraction) * dt,
           pos: m.pos.toArray(), local: local.toArray(), radius: m.profile.burstRadius_m, power: m.profile.burstPower });
         continue;
       }
@@ -824,6 +858,7 @@ export class Battlespace {
 
   private damageEvents(): void {
     for (const e of this.aircraft) {
+      if (!e.alive) this.ground.clearDesignation(e.id);
       // another machine's aircraft: its owner reports its damage and its loss
       if (e.driver) continue;
       const last = e.lastDamage, ground = e.lastGroundDamage;

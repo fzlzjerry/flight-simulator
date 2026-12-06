@@ -60,6 +60,7 @@ export interface TacThreat {
 export interface TacFriend { id: number; name: string; az: number; range: number; dn: number; de: number; alt: number; course: number; speed: number; datalink: boolean }
 
 export interface TacticalPicture {
+  groundObservation?: { label: string | null; source: 'briefing' | 'visual' | 'eo'; affiliation?: 'friendly' | 'unknown' | 'hostile'; status?: string };
   own: { heading: number; alt: number; speed: number; mach: number; pitch: number };
   radar: {
     name: string; on: boolean; lpi: boolean;
@@ -121,8 +122,9 @@ const FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
 const DEG = Math.PI / 180;
 
 export class TacticalDisplays {
-  page: 'fcr' | 'sa' = 'fcr';
-  cyclePage(): void { this.page = this.page === 'fcr' ? 'sa' : 'fcr'; }
+  page: 'fcr' | 'sa' | 'eo' = 'fcr';
+  private hasGroundPage = false;
+  cyclePage(): void { this.page = this.page === 'fcr' ? this.hasGroundPage ? 'eo' : 'sa' : this.page === 'eo' ? 'sa' : 'fcr'; }
   private t = 0;
   /** text boxes already drawn on the page being drawn (labels that would overlap one are left out) */
   private labels: [number, number, number, number][] = [];
@@ -139,7 +141,7 @@ export class TacticalDisplays {
     g.fillText(text, x, y);
   }
 
-  draw(pic: TacticalPicture | null, rwr: RwrPicture | null, W: number, H: number, units: HudUnits): void {
+  draw(pic: TacticalPicture | null, rwr: RwrPicture | null, W: number, H: number, units: HudUnits, hideCompact = false): void {
     this.t = performance.now() / 1000;
     const margin = 16;
     let S = Math.round(Math.min(Math.max(H * 0.3, 220), 420));
@@ -147,8 +149,12 @@ export class TacticalDisplays {
     const room = W / 2 - 340 - margin - 10;
     const both = room >= 2 * 220;
     if (both) S = Math.min(S, Math.floor(room / 2));
+    this.hasGroundPage = !!pic?.groundObservation;
+    if (this.page === 'eo' && !this.hasGroundPage) this.page = 'fcr';
     if (pic) {
-      if (this.page === 'sa') {
+      if (this.page === 'eo' && pic.groundObservation) {
+        this.groundPage(pic.groundObservation, margin, H - S - 14, S);
+      } else if (this.page === 'sa') {
         // Tab must produce a visible change even when the compact FCR and SA already fit side by side.
         const size = Math.max(180, Math.min(720, W - 48, H - 140));
         const x = (W - size) / 2, y = (H - size) / 2;
@@ -159,11 +165,12 @@ export class TacticalDisplays {
         this.g.textAlign = 'right'; this.g.fillStyle = AMBER;
         this.g.fillText(`${actionKey('tacticalPage')} · CLOSE`, x + size - 8, y - 12);
         this.sa(pic, x, y, size, units);
-      } else {
+      } else if (!hideCompact) {
         this.fcr(pic, margin, H - S - 14, S, units);
-        if (both) this.sa(pic, margin + S + 10, H - S - 14, S, units);
+        if (both && pic.groundObservation) this.groundPage(pic.groundObservation, margin + S + 10, H - S - 14, S);
+        else if (both) this.sa(pic, margin + S + 10, H - S - 14, S, units);
         this.font(10); this.g.textAlign = 'left'; this.g.fillStyle = GREEN;
-        this.g.fillText(`${actionKey('tacticalPage')} · EXPAND SA`, margin + 7, H - S - 20);
+        this.g.fillText(`${actionKey('tacticalPage')} · ${this.hasGroundPage ? 'GROUND EO' : 'EXPAND SA'}`, margin + 7, H - S - 20);
       }
     }
     if (rwr) {
@@ -180,17 +187,37 @@ export class TacticalDisplays {
    * One page filling an S×S canvas of its own (a cockpit display): the radar page, the situation page or the RWR
    * scope (no threat list), on the display's black glass.
    */
-  drawPage(kind: 'fcr' | 'sa' | 'rwr', pic: TacticalPicture | null, rwr: RwrPicture | null, S: number, units: HudUnits): void {
+  drawPage(kind: 'fcr' | 'sa' | 'rwr' | 'eo', pic: TacticalPicture | null, rwr: RwrPicture | null, S: number, units: HudUnits): void {
     this.t = performance.now() / 1000;
     const g = this.g;
     g.setTransform(g.canvas.width / S, 0, 0, g.canvas.height / S, 0, 0);
     g.fillStyle = '#010302';
     g.fillRect(0, 0, S, S);
     if (kind === 'rwr') { if (rwr) this.rwr(rwr, S / 2, S / 2 - 10, S * 0.34, 'none'); }
+    else if (kind === 'eo') this.groundPage(pic?.groundObservation, 0, 0, S);
     else if (pic && kind === 'fcr') this.fcr(pic, 0, 0, S, units);
     else if (pic) this.sa(pic, 0, 0, S, units);
     g.setLineDash([]);
     g.globalAlpha = 1;
+  }
+
+  private groundPage(obs: TacticalPicture['groundObservation'], x: number, y: number, size: number): void {
+    const g = this.g, inset = size * .065;
+    g.save();
+    this.panel(x, y, size, size);
+    g.textAlign = 'left'; g.fillStyle = GREEN; this.font(12, 700);
+    g.fillText('EO / GROUND OBSERVATION', x + inset, y + 23, size - inset * 2);
+    g.fillStyle = GREEN_DIM;
+    g.fillRect(x + inset, y + 33, size - 2 * inset, 1);
+    const fields = [['OBJECT', obs?.label ?? 'No observation'], ['SOURCE', obs?.source.toUpperCase() ?? '—'],
+      ['IDENTITY', obs?.affiliation?.toUpperCase() ?? 'UNKNOWN'], ['STATUS', obs?.status ?? '—']];
+    fields.forEach(([label, value], i) => {
+      const top = y + 47 + i * (size - 75) / fields.length;
+      this.font(10); g.fillStyle = GREEN_DIM; g.fillText(label, x + inset, top);
+      this.font(13, 700); g.fillStyle = label === 'IDENTITY' && obs?.affiliation === 'friendly' ? FRIEND : WHITE;
+      g.fillText(value, x + inset, top + 16, size - inset * 2);
+    });
+    g.restore();
   }
 
   private font(size: number, weight = 600): void {

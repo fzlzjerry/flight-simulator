@@ -1,7 +1,15 @@
 import controls from '../../config/controls.json';
+import type { GamepadAxisBinding, GamepadAxisConfig, GamepadAxisRole, GamepadButtonBinding } from './userControls';
 
 export type Action = keyof typeof controls.keys;
-export type ControlsConfig = typeof controls;
+export type ControlsConfig = Omit<typeof controls, 'gamepad' | 'mouse'> & {
+  mouse: typeof controls.mouse & { fullRealSensitivity?: number; fullRealInvertY?: boolean };
+  gamepad: Omit<typeof controls.gamepad, 'buttons' | 'axes'> & {
+    buttons: Partial<Record<Action, GamepadButtonBinding[]>>;
+    axes: Record<GamepadAxisRole, GamepadAxisBinding>;
+    axisConfig?: Partial<Record<GamepadAxisRole, GamepadAxisConfig>>;
+  };
+};
 
 /**
  * Controls config (config/controls.json). Edit the JSON to rebind keys: KeyboardEvent.code values, optionally with
@@ -23,6 +31,23 @@ export function parseBinding(s: string): Binding {
 /** a modifier key itself (bound alone it acts on a tap, so that its chords stay free) */
 export function isModifierCode(code: string): boolean {
   return /^(Meta|Alt|Control|Shift)(Left|Right)$/.test(code);
+}
+
+export function bindingMatches(action: Action, binding: Binding, mods: Record<Modifier, boolean>): boolean {
+  return MODIFIERS.every((m) =>
+    (isModifierCode(binding.code) && binding.code.startsWith(m))
+    || (m === 'Shift' && action === 'respawn' && !binding.mods.length && ['Enter', 'NumpadEnter'].includes(binding.code))
+    || !!mods[m] === binding.mods.includes(m));
+}
+
+export function bindingsOverlap(action: Action, key: string, other: Action, candidate: string): boolean {
+  const a = parseBinding(key), b = parseBinding(candidate);
+  if (a.code !== b.code) return false;
+  for (let mask = 0; mask < 16; mask++) {
+    const mods = { Meta: !!(mask & 1), Alt: !!(mask & 2), Control: !!(mask & 4), Shift: !!(mask & 8) };
+    if (bindingMatches(action, a, mods) && bindingMatches(other, b, mods)) return true;
+  }
+  return false;
 }
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -58,16 +83,26 @@ const MOUSE = ['left mouse', 'middle mouse', 'right mouse'];
 
 /** Label of the first key (else mouse button) bound to an action (what the UI tells the user to press). */
 export function actionKey(a: Action): string {
-  const codes = CONTROLS.keys[a];
+  return formatActionKey(CONTROLS, a);
+}
+
+export function gamepadButtonLabel(button: GamepadButtonBinding): string {
+  return `Button ${typeof button === 'number' ? button : button.index}`;
+}
+
+export function formatActionKey(controls: ControlsConfig, a: Action): string {
+  const codes = controls.keys[a];
   if (codes.length) return keyLabel(codes[0]);
-  const button = (CONTROLS.mouse.buttons as Partial<Record<Action, number[]>>)[a]?.[0];
-  return button === undefined ? '—' : MOUSE[button] ?? `mouse ${button}`;
+  const button = (controls.mouse.buttons as Partial<Record<Action, number[]>>)[a]?.[0];
+  if (button !== undefined) return MOUSE[button] ?? `mouse ${button}`;
+  const pad = controls.gamepad.buttons[a]?.[0];
+  return pad === undefined ? '—' : gamepadButtonLabel(pad);
 }
 
 /** Every key and mouse button bound to an action, joined ("left mouse / Ctrl"). */
 export function actionKeys(a: Action): string {
   const buttons = (CONTROLS.mouse.buttons as Partial<Record<Action, number[]>>)[a] ?? [];
-  return [...new Set([...buttons.map((b) => MOUSE[b] ?? `mouse ${b}`), ...CONTROLS.keys[a].map(keyLabel)])].join(' / ') || '—';
+  return [...new Set([...buttons.map((b) => MOUSE[b] ?? `mouse ${b}`), ...CONTROLS.keys[a].map(keyLabel)])].join(' / ') || actionKey(a);
 }
 
 /** Text with `{action}` placeholders (scenario goals, hints) written with the keys actually bound. */

@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { InputManager as InputManagerType } from '../src/input/InputManager';
 import { takeWingmanCommand } from '../src/ui/WingmanPanel';
+import { bindKey, resetUserControls } from '../src/input/userControls';
 
 // a minimal DOM: event targets for window, document and the canvas
 let InputManager: typeof InputManagerType;
@@ -32,6 +33,38 @@ function setup() {
 }
 
 describe('War Thunder style bindings', () => {
+  it('leaves native navigation and chat text alone even without a focused form field', () => {
+    const { input, key } = setup();
+    key('keydown', 'KeyW'); input.setContext('menu'); expect(input.isHeld('pitchDown')).toBe(false);
+    for (const context of ['menu', 'chat', 'panel'] as const) {
+      input.setContext(context);
+      for (const code of ['Tab', 'Space', 'Enter', 'NumpadEnter', 'KeyG']) {
+        expect(key('keydown', code).defaultPrevented).toBe(false); key('keyup', code);
+      }
+      expect(input.consume('tacticalPage') || input.consume('respawn') || input.consume('dropBomb') || input.consume('gear')).toBe(false);
+      if (context !== 'panel') for (const code of ['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'])
+        expect(key('keydown', code).defaultPrevented).toBe(false);
+    }
+    key('keydown', 'ArrowRight'); expect(input.consume('panelNext')).toBe(true);
+    input.setContext('chat'); expect(key('keydown', 'Escape').defaultPrevented).toBe(false);
+    input.setContext('menu'); expect(input.consume('menu')).toBe(false);
+    key('keydown', 'Escape'); expect(input.consume('menu')).toBe(true);
+    input.setContext('flight'); key('keydown', 'Tab'); expect(input.consume('tacticalPage')).toBe(true);
+  });
+  it('chooses only the original matched binding for presses, holds and repeats, including after Shift release', () => {
+    const { input, key } = setup();
+    try {
+      bindKey('flaps', 0, 'Shift+KeyG'); input.rebuild();
+      key('keydown', 'ShiftLeft', { shift: true }); key('keydown', 'KeyG', { shift: true });
+      expect(input.consume('flaps')).toBe(true); expect(input.consume('gear')).toBe(false);
+      expect(input.isHeld('flaps')).toBe(true); expect(input.isHeld('gear')).toBe(false);
+      key('keyup', 'ShiftLeft'); key('keydown', 'KeyG', {}, true);
+      expect(input.takeRepeats('gear')).toBe(0);
+      expect(input.isHeld('gear') || input.isHeld('flaps')).toBe(false);
+      key('keyup', 'KeyG'); key('keydown', 'KeyG');
+      expect(input.isHeld('gear')).toBe(true); expect(input.isHeld('flaps')).toBe(false);
+    } finally { resetUserControls('all'); }
+  });
   it('Shift+Enter retains its all-chat modifier across a fast key-up, while plain Enter is team chat', () => {
     const { input, key } = setup();
     key('keydown', 'ShiftLeft', { shift: true }); key('keydown', 'Enter', { shift: true });

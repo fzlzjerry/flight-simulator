@@ -10,6 +10,53 @@ import { SHADOW_FRAGMENT_PARS, SHADOW_VERTEX, SHADOW_VERTEX_PARS, shadowUniforms
 import { TERRAIN_TEXTURES } from './terrainTextures';
 import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
 import { TEXTURE_QUALITY } from '../textureQuality';
+import { AIRFIELDS } from '../../world/runway';
+
+export function airfieldExclusions() {
+  return AIRFIELDS.map(f => ({
+    bounds: new THREE.Vector4(...f.point(f.length / 2), f.length / 2, f.width / 2),
+    axis: new THREE.Vector2(Math.cos(f.heading), Math.sin(f.heading)),
+  }));
+}
+
+const enhanced = new WeakSet<THREE.MeshStandardMaterial>();
+export function enhanceAtmosphere<M extends THREE.MeshStandardMaterial>(m: M, sky: Sky, clouds: CloudField): M {
+  if (enhanced.has(m)) return m;
+  enhanced.add(m);
+  const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    Object.assign(shader.uniforms, sky.shared, clouds.uniforms);
+    const directional = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );',
+      'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= localCloud;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${SKY_SAMPLE_GLSL}\n${CLOUD_COMMON_GLSL}`)
+      .replace('#include <lights_fragment_begin>', `
+        vec3 localRel = transpose(mat3(viewMatrix)) * -vViewPosition;
+        float localHeight = uCamAlt + localRel.y;
+        float localCloud = cloudShadow(vec2(-localRel.z, localRel.x), localHeight);
+        ${directional}`)
+      .replace('#include <opaque_fragment>', `
+        vec3 localTrans;
+        float localDist = max(length(localRel), 0.001);
+        vec3 localAir = aerialPerspective(localRel / localDist, localDist, uCamAlt, localHeight, localTrans);
+        outgoingLight = outgoingLight * localTrans + localAir;
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `${key}|local-atmosphere`;
+  m.needsUpdate = true;
+  return m;
+}
+
+export function enhanceAtmosphereObject(root: THREE.Object3D, sky: Sky, clouds: CloudField): void {
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (m instanceof THREE.MeshStandardMaterial) enhanceAtmosphere(m, sky, clouds);
+    }
+  });
+}
 
 export const NOISE_GLSL = /* glsl */ `
 float hash12(vec2 p) {
@@ -121,6 +168,8 @@ const float R_EARTH_VIS = 6371000.0;
 vec4 curve(vec4 wp) { wp.y -= (wp.x * wp.x + wp.z * wp.z) / (2.0 * R_EARTH_VIS); return wp; }
 `;
 
+export function visualCurvatureDrop(x: number, z: number): number { return (x * x + z * z) / 12742000; }
+
 /** Near-range CC0 detail textures (grass, rock, sand, snow) — see terrainTextures.ts. */
 function detailUniforms(baseUrl: string) {
   const loader = new THREE.TextureLoader();
@@ -166,8 +215,10 @@ export function updateTerrainDetail(material: THREE.ShaderMaterial, originN: num
 }
 
 export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/'): THREE.ShaderMaterial {
+  const fields = airfieldExclusions();
   return new THREE.ShaderMaterial({
-    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, ...detailUniforms(baseUrl), uOriginNE: { value: new THREE.Vector2() } },
+    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, ...detailUniforms(baseUrl), uOriginNE: { value: new THREE.Vector2() },
+      uAirfields: { value: fields.map(f => f.bounds) }, uAirfieldAxes: { value: fields.map(f => f.axis) } },
     lights: true,
     vertexShader: /* glsl */ `
       #include <common>
@@ -206,6 +257,8 @@ export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/
       uniform vec2 uTexOff2[4];
       uniform vec4 uTexTile;
       uniform vec4 uMacroOff;
+      uniform vec4 uAirfields[${fields.length}];
+      uniform vec2 uAirfieldAxes[${fields.length}];
       varying vec3 vRel;
       varying vec3 vNormal;
       varying float vHeight;
@@ -253,7 +306,12 @@ export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/
         col = mix(col, dry, smoothstep(0.55, 0.85, dryN) * 0.7);
         // farmland on the plains: away from the coast, the airfield and steep or high ground
         float fp = max(fwidth(p.x) + fwidth(p.y), 1e-3) * 0.7;
-        float dRwy = length(vec2(max(abs(p.x - 1500.0) - 1500.0, 0.0), max(abs(p.y) - 22.5, 0.0)));
+        float dRwy = 1e9;
+        for (int i = 0; i < ${fields.length}; ++i) {
+          vec2 offset = p - uAirfields[i].xy, axis = uAirfieldAxes[i];
+          vec2 uv = vec2(dot(offset, axis), dot(offset, vec2(-axis.y, axis.x)));
+          dRwy = min(dRwy, length(max(abs(uv) - uAirfields[i].zw, vec2(0.0))));
+        }
         float agri = smoothstep(0.38, 0.55, vnoise(p * 0.00011 + 9.1)) * (1.0 - smoothstep(0.05, 0.13, slope))
           * (1.0 - smoothstep(650.0, 950.0, h)) * smoothstep(4.0, 12.0, h) * smoothstep(700.0, 1100.0, dRwy);
         float tForest = smoothstep(0.55, 0.6, n1 + (nd - 0.5) * 0.12) * (1.0 - smoothstep(1100.0, 1700.0, h)) * (1.0 - 0.75 * agri);

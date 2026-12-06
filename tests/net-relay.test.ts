@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRelay, type RelayServer } from '../server/node';
+import { Hub } from '../server/room';
+import { DEFAULT_SETTINGS, PROTOCOL_VERSION, WORLD_ID_BASE, idBaseFor, type ClientMessage, type NetEvent } from '../src/net/protocol';
 import { webSocketTransport } from '../src/app/netTransport';
 import { relayUrl } from '../src/app/Online';
 import { Battlespace } from '../src/sim/combat/Battlespace';
@@ -12,6 +14,68 @@ import { catalog, DT } from './helpers/combat';
 import { loadAircraftData } from './helpers/load';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('room round ledger', () => {
+  it('keeps points on the team that earned them across sorties, departures, seat reuse and round reset', () => {
+    let now = 0;
+    const hub = new Hub(() => now);
+    const join = (name: string, create = false) => {
+      const connection = hub.connect({ send() {}, close() {} });
+      const send = (m: ClientMessage) => connection.message(JSON.stringify(m));
+      send({ t: 'hello', v: PROTOCOL_VERSION, name, build: 'test', room: 'SCORE',
+        ...(create && { create: { ...DEFAULT_SETTINGS, mode: 'pvp-ground', scoreLimit: 3 } }) });
+      return { send, leave: () => connection.close() };
+    };
+    const spawn = (slot: number, team: number): NetEvent => ({ k: 'spawn', human: true, id: idBaseFor(slot) + 1,
+      team, type: 'test', name: 'player', upgrades: { hmd: false, towed: false }, stores: [], t: 0 });
+    const a = join('Alpha', true), b = join('Bravo'), room = hub.rooms.get('SCORE')!;
+    a.send({ t: 'relay', list: [spawn(0, 0)] });
+    b.send({ t: 'relay', list: [spawn(1, 1)] });
+    b.send({ t: 'team', team: 0 }); b.send({ t: 'team', team: 1 });
+    expect(room.roster()[1].pendingTeam).toBeUndefined();
+    b.send({ t: 'team', team: 0 });
+    expect(room.roster()[1]).toMatchObject({ team: 1, pendingTeam: 0 });
+    a.send({ t: 'died', killer: idBaseFor(1) + 1, weapon: 'game' });
+    const ground: ClientMessage = { t: 'groundLost', target: 'objective', run: 1, team: 0, name: 'Objective', weapon: 'game', killer: idBaseFor(1) + 1 };
+    a.send(ground); a.send(ground);
+    expect(room.teamTotals()).toEqual([0, 2]);
+    b.send({ t: 'died', killer: idBaseFor(0) + 1, weapon: 'game' });
+    expect(room.roster()[1]).toMatchObject({ team: 1, pendingTeam: 0 });
+    b.send({ t: 'relay', to: 0, list: [spawn(1, 1)] });
+    expect(room.roster()[1].team).toBe(1);
+    b.send({ t: 'relay', list: [spawn(1, 0)] });
+    expect(room.roster()[1].team).toBe(0);
+    expect(room.teamTotals()).toEqual([1, 2]);
+    a.send({ t: 'aiLost', killer: idBaseFor(1) + 1, name: 'Teammate', team: 0, weapon: 'game' });
+    b.leave(); const c = join('Charlie');
+    expect(room.teamTotals()).toEqual([0, 2]);
+    expect(room.scores().filter((s) => s.slot === 1)).toMatchObject([
+      { name: 'Charlie', team: 1, score: 0 }, { name: 'Bravo', left: true, kills: 1, groundKills: 1, teamKills: 1, score: 1 },
+    ]);
+    a.send({ t: 'relay', list: [spawn(0, 0)] });
+    a.send({ t: 'team', team: 1 });
+    c.send({ t: 'relay', list: [spawn(1, 1)] });
+    c.send({ t: 'relay', list: [{ k: 'despawn', id: idBaseFor(1) + 1 }] });
+    c.send({ t: 'team', team: 0 });
+    expect(room.roster()[1]).toMatchObject({ team: 1, pendingTeam: 0 });
+    a.send({ t: 'aiLost', killer: WORLD_ID_BASE + 1, name: 'Bot', team: 0, weapon: 'game' });
+    const result = structuredClone(room.match.lastRound);
+    expect(result).toMatchObject({ winner: 1, teams: [0, 3], round: 1 });
+    now += 15000; hub.tick();
+    expect(room.match).toMatchObject({ round: 2, state: 'running', lastRound: result });
+    expect(room.scores().map((s) => s.score)).toEqual([0, 0]);
+    expect(room.teamTotals()).toEqual([0, 0]);
+    expect(room.roster()[0]).toMatchObject({ team: 0, pendingTeam: 1 });
+    expect(room.roster()[1].team).toBe(0);
+    expect(room.roster()[1].pendingTeam).toBeUndefined();
+    a.send({ t: 'relay', list: [{ k: 'despawn', id: idBaseFor(0) + 1 }] });
+    expect(room.roster()[0]).toMatchObject({ team: 0, pendingTeam: 1 });
+    a.send({ t: 'relay', list: [spawn(0, 1)] });
+    expect(room.roster()[0].team).toBe(1);
+    a.send(ground);
+    expect(room.match.lastRound).toEqual(result);
+  });
+});
 
 describe('the LAN relay (Node, real WebSockets)', () => {
   let relay: RelayServer;

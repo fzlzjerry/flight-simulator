@@ -67,6 +67,7 @@ export interface RoomSettings {
   weather: NetWeather;
   /** team modes: AI aircraft the host adds to each team (respawned after the respawn delay) */
   bots: number;
+  balanceBots?: boolean;
   /** AI skill and aircraft ('random': any allowed type) */
   botSkill: 'rookie' | 'regular' | 'ace';
   botType: string;
@@ -96,8 +97,9 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   bots: 0, botSkill: 'regular', botType: 'random', mission: 'airspace-defense',
 };
 
-export interface PeerInfo { slot: number; name: string; team: number; ping: number }
-export interface ScoreLine { slot: number; name: string; team: number; kills: number; groundKills: number; deaths: number; teamKills: number; score: number }
+export interface PeerInfo { slot: number; name: string; team: number; ping: number; pendingTeam?: number }
+export interface ScoreLine { slot: number; name: string; team: number; kills: number; groundKills: number; deaths: number; teamKills: number; score: number; left?: boolean }
+export interface RoundResult { round: number; winner: number | null; scores: ScoreLine[]; teams: number[] }
 export interface MatchState {
   state: 'running' | 'ended';
   /** room clock (s) when it ends (null: no time limit) */
@@ -107,6 +109,7 @@ export interface MatchState {
   /** room clock (s) when the next round starts, after an ended one */
   restartAt: number | null;
   round: number;
+  lastRound?: RoundResult;
 }
 /** `killer`/`victim`: a slot, -1 for an AI aircraft (then its name), null for none (a crash) */
 export interface KillFeedLine { killer: number | null; victim: number; weapon: string; teamKill: boolean; time: number; killerName?: string; victimName?: string }
@@ -121,6 +124,7 @@ export type NetEvent =
   | { k: 'building'; e: StructureEvent }
   | { k: 'arm-warning'; target: number; bomb: number }
   | { k: 'bombs'; list: BombFrame[]; t: number }
+  | { k: 'missile-snapshot'; id: number; source: number; weapon: string; pos: [number, number, number]; vel: [number, number, number]; remaining_s: number; t: number }
   /** an aircraft enters the game (sent again for a player who joins later) */
   | { k: 'spawn'; id: number; type: string; name: string; team: number; human: boolean; stores: StationSnapshot[]; upgrades: EquipmentFit; t: number }
   | { k: 'despawn'; id: number }
@@ -138,7 +142,8 @@ export type NetEvent =
   | { k: 'tracks'; id: number; list: { target: number; pos: [number, number, number]; vel: [number, number, number]; age: number; quality: number; affiliation: 'unknown' | 'friendly' | 'hostile'; radar: boolean }[] };
 
 export type ClientMessage =
-  | { t: 'hello'; v: number; build: string; name: string; room: string; create?: RoomSettings }
+  | { t: 'hello'; v: number; build: string; name: string; room: string; create?: RoomSettings; reconnect?: boolean; resumeToken?: string }
+  | { t: 'leave' }
   /** `rtt`: the last measured round trip (ms), for the roster */
   | { t: 'ping'; c: number; rtt?: number }
   /** to a slot, the host, or everyone else */
@@ -154,7 +159,7 @@ export type ClientMessage =
   | { t: 'team'; team: number };
 
 export type ServerMessage =
-  | { t: 'welcome'; slot: number; room: string; host: number; settings: RoomSettings; roster: PeerInfo[]; scores: ScoreLine[]; teams: number[]; match: MatchState; now: number }
+  | { t: 'welcome'; slot: number; room: string; host: number; settings: RoomSettings; roster: PeerInfo[]; scores: ScoreLine[]; teams: number[]; match: MatchState; now: number; resumeToken?: string }
   | { t: 'refused'; reason: string }
   | { t: 'pong'; c: number; s: number }
   | { t: 'roster'; roster: PeerInfo[]; scores: ScoreLine[]; host: number; joined?: number; left?: number }
@@ -184,6 +189,14 @@ export function cleanName(name: string): string {
   return name.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, LIMITS.nameChars) || 'Pilot';
 }
 export function teamsOf(mode: GameMode): boolean { return GAME_MODES.find((m) => m.id === mode)?.teams ?? false; }
+export function botSeats(settings: RoomSettings, roster: readonly PeerInfo[], team: number): number {
+  if (!settings.balanceBots || (settings.mode !== 'tdm' && settings.mode !== 'pvp-ground')) return settings.bots;
+  if (team !== 0 && team !== 1) return 0;
+  const counts = [0, 0];
+  for (const peer of roster) if (peer.team === 0 || peer.team === 1) counts[peer.team]++;
+  const blue = Math.max(0, Math.min(2 * settings.bots, Math.round(settings.bots + (counts[1] - counts[0]) / 2)));
+  return team === 0 ? blue : 2 * settings.bots - blue;
+}
 /** settings checked and bounded (what a room accepts from its host) */
 export function cleanSettings(s: Partial<RoomSettings> | undefined): RoomSettings {
   const d = DEFAULT_SETTINGS, mode = GAME_MODES.find((m) => m.id === s?.mode) ?? GAME_MODES[0];
@@ -195,6 +208,7 @@ export function cleanSettings(s: Partial<RoomSettings> | undefined): RoomSetting
     scoreLimit: Math.round(num(s?.scoreLimit, 0, 999, d.scoreLimit)),
     timeLimit_min: num(s?.timeLimit_min, 0, 240, d.timeLimit_min),
     bots: Math.round(num(s?.bots, 0, 4, d.bots)),
+    ...(s?.balanceBots === true ? { balanceBots: true } : {}),
     botSkill: s?.botSkill === 'rookie' || s?.botSkill === 'ace' ? s.botSkill : 'regular',
     botType: typeof s?.botType === 'string' && /^[a-z0-9-]{1,16}$/.test(s.botType) ? s.botType : 'random',
     mission: COOP_MISSIONS.find((m) => m.id === s?.mission)?.id ?? d.mission,

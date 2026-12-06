@@ -4,12 +4,18 @@
  */
 import type { CloudLayer } from './CloudVisibility';
 import type { WindField } from './weather/Wind';
+import { Vec3 } from './math/vec3';
+
+export const SURFACE_UP = Object.freeze(new Vec3(0, 0, -1));
+export type TerrainSurface = 'runway' | 'grass' | 'dirt' | 'mud' | 'ground' | 'water';
 
 export interface Terrain {
   /** terrain/sea surface height above MSL (m) at north/east (m); sea = 0 */
   heightAt(north: number, east: number): number;
+  /** Outward unit normal in NED, borrowed; absent = level surface. */
+  normalAt?(north: number, east: number): Vec3;
   /** surface type for ground contact friction: 'runway' | 'grass' | 'water' | … */
-  surfaceAt?(north: number, east: number): 'runway' | 'ground' | 'water';
+  surfaceAt?(north: number, east: number): TerrainSurface;
   /** an upper bound of `heightAt` anywhere (m): line-of-sight and crash checks above it need no terrain samples */
   maxHeight?: number;
   /** the ground's own velocity north/east (m/s) where it moves (a ship's deck); absent or null = still */

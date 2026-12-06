@@ -84,7 +84,9 @@ export function staticPoint(ac: Aircraft, alt: number, V: number, alpha: number,
   const mhi = my(hi);
   let u: number;
   let trimmed = true;
-  if (Math.sign(mlo) === Math.sign(mhi)) {
+  if (mlo === 0 || mhi === 0) {
+    u = mlo === 0 ? lo : hi;
+  } else if (Math.sign(mlo) === Math.sign(mhi)) {
     trimmed = false;
     u = Math.abs(mlo) < Math.abs(mhi) ? lo : hi;
   } else {
@@ -106,17 +108,30 @@ export function staticPoint(ac: Aircraft, alt: number, V: number, alpha: number,
 }
 
 /** α of maximum trimmed CL at alt/Mach. */
-export function stallAlpha(ac: Aircraft, alt: number, mach: number, l: Loading = {}): { alpha: number; CLmax: number } {
+export interface StallPeak {
+  alpha: number;
+  CLmax: number;
+  trimmed: boolean;
+  geometricAlpha: number;
+  geometricCLmax: number;
+}
+
+export function stallAlpha(ac: Aircraft, alt: number, mach: number, l: Loading = {}): StallPeak {
   const V = mach * isa(alt).a;
-  let best = { alpha: 0, CLmax: -Infinity };
-  for (let a = 0; a <= 70; a += 1) {
+  const best = { alpha: NaN, CLmax: NaN, trimmed: false, geometricAlpha: NaN, geometricCLmax: NaN };
+  const sample = (a: number) => {
     const p = staticPoint(ac, alt, V, a * DEG, 0, l);
-    if (p.CL > best.CLmax) best = { alpha: a * DEG, CLmax: p.CL };
-  }
-  const a0 = best.alpha * RAD;
-  for (let a = a0 - 1; a <= a0 + 1; a += 0.1) {
-    const p = staticPoint(ac, alt, V, a * DEG, 0, l);
-    if (p.CL > best.CLmax) best = { alpha: a * DEG, CLmax: p.CL };
+    if (p.trimmed && (!best.trimmed || p.CL > best.CLmax)) { best.trimmed = true; best.alpha = p.alpha; best.CLmax = p.CL; }
+    ac.thrustOverride = 0;
+    ac.spawn({ pos: [0, 0, -alt], V, heading: 0, alpha: p.alpha, u: [0, 0, 0], power: 50, fuelFraction: ac.massModel.fuelMass / Math.max(1, ac.massModel.fuelCapacity) });
+    ac.thrustOverride = null;
+    if (Number.isNaN(best.geometricCLmax) || ac.coeffs.CL > best.geometricCLmax) {
+      best.geometricAlpha = p.alpha; best.geometricCLmax = ac.coeffs.CL;
+    }
+  };
+  for (let a = 0; a <= 70; a++) sample(a);
+  for (const center of new Set([best.alpha, best.geometricAlpha])) {
+    for (let d = -9; d <= 9 && Number.isFinite(center); d++) sample(Math.max(0, Math.min(70, center * RAD + d / 10)));
   }
   return best;
 }

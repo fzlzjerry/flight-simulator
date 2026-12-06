@@ -9,6 +9,28 @@ import type { World } from '../src/sim/World';
 const terrain = { heightAt: surfaceHeight, surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M };
 
 describe('close air support mission', () => {
+  it('cannot turn escaped vehicles into interceptions by destroying them later', () => {
+    const world = new Battlespace(), player = jet(world, 'f16c', 0);
+    setupGroundMission(world, terrain, 'cas', { n: -12000, e: 0, hdg: 0 }, catalog, { terrain } as unknown as World);
+    const scenario = new BattleScenario('cas'), armour = world.ground.targets.filter((t) => t.team === 1 && ['tank', 'ifv', 'apc'].includes(t.kind));
+    for (const t of armour.slice(0, 5)) {
+      for (let i = 0; i < (t.specification().route?.length ?? 0); i++) t.drive(1e6);
+      expect(t.arrived).toBe(true);
+      t.health = 0;
+    }
+    for (const t of armour.slice(5, 8)) t.health = 0;
+    for (const t of world.ground.targets.filter((t) => t.kind === 'spg' || t.kind === 'mlrs')) t.health = 0;
+    scenario.step(0.1, world, player);
+    expect(scenario.snapshot()).toMatchObject({ state: 'failed', progress: 'THE COLUMN BROKE THROUGH' });
+  });
+  it('fails immediately when the remaining battery objectives cannot satisfy the quota', () => {
+    const world = new Battlespace(), player = jet(world, 'f16c', 0);
+    setupGroundMission(world, terrain, 'cas', { n: -12000, e: 0, hdg: 0 }, catalog, { terrain } as unknown as World);
+    const scenario = new BattleScenario('cas');
+    for (const t of world.ground.targets.filter((t) => t.kind === 'mlrs')) world.ground.targets.splice(world.ground.targets.indexOf(t), 1);
+    scenario.step(0.1, world, player);
+    expect(scenario.snapshot()).toMatchObject({ state: 'failed', progress: 'TOO FEW BATTERY OBJECTIVES' });
+  });
   it('lays out a column, a battery and air defence on dry ground ahead', () => {
     const world = new Battlespace();
     const player = jet(world, 'f16c', 0, -12000, 0, 0, 5000);

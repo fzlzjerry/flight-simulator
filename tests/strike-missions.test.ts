@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Aircraft } from '../src/sim/Aircraft';
 import { defaultWorld, flatTerrain } from '../src/sim/World';
 import { Battlespace } from '../src/sim/combat/Battlespace';
-import { BattleScenario } from '../src/sim/combat/Scenario';
+import { AIRFIELD_STRIKE_KEYS, BattleScenario } from '../src/sim/combat/Scenario';
 import { setupGroundMission } from '../src/sim/combat/GroundMission';
 import { isRadar } from '../src/sim/combat/GroundCombat';
 import { Vec3 } from '../src/sim/math/vec3';
@@ -21,6 +21,33 @@ function mission(id: 'sead' | 'convoy-strike', loadout: string) {
 }
 
 describe('SEAD and convoy missions', () => {
+  it('fails as soon as the quota is impossible, even with one intercepted and one still moving', () => {
+    const { world, player } = mission('convoy-strike', 'Maverick');
+    const convoy = world.ground.targets.filter((t) => t.name.startsWith('Convoy'));
+    convoy[0].health = 0;
+    for (const t of convoy.slice(1, 3)) {
+      for (let i = 0; i < (t.specification().route?.length ?? 0); i++) t.drive(1e6);
+      expect(t.arrived).toBe(true);
+      t.health = 0;
+      Object.defineProperty(t, 'escaped', { value: undefined });
+    }
+    world.scenario.step(0.1, world, player);
+    expect(world.scenario.snapshot()).toMatchObject({ state: 'failed', progress: 'THE CONVOY GOT THROUGH' });
+  });
+  it('counts unique authored Northfield facility keys, not other fields or unrelated scenery', () => {
+    const world = new Battlespace(), ac = new Aircraft(loadAircraftData('f16c'), defaultWorld(flatTerrain(0)));
+    const player = world.add(ac, 0, 'player', null), scenario = new BattleScenario('airfield-strike');
+    const ruins = world.ground.structures.ruins;
+    expect(AIRFIELD_STRIKE_KEYS.length).toBeGreaterThan(1);
+    for (const key of AIRFIELD_STRIKE_KEYS) ruins.set(key.replace('north:', 'home:'), true);
+    ruins.set('north:not-an-objective', true);
+    ruins.set(AIRFIELD_STRIKE_KEYS[0], true); ruins.set(AIRFIELD_STRIKE_KEYS[0], true);
+    scenario.step(0.1, world, player);
+    expect(scenario.snapshot()).toMatchObject({ state: 'running', progress: `NORTHFIELD FACILITIES 1 / ${AIRFIELD_STRIKE_KEYS.length}` });
+    for (const key of AIRFIELD_STRIKE_KEYS.slice(1)) ruins.set(key, true);
+    scenario.step(0.1, world, player);
+    expect(scenario.state).toBe('complete');
+  });
   it('SEAD places an SA-11 battery and an SA-15 ahead and completes when every SAM radar is down', () => {
     const { world, player } = mission('sead', 'SEAD');
     expect(world.sams.map((s) => s.system.id)).toEqual(['sa11', 'sa15']);

@@ -54,7 +54,7 @@ export interface AiPilotOptions {
 }
 
 export class AiPilot implements AircraftController {
-  readonly instructor = new Instructor();
+  readonly instructor = new Instructor('track');
   /** the direction it aims (NED unit vector) and the speed it wants, for the debug view */
   readonly aim = new Vec3(1, 0, 0);
   speedWanted = 0;

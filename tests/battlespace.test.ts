@@ -55,6 +55,18 @@ const run = (b: Battlespace, T: number, each?: (t: number) => void) => {
 };
 
 describe('Battlespace and AI pilot', () => {
+  it('clears a ground designation when its owner ejects, is destroyed, or leaves', () => {
+    for (const reason of ['eject', 'destroy', 'remove']) {
+      const b = new Battlespace();
+      const { ac } = spawned('f16c', 0, 0, 3000, 220, 0);
+      const owner = b.add(ac, 0, 'pilot', null);
+      b.ground.lasers.set(owner.id, new Vec3(1, 2, 0));
+      if (reason === 'eject') b.eject(owner);
+      else if (reason === 'destroy') { ac.damage.hitModule('cockpit', 1); b.step(DT); }
+      else b.remove(owner);
+      expect(b.ground.lasers.has(owner.id)).toBe(false);
+    }
+  });
   it('patrol: a bot flies its orbit at its altitude for two minutes', () => {
     const b = new Battlespace();
     const { ac, lever } = spawned('f16c', 0, 6000, 4000, 220, Math.PI / 2 + Math.PI / 2);

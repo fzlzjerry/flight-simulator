@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Battlespace, type AircraftEntity, type DetonationClaim, type GunHitClaim } from '../src/sim/combat/Battlespace';
 import { Vec3 } from '../src/sim/math/vec3';
 import { Aircraft } from '../src/sim/Aircraft';
@@ -6,7 +6,7 @@ import { trimLevel } from '../src/sim/trim';
 import type { MissileData } from '../src/sim/data/weaponSchema';
 import { decodeStates, encodeStates, type StateRecord } from '../src/net/codec';
 import { NetClock } from '../src/net/clock';
-import { idBaseFor, ownerOfId, SLOT_ID_RANGE, WORLD_ID_BASE } from '../src/net/protocol';
+import { idBaseFor, ownerOfId, SLOT_ID_RANGE, WORLD_ID_BASE, type ServerMessage } from '../src/net/protocol';
 import { catalog, DT, jet } from './helpers/combat';
 import { loadAircraftData } from './helpers/load';
 import { Loopback, fly, frames, join, player, seen, type Player } from './helpers/net';
@@ -63,6 +63,59 @@ describe('wire format', () => {
 });
 
 describe('rooms', () => {
+  it('resumes a dropped host slot without retaining its old world revision or replica tracks', async () => {
+    const loop = new Loopback();
+    const socket = loop.connect(); vi.spyOn(loop, 'connect').mockReturnValueOnce(socket);
+    const a = player(loop), b = player(loop);
+    await join(loop, a, 'Alpha', 'RETRY', { mode: 'tdm' });
+    await join(loop, b, 'Bravo', 'RETRY');
+    const jetA = fly(a, 'f16c', 0, 0, 0);
+    frames(loop, [a, b], 0.3);
+    a.battle.addTanker(0, -60000, -10000, 6000, 0);
+    frames(loop, [a, b], 0.3);
+    expect(seen(b, jetA.id)).not.toBeNull();
+    expect(b.battle.tankers).toHaveLength(1);
+    socket.close(); socket.onclose!('connection lost'); a.session.close();
+    frames(loop, [b], 0.3);
+    expect(b.session.state).toBe('open');
+    expect(seen(b, jetA.id)).toBeNull();
+    const resumed = player(loop);
+    const ready = resumed.session.join('Alpha', 'RETRY', undefined, a.session.resumeToken);
+    for (let i = 0; i < 20; i++) { loop.now += 10; loop.deliver(); }
+    await ready;
+    expect(resumed.session.slot).toBe(a.session.slot);
+    expect(resumed.session.isHost).toBe(true);
+    const next = fly(resumed, 'su27', 6000, 0, Math.PI);
+    frames(loop, [resumed, b], 0.4);
+    expect(b.battle.tankers).toEqual([]);
+    expect(seen(b, next.id)?.ac.data.id).toBe('su27');
+  });
+
+  it('advertises reconnect, retains a welcome token on socket loss and sends leave only on explicit close', async () => {
+    const loop = new Loopback();
+    const connect = (token?: string) => {
+      const socket = loop.connect(), send = vi.spyOn(socket, 'send');
+      vi.spyOn(loop, 'connect').mockReturnValueOnce(socket);
+      const p = player(loop);
+      const ready = p.session.join('Alpha', 'RETRY', undefined, token);
+      const hello = JSON.parse(send.mock.calls[0][0] as string);
+      expect(hello.reconnect).toBe(true);
+      expect(hello.resumeToken).toBe(token);
+      const welcome: ServerMessage = { t: 'welcome', slot: 0, host: 0, room: 'RETRY', settings: p.session.settings, roster: [], scores: [], teams: [0, 0],
+        match: p.session.match, now: 0, resumeToken: 'test-room-ticket' };
+      socket.onmessage!(JSON.stringify(welcome));
+      return { p, ready, socket, send };
+    };
+    const first = connect(); await first.ready;
+    first.socket.onclose!('connection lost'); first.p.session.close();
+    expect(first.p.session.resumeToken).toBe('test-room-ticket');
+    expect(first.send).toHaveBeenCalledTimes(1);
+    const next = connect(first.p.session.resumeToken); await next.ready;
+    next.p.session.close();
+    expect(next.send).toHaveBeenLastCalledWith(JSON.stringify({ t: 'leave' }));
+    expect(next.p.session.resumeToken).toBeUndefined();
+  });
+
   it('the creator hosts; a duel takes two; a different build is refused; the room ends with its host', async () => {
     const loop = new Loopback();
     const a = player(loop), b = player(loop), c = player(loop);
@@ -174,6 +227,39 @@ describe('replication', () => {
 });
 
 describe('weapons across machines', () => {
+  it('hydrates a late joiner from one silent in-flight snapshot without any binary stream', async () => {
+    const { loop, a, b } = await pair();
+    const m = b.battle.launch(b.jet!, null, catalog.aim120c as MissileData, b.jet!.weapons.station!);
+    frames(loop, [a, b], 0.3);
+    m.age = m.profile.life_s - 1;
+    loop.dropFrom.add(b.session.slot);
+    const c = player(loop);
+    await join(loop, c, 'Charlie', 'ARENA');
+    const socket = loop.hub.rooms.get('ARENA')!.peers[c.session.slot]!.socket;
+    const send = vi.spyOn(socket, 'send');
+    b.session.frame();
+    frames(loop, [c], 0.4);
+    const message = send.mock.calls.flatMap(([raw]) => typeof raw === 'string' ? [JSON.parse(raw) as ServerMessage] : [])
+      .find((msg) => msg.t === 'relay' && msg.list.some((ev) => ev.k === 'missile-snapshot'));
+    if (message?.t !== 'relay') throw new Error('missing snapshot batch');
+    const snapshot = message.list.find((ev) => ev.k === 'missile-snapshot')!;
+    expect(snapshot).toMatchObject({ id: m.id, source: b.jet!.id, pos: m.pos.toArray(), vel: m.vel.toArray(), weapon: m.data.id, remaining_s: 1 });
+    const replay = () => socket.send(JSON.stringify({ ...message, list: [snapshot] }));
+    replay();
+    frames(loop, [c], 0.2);
+    const ghosts = c.battle.missiles.filter((x) => x.id === m.id);
+    expect(ghosts).toHaveLength(1);
+    expect(ghosts[0].owner.id).toBe(b.jet!.id);
+    expect(ghosts[0].age).toBeGreaterThanOrEqual(m.age);
+    expect(ghosts[0].vel.toArray()).toEqual(m.vel.toArray());
+    expect(c.battle.events.some((e) => e.kind === 'launch' && e.missile === m.id)).toBe(false);
+    expect(c.battle.shots).toEqual([]);
+    frames(loop, [c], 1);
+    replay();
+    frames(loop, [c], 0.2);
+    expect(c.battle.missiles).toEqual([]);
+  });
+
   it('A\'s AIM-120 at B: B is warned by the ghost, confirms the burst on its own jet, and every machine sees the same damage', async () => {
     const { loop, a, b } = await pair({ latency: 30, jitter: 10, separation: 9000 });
     const bOnA = seen(a, b.jet!.id)!;
@@ -197,6 +283,7 @@ describe('weapons across machines', () => {
     const own = b.jet!.ac.damage.snapshot().modules, copy = bOnA.ac.damage.snapshot().modules;
     for (const [i, mod] of own.entries()) { expect(copy[i].detached).toBe(mod.detached); expect(Math.abs(copy[i].health - mod.health)).toBeLessThan(0.03); }
     expect(a.battle.events.some((e) => e.kind === 'hit' && e.net && e.target === b.jet!.id)).toBe(true);
+    expect(a.battle.shots.find((s) => s.missile === m.id)).toMatchObject({ awaitingConfirm: false, result: 'hit', impacts: [b.jet!.id] });
     // the ghost is gone on B too
     expect(b.battle.missiles.some((x) => x.id === m.id)).toBe(false);
   });
@@ -279,6 +366,16 @@ describe('weapons across machines', () => {
     expect(remote.ac.damage.version).toBe(version);
     expect(b.events.some((e) => e.kind === 'hit' && e.target === remote.id)).toBe(false);
     expect(Vec3.from(claims[0].local).length()).toBeLessThan(20);
+    const shot = b.shots.find((s) => s.missile === m.id)!;
+    expect(shot).toMatchObject({ missileId: m.id, result: 'awaiting', awaitingConfirm: true, impacts: [] });
+    for (let i = 0; i <= Battlespace.CONFIRM_TIMEOUT_S / DT; i++) b.step(DT);
+    expect(shot).toMatchObject({ result: 'unconfirmed', awaitingConfirm: false, impacts: [] });
+    const report = { kind: 'hit' as const, source: shooter.id, target: remote.id, missile: m.id, weapon: m.data.id, pos: claims[0].pos, modules: ['cockpit'], strength: 1 };
+    b.injectEvent({ ...report, missile: m.id + 1 });
+    b.injectEvent({ ...report, target: shooter.id });
+    expect(shot.result).toBe('unconfirmed');
+    b.injectEvent(report); b.injectEvent(report);
+    expect(shot).toMatchObject({ result: 'hit', awaitingConfirm: false, impacts: [remote.id] });
   });
   it('ids never collide between machines', async () => {
     const { loop, a, b } = await pair();

@@ -30,6 +30,7 @@ export const AIR_MISSION_RULES: Readonly<Record<AirMissionId, MissionRules>> = {
   'airspace-defense': { waveAt: [0, 40], duration_s: 180 },
   'border-intercept': { waveAt: [0, 30], duration_s: 120 },
 };
+export const DEFENSE_AREA_GRACE_S = 12;
 export function isAirMissionId(id: string): id is AirMissionId { return Object.hasOwn(AIR_MISSION_RULES, id); }
 
 export class AirMission {
@@ -95,7 +96,7 @@ export class AirMission {
       // co-op: abandoned only when every pilot still flying is outside
       const pilots = humans ? humans.filter((h) => h.alive) : [player];
       this.outsideFor = pilots.every((p) => Math.hypot(p.curr.pos.x - this.origin.x, p.curr.pos.y - this.origin.y) > 25000) ? this.outsideFor + dt : 0;
-      if (this.outsideFor >= 12) { this.fail('DEFENSE AREA ABANDONED'); return; }
+      if (this.outsideFor >= DEFENSE_AREA_GRACE_S) { this.fail('DEFENSE AREA ABANDONED'); return; }
     }
     this.elapsed += dt;
     const rules = AIR_MISSION_RULES[this.id];
@@ -174,7 +175,7 @@ export class AirMission {
       this.phase = this.id === 'airspace-defense' ? 'DEFEND AIRSPACE' : 'INTERCEPT RAIDERS';
       this.progress = `${this.id === 'airspace-defense' ? 'HOSTILES' : 'RAIDERS'} ${snapshot.remainingTargets} REMAIN · WAVE ${snapshot.wave}/${snapshot.totalWaves} · ${Math.ceil(snapshot.timeRemaining_s)}s`;
     }
-    if (this.outsideFor > 0) this.progress = `RETURN TO DEFENSE AREA · ${Math.ceil(12 - this.outsideFor)}s GRACE`;
+    if (this.outsideFor > 0) this.progress = `RETURN TO DEFENSE AREA · ${Math.ceil(DEFENSE_AREA_GRACE_S - this.outsideFor)}s GRACE`;
   }
   private finish(message: string): void { this.state = 'complete'; this.phase = 'COMPLETE'; this.progress = message; this.announcement = message; this.noticeSerial++; this.noticeUntil = this.elapsed + 6; }
   private fail(message: string): void { this.state = 'failed'; this.phase = 'FAILED'; this.progress = message; this.announcement = message; this.noticeSerial++; this.noticeUntil = this.elapsed + 6; }

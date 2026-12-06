@@ -36,7 +36,7 @@ import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAi
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
 import { ResolutionController } from '../render/ResolutionController';
-import { OutputStage } from '../render/OutputStage';
+import { OutputStage, canvasPixelRatio } from '../render/OutputStage';
 import { GpuTimer } from '../render/GpuTimer';
 import { TEXTURE_QUALITY } from '../render/textureQuality';
 import { BloomOutputPass, GlowPass } from '../render/Bloom';
@@ -45,7 +45,7 @@ import { Sky } from '../render/sky/Sky';
 import { SkyEnvironment } from '../render/sky/SkyEnvironment';
 import { CloudField } from '../render/sky/Clouds';
 import { TerrainLOD } from '../render/terrain/TerrainLOD';
-import { createTerrainMaterial, updateTerrainDetail } from '../render/terrain/TerrainMaterial';
+import { createTerrainMaterial, enhanceAtmosphereObject, updateTerrainDetail } from '../render/terrain/TerrainMaterial';
 import { Ocean } from '../render/ocean/Ocean';
 import { RunwayMesh } from '../render/runway/RunwayMesh';
 import { CameraRig, VIEW_MODES } from '../render/camera/CameraRig';
@@ -91,7 +91,11 @@ import { ParachuteView } from '../render/effects/ParachuteView';
 import { stallTable } from '../sim/stallWarning';
 import { watchDom } from '../i18n';
 import { CLOUD_COVER, loadWeather, saveWeather, sunPosition, windSettings, type WeatherSettings } from './weather';
-import { WindField } from '../sim/weather/Wind';
+import { SpatialWake, WindField } from '../sim/weather/Wind';
+import { stallWarningState } from '../sim/stallWarning';
+import { teamsOf } from '../net/protocol';
+import { scenarioDefinition } from '../sim/combat/Scenario';
+import type { ReplayEntity } from '../sim/combat/BattleRecorder';
 import { PilotPhysiology } from '../sim/PilotPhysiology';
 import { VisionOverlay } from '../ui/VisionOverlay';
 import { RunwayLights } from '../render/runway/RunwayLights';
@@ -151,6 +155,12 @@ export class App {
   private readonly sun = new THREE.DirectionalLight(0xffffff, 3);
   private readonly hemi = new THREE.HemisphereLight(0xa0c0ff, 0x404030, 0.6);
   private readonly sunCentre = new THREE.Vector3();
+  private ambientSun: THREE.DirectionalLight | null = null;
+  private shadowUpdated = -Infinity;
+  private readonly cascadeCentre = new Vec3();
+  private readonly wakes = new Map<string, SpatialWake>();
+  private softTarget: THREE.WebGLRenderTarget | null = null;
+  private observedGround: ReplayEntity[] = [];
   ac: Aircraft | null = null;
   sim: Simulation | null = null;
   visual: AircraftVisual | null = null;
@@ -243,7 +253,7 @@ export class App {
   private groundTargetId: number | null = null;
   /** the air-to-ground store type selected in A/G mode (Z cycles), a release waiting for its bay, the pod's laser */
   private groundWeapon: string | null = null;
-  private pendingGround: { type: string | undefined; until: number } | null = null;
+  private pendingGround: { stationId: string; type: string | undefined; targetId: number | null; until: number } | null = null;
   private laserOn = false;
   /** a bay opened for a release closes again a moment after it (battle time) */
   private bayClose: { bay: string; at: number } | null = null;
@@ -277,6 +287,7 @@ export class App {
   private readonly gpuTimes: number[] = [];
   /** post-processing (bloom setting) */
   private composer: EffectComposer | null = null;
+  private bloomOutput: BloomOutputPass | null = null;
   /** the MSAA setting the bloom target was made with */
   private bloomMsaa = false;
   private display = displayKey();
@@ -355,7 +366,7 @@ export class App {
     for (const r of this.runways) this.scene.add(r.group);
     const parked = (id: string) => { const d = this.aircraftList.find((a) => a.id === id); return d ? parkedType(d, import.meta.env.BASE_URL) : Promise.resolve(null); };
     this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy(), parked, this.battle.ground.structures.ruins));
-    for (const v of this.airfieldViews) this.scene.add(v.group);
+    for (const v of this.airfieldViews) { v.enableAtmosphere(); this.scene.add(v.group); }
     // the land and sea, with a carrier's deck on it when a mission has one
     this.seaTerrain = new CarrierTerrain({ heightAt: (n, e) => groundHeight(n, e, this.battle.ground.structures.ruins), surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
     this.world = defaultWorld(this.seaTerrain);
@@ -368,14 +379,17 @@ export class App {
     this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
     this.debug = new DebugPanel(this.sky, this.clouds);
     this.menu = new Menu(container, aircraftList, weapons);
+    this.menu.onResume = () => this.toggleMenu(false);
     this.storesPanel = new StoresPanel(container);
     this.wingmanPanel = new WingmanPanel(container);
     this.engagementPanel = new EngagementPanel(container);
     this.replay = new BattleReplayPanel(container);
+    this.battle.flight.groundObservations = this.battle.recorder.groundObservations = player =>
+      player === this.playerEntity && player.alive && !this.menu.visible && this.groundMode ? this.observedGround : [];
     this.menu.onReplay = () => {
       const unlocked = this.battle.scenario.state !== 'running' || !this.playerEntity?.alive;
       const recording = this.battle.recorder.getRecording(unlocked);
-      this.replay.setRecording(recording);
+      this.replay.setRecording(recording, this.battle.flight);
       if (recording && this.sim) { this.sim.paused = true; this.stopCombatActions(); document.exitPointerLock?.(); this.replay.show(); }
     };
     const panelInteraction = () => { this.panelInteractionPending = true; this.stopCombatActions(); };
@@ -397,19 +411,23 @@ export class App {
     this.menu.controls = {
       mode: () => this.mode, setMode: (mode) => this.setControlMode(mode),
       hudUnits: () => this.hud.units, setHudUnits: (units) => { this.hud.units = units; updateUserControls({ hudUnits: units }); },
-      rebind: () => this.input.rebuild(), devices: () => this.gamepad.devices,
+      rebind: () => {
+        this.input.rebuild();
+        this.storesPanel.refreshKeys(); this.engagementPanel.refreshKeys(); this.wingmanPanel.refreshKeys();
+      }, devices: () => this.gamepad.devices,
     };
     this.menu.refreshGraphics();
     this.battleView = new BattleView(this.scene, this.sky, import.meta.env.BASE_URL);
     // preload the tracked personal-use store models; procedural stand-ins stay until they load
     setPrivateModelBase(import.meta.env.BASE_URL); preloadPrivateModels();
-    this.battleView.prepare = (root) => this.prepareObject(root);
-    this.combatEffects = new CombatEffects(this.scene);
+    this.battleView.prepare = (root) => { enhanceAtmosphereObject(root, this.sky, this.clouds); return this.prepareObject(root); };
+    this.combatEffects = new CombatEffects(this.scene, this.sky.shared);
     this.groundView = new GroundCombatView(this.scene);
     this.groundEffects = new GroundEffects(this.scene, this.sky.shared, (id) => {
       const w = this.weapons[id];
       return artilleryCharge(id) ?? (w && w.kind === 'bomb' ? w.gameplay.charge_kg ?? 50 : 50);
     }, surfaceHeight);
+    this.applyEffectSettings();
     this.parachuteView = new ParachuteView(this.scene);
     this.parachuteView.prepare = (root) => this.prepareObject(root);
     this.tankerView = new TankerView(this.scene);
@@ -428,7 +446,12 @@ export class App {
       weather: () => this.weather,
       roomWeather: (w) => this.applyWeather(w ? { ...w, turbulence: Math.round(w.turbulence) as WeatherSettings['turbulence'] } : loadWeather(), false),
       resetBattle: () => this.leaveFlight(),
-      joined: () => this.menu.setOnline('Fly online'),
+      joined: () => this.menu.setOnline('Fly online', this.online.session?.settings),
+      nextCoopRound: () => {
+        const c = this.lastSpawn, session = this.online.session;
+        if (!c || this.starting || !session?.isHost || session.settings.mode !== 'coop' || this.battle.scenario.state === 'running') return;
+        void this.startOnline(c, true).catch(error => this.menu.showError(error instanceof Error ? error.message : String(error)));
+      },
       ended: (reason) => { this.leaveFlight(); this.menu.setOnline(null); this.menu.openOnline(); if (!this.menu.visible) this.menu.show(); if (reason) this.notifyFlight(reason, 6); },
       notify: (message, seconds) => this.notifyFlight(message, seconds),
     });
@@ -447,7 +470,7 @@ export class App {
     document.addEventListener('pointerdown', () => { this.audio.resume(); if (this.menu.visible) this.audio.setMusicMood('menu'); }, { capture: true });
     renderer.domElement.addEventListener('click', () => {
       this.audio.resume();
-      if (this.ac && !this.menu.visible) { this.enterFullscreen(); this.input.requestPointerLock(); }
+      if (this.playerEntity && !this.menu.visible && !this.panelOpen && !this.online.chat.typing) { this.enterFullscreen(); this.input.requestPointerLock(); }
     });
     this.audio.volume = CONTROLS.audio.volume;
     this.audio.voiceEnabled = CONTROLS.audio.voiceEnabled;
@@ -476,7 +499,10 @@ export class App {
     }
     this.menu.refreshAudio();
     window.addEventListener('resize', () => this.onResize());
-    document.addEventListener('visibilitychange', () => this.audio.setPageHidden(document.hidden));
+    document.addEventListener('visibilitychange', () => {
+      this.audio.setPageHidden(document.hidden);
+      if (!document.hidden) { this.lastT = performance.now(); this.gpuTimer?.reset(); this.res.reprobe(); }
+    });
     (window as unknown as { app: App }).app = this;
     // the frame's own timestamp (vsync-aligned): intervals read in whole refresh periods, without the jitter of when
     // this callback happened to run
@@ -509,13 +535,11 @@ export class App {
   /** the canvas at every device pixel (at most 2 per CSS pixel); the scene's target at the render ratio */
   private sizeBuffers(): void {
     const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setPixelRatio(canvasPixelRatio(w, h, window.devicePixelRatio, this.renderer.capabilities.maxTextureSize));
+    this.renderer.setSize(w, h);
     if (this.output) {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      this.renderer.setSize(w, h);
       this.output.setSize(Math.floor(w * this.res.ratio), Math.floor(h * this.res.ratio));
     } else {
-      this.renderer.setPixelRatio(this.res.ratio);
-      this.renderer.setSize(w, h);
       this.composer?.setPixelRatio(this.res.ratio);
       this.composer?.setSize(w, h);
     }
@@ -523,7 +547,8 @@ export class App {
 
   /** the size (device pixels) the scene is drawn at */
   private renderSize(out = new THREE.Vector2()): THREE.Vector2 {
-    return this.output ? out.set(this.output.target.width, this.output.target.height) : this.renderer.getDrawingBufferSize(out);
+    const target = this.output?.target ?? this.composer?.readBuffer;
+    return target ? out.set(target.width, target.height) : this.renderer.getDrawingBufferSize(out);
   }
 
   /** the window moved to another display (or its scaling changed): new limits, measure the refresh rate again */
@@ -536,6 +561,7 @@ export class App {
     const saved = this.res.fixed === null ? loadAutoRatio(key) : null;
     if (saved) this.res.ratio = Math.min(Math.max(saved, min), max);
     this.res.reprobe();
+    this.gpuTimer?.reset();
     this.applyPixelRatio();
     // the HUD canvas follows the device pixels too (no resize event comes with a move between displays)
     this.hud.resize();
@@ -562,7 +588,8 @@ export class App {
     composer.addPass(new RenderPass(this.scene, this.camera));
     const glow = new GlowPass(0.5, 0.4, 9);
     composer.addPass(glow);
-    composer.addPass(new BloomOutputPass(glow));
+    this.bloomOutput = new BloomOutputPass(glow, this.graphics.sharpen);
+    composer.addPass(this.bloomOutput);
     this.composer = composer;
     // the cockpit displays are tone-mapped with everything else now: brighter source values come out as before
     CockpitShell.displayGain = 2.6;
@@ -570,8 +597,14 @@ export class App {
 
   /** Menu: change the graphics settings (MSAA applies on the next page load). */
   setGraphics(g: GraphicsSettings): void {
+    const changedCost = g.bloom !== this.graphics.bloom || g.msaa !== this.graphics.msaa || g.softParticles !== this.graphics.softParticles
+      || g.shadowCascades !== this.graphics.shadowCascades || g.localLights !== this.graphics.localLights || g.trails !== this.graphics.trails;
     Object.assign(this.graphics, g);
     saveGraphics(this.graphics);
+    this.gpuTimer?.reset();
+    if (changedCost && g.resolution === 'auto') this.res.reprobe();
+    this.applyEffectSettings();
+    if (this.bloomOutput) this.bloomOutput.output.sharpness = g.sharpen;
     if (this.output) {
       this.output.sharpness = this.graphics.sharpen;
       // the MSAA of the scene's target changes at once (only the bloom's needs a reload)
@@ -617,8 +650,9 @@ export class App {
    * Online: the player enters the room's game (the first time, or again after a loss) in the aircraft chosen, at the
    * room's air start; the world is the room's and goes on meanwhile — nothing here pauses it or starts it over.
    */
-  private async startOnline(c: SpawnChoice): Promise<void> {
-    this.online.check(c);
+  private async startOnline(c: SpawnChoice, nextRound = false): Promise<void> {
+    this.online.check(c, { nextRound });
+    if (nextRound) { this.updateSortie(0); this.closeSortie(); }
     this.stopCombatActions();
     this.menu.hide();
     this.audio.resume();
@@ -635,7 +669,7 @@ export class App {
     this.spawnOnline(this.lastSpawn);
     this.sim!.locked = true;
     this.sim!.paused = false;
-    this.menu.setOnline('Respawn');
+    this.menu.setOnline('Respawn', this.online.session?.settings);
     this.menu.setResumable(true);
     this.menu.setBusy(false);
     this.input.requestPointerLock();
@@ -664,12 +698,14 @@ export class App {
     const e = this.battle.add(ac, session.team, session.name, null, { human: true });
     this.battle.player = this.playerEntity = e;
     e.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
+    e.service.configurePolicy({ structures: this.battle.ground.structures, neutral: teamsOf(session.settings.mode) ? 'none' : 'all', degradeFacilities: true });
     e.sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
     if (COMBAT.player.helmetSight && e.sensors.hmdAvailable) e.sensors.hmdOn = true;
     session.attachPlayer(e, session.name);
     if (session.isHost) this.onlineWorld.ensureGround(session);
     // co-op: the host entering while no mission runs starts the next run of the room's mission
     if (session.isHost && session.settings.mode === 'coop' && (this.battle.scenario.id === 'free' || this.battle.scenario.state !== 'running')) this.onlineWorld.startMission(session, e);
+    this.sortie = new Sortie(c.id, session.settings.mode === 'coop' ? session.settings.mission : 'free', null);
     this.online.spawned();
     // what happened before this aircraft entered is not its own
     const latest = this.battle.events.at(-1)?.id ?? 0;
@@ -681,6 +717,8 @@ export class App {
 
   /** The flight is over for this machine (joining or leaving a room): an empty world, the menu over it. */
   private leaveFlight(): void {
+    this.tabDown = null;
+    this.clearWakes();
     if (document.pointerLockElement) document.exitPointerLock();
     this.stopCombatActions();
     this.closeSortie();
@@ -692,7 +730,7 @@ export class App {
     this.lastCombatSound = this.careerEventId = 0;
     if (this.sim) { this.sim.locked = false; this.sim.paused = true; }
     this.menu.setResumable(false);
-    this.menu.setOnline(this.online?.open ? 'Fly online' : null);
+    this.menu.setOnline(this.online?.open ? 'Fly online' : null, this.online?.session?.settings);
   }
 
   /** the chosen type, built completely before it replaces the current one (nothing to do if it is the same type); `online`:
@@ -715,9 +753,11 @@ export class App {
       this.sim.battle = this.battle;
       this.visual = visual;
       this.scene.add(this.visual.root);
+      enhanceAtmosphereObject(this.visual.root, this.sky, this.clouds);
       const humidity = this.effects?.humidity;
       this.effects?.dispose();
       this.effects = new AircraftEffects(this.ac, this.visual, this.sky, this.scene);
+      this.effects.setLocalLightsEnabled(!!this.graphics.localLights);
       if (humidity !== undefined) this.effects.humidity = humidity;
       this.effects.precompile(this.renderer, this.scene, this.camera, this.visual.root);
       this.uploadTextures(this.visual.root);
@@ -763,9 +803,9 @@ export class App {
   }
 
   /** M: the start menu over the paused flight (another aircraft or spawn); M again goes back to the flight. */
-  private toggleMenu(): void {
+  private toggleMenu(open = !this.menu.visible): void {
     const sim = this.sim;
-    if (!sim) return;
+    if (!sim || open === this.menu.visible) return;
     // online the world goes on under the menu (the jet flies on as it was flying)
     const online = this.online.open && sim.locked;
     if (this.menu.visible) {
@@ -773,9 +813,12 @@ export class App {
       if (!this.playerEntity) return;
       this.replay.hide();
       this.menu.hide();
+      this.input.setContext('flight');
       if (!online) sim.paused = this.pausedBeforeMenu;
       this.input.requestPointerLock();
     } else {
+      this.tabDown = null;
+      this.input.setContext('menu');
       this.pausedBeforeMenu = sim.paused;
       if (!online) sim.paused = true;
       this.stopCombatActions();
@@ -810,11 +853,15 @@ export class App {
     for (const e of this.battle.events) {
       if (e.id <= this.careerEventId) continue;
       this.careerEventId = e.id;
-      if (e.kind === 'kill' && e.source === p.id && e.target !== null) sortie.kill(e.id, this.battle.ground.targets.some((t) => t.id === e.target));
+      if (e.kind === 'kill' && e.source === p.id && e.target !== null) {
+        const ground = this.battle.ground.targets.find(t => t.id === e.target);
+        const victim = ground ?? this.battle.aircraft.find(a => a.id === e.target);
+        sortie.kill(e.id, !!ground, victim?.team === p.team);
+      }
     }
     if (sortie.outcome === 'flying') sortie.outcome = p.ejected ? 'ejected' : ac.ditched ? 'ditched' : ac.crashed || ac.damage.destroyed ? 'lost' : 'flying';
     if (this.battle.scenario.state === 'complete' && !sortie.completed) {
-      sortie.complete(this.career, this.battle.time); saveCareer(this.career);
+      sortie.complete(this.career, this.battle.time, sortie.rule); saveCareer(this.career);
       if (sortie.campaignStage !== null) {
         const next = CAMPAIGN[sortie.campaignStage + 1];
         this.notifyFlight(next ? `CAMPAIGN STAGE ${sortie.campaignStage + 1} COMPLETE · NEXT: ${next.title.toUpperCase()}` : 'CAMPAIGN COMPLETE · OPERATION NORTHERN SHIELD', 8);
@@ -857,10 +904,11 @@ export class App {
   private spawn(c: SpawnChoice): void {
     if (this.online.open) { this.spawnOnline(c); return; }
     this.closeSortie();
-    this.sortie = new Sortie(c.id, c.scenario ?? 'free', c.campaignStage ?? null);
+    this.clearWakes();
+    this.sortie = new Sortie(c.id, c.scenario ?? 'free', c.campaignStage ?? null, this.sortieRule(c));
     this.careerEventId = Number.MAX_SAFE_INTEGER; // events of the previous battle are not this sortie's
     this.resetPlayerState();
-    this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike' || c.scenario === 'sead' || c.scenario === 'convoy-strike' || c.scenario === 'cas';
+    this.groundMode = c.scenario === 'ground-training' || c.scenario === 'ground-strike' || c.scenario === 'sead' || c.scenario === 'convoy-strike' || c.scenario === 'cas' || c.scenario === 'airfield-strike';
     // the range missions start over the authored range; SEAD and the convoy from an ordinary air start
     const onRange = c.scenario === 'ground-training' || c.scenario === 'ground-strike';
     const ac = this.ac!,
@@ -936,6 +984,7 @@ export class App {
     this.playerEntity = this.battle.add(ac, 0, 'player', null, { human: true });
     this.battle.player = this.playerEntity;
     this.playerEntity.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
+    this.playerEntity.service.configurePolicy({ structures: this.battle.ground.structures, neutral: 'team-zero', degradeFacilities: true });
     // the player's avionics as config/combat.json `player` sets them: the radar's search mode, the helmet sight on
     const sensors = this.playerEntity.sensors;
     sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
@@ -1017,9 +1066,11 @@ export class App {
 
   private handleInput(dt: number): void {
     const inp = this.input;
+    this.syncInputContext();
+    if (this.online.chat.typing) { this.stopCombatActions(); inp.endFrame(); return; }
     this.gamepad.poll(inp);
     const ac = this.ac;
-    this.combatPanelFrame = this.panelInteractionPending || this.wingmanPanel.visible || this.engagementPanel.visible;
+    this.combatPanelFrame = this.panelInteractionPending || this.panelOpen;
     this.panelInteractionPending = false;
     if (this.replay.visible) {
       if (inp.consume('menu')) this.replay.hide();
@@ -1033,7 +1084,13 @@ export class App {
     if (inp.consume('debugPanel')) this.debug.setVisible(!this.debug.visible);
     if (this.replay3d) { this.replayInput(); return; }
     if (this.photo.active) { this.photoInput(); return; }
-    if (inp.consume('menu')) this.toggleMenu();
+    if (inp.consume('menu')) {
+      if (this.panelOpen) {
+        this.wingmanPanel.hide(); this.engagementPanel.hide(); this.storesPanel.hide();
+        this.syncInputContext(); inp.endFrame(); return;
+      }
+      this.toggleMenu();
+    }
     if (!ac || !this.sim || !this.rig || this.menu.visible) {
       inp.endFrame();
       return;
@@ -1053,7 +1110,10 @@ export class App {
       if (this.missileCamera.cycle(this.battle, this.playerEntity)) { this.stopCombatActions(); this.storesPanel.hide(); }
       else this.notifyFlight('NO OWN MISSILES IN FLIGHT');
     }
-    if (inp.consume('storesPage')) { this.storesPanel.toggle(); this.wingmanPanel.hide(); this.engagementPanel.hide(); }
+    if (inp.consume('storesPage')) {
+      this.storesPanel.toggle(); this.wingmanPanel.hide(); this.engagementPanel.hide(); this.stopCombatActions();
+      if (this.storesPanel.visible) document.exitPointerLock?.();
+    }
     if (inp.consume('wingmanMenu')) {
       this.wingmanPanel.toggle(); this.storesPanel.hide(); this.engagementPanel.hide(); this.stopCombatActions();
       if (this.wingmanPanel.visible) document.exitPointerLock?.();
@@ -1062,7 +1122,8 @@ export class App {
       this.engagementPanel.toggle(); this.storesPanel.hide(); this.wingmanPanel.hide(); this.stopCombatActions();
       if (this.engagementPanel.visible) document.exitPointerLock?.();
     }
-    this.combatPanelFrame ||= this.wingmanPanel.visible || this.engagementPanel.visible;
+    this.syncInputContext();
+    this.combatPanelFrame ||= this.panelOpen;
     if (this.wingmanPanel.visible) {
       const direction = Number(inp.consume('panelNext')) - Number(inp.consume('panelPrevious'));
       if (direction) this.wingmanPanel.cycleRecipient(direction);
@@ -1075,6 +1136,8 @@ export class App {
     }
     if (inp.consume('groundMode')) {
       this.groundMode = !this.groundMode;
+      this.pendingGround = null;
+      this.groundPreviewAt = -Infinity;
       this.stopCombatActions();
       if (this.groundMode && this.playerEntity?.weapons.seekerOn) this.playerEntity.weapons.toggleSeeker();
       this.notifyFlight(this.groundMode ? `${actionKey('dropBomb')} BOMB · ${actionKey('targetNext')} GROUND TARGET` : 'AIR-TO-AIR MODE');
@@ -1109,7 +1172,7 @@ export class App {
       if (inp.consume('pause') || inp.consume('photoMode') || inp.consume('replay3d')) this.notifyFlight('NOT AVAILABLE IN AN ONLINE GAME');
       if (inp.consume('respawn') && !this.combatPanelFrame) {
         const team = !inp.pressedWith('respawn', 'Shift');
-        inp.release(); this.online.chat.open(team);
+        inp.release(); this.online.chat.open(team); this.syncInputContext(); inp.endFrame(); return;
       }
     } else {
       if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
@@ -1197,7 +1260,7 @@ export class App {
     if (padLook) { this.aim.lookYaw = (pad.lookX ?? 0) * 150 * DEG; this.aim.lookPitch = clamp((pad.lookY ?? 0) * 80 * DEG, -1.45, 1.45); }
     const delta = inp.takeMouse();
     // Observing a missile keeps the aircraft's existing mouse aim/stick; keys still fly the aircraft.
-    const [dx, dy] = this.missileCamera.active || this.wingmanPanel.visible || this.engagementPanel.visible || inp.isHeld('padlock') ? [0, 0] : delta;
+    const [dx, dy] = this.missileCamera.active || this.panelOpen || this.padlock.active ? [0, 0] : delta;
     const m = CONTROLS.mouse;
     // held flight keys take over their own stick axis (the ramped key value); the mouse keeps aiming
     const held = (a: Action, b: Action) => inp.isHeld(a) || inp.isHeld(b);
@@ -1224,8 +1287,9 @@ export class App {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
       if (this.mode === 'mouseAim' && !hover) this.mixer.frame(this.keyAxes, ac, dt);
     } else {
-      this.joy.x = clamp(this.joy.x + dx / m.joystickRadiusPx, -1, 1);
-      this.joy.y = clamp(this.joy.y + dy / m.joystickRadiusPx, -1, 1);
+      const sensitivity = (m.fullRealSensitivity ?? 1) / m.joystickRadiusPx;
+      this.joy.x = clamp(this.joy.x + dx * sensitivity, -1, 1);
+      this.joy.y = clamp(this.joy.y + dy * sensitivity * (m.fullRealInvertY ? -1 : 1), -1, 1);
       const r = Math.hypot(this.joy.x, this.joy.y);
       if (r > 1) {
         this.joy.x /= r;
@@ -1259,7 +1323,7 @@ export class App {
 
   /** The weather: the sun for the time of day, the cloud layer, the wind (the aircraft fly in it) and turbulence. */
   private applyWeather(w: WeatherSettings, save: boolean): void {
-    if (w.hour !== this.weather?.hour) this.adaptedGain = 0;
+    if (w.hour !== this.weather?.hour) { this.adaptedGain = 0; this.sky.invalidateIrradiance(); }
     this.weather = w;
     if (save) saveWeather(w);
     const sun = sunPosition(w.hour);
@@ -1268,6 +1332,8 @@ export class App {
     u.uCloudCover.value = c.coverage; u.uCloudBase.value = w.cloudBase_m; u.uCloudThick.value = c.thickness_m;
     const wind = this.world.wind ??= new WindField();
     wind.settings = windSettings(w);
+    const seaWind = wind.meanAt(10, 10);
+    this.ocean.setWind(seaWind.x, seaWind.y);
     // the drifting effects (trails, parachutes) use the wind 1 km up; the cloud field moves with the wind at its base
     const aloft = wind.meanAt(1000, 1000);
     this.world.windNED = [aloft.x, aloft.y, 0];
@@ -1345,13 +1411,17 @@ export class App {
   }
 
   /** Release the selected air-to-ground store at the selected target (an internal one opens its bay first). */
-  private releaseGround(p: AircraftEntity): void {
-    const target = this.battle.ground.targets.find((t) => t.id === this.groundTargetId) ?? null;
-    const type = this.groundWeapon ?? undefined;
-    const release = this.battle.ground.release(p, undefined, type, target);
+  private releaseGround(p: AircraftEntity, stationId?: string, type = this.groundWeapon ?? undefined, targetId = this.groundTargetId): void {
+    const target = this.battle.ground.targets.find((t) => t.id === targetId) ?? null;
+    const release = this.battle.ground.release(p, stationId, type, target);
     if (!release.ok && release.reason === 'BAY NOT OPEN') {
-      const st = this.battle.ground.nextStation(p, type);
-      if (st?.bay) { p.ac.stores.setBay(st.bay, true); this.pendingGround = { type, until: this.time + 4 }; this.notifyFlight('OPENING BAY'); return; }
+      const st = stationId ? p.ac.stores.stations.find((s) => s.id === stationId) ?? null : this.battle.ground.selectedBomb(p, type);
+      if (st?.bay) {
+        p.ac.stores.setBay(st.bay, true);
+        this.pendingGround = { stationId: st.id, type, targetId, until: this.time + 4 };
+        this.notifyFlight('OPENING BAY');
+        return;
+      }
     }
     this.notifyFlight(release.ok ? `${release.bomb!.data.name.toUpperCase()} AWAY` : release.reason);
     this.groundPreviewAt = -Infinity;
@@ -1363,10 +1433,21 @@ export class App {
    */
   private updateGroundAttack(p: AircraftEntity): void {
     if (this.pendingGround) {
-      const st = this.battle.ground.nextStation(p, this.pendingGround.type);
-      const bay = st?.bay ? p.ac.stores.bays.find((b) => b.id === st.bay) : null;
-      if (bay && bay.open >= 0.99) { this.pendingGround = null; this.releaseGround(p); if (bay) this.closeBayLater(p, bay.id); }
-      else if (this.time > this.pendingGround.until || !st) { this.pendingGround = null; this.notifyFlight('RELEASE CANCELLED'); }
+      if (!this.groundMode || this.panelOpen || this.menu.visible || this.missileCamera.active) {
+        this.pendingGround = null;
+      } else {
+        const queued = this.pendingGround;
+        const st = p.ac.stores.stations.find((s) => s.id === queued.stationId && s.bomb && (queued.type === undefined || s.bomb.id === queued.type)) ?? null;
+        const bay = st?.bay ? p.ac.stores.bays.find((b) => b.id === st.bay) : null;
+        if (bay && bay.open >= 0.99) {
+          this.pendingGround = null;
+          this.releaseGround(p, queued.stationId, queued.type, queued.targetId);
+          this.closeBayLater(p, bay.id);
+        } else if (this.time > queued.until || !st || !bay) {
+          this.pendingGround = null;
+          this.notifyFlight('RELEASE CANCELLED');
+        }
+      }
     }
     if (this.bayClose && this.battle.time >= this.bayClose.at) { p.ac.stores.setBay(this.bayClose.bay, false); this.bayClose = null; }
     const ground = this.battle.ground;
@@ -1390,6 +1471,8 @@ export class App {
   private closeBayLater(_p: AircraftEntity, bay: string): void { this.bayClose = { bay, at: this.battle.time + 2.5 }; }
 
   private stopCombatActions(): void {
+    this.observedGround = [];
+    this.pendingGround = null;
     this.jettisonConfirmUntil = 0;
     const p = this.playerEntity;
     if (!p) return;
@@ -1398,6 +1481,129 @@ export class App {
 
   private notifyFlight(message: string, seconds = 4): void {
     this.flightNotice = message; this.flightNoticeUntil = this.time + seconds;
+  }
+
+  private get panelOpen(): boolean {
+    return this.wingmanPanel.visible || this.engagementPanel.visible || this.storesPanel.visible || this.replay.visible;
+  }
+
+  private syncInputContext(): void {
+    this.input.setContext(this.online.chat.typing ? 'chat' : this.replay.visible ? 'panel' : this.menu.visible || this.starting || !this.playerEntity ? 'menu' : this.panelOpen ? 'panel' : 'flight');
+  }
+
+  private sortieRule(c: SpawnChoice): 'standard' | 'assisted' {
+    const def = scenarioDefinition(c.scenario ?? 'free'), opp = c.opponents;
+    if (def.id === 'free') return 'standard';
+    const expectedWingmen = def.id === 'datalink-training' || def.id === 'wingman-combat' || isAirMissionId(def.id) ? 1 : 0;
+    const assisted = def.id === 'custom' || c.start !== 'air' || c.alt !== def.altitude || opp.count !== def.count
+      || (opp.distance_m ?? def.distance) !== def.distance || (opp.bearing_deg ?? def.bearing) !== def.bearing
+      || (opp.aspect ?? def.aspect) !== def.aspect || (opp.wingmen ?? 0) !== expectedWingmen
+      || opp.type !== (def.id === 'defense-training' ? 'f16c' : 'su27') || (opp.skill ?? 'regular') !== 'regular'
+      || opp.behaviour !== (def.training && def.id !== 'defense-training' ? 'target' : 'combat');
+    return assisted ? 'assisted' : 'standard';
+  }
+
+  private clearWakes(): void {
+    for (const id of this.wakes.keys()) this.world.wind?.removeSource(id);
+    this.wakes.clear();
+  }
+
+  private updateWakes(): void {
+    const wind = this.world.wind;
+    if (!wind || !(this.battle.carrier || this.battle.tankers.length || this.wakes.size)) return;
+    const active = new Set<string>();
+    const update = (id: string, n: number, e: number, d: number, heading: number, width: number, length: number, downwash: number) => {
+      active.add(id);
+      let wake = this.wakes.get(id);
+      if (!wake) {
+        wake = new SpatialWake({ origin: new Vec3(), heading, width, length, downwash, turbulence: 0.6 });
+        this.wakes.set(id, wake); wind.registerSource(id, wake);
+      }
+      wake.settings.origin.set(n, e, d); wake.settings.heading = heading;
+    };
+    for (const t of this.battle.tankers) update(`tanker:${t.id}`, t.pos.x, t.pos.y, t.pos.z, t.heading, 20, 200, 1.6);
+    const ship = this.battle.carrier;
+    if (ship) Carrier.ISLANDS.forEach((island, index) => {
+      const [n, e] = ship.toWorld(island.x0, (island.y0 + island.y1) / 2);
+      update(`island:${index}`, n, e, -(Carrier.DECK + island.h / 2), ship.heading, 12, 75, 0.8);
+    });
+    for (const id of this.wakes.keys()) if (!active.has(id)) { wind.removeSource(id); this.wakes.delete(id); }
+  }
+
+  private deckDrift(ac: Aircraft) {
+    const ship = this.battle.carrier;
+    if (!ship || !ac.lift || !this.sim) return null;
+    const pos = this.sim.curr.pos, [x, y] = ship.toShip(pos.x, pos.y);
+    if (Math.hypot(x, y) > 500 || -pos.z - Carrier.DECK > 300) return null;
+    const c = Math.cos(ship.heading), s = Math.sin(ship.heading);
+    return { height_m: -pos.z - Carrier.DECK - (ship.onDeck(pos.x, pos.y) ? Carrier.rise(x) : 0),
+      forward_ms: ac.obs.vn * c + ac.obs.ve * s - ship.speed, right_ms: ac.obs.ve * c - ac.obs.vn * s };
+  }
+
+  private applyEffectSettings(): void {
+    const lights = !!this.graphics.localLights;
+    this.effects?.setLocalLightsEnabled(lights);
+    this.combatEffects.setLocalLightsEnabled(lights); this.groundEffects.setLocalLightsEnabled(lights);
+    if (this.graphics.shadowCascades && !this.ambientSun) {
+      const light = new THREE.DirectionalLight();
+      light.castShadow = true;
+      light.shadow.mapSize.set(1024, 1024);
+      Object.assign(light.shadow.camera, { left: -250, right: 250, top: 250, bottom: -250, near: 1, far: 1100 });
+      light.shadow.camera.updateProjectionMatrix(); light.shadow.autoUpdate = false;
+      light.shadow.bias = this.sun.shadow.bias;
+      this.ambientSun = light; this.shadowUpdated = -Infinity;
+      this.scene.add(light, light.target);
+    } else if (!this.graphics.shadowCascades && this.ambientSun) {
+      this.scene.remove(this.ambientSun, this.ambientSun.target);
+      this.ambientSun.dispose(); this.ambientSun = null;
+    }
+    if (!this.graphics.softParticles || this.graphics.msaa) {
+      this.softTarget?.dispose(); this.softTarget = null;
+      this.groundEffects.setSoftDepthSource(null, this.camera);
+    }
+  }
+
+  private updateCascade(irradiance: number): void {
+    const light = this.ambientSun;
+    if (!light) return;
+    const n = this.origin.n, e = this.origin.e;
+    if (this.time - this.shadowUpdated >= 0.25 || Math.hypot(n - this.cascadeCentre.x, e - this.cascadeCentre.y) > 100) {
+      this.cascadeCentre.set(n, e, -surfaceHeight(n, e)); this.shadowUpdated = this.time;
+      light.shadow.needsUpdate = true;
+    }
+    this.origin.place(this.cascadeCentre.x, this.cascadeCentre.y, this.cascadeCentre.z, light.target.position);
+    light.position.copy(this.sky.shared.uSunDir.value).multiplyScalar(530).add(light.target.position);
+    light.color.copy(this.sun.color);
+    light.intensity = irradiance * 0.25; this.sun.intensity -= light.intensity;
+    light.updateMatrixWorld(); light.target.updateMatrixWorld(); light.shadow.updateMatrices(light);
+  }
+
+  private renderSoftDepth(): void {
+    const target = this.output?.target ?? this.composer?.readBuffer;
+    this.groundEffects.setSoftDepthSource(null, this.camera);
+    if (!this.graphics.softParticles || !target || target.samples > 0 || !this.groundEffects.hasSoftParticles) return;
+    const depth = this.softTarget ??= new THREE.WebGLRenderTarget(target.width, target.height, {
+      depthTexture: new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType),
+    });
+    depth.setSize(target.width, target.height);
+    const hidden = new Set<THREE.Material>(), renderer = this.renderer;
+    const previous = renderer.getRenderTarget(), autoShadow = renderer.shadowMap.autoUpdate, needsShadow = renderer.shadowMap.needsUpdate;
+    try {
+      this.scene.traverseVisible(object => {
+        const material = (object as THREE.Mesh).material;
+        if (!material) return;
+        for (const m of Array.isArray(material) ? material : [material]) {
+          if (m.visible && (m.transparent || !m.depthWrite || (m as THREE.MeshPhysicalMaterial).transmission > 0)) { hidden.add(m); m.visible = false; }
+        }
+      });
+      renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(depth); renderer.clear(); renderer.render(this.scene, this.camera);
+      this.groundEffects.setSoftDepthSource(depth, this.camera);
+    } finally {
+      for (const material of hidden) material.visible = true;
+      renderer.shadowMap.autoUpdate = autoShadow; renderer.shadowMap.needsUpdate = needsShadow;
+      renderer.setRenderTarget(previous);
+    }
   }
 
   private handleCombatInput(): void {
@@ -1424,13 +1630,15 @@ export class App {
       }
     }
     if (input.consume('jettison')) {
+      const external = p.ac.stores.jettisonableExternalStores();
       if (this.jettisonConfirmUntil > this.time) {
         this.jettisonConfirmUntil = 0;
         this.notifyFlight(p.weapons.jettisonExternal().message);
-      } else if (p.ac.stores.stations.some((s) => (s.weapon || s.bomb) && !s.bay)) {
+      } else if (external.length) {
         this.jettisonConfirmUntil = this.time + 3;
-        this.notifyFlight(`${actionKey('jettison')} AGAIN WITHIN 3s: DROP EXTERNAL ORDNANCE`, 3);
-      } else this.notifyFlight('NO EXTERNAL ORDNANCE TO JETTISON');
+        const kinds = new Set(external.map(item => item.kind === 'tank' ? 'DROP TANKS' : item.kind === 'bomb' ? 'BOMBS' : 'MISSILES'));
+        this.notifyFlight(`${actionKey('jettison')} AGAIN WITHIN 3s: DROP ${[...kinds].join(' / ')}`, 3);
+      } else this.notifyFlight('NO EXTERNAL STORES TO JETTISON');
     }
     if (input.consume('radar')) sensors.setRadar(!sensors.radarOn);
     if (input.consume('radarMode')) sensors.cycleMode();
@@ -1458,7 +1666,8 @@ export class App {
       if (this.groundMode) {
         const types = [...new Set(p.ac.stores.stations.flatMap((s) => (s.bomb ? [s.bomb.id] : [])))];
         this.groundWeapon = types.length ? types[(types.indexOf(this.groundWeapon ?? '') + 1) % types.length] : null;
-        const st = this.groundWeapon ? p.ac.stores.stations.find((s) => s.bomb?.id === this.groundWeapon) : null;
+        this.groundPreviewAt = -Infinity;
+        const st = this.battle.ground.selectedBomb(p, this.groundWeapon ?? undefined);
         this.notifyFlight(st?.bomb ? st.bomb.name.toUpperCase() : 'NO AIR-TO-GROUND STORES');
       } else p.weapons.cycle();
     }
@@ -1478,7 +1687,10 @@ export class App {
     if (input.consume('jammer')) p.defense.toggleJammer();
     if (input.consume('towedDecoy')) p.defense.toggleTowed(this.battle);
     if (input.consume('autoDefense')) p.defense.toggleAutomatic();
-    if (input.consume('extinguish')) p.ac.damage.extinguish();
+    if (input.consume('extinguish')) {
+      const damage = p.ac.damage;
+      this.notifyFlight(`${damage.extinguish() ? 'EXTINGUISHER DISCHARGED' : 'NO DISCHARGE'} · ${damage.extinguishers} BOTTLES REMAINING`);
+    }
   }
 
   private frame(now = performance.now()): void {
@@ -1489,9 +1701,10 @@ export class App {
       return;
     }
     // (a frame timestamp can precede a performance.now() read just before it: never negative)
-    const dtReal = Math.min(Math.max(now - this.lastT, 0) / 1000, 0.1);
+    const rawForegroundMs = Math.max(now - this.lastT, 0);
+    const dtReal = Math.min(rawForegroundMs / 1000, 0.1);
     this.lastT = now;
-    this.frameAt(dtReal);
+    this.frameAt(dtReal, rawForegroundMs);
   }
 
   /** Testing hook: advance `seconds` of app time in fixed frames (works even when the tab is hidden). */
@@ -1518,10 +1731,11 @@ export class App {
     return { avgMs: t.reduce((a, b) => a + b, 0) / t.length, p95Ms: t[Math.floor(t.length * 0.95)], maxMs: t[t.length - 1] };
   }
 
-  private frameAt(dtReal: number): void {
+  private frameAt(dtReal: number, rawForegroundMs = dtReal * 1000): void {
     this.time += dtReal;
     if (!this.sim?.paused) this.worldTime += dtReal;
     this.trackFps(dtReal);
+    if (!document.hidden) this.adaptResolution(rawForegroundMs);
     this.handleInput(dtReal);
     this.onlineFrame();
     const ac = this.ac,
@@ -1530,6 +1744,7 @@ export class App {
       visual = this.visual;
     if (ac && sim && rig && visual) {
       const wasServicing = this.playerEntity?.service.active;
+      this.updateWakes();
       const alpha = sim.advance(dtReal, this.commandFn);
       const mission = this.battle.scenario.airMission?.snapshot();
       if (mission && mission.noticeSerial !== this.lastMissionNotice) {
@@ -1539,7 +1754,7 @@ export class App {
       if (wasServicing && this.playerEntity?.service.state === 'complete') { this.parkingBrake = true; this.notifyFlight(this.playerEntity.service.message); }
       // what the landing did: hard landing, gear collapse, a strike, a ditching
       if (ac.landingEvents.length) { this.notifyFlight(ac.landingEvents.join(' · '), 5); ac.landingEvents.length = 0; }
-      if (!sim.paused && !this.menu.visible) this.updateSortie(dtReal * sim.timeScale);
+      if (!sim.paused && (!this.menu.visible || sim.locked)) this.updateSortie(sim.lastSteps * sim.dt);
       this.stats.physicsMs = sim.lastPhysicsMs;
       // the 3D replay plays the recorded states (the live world stays paused under it)
       const replayStates = this.replay3d ? this.advanceReplay(dtReal) : null;
@@ -1558,11 +1773,11 @@ export class App {
       visual.setPilotAboard(!this.playerEntity?.ejected);
       // the pilot's g tolerance (sim time: it stops while paused); off after an ejection or when switched off
       const pilotIn = !!this.playerEntity?.alive && !this.playerEntity.ejected && userControls().gEffects !== false;
-      if (pilotIn && !sim.paused) this.physiology.step(ac.obs.nz, dtReal * sim.timeScale);
+      if (pilotIn && !sim.paused) this.physiology.step(ac.obs.nz, sim.lastSteps * sim.dt);
       else if (!pilotIn) this.physiology.reset();
       this.visionOverlay.update(pilotIn ? this.physiology.vision : null);
       const observer = this.playerEntity;
-      this.padlock.update({ held: this.input.isHeld('padlock'), permitted: !!observer?.alive && !this.menu.visible && !this.wingmanPanel.visible && !this.engagementPanel.visible && !this.missileCamera.active && rig.view !== 'flyby',
+      this.padlock.update({ held: this.input.isHeld('padlock'), permitted: !!observer?.alive && !this.menu.visible && !this.panelOpen && !this.missileCamera.active && rig.view !== 'flyby',
         time: observer?.sensors.time ?? this.battle.time, dt: dtReal, selectedId: observer?.sensors.selectedId ?? null,
         eye: rig.pos, look: rig.fwd, contacts: observer?.sensors.tracks.map((track) => ({ id: track.targetId, visible: track.visual, observation: track.visualObservation })) ?? [] });
       if (this.padlock.active) {
@@ -1608,7 +1823,8 @@ export class App {
       if (this.effects) { this.effects.navLights.on = lights; this.effects.contrailQuality = this.graphics.trails; }
       this.battleView.navLights = lights;
       this.battleView.contrailQuality = this.graphics.trails;
-      this.effects?.update(ac, this.camera, this.origin, this.worldTime);
+      this.effects?.setVisible(!replayStates);
+      if (!replayStates) this.effects?.update(ac, this.camera, this.origin, this.worldTime);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
@@ -1620,7 +1836,7 @@ export class App {
       this.battleView.sync(this.battle, this.playerEntity);
       this.battleView.update(alpha, this.origin, this.camera, rig.pos, this.playerEntity, this.worldTime, dtWorld, replayStates ?? undefined);
       this.combatEffects.setVisible(!replayStates);
-      this.combatEffects.update(this.battle, alpha, this.origin);
+      if (!replayStates) this.combatEffects.update(this.battle, alpha, this.origin);
       this.replayMissiles.update(this.replay3d ? this.battle.flight.missileTrails(this.replay3d.time) : null, this.origin);
       if (this.groundGenerationSeen !== this.battle.ground.generation) {
         this.groundGenerationSeen = this.battle.ground.generation;
@@ -1661,8 +1877,10 @@ export class App {
       }
       // the music's mood: combat with hostiles near, missiles in the air or a warning; the menu; a quiet cruise
       const me = this.playerEntity;
-      const fighting = !!me && (this.battle.missiles.length > 0 || me.defense.threats.length > 0
-        || this.battle.aircraft.some((e) => e.team !== me.team && e.alive && Vec3.sub(e.curr.pos, me.curr.pos).length() < 25000));
+      const fighting = !!me && (me.defense.threats.some(t => t.state === 'fresh') || me.sensors.rwr.some(r => r.level !== 'search' && r.state === 'fresh')
+        || me.sensors.tracks.some(t => t.identity.affiliation === 'hostile' && t.state === 'tracking')
+        || me.sensors.datalink.some(t => me.sensors.identity(t.targetId).affiliation === 'hostile' && me.sensors.time - t.time < 1.5)
+        || me.gun.firing || mission?.phase === 'DEFEND AIRSPACE' || mission?.phase === 'INTERCEPT RAIDERS');
       this.audio.setMusicMood(this.menu.visible ? 'menu' : fighting ? 'combat' : 'cruise');
       const player = this.playerEntity;
       const active = !sim.paused && !this.menu.visible;
@@ -1688,17 +1906,24 @@ export class App {
         fuelLevel: fuelStatus(ac, this.lastSpawn?.bingoFuelFraction).level,
         terrain: player?.alive ? { pullUp: warnings(ac).pullUp, altitude: ac.gearPos === 0 && ac.wow === 0 && ac.obs.agl < 150 && ac.obs.vs < -3 } : undefined,
       }, wingmanCalls);
-      const gunDistances = this.battle.aircraft.filter((e) => e.gun.firing).map((e) => Vec3.sub(e.curr.pos, rig.pos).length());
+      const right = Vec3.cross(rig.fwd, rig.up).normalize();
+      const soundAt = (position: Vec3) => {
+        const offset = Vec3.sub(position, rig.pos);
+        return { distance: offset.length(), azimuth: Math.atan2(offset.dot(right), offset.dot(rig.fwd)) };
+      };
+      const guns = this.battle.aircraft.filter(e => e.gun.firing).map(e => ({ ...soundAt(e.curr.pos), family: 'cannon' as 'cannon' | 'ground' }));
       const firingGround = new Set(this.battle.ground.events.filter((event) => event.kind === 'ground-fire' && this.battle.ground.time - event.time < 0.22).map((event) => event.source));
-      for (const target of this.battle.ground.targets) if (firingGround.has(target.id) && !target.destroyed) gunDistances.push(Vec3.sub(target.pos, rig.pos).length());
-      this.audio.gunSound(active && gunDistances.length > 0, Math.min(...gunDistances), this.battle.time);
+      for (const target of this.battle.ground.targets) if (firingGround.has(target.id) && !target.destroyed) guns.push({ ...soundAt(target.pos), family: 'ground' });
+      const nearest = guns.sort((a, b) => a.distance - b.distance)[0];
+      this.audio.gunSound(active && !!nearest, nearest?.distance ?? Infinity, this.battle.time, nearest?.azimuth, nearest?.family);
       for (const event of this.battle.events) {
         if (event.id <= this.lastCombatSound) continue;
         this.lastCombatSound = event.id;
         if (!active || this.battle.time - event.time > 0.5) continue;
         if (event.kind === 'launch' || event.kind === 'detonation' || event.kind === 'collision') {
-          const distance = Math.hypot(event.pos[0] - rig.pos.x, event.pos[1] - rig.pos.y, event.pos[2] - rig.pos.z);
-          this.audio.combatEvent(event.kind === 'launch' ? 'launch' : 'detonation', distance);
+          const sound = soundAt(Vec3.from(event.pos));
+          this.audio.combatEvent(event.kind === 'launch' ? 'launch' : 'detonation', sound.distance, sound.azimuth,
+            event.weaponKind === 'gun' ? 'cannon' : event.weaponKind === 'missile' ? 'missile' : 'ground');
         }
       }
     } else {
@@ -1736,7 +1961,8 @@ export class App {
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
     const g = this.ac?.data.geometry;
     const keepClear = this.missileCamera.active ? 22 : this.visual && g ? this.visual.root.position.length() + 0.6 * Math.max(g.length_m, g.span_m) : 0;
-    this.clouds.render(this.renderer, this.camera, keepClear, this.renderSize(this.bufSize));
+    this.clouds.render(this.renderer, this.camera, keepClear, this.renderSize(this.bufSize), { mode: this.photo.active || this.rig?.view === 'flyby' || this.missileCamera.active ? 'free' : 'attached' });
+    this.renderSoftDepth();
     if (this.composer) this.composer.render(dtReal);
     else if (this.output) this.output.render(this.renderer, this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
@@ -1751,7 +1977,8 @@ export class App {
       this.coachRenew = false;
       const radarPic = this.tacticalPicture(), rwrPic = this.rwrPicture();
       if (rig.view === 'cockpit' && !this.missileCamera.active) this.visual?.updateCockpit(ac, radarPic, rwrPic, this.hud.units);
-      this.storesPanel.update(this.playerEntity, this.lastSpawn?.bingoFuelFraction, this.time, this.groundMode);
+      const selectedStation = this.playerEntity && this.battle.ground.selectedBomb(this.playerEntity, this.groundWeapon ?? undefined);
+      this.storesPanel.update(this.playerEntity, this.lastSpawn?.bingoFuelFraction, this.time, this.groundMode, selectedStation?.id ?? null);
       const wingmen = this.availableWingmen();
       this.wingmanPanel.update(wingmen.map((wingman) => {
         const pilot = wingman.controller as AiPilot, recovery = pilot.recoverySnapshot();
@@ -1760,7 +1987,7 @@ export class App {
           missiles: wingman.ac.stores.stations.filter((station) => station.weapon).length, gun: wingman.ac.stores.gun?.rounds ?? 0,
           order: pilot.orders.snapshot(), connected: this.wingmanRadioAvailable(wingman),
           activity: recovery.phase !== 'idle' ? recovery.phase.toUpperCase() : pilot.closeCombatPhase === 'none' ? '' : pilot.closeCombatPhase.toUpperCase() };
-      }), this.wingmanAttackTarget()?.name ?? null, this.wingmanRadio.history);
+      }), this.wingmanAttackTarget()?.name ?? null, this.wingmanRadio.history, this.wingmanPanel.recipients.pick(wingmen).some(mate => (mate.controller as AiPilot).recovery.configured));
       this.engagementPanel.update(radarPic, wingmen.filter((wingman) => this.wingmanRadioAvailable(wingman)).map((wingman) => {
         const pilot = wingman.controller as AiPilot, order = pilot.orders.snapshot();
         return { name: wingman.name, targetId: order.targetId ?? pilot.target?.id ?? null, status: order.status };
@@ -1768,6 +1995,11 @@ export class App {
       this.hud.draw({
         ac,
         camera: this.camera,
+        stallWarning: stallWarningState(ac).active,
+        highContrast: this.menu.hudPreferences.highContrast,
+        declutterMfd: rig.view === 'cockpit' && this.menu.hudPreferences.hideCockpitMfds,
+        hudAperture: rig.view === 'cockpit' ? visual?.projectHudAperture(this.camera, window.innerWidth, window.innerHeight) : undefined,
+        deck: this.deckDrift(ac),
         nose: this.noseDir,
         velocity: this.velDir,
         aim: this.mode === 'mouseAim' ? this.aim.direction(this.aimDir) : null,
@@ -1814,10 +2046,12 @@ export class App {
   /** online, once a frame: the room's clock and messages, the score on Tab, the menu for a new aircraft after a loss */
   private onlineFrame(): void {
     const online = this.online;
-    online.frame(!!this.playerEntity && !!this.sim?.locked);
+    const flying = !!this.playerEntity && !!this.sim?.locked;
+    if (!flying || !this.playerEntity?.alive || this.menu.visible || this.online.chat.typing || this.panelOpen) this.tabDown = null;
+    online.frame(flying, this.menu.visible);
     if (!online.open) { online.scoreboard.visible = false; return; }
     const ended = online.session?.match.state === 'ended';
-    online.scoreboard.visible = (this.tabDown !== null && this.time - this.tabDown >= 0.25) || ended;
+    online.scoreboard.visible = !this.menu.visible && flying && !this.online.chat.typing && !this.panelOpen && ((this.tabDown !== null && this.time - this.tabDown >= 0.25) || ended);
     if (online.session?.isHost && this.sim?.locked) this.onlineWorld.updateBots(online.session);
     const p = this.playerEntity;
     if (p && !p.alive && this.sim?.locked && online.respawnIn() === 0 && !online.respawnOffered && !this.menu.visible && !online.missionBlocks()) {
@@ -1896,6 +2130,7 @@ export class App {
     const replies = wingmen.map((wingman) => {
       if (!this.wingmanRadioAvailable(wingman)) return { accepted: false, message: `${wingman.name}: RADIO UNAVAILABLE` };
       const pilot = wingman.controller as AiPilot;
+      if (kind === 'return' && !pilot.recovery.configured) return { accepted: false, message: `${wingman.name}: NO RECOVERY BASE AVAILABLE` };
       const reply = kind === 'return' ? pilot.requestReturn(wingman, 'ORDERED RETURN') : pilot.issueOrder(wingman, player, kind, target?.id ?? null, this.battle.time);
       if (reply.accepted) this.wingmanRadio.acknowledge(this.battle.time, wingman.id, wingman.name, reply.message.replaceAll(' · ', '. '));
       return reply;
@@ -1931,17 +2166,24 @@ export class App {
     if (!p || !rig) return null;
     const all = p.ac.stores.stations.filter((station) => station.bomb);
     if (this.groundWeapon && !all.some((s) => s.bomb?.id === this.groundWeapon)) this.groundWeapon = null;
-    const bombs = this.groundWeapon ? all.filter((s) => s.bomb?.id === this.groundWeapon) : all.filter((s) => s.bomb?.id === all[0]?.bomb?.id);
+    const activeStation = this.battle.ground.selectedBomb(p, this.groundWeapon ?? undefined);
+    const activeType = activeStation?.bomb?.id ?? this.groundWeapon ?? undefined;
+    const bombs = activeType ? all.filter((s) => s.bomb?.id === activeType) : [];
     if (this.groundMode && (this.battle.time - this.groundPreviewAt >= 0.05 || this.groundPreviewVersion !== p.ac.stores.version)) {
       this.groundPreviewAt = this.battle.time; this.groundPreviewVersion = p.ac.stores.version;
-      this.groundPreview = this.battle.ground.predictImpact(p);
+      this.groundPreview = this.battle.ground.predictImpact(p, undefined, activeType);
     }
     const direction = (position: Vec3) => Vec3.sub(position, rig.pos).normalize();
     const targets = this.battle.ground.targets.map((target) => ({ id: target.id, name: target.name,
+      affiliation: target.team === p.team ? 'friendly' as const : undefined,
       direction: direction(target.pos), range: Vec3.sub(target.pos, p.curr.pos).length(), destroyed: target.destroyed,
       health: target.health / target.maxHealth, selected: target.id === this.groundTargetId }));
     const home = new Vec3(RUNWAY.north0 + RUNWAY.length * 0.5 * Math.cos(RUNWAY.heading), RUNWAY.east0 + RUNWAY.length * 0.5 * Math.sin(RUNWAY.heading), -RUNWAY.elevation);
     const offset = Vec3.sub(home, p.curr.pos);
+    const briefed = this.groundMode && !this.menu.visible && !this.photo.active && !this.replay3d && p.alive
+      ? this.battle.ground.targets.find(t => t.id === this.groundTargetId) : undefined;
+    this.observedGround = briefed ? [{ id: `g:${briefed.id}`, kind: 'ground', label: briefed.name, team: briefed.team,
+      pos: briefed.pos.toArray(), alive: !briefed.destroyed }] : [];
     return {
       active: this.groundMode, bombCount: bombs.length, bombName: bombs[0]?.bomb?.name ?? 'NO BOMBS', weaponStatus: this.guidanceStatus(p, bombs[0]?.bomb ?? null),
       targets, selected: targets.find((target) => target.selected) ?? null,
@@ -1989,8 +2231,8 @@ export class App {
     this.replay3d = { time: Math.max(rec.start, rec.end - 60), speed: 1, playing: true, wasPaused: sim.paused };
     sim.paused = true; this.stopCombatActions();
     this.storesPanel.hide(); this.wingmanPanel.hide(); this.engagementPanel.hide();
-    // world-space trails belong to the live moment, not the replayed one
-    this.effects?.reset(); this.battleView.resetEffects();
+    this.effects?.setVisible(false);
+    this.combatEffects.setVisible(false);
     const me = this.playerEntity ? rec.aircraftAt(this.replay3d.time).get(this.playerEntity.id) : undefined;
     this.photo.enter(rig.pos, rig.fwd, me?.state.pos ?? rig.pos);
     this.photo.distance = 40;
@@ -2005,6 +2247,8 @@ export class App {
   private stopReplay3d(): void {
     if (!this.replay3d || !this.sim) return;
     this.sim.paused = this.replay3d.wasPaused; this.replay3d = null;
+    this.effects?.setVisible(true);
+    this.combatEffects.setVisible(true);
     this.photo.exit(); this.hud.canvas.style.visibility = '';
     if (this.photoHint) this.photoHint.hidden = true;
   }
@@ -2096,7 +2340,7 @@ export class App {
     const cue = (v: number, plus: string, minus: string) => Math.abs(v) < 0.3 ? '' : `${v > 0 ? plus : minus} ${Math.abs(v).toFixed(1)}`;
     const moves = [cue(link.up, 'UP', 'DOWN'), cue(link.forward, 'FWD', 'AFT'), cue(link.right, 'RIGHT', 'LEFT')].filter(Boolean);
     const director = near && link.state !== 'full' ? `${moves.length ? `${moves.join(' · ')} m` : 'ON POSITION'} · CLOSURE ${link.closure.toFixed(1)} m/s` : '';
-    return { direction, range, point, status, contact: link.state === 'contact', director };
+    return { direction, range, point, status, contact: link.state === 'contact', busy: link.state === 'busy', director };
   }
 
   private missionCue(): { name: string; range: number; bearing: number } | null {
@@ -2247,6 +2491,17 @@ export class App {
       radar, tracks, friends, missiles, threats, dlz,
       bearings: s.bearingContacts.map((c) => ({ ...c, ...s.stabilised(c.direction, { az: 0, el: 0 }), selected: c.targetId === s.selectedId })),
       datalink: { name: s.config.datalink?.name ?? null, members: s.teammates.length },
+      groundObservation: this.groundMode ? (() => {
+        const t = this.battle.ground.targets.find((x) => x.id === this.groundTargetId) ?? null;
+        const st = this.battle.ground.selectedBomb(p, this.groundWeapon ?? undefined);
+        const eoSight = !!t && !t.destroyed && this.designation(p, t.pos);
+        return {
+          label: t ? t.name : null,
+          source: eoSight ? 'eo' as const : 'briefing' as const,
+          affiliation: !t ? undefined : t.team === p.team ? 'friendly' as const : 'hostile' as const,
+          status: this.guidanceStatus(p, st?.bomb ?? null),
+        };
+      })() : undefined,
       landmarks: [
         { name: 'BASE', kind: 'base' as const, dn: RUNWAY.north0 + RUNWAY.length / 2 * Math.cos(RUNWAY.heading) - me.pos.x,
           de: RUNWAY.east0 + RUNWAY.length / 2 * Math.sin(RUNWAY.heading) - me.pos.y, destroyed: false, selected: false },
@@ -2349,10 +2604,8 @@ export class App {
     const E = this.sky.sunIrradiance;
     const m = Math.max(E.x, E.y, E.z, 1e-6);
     this.sun.color.setRGB(E.x / m, E.y / m, E.z / m);
-    // the aircraft flies in and out of cloud shadows
-    const ac = this.ac;
-    const cs = ac && this.sim ? this.clouds.shadowAt(this.sim.curr.pos.x, this.sim.curr.pos.y, -this.sim.curr.pos.z, sh.uSunDir.value) : 1;
-    this.sun.intensity = m * cs;
+    this.sun.intensity = m;
+    this.updateCascade(m);
     const au = sh.uAmbientUp.value;
     const ma = Math.max(au.x, au.y, au.z, 1e-6);
     this.hemi.color.setRGB(au.x / ma, au.y / ma, au.z / ma);
@@ -2367,10 +2620,12 @@ export class App {
    * settles on is remembered for this display once it has held for 10 s. Moving the window to another display is
    * noticed within a second.
    */
-  adaptResolution(dt: number): void {
+  adaptResolution(rawForegroundMs: number): void {
     this.gpuTimes.length = 0;
+    const epoch = this.gpuTimer?.epoch;
     this.gpuTimer?.poll(this.gpuTimes);
-    if (this.res.frame(dt * 1000, this.gpuTimes)) {
+    if (this.gpuTimer?.epoch !== epoch && this.res.fixed === null) this.res.reprobe();
+    if (this.res.frame(rawForegroundMs, this.gpuTimes, true)) {
       this.applyPixelRatio();
       this.menu.refreshGraphics();
     }
@@ -2378,7 +2633,7 @@ export class App {
       this.savedRatio = this.res.ratio;
       saveAutoRatio(this.display, this.res.ratio);
     }
-    this.displayTimer += dt;
+    this.displayTimer += rawForegroundMs / 1000;
     if (this.displayTimer > 1) {
       this.displayTimer = 0;
       this.checkDisplay();
@@ -2388,7 +2643,6 @@ export class App {
   private trackFps(dt: number): void {
     this.frameTimes.push(dt * 1000);
     if (this.frameTimes.length > 240) this.frameTimes.shift();
-    this.adaptResolution(dt);
     // the readouts twice a second (sorting the 240 samples every frame was work for a number nobody reads that often)
     if (++this.statsFrame % 30 !== 0) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;

@@ -11,6 +11,7 @@ import { bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { missileMesh } from './MissileMesh';
 import { missileVisibility, type SmokeClass } from '../../sim/combat/missileVisibility';
+import { BurstLightPool } from '../effects/GroundEffects';
 
 const MAX_POINTS = 160;
 class SmokeTrail {
@@ -20,7 +21,7 @@ class SmokeTrail {
   private readonly tangent = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, private readonly dark = false, private readonly smoke: SmokeClass = 'high') {
+  constructor(scene: THREE.Group, sky: Record<string, THREE.IUniform>, private readonly dark = false, private readonly smoke: SmokeClass = 'high') {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_POINTS * 6), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aFade', new THREE.BufferAttribute(new Float32Array(MAX_POINTS * 2), 1).setUsage(THREE.DynamicDrawUsage));
@@ -33,7 +34,8 @@ class SmokeTrail {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(indices);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uColour: { value: new THREE.Color().setRGB(dark ? 0.035 : 2, dark ? 0.028 : 2, dark ? 0.025 : 1.9) } },
+      uniforms: { uColour: { value: new THREE.Color().setRGB(dark ? 0.035 : 0.78, dark ? 0.028 : 0.78, dark ? 0.025 : 0.74) },
+        uSunColor: sky.uSunColor, uAmbientUp: sky.uAmbientUp },
       transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
       vertexShader: `
         #include <common>
@@ -50,13 +52,15 @@ class SmokeTrail {
         #include <common>
         #include <logdepthbuf_pars_fragment>
         uniform vec3 uColour;
+        uniform vec3 uSunColor;
+        uniform vec3 uAmbientUp;
         varying float vFade;
         varying float vAcross;
         void main() {
           #include <logdepthbuf_fragment>
           float alpha = vFade * pow(max(0.0, 1.0 - abs(vAcross * 2.0 - 1.0)), 1.4);
           if (alpha < 0.003) discard;
-          gl_FragColor = vec4(uColour, alpha);
+          gl_FragColor = vec4(uColour * (uAmbientUp + 0.5 * uSunColor), alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -109,6 +113,9 @@ interface DamageEmitter { entity: AircraftEntity; part: DamageModule; trail: Smo
 interface Debris { mesh: THREE.Mesh; pos: Vec3; velocity: Vec3; quat: Quat; born: number; side: number; }
 
 export class CombatEffects {
+  private readonly group = new THREE.Group();
+  private readonly lights = new BurstLightPool(this.group);
+  private readonly lightPos = new THREE.Vector3();
   private readonly tracerPositions = new Float32Array(COMBAT.guns.maxShells * 6);
   private readonly tetherPositions = new Float32Array(COMBAT.countermeasures.max * 6);
   private readonly tracers = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd37a, transparent: true, opacity: 0.95, toneMapped: false }));
@@ -127,12 +134,16 @@ export class CombatEffects {
   private readonly quat = new Quat();
   private readonly glowTexture: THREE.CanvasTexture;
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly sky: Record<string, THREE.IUniform> = {
+    uSunColor: { value: new THREE.Vector3(1, 1, 1) }, uAmbientUp: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
+  }) {
+    this.group.name = 'combat-effects';
+    scene.add(this.group);
     this.tracers.geometry.setAttribute('position', new THREE.BufferAttribute(this.tracerPositions, 3).setUsage(THREE.DynamicDrawUsage));
     this.tethers.geometry.setAttribute('position', new THREE.BufferAttribute(this.tetherPositions, 3).setUsage(THREE.DynamicDrawUsage));
     this.tracers.frustumCulled = this.tethers.frustumCulled = false;
     this.tracers.geometry.setDrawRange(0, 0); this.tethers.geometry.setDrawRange(0, 0);
-    this.tracers.name = 'cannon-tracers'; this.tethers.name = 'decoy-tethers'; this.scene.add(this.tracers, this.tethers);
+    this.tracers.name = 'cannon-tracers'; this.tethers.name = 'decoy-tethers'; this.group.add(this.tracers, this.tethers);
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
     const g = canvas.getContext('2d')!;
@@ -150,14 +161,10 @@ export class CombatEffects {
 
   /** shown or hidden as a whole (the 3D replay draws its own missiles) */
   setVisible(on: boolean): void {
-    this.tracers.visible = this.tethers.visible = on;
-    for (const v of this.views.values()) { v.root.visible = on; v.trail.mesh.visible = on; }
-    for (const s of this.smoke.values()) { s.trail.mesh.visible = on; s.flame.visible = on; }
-    for (const d of this.decoys.values()) { d.sprite.visible = on; if (d.trail) d.trail.mesh.visible = on; }
-    for (const m of this.muzzles.values()) m.visible = on && m.visible;
-    for (const d of this.debris) d.mesh.visible = on;
-    for (const x of this.explosions) for (const s of x.sprites) s.visible = on;
+    this.group.visible = on;
   }
+
+  setLocalLightsEnabled(on: boolean): void { this.lights.setEnabled(on); }
 
   update(world: Battlespace, alpha: number, origin: FloatingOrigin): void {
     const time = world.time;
@@ -168,8 +175,8 @@ export class CombatEffects {
       const glow = this.glow();
       glow.position.x = -m.data.length_m / 2;
       glow.scale.setScalar(4);
-      root.add(glow); this.scene.add(root);
-      this.views.set(m, { root, glow, trail: new SmokeTrail(this.scene, false, m.data.motor.smoke) });
+      root.add(glow); this.group.add(root);
+      this.views.set(m, { root, glow, trail: new SmokeTrail(this.group, this.sky, false, m.data.motor.smoke) });
     }
     for (const [m, v] of this.views) {
       const live = world.missiles.includes(m);
@@ -190,9 +197,10 @@ export class CombatEffects {
       this.lastEvent = event.id;
       // a store bursting on the ground is GroundEffects' (fireball, dust, crater)
       if ((event.kind !== 'detonation' && event.kind !== 'collision') || event.weaponKind === 'bomb' || time - event.time > COMBAT.effects.explosion_s) continue;
-      const sprites = Array.from({ length: 4 }, () => { const s = this.glow(); this.scene.add(s); return s; });
+      const sprites = Array.from({ length: 4 }, () => { const s = this.glow(); this.group.add(s); return s; });
       this.explosions.push({ event, sprites });
     }
+    this.lights.clear();
     for (let i = this.explosions.length - 1; i >= 0; i--) {
       const ex = this.explosions[i];
       const age = time - ex.event.time;
@@ -200,6 +208,8 @@ export class CombatEffects {
         for (const s of ex.sprites) { s.removeFromParent(); s.material.dispose(); }
         this.explosions.splice(i, 1); continue;
       }
+      origin.place(...ex.event.pos, this.lightPos);
+      this.lights.offer(this.lightPos, 300 * Math.max(0, 1 - age / 0.4) ** 2);
       ex.sprites.forEach((s, k) => {
         const a = k * 2.4 + ex.event.id;
         const [n, e, d] = ex.event.pos;
@@ -220,8 +230,8 @@ export class CombatEffects {
     this.tethers.geometry.setDrawRange(0, tether / 3); this.tethers.geometry.attributes.position.needsUpdate = true;
     for (const d of world.decoys) if (!this.decoys.has(d)) {
       const sprite = d.kind === 'flare' ? this.glow() : new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xcdd7df, transparent: true, opacity: 0.3, depthWrite: false }));
-      sprite.name = `decoy:${d.kind}`; this.scene.add(sprite);
-      this.decoys.set(d, { sprite, trail: d.kind === 'flare' ? new SmokeTrail(this.scene) : null });
+      sprite.name = `decoy:${d.kind}`; this.group.add(sprite);
+      this.decoys.set(d, { sprite, trail: d.kind === 'flare' ? new SmokeTrail(this.group, this.sky) : null });
     }
     for (const [d, v] of this.decoys) {
       const live = world.decoys.includes(d);
@@ -247,7 +257,7 @@ export class CombatEffects {
     this.tracers.geometry.setDrawRange(0, offset / 3); this.tracers.geometry.attributes.position.needsUpdate = true;
     for (const e of world.aircraft) if (e.ac.stores.gun) {
       let muzzle = this.muzzles.get(e);
-      if (!muzzle) { muzzle = this.glow(); muzzle.name = 'cannon-flash'; this.muzzles.set(e, muzzle); this.scene.add(muzzle); }
+      if (!muzzle) { muzzle = this.glow(); muzzle.name = 'cannon-flash'; this.muzzles.set(e, muzzle); this.group.add(muzzle); }
       muzzle.visible = e.gun.firing && e.alive;
       if (muzzle.visible) {
         Quat.slerp(e.prev.quat, e.curr.quat, alpha, this.quat).rotate(Vec3.sub(e.ac.stores.gun.pos, e.ac.massModel.cg), this.pos);
@@ -269,14 +279,14 @@ export class CombatEffects {
     for (const e of world.aircraft) for (const part of e.ac.damage.modules) {
       const key = `${e.id}:${part.id}`;
       if ((part.fire > 0 || (part.kind === 'engine' && part.health < 0.35)) && !this.smoke.has(key)) {
-        const flame = this.glow(); flame.name = 'engine-fire'; this.scene.add(flame);
-        this.smoke.set(key, { entity: e, part, flame, trail: new SmokeTrail(this.scene, true) });
+        const flame = this.glow(); flame.name = 'engine-fire'; this.group.add(flame);
+        this.smoke.set(key, { entity: e, part, flame, trail: new SmokeTrail(this.group, this.sky, true) });
       }
       if (part.detached && !this.brokenParts.has(key)) {
         this.brokenParts.add(key);
         const mesh = new THREE.Mesh(this.debrisGeometry, this.debrisMaterial);
         mesh.name = 'wing-debris'; mesh.scale.set(part.half.x * 1.6, part.half.y * 1.8, 1);
-        this.scene.add(mesh);
+        this.group.add(mesh);
         this.debris.push({ mesh, pos: this.partPosition(e, part, alpha).clone(), velocity: e.curr.quat.rotate(e.curr.vel), quat: e.curr.quat.clone(), born: time, side: part.pos.y < 0 ? -1 : 1 });
       }
     }
@@ -301,6 +311,7 @@ export class CombatEffects {
   }
 
   clear(): void {
+    this.lights.clear();
     for (const muzzle of this.muzzles.values()) { muzzle.removeFromParent(); muzzle.material.dispose(); }
     this.muzzles.clear(); this.tracers.geometry.setDrawRange(0, 0); this.tethers.geometry.setDrawRange(0, 0);
     for (const v of this.views.values()) { v.root.removeFromParent(); v.glow.material.dispose(); v.trail.dispose(); }

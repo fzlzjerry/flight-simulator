@@ -22,7 +22,8 @@ interface Particle {
   /** colour at birth and at death (smoke: albedo; fire: radiance), opacity at birth */
   c0: [number, number, number]; c1: [number, number, number]; alpha: number;
   /** 0 smoke puff, 1 flame, 2 debris chunk */
-  tex: number; additive: boolean;
+  tex: number; additive: boolean; flash?: boolean;
+  eyeDepth: number; coverage: number;
   /** m/s² down; drag per second; how much the wind carries it (0..1); rests on the ground (debris) */
   gravity: number; drag: number; wind: number; ground: number | null;
 }
@@ -30,6 +31,41 @@ interface Wreck { n: number; e: number; top: number; scale: number; since: numbe
 interface Crater { mesh: THREE.Mesh; n: number; e: number; d: number; born: number }
 
 const MAX_ADD = 1600, MAX_SMOKE = 3200, MAX_CRATERS = 90, CRATER_S = 420;
+
+/** Reuses the two closest flash lights. Positions are relative to the camera's floating origin. */
+export class BurstLightPool {
+  private readonly slots: THREE.PointLight[] = [];
+  private enabled = false;
+
+  constructor(private readonly parent: THREE.Object3D) {}
+
+  setEnabled(on: boolean): void {
+    this.enabled = on;
+    if (!on) this.clear();
+  }
+
+  clear(): void { for (const light of this.slots) light.visible = false; }
+
+  offer(position: THREE.Vector3, intensity: number): void {
+    const d2 = position.lengthSq();
+    if (!this.enabled || d2 >= 220 ** 2 || intensity <= 0) return;
+    let light = this.slots.find((slot) => !slot.visible);
+    if (!light && this.slots.length < 2) {
+      light = new THREE.PointLight(0xffa254, 0, 40);
+      light.name = 'burst-local-light';
+      this.slots.push(light);
+      this.parent.add(light);
+    }
+    if (!light) {
+      light = this.slots[0].position.lengthSq() > this.slots[1].position.lengthSq() ? this.slots[0] : this.slots[1];
+      if (light.position.lengthSq() <= d2) return;
+    }
+    light.position.copy(position);
+    light.updateWorldMatrix(true, false);
+    light.intensity = intensity * (1 - d2 / 220 ** 2);
+    light.visible = true;
+  }
+}
 const AMMO: ReadonlySet<string> = new Set(['tank', 'ifv', 'spg', 'mlrs', 'aaa', 'aaa-gun', 'sam-telar', 'sam-launcher', 'sam-tor', 'vehicle', 'truck-armoured']);
 
 let seed = 12345;
@@ -80,7 +116,8 @@ function craterTexture(): THREE.CanvasTexture {
 
 function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uMap: { value: map }, uSunColor: sky.uSunColor, uAmbientUp: sky.uAmbientUp, uSunDir: sky.uSunDir },
+    uniforms: { uMap: { value: map }, uSunColor: sky.uSunColor, uAmbientUp: sky.uAmbientUp, uSunDir: sky.uSunDir,
+      ...(!additive && { uDepth: { value: null }, uSoft: { value: false }, uDepthSize: { value: new THREE.Vector2() }, uClip: { value: new THREE.Vector2() } }) },
     transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     vertexShader: /* glsl */ `
       #include <common>
@@ -91,6 +128,7 @@ function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<str
       varying vec2 vUv;
       varying vec4 vColor;
       varying vec2 vSph;
+      ${additive ? '' : 'varying float vEyeDepth; varying float vSoftWidth;'}
       void main() {
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -103,12 +141,15 @@ function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<str
         wp.y -= (wp.x * wp.x + wp.z * wp.z) / (2.0 * 6371000.0);
         vUv = vec2((uv.x + iRotTex.y) / 3.0, uv.y);
         vColor = iColor;
-        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+        vec4 eye = viewMatrix * vec4(wp, 1.0);
+        gl_Position = projectionMatrix * eye;
+        ${additive ? '' : 'vEyeDepth = -eye.z; vSoftWidth = iRotTex.y < 0.5 ? clamp(iPosSize.w * 0.16, 0.1, 4.0) : 0.0;'}
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_fragment>
+      ${additive ? '' : '#include <packing>'}
       uniform sampler2D uMap;
       uniform vec3 uSunColor;
       uniform vec3 uAmbientUp;
@@ -116,10 +157,33 @@ function particleMaterial(additive: boolean, map: THREE.Texture, sky: Record<str
       varying vec2 vUv;
       varying vec4 vColor;
       varying vec2 vSph;
+      ${additive ? '' : `
+        varying float vEyeDepth;
+        varying float vSoftWidth;
+        uniform bool uSoft;
+        uniform sampler2D uDepth;
+        uniform vec2 uDepthSize;
+        uniform vec2 uClip;`}
       void main() {
         #include <logdepthbuf_fragment>
         vec4 t = texture2D(uMap, vUv);
         float a = t.a * vColor.a;
+        ${additive ? '' : `if (uSoft && vSoftWidth > 0.0) {
+          float d = texture2D(uDepth, gl_FragCoord.xy / uDepthSize).x;
+          #if defined(USE_REVERSED_DEPTH_BUFFER) && !defined(USE_LOGARITHMIC_DEPTH_BUFFER)
+            bool hit = d > 0.0;
+          #else
+            bool hit = d < 1.0;
+          #endif
+          if (hit) {
+            #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+              float sceneDepth = exp2(d * log2(uClip.y + 1.0)) - 1.0;
+            #else
+              float sceneDepth = -perspectiveDepthToViewZ(d, uClip.x, uClip.y);
+            #endif
+            a *= smoothstep(0.0, vSoftWidth, sceneDepth - vEyeDepth);
+          }
+        }`}
         if (a < 0.004) discard;
         ${additive
           ? 'gl_FragColor = vec4(vColor.rgb * a, 1.0);'
@@ -154,7 +218,7 @@ class Batch {
   }
   commit(n: number): void {
     this.mesh.count = n;
-    this.posSize.needsUpdate = this.color.needsUpdate = this.rotTex.needsUpdate = true;
+    if (n > 0) this.posSize.needsUpdate = this.color.needsUpdate = this.rotTex.needsUpdate = true;
   }
 }
 
@@ -169,24 +233,73 @@ export class GroundEffects {
   private lastEvent = 0;
   private time = 0;
   private readonly v = new THREE.Vector3();
-  private readonly order: { p: Particle; d: number }[] = [];
+  private readonly order: Particle[] = [];
+  private readonly eye = new THREE.Vector3();
+  private origin: FloatingOrigin | null = null;
+  private readonly lights: BurstLightPool;
+  private depthTarget: THREE.WebGLRenderTarget | null = null;
+  private depthCamera: THREE.PerspectiveCamera | null = null;
+  private readonly depthView = new THREE.Matrix4();
+  private readonly depthProjection = new THREE.Matrix4();
+  private readonly viewport = new THREE.Vector4();
 
   constructor(private readonly scene: THREE.Scene, sky: Record<string, THREE.IUniform>, private readonly chargeOf: (weapon: string) => number, private readonly groundAt: (n: number, e: number) => number) {
     const map = atlas();
     this.add = new Batch(MAX_ADD, particleMaterial(true, map, sky), 'ground-fx-fire');
     this.smoke = new Batch(MAX_SMOKE, particleMaterial(false, map, sky), 'ground-fx-smoke');
+    this.lights = new BurstLightPool(scene);
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = (...args) => {
+      before.apply(scene, args);
+      const camera = args[2];
+      if (this.origin && (camera instanceof THREE.PerspectiveCamera || camera instanceof THREE.OrthographicCamera)
+          && (this.add.mesh.visible || this.smoke.mesh.visible)) this.draw(this.origin, camera);
+    };
+    this.smoke.mesh.onBeforeRender = (renderer, _scene, camera) => {
+      const src = this.depthTarget, cam = this.depthCamera, dst = renderer.getRenderTarget();
+      const material = this.smoke.mesh.material as THREE.ShaderMaterial;
+      const u = material.uniforms;
+      const vp = renderer.getCurrentViewport(this.viewport);
+      const safe = src && src.depthBuffer && src.depthTexture?.isDepthTexture && src.depthTexture.compareFunction === null && src.samples === 0 && src !== dst
+        && (dst ? dst.samples === 0 && dst.depthTexture !== src.depthTexture : !renderer.getContext().getContextAttributes()?.antialias)
+        && cam && camera === cam && this.depthView.equals(camera.matrixWorldInverse) && this.depthProjection.equals(camera.projectionMatrix)
+        && vp.x === 0 && vp.y === 0 && vp.z === src.width && vp.w === src.height
+        && !src.scissorTest && src.viewport.equals(vp);
+      u.uSoft.value = !!safe;
+      u.uDepth.value = safe ? src.depthTexture : null;
+      if (safe) { u.uClip.value.set(cam.near, cam.far); u.uDepthSize.value.set(src.width, src.height); }
+      material.uniformsNeedUpdate = true;
+    };
     this.craterMat = curved(new THREE.MeshStandardMaterial({ map: craterTexture(), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
     scene.add(this.add.mesh, this.smoke.mesh);
   }
 
   clear(): void {
+    this.lights.clear();
+    this.origin = null;
+    this.depthTarget = null;
+    this.order.length = 0;
     this.particles.length = 0; this.wrecks.clear(); this.lastEvent = 0;
     for (const c of this.craters) { c.mesh.removeFromParent(); c.mesh.geometry.dispose(); }
     this.craters.length = 0; this.add.commit(0); this.smoke.commit(0);
   }
 
+  setLocalLightsEnabled(on: boolean): void { this.lights.setEnabled(on); }
+
+  get hasSoftParticles(): boolean { return this.particles.some((p) => p.tex === 0 && !p.additive && p.age >= 0); }
+
+  /** Supply only a completed opaque pass from this renderer, camera and frame; never the current draw attachment. */
+  setSoftDepthSource(target: THREE.WebGLRenderTarget | null, camera: THREE.PerspectiveCamera): void {
+    this.depthTarget = target;
+    this.depthCamera = camera;
+    this.depthProjection.copy(camera.projectionMatrix);
+    this.depthView.copy(camera.matrixWorldInverse);
+  }
+
   /** `dt` 0 freezes everything (a pause); `wind` north/east (m/s) */
   update(ground: GroundCombat, dt: number, origin: FloatingOrigin, wind: [number, number]): void {
+    this.depthTarget = null;
+    this.origin = origin;
     this.time += dt;
     for (const ev of ground.events) {
       if (ev.id <= this.lastEvent) continue;
@@ -205,7 +318,6 @@ export class GroundEffects {
       this.rockets(ground, dt);
       this.step(dt, wind);
     }
-    this.draw(origin);
     // craters: placed each frame (floating origin), the oldest gone first
     for (let i = this.craters.length - 1; i >= 0; i--) {
       const c = this.craters[i];
@@ -219,7 +331,7 @@ export class GroundEffects {
     if (this.particles.length > MAX_ADD + MAX_SMOKE) return;
     this.particles.push({
       vn: 0, ve: 0, vd: 0, grow: 0, age: 0, rot: rnd() * 6.28, spin: rr(-0.4, 0.4), c1: p.c0, alpha: 1, additive: false,
-      gravity: 0, drag: 0.6, wind: 1, ground: null, ...p,
+      gravity: 0, drag: 0.6, wind: 1, ground: null, coverage: 0, eyeDepth: 0, ...p,
     });
   }
 
@@ -228,7 +340,7 @@ export class GroundEffects {
     const k = Math.cbrt(Math.max(charge, 0.5)), ground = this.groundAt(n, e);
     const surface = -d - ground < 2.5;
     // the flash and the fireball
-    this.spawn({ n, e, d: d - 1, size: 3.2 * k, life: 0.12, c0: [14, 12, 9], alpha: 1, tex: 1, additive: true, drag: 0, wind: 0 });
+    this.spawn({ n, e, d: d - 1, size: 3.2 * k, life: 0.12, c0: [14, 12, 9], alpha: 1, tex: 1, additive: true, flash: true, drag: 0, wind: 0 });
     for (let i = 0; i < 9; i++) {
       const a = rnd() * 6.28, r = rr(0, 1.4 * k);
       this.spawn({ n: n + Math.cos(a) * r, e: e + Math.sin(a) * r, d: d - rr(0.5, 1.8 * k), vn: Math.cos(a) * rr(2, 6) * k, ve: Math.sin(a) * rr(2, 6) * k, vd: -rr(4, 10) * k,
@@ -386,24 +498,45 @@ export class GroundEffects {
     }
   }
 
-  private draw(origin: FloatingOrigin): void {
+  private draw(origin: FloatingOrigin, camera: THREE.PerspectiveCamera | THREE.OrthographicCamera): void {
     let na = 0;
+    camera.updateWorldMatrix(true, false);
+    const proj = camera.projectionMatrix.elements;
+    this.lights.clear();
     this.order.length = 0;
     for (const p of this.particles) {
       if (p.age < 0) continue;
       origin.place(p.n, p.e, p.d, this.v);
       if (p.additive) {
+        if (p.flash) this.lights.offer(this.v, 300 * (1 - p.age / p.life) ** 2);
         if (na >= MAX_ADD) continue;
         const t = p.age / p.life, a = p.alpha * (1 - t) * (1 - t);
         this.add.write(na++, this.v.x, this.v.y, this.v.z, p.size, p.c0[0] + (p.c1[0] - p.c0[0]) * t, p.c0[1] + (p.c1[1] - p.c0[1]) * t, p.c0[2] + (p.c1[2] - p.c0[2]) * t, a, p.rot, p.tex);
-      } else this.order.push({ p, d: this.v.lengthSq() });
+      } else {
+        this.eye.copy(this.v);
+        this.eye.y -= (this.eye.x ** 2 + this.eye.z ** 2) / (2 * 6371000);
+        this.eye.applyMatrix4(camera.matrixWorldInverse);
+        p.eyeDepth = -this.eye.z;
+        if (p.eyeDepth < camera.near || p.eyeDepth > camera.far) continue;
+        const clipW = this.eye.z * proj[11] + proj[15];
+        const x = (this.eye.x * proj[0] + this.eye.z * proj[8] + proj[12]) / clipW;
+        const y = (this.eye.y * proj[5] + this.eye.z * proj[9] + proj[13]) / clipW;
+        const r = p.size * (Math.abs(Math.cos(p.rot)) + Math.abs(Math.sin(p.rot))) * 0.5 / clipW;
+        const w = Math.min(1, x + r * proj[0]) - Math.max(-1, x - r * proj[0]);
+        const h = Math.min(1, y + r * proj[5]) - Math.max(-1, y - r * proj[5]);
+        if (w <= 0 || h <= 0) continue;
+        p.coverage = w * h;
+        this.order.push(p);
+      }
     }
     this.add.commit(na);
-    // smoke back to front
-    this.order.sort((a, b) => b.d - a.d);
+    if (this.order.length > MAX_SMOKE) {
+      this.order.sort((a, b) => b.coverage - a.coverage || a.eyeDepth - b.eyeDepth);
+      this.order.length = MAX_SMOKE;
+    }
+    this.order.sort((a, b) => b.eyeDepth - a.eyeDepth);
     let ns = 0;
-    for (const { p } of this.order) {
-      if (ns >= MAX_SMOKE) break;
+    for (const p of this.order) {
       origin.place(p.n, p.e, p.d, this.v);
       const t = p.age / p.life, fadeIn = Math.min(1, p.age / 0.25);
       const a = p.tex === 2 ? 1 - Math.max(0, (t - 0.8) / 0.2) : p.alpha * fadeIn * (1 - t) ** 1.5;

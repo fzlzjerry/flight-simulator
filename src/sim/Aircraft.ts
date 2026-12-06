@@ -32,7 +32,7 @@ import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure
 import { DEG, G0, RAD, R_EARTH, smoothstep, wrapPi } from './units';
 import { neutralCommand, type PilotCommand } from './control';
 import type { Terrain, World } from './World';
-import { defaultWorld } from './World';
+import { defaultWorld, SURFACE_UP } from './World';
 import { DragChute, type ChuteState } from './gear/DragChute';
 
 /** An aircraft flown on another machine, as its owner last sent it (multiplayer): see `Aircraft.applyRemote`. */
@@ -82,7 +82,7 @@ export interface Observables extends FcsObservables {
   mass: number;
   fuel: number;
   fuelFraction: number;
-  thrust: number; // total N
+  thrust: number; // indicated net thrust (N); reads zero on fuel exhaustion
   energy: number; // total mechanical energy J (½mv² + ½ωᵀIω + mΦ)
 }
 
@@ -233,10 +233,11 @@ export class Aircraft implements FcsPlant {
   private prevAlpha = 0;
   private readonly forceFn: (s: Readonly<BodyState>, out: ForceMoment) => void;
 
-  constructor(data: AircraftData, world: World = defaultWorld()) {
+  constructor(data: AircraftData, world: World = defaultWorld(), options?: { freeAir?: boolean }) {
     this.data = data;
     this.world = world;
     this.aero = new AeroModel(data.aero);
+    this.aero.freeAir = options?.freeAir ?? false;
     // the towed-decoy kit in the aft fuselage: at the rearmost nozzle
     const aft = data.propulsion.engines.reduce((a, e) => (e.pos_m[0] < a[0] ? e.pos_m : a), data.propulsion.engines[0].pos_m);
     this.stores = new Stores(data.stores, data.avionics, Vec3.from(aft));
@@ -377,8 +378,8 @@ export class Aircraft implements FcsPlant {
     v[this.vi.rhat] = (s.omega.z * ref.b) / (2 * Vh);
     v[this.vi.adot] = this.noAlphaDot ? 0 : (this.obs.alphaDot * ref.cbar) / (2 * Vh);
     v[this.vi.gear] = this.gearPos;
-    const hTerrain = this.terrainUnder(s.pos.x, s.pos.y, -s.pos.z);
-    v[this.vi.hagl] = Math.max(0, -s.pos.z - hTerrain) / ref.b;
+    const hTerrain = this.aero.freeAir || this.thrustOverride !== null ? -Infinity : this.terrainUnder(s.pos.x, s.pos.y, -s.pos.z);
+    v[this.vi.hagl] = -s.pos.z <= hTerrain ? Infinity : (-s.pos.z - hTerrain) / ref.b;
     const effScale = this.effectorScales();
     for (const m of this.inputMix) {
       let x = 0;
@@ -392,11 +393,11 @@ export class Aircraft implements FcsPlant {
     const Fa = this.t1.set(qS * c.CX, qS * c.CY, qS * c.CZ);
     const Ma = this.t2.set(qS * ref.b * c.Cl, qS * ref.cbar * c.Cm, qS * ref.b * c.Cn);
     if (this.damage.dragArea > 0) {
+      Ma.x += qS * c.CL * ref.b * 0.125 * (this.damage.leftWing - this.damage.rightWing);
       Fa.z *= this.damage.liftScale;
       // Damaged skin adds drag along the airflow; unequal wing health creates a rolling moment.
       const drag = qbar * this.damage.dragArea;
       Fa.addScaled(vel, -drag / Vh);
-      Ma.x += qS * ref.b * 0.025 * (this.damage.leftWing - this.damage.rightWing);
     }
     const rRef = this.t3.copy(this.aeroRef).sub(cg);
     // M_cg = M_ref + r × F
@@ -467,8 +468,8 @@ export class Aircraft implements FcsPlant {
       const ls = this.lift !== null && this.lift.engineIndex === i ? this.lift : null;
       const T = ls ? ls.mainThrust(e.thrust, eff) : e.thrust;
       const tv = this.tvc[i];
-      const dp = tv.pitch >= 0 ? eff[tv.pitch] : 0;
-      const dir = e.direction(dp, (tv.yaw >= 0 ? eff[tv.yaw] : 0) * (ls ? ls.conv : 1), this.t1);
+      const dp = tv.pitch >= 0 ? eff[tv.pitch] * effScale[tv.pitch] : 0;
+      const dir = e.direction(dp, (tv.yaw >= 0 ? eff[tv.yaw] * effScale[tv.yaw] : 0) * (ls ? ls.conv : 1), this.t1);
       const pt = e.thrustPoint(dp, this.tp);
       const fx = dir.x * T,
         fy = dir.y * T,
@@ -497,7 +498,7 @@ export class Aircraft implements FcsPlant {
     // STOVL lift fan and roll posts: thrust along body −z, F = (0, 0, −T) at r → M = (−r_y·T, r_x·T, 0)
     if (this.lift !== null && this.lift.conv > 0) {
       const ls = this.lift;
-      const [tFan, tL, tR] = ls.verticalThrusts(this.engines[ls.engineIndex].thrust, eff, this.vt);
+      const [tFan, tL, tR] = ls.verticalThrusts(this.engines[ls.engineIndex].thrust, eff, this.vt, -s.pos.z <= hTerrain ? Infinity : -s.pos.z - hTerrain);
       const pts = [ls.fan, ls.postL, ls.postR];
       const ts = [tFan, tL, tR];
       for (let k = 0; k < 3; k++) {
@@ -537,7 +538,7 @@ export class Aircraft implements FcsPlant {
       this.wow = 0;
       for (const w of this.gear.wheels) w.contact = false;
     }
-    // the airframe on the ground (belly, tail, wingtips, nose): a stiff spring-damper along the vertical and sliding
+    // the airframe on the ground (belly, tail, wingtips, nose): a stiff spring-damper along the surface normal and sliding
     // friction, so a gear-up landing or a tail strike scrapes along instead of stopping dead; damage and the crash
     // rules are in checkCrash. (A CG at or under the surface is no airframe on the ground: the performance and trim
     // analyses fly at "sea level" over a flat 0 m world.)
@@ -556,10 +557,12 @@ export class Aircraft implements FcsPlant {
         const sv = this.world.terrain.surfaceVelocity?.(wp.x, wp.y);
         if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
         // an arrival over 5 m/s is a crash (checkCrash), not something the airframe holds up
-        if (vw.z > 5) continue;
-        const N = Math.max(0, k * Math.min(depth, 0.6) + c * vw.z);
-        const vh = Math.hypot(vw.x, vw.y), mu = 0.45 * N / Math.max(vh, 0.3);
-        const fw = this.c4.set(-mu * vw.x, -mu * vw.y, -N);
+        const up = this.world.terrain.normalAt?.(wp.x, wp.y) ?? SURFACE_UP, sink = -vw.dot(up);
+        if (sink > 5) continue;
+        const N = Math.max(0, k * Math.min(depth * -up.z, 0.6) + c * sink);
+        vw.addScaled(up, sink);
+        const mu = 0.45 * N / Math.max(vw.length(), 0.3);
+        const fw = this.c4.copy(up).scale(N).addScaled(vw, -mu);
         const fb = s.quat.rotateInverse(fw, this.c4);
         Fx += fb.x; Fy += fb.y; Fz += fb.z;
         MX += r.y * fb.z - r.z * fb.y; MY += r.z * fb.x - r.x * fb.z; MZ += r.x * fb.y - r.y * fb.x;
@@ -592,13 +595,14 @@ export class Aircraft implements FcsPlant {
   thrustDirection(i: number, out: Vec3): Vec3 {
     const tv = this.tvc[i];
     const yawLive = this.lift !== null && this.lift.engineIndex === i ? this.lift.conv : 1;
-    return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, (tv.yaw >= 0 ? this.effPos[tv.yaw] : 0) * yawLive, out);
+    const scale = this.effectorScales();
+    return this.engines[i].direction(tv.pitch >= 0 ? this.effPos[tv.pitch] * scale[tv.pitch] : 0, (tv.yaw >= 0 ? this.effPos[tv.yaw] * scale[tv.yaw] : 0) * yawLive, out);
   }
 
   /** Current thrust point of engine `i` (body axes): the nozzle exit, moved about the swivel pivot when vectored. */
   thrustPointOf(i: number, out: Vec3): Vec3 {
     const tv = this.tvc[i];
-    return this.engines[i].thrustPoint(tv.pitch >= 0 ? this.effPos[tv.pitch] : 0, out);
+    return this.engines[i].thrustPoint(tv.pitch >= 0 ? this.effPos[tv.pitch] * this.effectorScales()[tv.pitch] : 0, out);
   }
 
   /** FcsPlant (STOVL): power level 0..50 giving this vertical lift-system thrust with the main nozzle at `swivel` (rad). */
@@ -639,14 +643,8 @@ export class Aircraft implements FcsPlant {
    * unchanged), gear excluded — the airframe's static moment balance, used for control-authority estimates.
    */
   forceMomentAtAlpha(alpha: number, eff: Float64Array, outF: Vec3, outM: Vec3): void {
-    const s = this.state;
-    const V = s.vel.length();
-    const beta = V > 1e-6 ? Math.asin(Math.max(-1, Math.min(1, s.vel.y / V))) : 0;
-    const p = this.perturbed;
-    p.pos.copy(s.pos);
-    p.quat.copy(s.quat);
+    const p = this.probeAlpha(alpha);
     p.omega.set(0, 0, 0);
-    p.vel.set(V * Math.cos(alpha) * Math.cos(beta), V * Math.sin(beta), V * Math.sin(alpha) * Math.cos(beta));
     this.gearInForces = false;
     this.noAlphaDot = true;
     this.computeForces(p, eff, this.fmScratch, null);
@@ -658,6 +656,16 @@ export class Aircraft implements FcsPlant {
   private noAlphaDot = false;
 
   private readonly perturbed = newBodyState();
+
+  private probeAlpha(alpha: number): BodyState {
+    const s = this.state, p = this.perturbed;
+    const air = this.airVelocity(s, this.airVel), vxz = Math.hypot(air.x, air.z);
+    p.pos.copy(s.pos);
+    p.quat.copy(s.quat);
+    p.omega.copy(s.omega);
+    p.vel.set(s.vel.x - air.x + vxz * Math.cos(alpha), s.vel.y, s.vel.z - air.z + vxz * Math.sin(alpha));
+    return p;
+  }
   /** terrain height under a point; the force model asks ~15 times a step for nearly the same spot: in flight (50 m
    * clear) the answer for a point within 2 m stands, near the ground it is exact (the gear and ground effect read it) */
   private readonly hCache: { n: number; e: number; h: number; terrain: Terrain | null } = { n: Number.NaN, e: Number.NaN, h: 0, terrain: null };
@@ -704,16 +712,10 @@ export class Aircraft implements FcsPlant {
 
   private computeNzPerAlpha(): number {
     const s = this.state;
-    const V = s.vel.length();
-    if (V < 1) return 0;
+    const air = this.airVelocity(s, this.airVel);
+    if (air.length() < 1) return 0;
     const da = 1 * DEG;
-    const a = Math.atan2(s.vel.z, s.vel.x) + da;
-    const vxz = Math.hypot(s.vel.x, s.vel.z);
-    const p = this.perturbed;
-    p.pos.copy(s.pos);
-    p.quat.copy(s.quat);
-    p.omega.copy(s.omega);
-    p.vel.set(vxz * Math.cos(a), s.vel.y, vxz * Math.sin(a));
+    const p = this.probeAlpha(Math.atan2(air.z, air.x) + da);
     this.gearInForces = false;
     this.computeForces(s, this.effPos, this.fmScratch, null);
     const fz0 = this.fmScratch.F.z;
@@ -728,6 +730,7 @@ export class Aircraft implements FcsPlant {
   spawn(ic: SpawnConditions): void {
     this.epoch++;
     this.damage.reset();
+    this.massModel.setDetachedWings(null, null);
     this.canopy = 0; this.canopyOpen = this.canopyJettisoned = false;
     this.turbulence.reset();
     const gamma = ic.gamma ?? 0;
@@ -758,6 +761,7 @@ export class Aircraft implements FcsPlant {
     this.chute?.reset();
     this.lastTouchdownSink = 0;
     this.gearCmd.steer = 0;
+    this.gear.reset();
     this.gearCmd.brakeL = this.gearCmd.brakeR = 0;
     this.body.read(this.state);
     const atm0 = isa(-st.pos.z, this.atm);
@@ -813,6 +817,7 @@ export class Aircraft implements FcsPlant {
     this.lastDt = dt;
     this.cmd = c;
     this.damage.step(dt, this.massModel.fuelMass, c.throttle, this.obs.V);
+    this.syncWingMass();
     if (this.damage.hasDamage) for (const s of this.stores.stations) {
       if (s.store && Math.abs(s.pos.y) > this.data.geometry.span_m * 0.22 && this.damage.module(s.pos.y < 0 ? 'leftWing' : 'rightWing').detached) { this.stores.drop(s.id); this.massModel.setStores(this.stores.masses); }
     }
@@ -840,6 +845,7 @@ export class Aircraft implements FcsPlant {
     this.gearCmd.steer = Math.max(-1, Math.min(1, c.yaw)) * auth;
     this.gearCmd.brakeL = c.brakeL;
     this.gearCmd.brakeR = c.brakeR;
+    this.gear.advanceWheels(dt, this.gearCmd);
     if (this.chute) {
       let mainsDown = false;
       for (const w of this.gear.wheels) if (w.id !== 'nose' && w.normal > 0) mainsDown = true;
@@ -951,13 +957,14 @@ export class Aircraft implements FcsPlant {
       const vw = s.quat.rotate(this.c3.copy(s.vel).add(Vec3.cross(s.omega, r, this.c4)), this.c3);
       const sv = this.world.terrain.surfaceVelocity?.(w.x, w.y);
       if (sv) { vw.x -= sv[0]; vw.y -= sv[1]; }
-      const vh = Math.hypot(vw.x, vw.y);
+      const up = this.world.terrain.normalAt?.(w.x, w.y) ?? SURFACE_UP, sink = -vw.dot(up);
+      const vh = vw.addScaled(up, sink).length();
       const part = Math.abs(p.y - cg.y) > B * 0.3 ? 'WINGTIP' : p.x < cg.x - L * 0.25 ? 'TAIL' : p.x > cg.x + L * 0.25 ? 'NOSE' : 'BELLY';
       // what breaks it up: a hard blow (> 5 m/s into the ground), sliding too fast (a gear-up landing is survivable at
       // ~70 m/s: over 100 m/s on a runway, 85 m/s on open ground the airframe breaks up), a wing dug in with the jet
       // banked steeply (it cartwheels), or ploughing in deep
       const runway = this.world.terrain.surfaceAt?.(w.x, w.y) === 'runway';
-      const hard = vw.z > 5 || vh > (runway ? 100 : 85) || depth > 0.8 || part === 'WINGTIP' && Math.abs(this.obs.roll) > 40 * DEG;
+      const hard = sink > 5 || vh > (runway ? 100 : 85) || depth * -up.z > 0.8 || part === 'WINGTIP' && Math.abs(this.obs.roll) > 40 * DEG;
       if (hard) {
         const recent = this.body.time - this.collapsedAt < 3;
         this.crash(recent ? this.collapseReason : this.gearPos < 1 && this.wow === 0 && part === 'BELLY' ? 'belly landing (gear not down)' : 'terrain impact');
@@ -987,7 +994,7 @@ export class Aircraft implements FcsPlant {
     const wind = this.world.wind;
     if (!wind || wind.calm) return out;
     const alt = -s.pos.z, agl = alt - this.world.terrain.heightAt(s.pos.x, s.pos.y);
-    const w = s.quat.rotateInverse(wind.meanAt(agl, alt, this.windN), this.windN);
+    const w = s.quat.rotateInverse(wind.velocityAt(s.pos, agl, this.windN), this.windN);
     return out.sub(w).sub(this.turbulence.gust);
   }
 
@@ -1057,6 +1064,7 @@ export class Aircraft implements FcsPlant {
     const gs = Math.hypot(vn.x, vn.y);
     o.vn = vn.x;
     o.ve = vn.y;
+    o.north = s.pos.x; o.east = s.pos.y;
     const ref = this.world.terrain.hoverReference?.(s.pos.x, s.pos.y, -s.pos.z);
     o.refVn = ref?.[0] ?? 0; o.refVe = ref?.[1] ?? 0;
     o.gamma = Math.atan2(-vn.z, gs);
@@ -1069,7 +1077,7 @@ export class Aircraft implements FcsPlant {
     o.fuel = this.massModel.fuelMass;
     o.fuelFraction = this.massModel.fuelCapacity > 0 ? o.fuel / this.massModel.fuelCapacity : 0;
     let T = 0;
-    for (const en of this.engines) T += en.thrust;
+    if (o.fuel > 0) for (const en of this.engines) T += en.thrust;
     o.thrust = T;
     o.energy = this.mechanicalEnergy();
   }
@@ -1090,6 +1098,7 @@ export class Aircraft implements FcsPlant {
    * hit boxes read is copied, and the observables follow from the placed state (air data, load factor, wheels).
    */
   applyRemote(r: RemoteAircraftState, dt: number): void {
+    this.syncWingMass();
     this.lastDt = dt;
     this.body.place(r.state, dt);
     for (let i = 0; i < this.effPos.length && i < r.effPos.length; i++) this.effPos[i] = r.effPos[i];
@@ -1118,5 +1127,10 @@ export class Aircraft implements FcsPlant {
   /** Copy of the current body state (for renderer interpolation). */
   readState(out: BodyState): BodyState {
     return this.body.read(out);
+  }
+
+  private syncWingMass(): void {
+    const left = this.damage.module('leftWing'), right = this.damage.module('rightWing');
+    this.massModel.setDetachedWings(left.detached ? left.pos : null, right.detached ? right.pos : null);
   }
 }

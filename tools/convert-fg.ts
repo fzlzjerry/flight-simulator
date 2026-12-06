@@ -36,6 +36,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { acLocalMatrix, isPolygon, isSmooth, isTwoSided, parseAc3d, type AcFile, type AcObject, type Vec3 } from './ac3d';
 import { GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_REPEAT, GlbBuilder, type MaterialDef, type NodeDef, type PrimitiveInput } from './glb-writer';
 import { formatAircraftJson } from './json-format';
+import { canopySurface } from '../src/render/aircraft/CockpitShell';
 
 // ───────────────────────────── CLI ─────────────────────────────
 const argv = process.argv.slice(2);
@@ -1667,14 +1668,14 @@ function loadTexture(tex: string, acDir: string): TexInfo | null {
 }
 
 const matCache = new Map<string, number>();
-function getMaterial(part: Part, matIndex: number, tex: TexInfo | null, twoSided: boolean): number {
-  const key = `${part.acFile}|${matIndex}|${tex?.texture ?? -1}|${twoSided}`;
+function getMaterial(part: Part, matIndex: number, tex: TexInfo | null, twoSided: boolean, surface?: 'glass' | 'paint'): number {
+  const key = `${part.acFile}|${matIndex}|${tex?.texture ?? -1}|${twoSided}|${surface ?? ''}`;
   const hit = matCache.get(key);
   if (hit !== undefined) return hit;
   const m = part.ac.materials[matIndex] ?? { name: `mat${matIndex}`, rgb: [0.8, 0.8, 0.8], amb: [0.2, 0.2, 0.2], emis: [0, 0, 0], spec: [0, 0, 0], shi: 0, trans: 0 };
   if (!part.ac.materials[matIndex]) warn(`${rel(part.acFile)}: material index ${matIndex} out of range`);
-  const trans = m.trans >= 0.01 ? m.trans : 0;
-  const blend = trans > 0 || tex?.alpha === 'blend';
+  const trans = surface !== 'paint' && m.trans >= 0.01 ? m.trans : 0;
+  const blend = surface !== 'paint' && (trans > 0 || tex?.alpha === 'blend');
   const def: MaterialDef = {
     name: m.name + (tex ? '' : ' (untextured)') + (twoSided ? ' (2-sided)' : ''),
     pbrMetallicRoughness: {
@@ -1683,6 +1684,7 @@ function getMaterial(part: Part, matIndex: number, tex: TexInfo | null, twoSided
       roughnessFactor: r4(0.85 - 0.6 * Math.min(1, Math.max(0, m.shi / 128))),
     },
   };
+  if (surface) def.extras = { canopySurface: surface };
   if (tex) def.pbrMetallicRoughness!.baseColorTexture = { index: tex.texture };
   if (m.emis.some((x) => x > 0)) def.emissiveFactor = [r4(m.emis[0]), r4(m.emis[1]), r4(m.emis[2])];
   if (blend) def.alphaMode = 'BLEND';
@@ -1734,12 +1736,17 @@ function buildPrimitives(o: AcObject, part: Part): PrimitiveInput[] {
   });
   const cosCrease = Math.cos(((o.crease ?? 61) * Math.PI) / 180);
   // a texture on a fully transparent material (AC3D trans 1, e.g. FG glass driven by an effect) can never show
-  const visible = surfs.some((s) => (part.ac.materials[s.mat]?.trans ?? 0) < 0.999);
+  const surface = (i: number, textureBlend = false) => {
+    const m = part.ac.materials[i];
+    const trans = (m?.trans ?? 0) >= 0.01 ? m.trans : 0;
+    return canopySurface(o.name ?? '', m?.name ?? '', 1 - trans, trans > 0 || textureBlend);
+  };
+  const visible = surfs.some((s) => (part.ac.materials[s.mat]?.trans ?? 0) < 0.999 || surface(s.mat) === 'paint');
   if (o.texture && !visible) convNotes.push(`${o.name}: texture '${o.texture}' dropped (all materials fully transparent)`);
   const tex = o.texture && visible ? loadTexture(o.texture, dirname(part.acFile)) : null;
   const groups = new Map<string, { mat: number; pos: number[]; nrm: number[]; uv: number[]; idx: number[]; map: Map<string, number> }>();
   surfs.forEach((s, si) => {
-    const mat = getMaterial(part, s.mat, tex, isTwoSided(s));
+    const mat = getMaterial(part, s.mat, tex, isTwoSided(s), surface(s.mat, tex?.alpha === 'blend'));
     const gk = String(mat);
     let g = groups.get(gk);
     if (!g) groups.set(gk, (g = { mat, pos: [], nrm: [], uv: [], idx: [], map: new Map() }));
