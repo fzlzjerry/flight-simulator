@@ -50,6 +50,16 @@ npm run relay:deploy
 
 部署后验收应使用两个实际页面，通过公开 `wss://` 地址创建和加入同一房间，检查对方飞机、武器命中、计分板、聊天和浏览器控制台；本地 workerd 与休眠测试不代替这一步。
 
+## 游戏网页（公网）
+
+游戏网页另行部署为只含静态文件的 Worker，与中继分开：<https://flight-simulator.moraxc.workers.dev>（2026-10-28 部署，两个页面通过公网中继创建并加入同一房间、联机出击后互相可见）。玩家打开网页即可，「服务器」栏默认就是上面的 `wss://` 中继。
+
+```sh
+npm run site:deploy   # 用 .env.site 构建到 tmp/site，按 wrangler.site.toml 上传
+```
+
+此网页包含 `public/` 的全部文件，包括 `models/private`（见 [ASSETS.md](../ASSETS.md) 的授权说明）。改动游戏数据后要重新部署，否则房间握手时数据哈希不一致。不要用 `wrangler pages project create`：在 wrangler 4.148 中，它会按根目录的 `wrangler.toml` 再部署一份中继。
+
 ## 免费额度与费用
 
 2026-10-07 核对的官方额度：Durable Objects 免费计划每天 100,000 次请求；传入 WebSocket 消息按 **20 条折算 1 次请求**，转发出去的消息不计请求费。免费计划使用 SQLite DO。本项目按这个配置创建两个类。[Cloudflare 定价](https://developers.cloudflare.com/durable-objects/platform/pricing/)

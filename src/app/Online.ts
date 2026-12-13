@@ -67,7 +67,9 @@ export class Online {
 
   constructor(container: HTMLElement, panelEl: HTMLElement, private readonly host: OnlineHost) {
     const page = typeof location !== 'undefined' && location.hostname ? location.hostname : 'localhost';
-    this.panel = new NetPanel(panelEl, `ws://${page}:8787`, host.aircraft.map((a) => ({ id: a.id, name: a.name })));
+    // a hosted build names its public relay (VITE_RELAY_URL, e.g. wss://….workers.dev); otherwise the page's own machine on a LAN
+    const relay = import.meta.env.VITE_RELAY_URL as string | undefined;
+    this.panel = new NetPanel(panelEl, relay || `ws://${page}:8787`, host.aircraft.map((a) => ({ id: a.id, name: a.name })));
     this.scoreboard = new Scoreboard(container);
     this.chat = new ChatBox(container);
     this.latency = document.createElement('div'); this.latency.className = 'net-latency'; this.latency.hidden = true; container.appendChild(this.latency);

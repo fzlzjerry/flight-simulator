@@ -1,0 +1,8 @@
+# The game page itself (static files only), separate from the relay in wrangler.toml.
+# npm run site:deploy builds into tmp/site with .env.site (the public relay as the default server) and uploads it.
+name = "flight-simulator"
+compatibility_date = "2026-10-07"
+workers_dev = true
+
+[assets]
+directory = "./tmp/site"

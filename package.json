@@ -29,7 +29,9 @@
     "desktop:relay": "node desktop/build-relay.mjs",
     "relay:dev": "wrangler dev --port 8788",
     "relay:check": "wrangler deploy --dry-run --outdir tmp/relay-worker",
-    "relay:deploy": "wrangler deploy"
+    "relay:deploy": "wrangler deploy",
+    "site:build": "tsc --noEmit && vite build --mode site --outDir tmp/site --emptyOutDir",
+    "site:deploy": "npm run site:build && wrangler deploy --config wrangler.site.toml"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
