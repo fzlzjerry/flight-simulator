@@ -89,6 +89,18 @@
     "brakes": [
       "KeyX"
     ],
+    "brakeL": [
+      "Period"
+    ],
+    "brakeR": [
+      "Slash"
+    ],
+    "parkingBrake": [
+      "Alt+KeyX"
+    ],
+    "dragChute": [
+      "Shift+KeyX"
+    ],
     "debugPanel": [
       "Backquote"
     ],
@@ -285,6 +297,14 @@
       "throttle": {
         "axis": -1,
         "invert": true
+      },
+      "brakeL": {
+        "axis": -1,
+        "invert": false
+      },
+      "brakeR": {
+        "axis": -1,
+        "invert": false
       },
       "lookX": {
         "axis": 2,

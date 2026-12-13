@@ -15,10 +15,12 @@
  * Forces act only when the gear is down and locked (gear position 1).
  */
 import type { AircraftData } from '../data/schema';
+import type { PilotCommand } from '../control';
 import type { BodyState } from '../body/RigidBody6DOF';
 import { SURFACE_UP, type Terrain } from '../World';
 import { Vec3 } from '../math/vec3';
-import { DEG } from '../units';
+import { Actuator } from '../systems/Actuator';
+import { clamp, DEG, smoothstep } from '../units';
 
 type GearData = AircraftData['gear'];
 
@@ -41,6 +43,7 @@ export interface WheelState {
   /** contact point velocity along the rolling direction (m/s) */
   rollSpeed: number;
   treadSpeed: number;
+  rotation: number;
   slipRatio: number;
   brakePressure: number;
   /** ground surface type under the wheel */
@@ -56,6 +59,7 @@ interface Unit {
   k: number;
   c: number;
   steerMax: number;
+  radius: number;
   brakeSide: -1 | 0 | 1; // −1 left brake, +1 right brake, 0 no brake
   muRoll: number;
   muBrake: number;
@@ -66,6 +70,12 @@ const V0 = 0.05; // m/s, longitudinal friction regularization
 const SLIP_SAT = 0.1; // rad, lateral slip at which ≈70 % of μ·N is reached
 const DAMP_RAMP = 0.02; // m
 const BUMP = 20; // bump-stop stiffness multiple
+const STEER_RATE = 100 * DEG;
+
+function linePressure(current: number, pedal: number, dt: number): number {
+  const target = clamp(pedal, 0, 1);
+  return current + (target - current) * -Math.expm1(-dt / (target > current ? 0.085 : 0.055));
+}
 
 const sat = (x: number) => x / Math.sqrt(1 + x * x);
 const surfaceGrip = (surface: string) => surface === 'mud' ? 0.4 : surface === 'ground' || surface === 'grass' || surface === 'dirt' ? 0.6 : 1;
@@ -73,6 +83,9 @@ const surfaceGrip = (surface: string) => surface === 'mud' ? 0.4 : surface === '
 export class LandingGear {
   readonly units: Unit[];
   readonly wheels: WheelState[];
+  readonly command: GearCommand = { steer: 0, brakeL: 0, brakeR: 0 };
+  private readonly nose: number;
+  private readonly steering: Actuator;
   /** longest reach of any wheel below the datum (m): skip ground checks above this height */
   readonly reach: number;
   private readonly r = new Vec3();
@@ -81,7 +94,7 @@ export class LandingGear {
   private readonly f = new Vec3();
   private readonly side = new Vec3();
 
-  constructor(data: GearData) {
+  constructor(private readonly data: GearData) {
     this.units = data.units.map((u) => ({
       id: u.id,
       p0: new Vec3(u.attach_m[0], u.attach_m[1], u.attach_m[2] + u.length_m),
@@ -89,29 +102,68 @@ export class LandingGear {
       k: u.k_Npm,
       c: u.c_Nspm,
       steerMax: (u.steerMax_deg ?? 0) * DEG,
+      radius: u.tireRadius_m,
       brakeSide: u.brake ? (u.attach_m[1] < 0 ? -1 : 1) : 0,
       muRoll: u.rollingFriction,
       muBrake: u.brakeFriction,
       muLat: u.lateralFriction,
     }));
-    this.wheels = this.units.map((u) => ({ id: u.id, contact: false, compression: 0, normal: 0, sinkRate: 0, rollSpeed: 0, treadSpeed: 0, slipRatio: 0, brakePressure: 1, surface: '', steer: 0 }));
+    this.wheels = this.units.map((u) => ({ id: u.id, contact: false, compression: 0, normal: 0, sinkRate: 0, rollSpeed: 0, treadSpeed: 0, rotation: 0, slipRatio: 0, brakePressure: 1, surface: '', steer: 0 }));
+    this.nose = this.units.findIndex(u => u.steerMax > 0);
+    const limit = this.units[this.nose]?.steerMax ?? 0;
+    this.steering = new Actuator('noseWheel', -limit, limit, STEER_RATE, 0.08);
     this.reach = Math.max(...this.units.map((u) => Math.hypot(u.p0.x, u.p0.y, u.p0.z)), 1) + 2;
   }
 
   reset(): void {
-    for (const w of this.wheels) { w.treadSpeed = w.slipRatio = 0; w.brakePressure = 1; w.contact = false; }
+    this.steering.reset(0);
+    this.command.steer = this.command.brakeL = this.command.brakeR = 0;
+    this.clearContacts();
+    for (const w of this.wheels) { w.treadSpeed = w.rotation = 0; w.brakePressure = 1; }
+  }
+
+  clearContacts(): void {
+    for (const w of this.wheels) {
+      w.contact = false;
+      w.normal = w.compression = w.sinkRate = w.rollSpeed = w.slipRatio = w.steer = 0;
+      w.surface = '';
+    }
+  }
+
+  get steeringAngle(): number | null {
+    const nose = this.wheels[this.nose];
+    return nose?.contact ? nose.steer : null;
+  }
+
+  drive(dt: number, pilot: PilotCommand, speed: number): void {
+    const { nwsFade_ms: [lo, hi], nwsHighSpeed } = this.data;
+    const cmd = this.command;
+    const loaded = this.wheels[this.nose]?.contact;
+    const authority = loaded ? 1 - (1 - nwsHighSpeed) * smoothstep(lo, hi, speed) : 0;
+    const max = this.steering.max;
+    const angle = this.steering.step(clamp(pilot.yaw, -1, 1) * authority * max, dt);
+    cmd.steer = max > 0 ? angle / max : 0;
+    cmd.brakeL = linePressure(cmd.brakeL, pilot.brakeL, dt);
+    cmd.brakeR = linePressure(cmd.brakeR, pilot.brakeR, dt);
+    this.advanceWheels(dt, cmd);
   }
 
   advanceWheels(dt: number, cmd: GearCommand): void {
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i], u = this.units[i];
-      if (!w.contact) { w.treadSpeed *= Math.exp(-dt); w.brakePressure = 1; continue; }
       const brake = u.brakeSide < 0 ? cmd.brakeL : u.brakeSide > 0 ? cmd.brakeR : 0;
-      const target = Math.abs(w.rollSpeed) > 4 && w.slipRatio > 0.18 ? 0.4 : 1;
-      w.brakePressure += (target - w.brakePressure) * -Math.expm1(-dt / (target < w.brakePressure ? 0.035 : 0.15));
-      const grip = surfaceGrip(w.surface);
-      const tread = w.rollSpeed * Math.max(0, 1 - 0.145 * brake * w.brakePressure / grip);
-      w.treadSpeed += (tread - w.treadSpeed) * -Math.expm1(-dt / 0.055);
+      const previous = w.treadSpeed;
+      if (w.contact) {
+        const target = Math.abs(w.rollSpeed) > 4 && w.slipRatio > 0.18 ? 0.4 : 1;
+        w.brakePressure += (target - w.brakePressure) * -Math.expm1(-dt / (target < w.brakePressure ? 0.035 : 0.15));
+        const grip = surfaceGrip(w.surface);
+        const tread = w.rollSpeed * Math.max(0, 1 - 0.145 * brake * w.brakePressure / grip);
+        w.treadSpeed += (tread - w.treadSpeed) * -Math.expm1(-dt / 0.055);
+      } else {
+        w.treadSpeed *= Math.exp(-dt * (1 + brake * 8));
+        w.brakePressure = 1;
+      }
+      if (u.radius > 0) w.rotation = (w.rotation + 0.5 * dt * (previous + w.treadSpeed) / u.radius) % (2 * Math.PI);
     }
   }
 
@@ -122,6 +174,7 @@ export class LandingGear {
   evaluate(s: Readonly<BodyState>, cg: Vec3, terrain: Terrain, cmd: GearCommand, F: Vec3, M: Vec3, record: boolean): number {
     let n = 0;
     const q = s.quat;
+    if (record) this.clearContacts();
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       const wh = this.wheels[i];
@@ -130,11 +183,6 @@ export class LandingGear {
       const pw = q.rotate(r, this.w).add(s.pos);
       const hG = terrain.heightAt(pw.x, pw.y);
       const pen = pw.z + hG; // > 0: below the surface
-      if (record) {
-        wh.contact = false;
-        wh.normal = 0;
-        wh.compression = 0;
-      }
       if (pen <= 0) continue;
       // strut axis (body +z) in world: cos(tilt) = its down component
       const ez = q.rotate(this.f.set(0, 0, 1), this.f);

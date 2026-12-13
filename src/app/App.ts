@@ -32,7 +32,8 @@ import type { RwrPicture, TacTrack, TacticalPicture } from '../ui/TacticalDispla
 import { AiPilot } from '../control/AiPilot';
 import { warnings, type ListenerGeometry } from '../audio/soundModel';
 import { AimState } from '../control/AimState';
-import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
+import { MouseAimMixer, type MixedStick } from '../control/MouseAimMixer';
+import { FlightStick } from '../input/FlightStick';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
 import { ResolutionController } from '../render/ResolutionController';
@@ -202,13 +203,7 @@ export class App {
   private ejectCommand: PilotCommand | null = null;
   private lastSpawn: SpawnChoice | null = null;
   private cmd: PilotCommand = neutralCommand();
-  private keyRoll = 0;
-  private keyYaw = 0;
-  private keyPitch = 0;
-  /** key axes held in the previous frame (a newly held axis starts from the applied stick) */
-  private readonly keysHeld = { pitch: false, roll: false, yaw: false };
-  /** stick values of the held flight-key axes (null = no key of that axis held) */
-  private readonly keyAxes: KeyAxes = { pitch: null, roll: null, yaw: null };
+  private readonly stick = new FlightStick();
   private readonly mixed: MixedStick = { pitch: 0, roll: 0, yaw: 0, pitchByInstructor: true };
   private joy = { x: 0, y: 0 };
   private limiterOn = true;
@@ -217,7 +212,6 @@ export class App {
   /** STOVL: conversion requested (K), hover-law climb input (R/F while it flies the power), a pitch key held across
    * the hand-over from the hover law (ignored until released: W held to accelerate must not become a push) */
   private stovlReq = false;
-  private climb = 0;
   private pitchLatch = false;
   private wasHover = false;
   /** s left of the "accelerate before converting back" hint (K refused while slow and airborne) */
@@ -374,7 +368,7 @@ export class App {
     this.world.clouds = { get base_m() { return cloudSettings.uCloudBase.value; }, get thickness_m() { return cloudSettings.uCloudThick.value; },
       get coverage() { return cloudSettings.uCloudCover.value; }, sampleCoverage: (n, e) => this.clouds.coverageAt(n, e, this.cloudClock) };
     this.input = new InputManager(renderer.domElement);
-    this.input.onCombatRelease = () => this.stopCombatActions();
+    this.input.onCombatRelease = () => { this.stick.reset(); this.stopCombatActions(); };
     this.hud = new Hud(container);
     this.hud.units = CONTROLS.hud.units === 'imperial' ? 'imperial' : 'metric';
     this.debug = new DebugPanel(this.sky, this.clouds);
@@ -889,6 +883,7 @@ export class App {
     this.limiterOn = true;
     this.cmd.alphaLimiter = true;
     this.coachLine.reset();
+    this.stick.reset();
     this.zoomed = false;
     this.joy = { x: 0, y: 0 };
     this.gMax = 1;
@@ -896,7 +891,6 @@ export class App {
     this.mixer.reset();
     this.aim.reset(hdg, aimEl);
     this.stovlReq = false;
-    this.climb = 0;
     this.pitchLatch = false;
     this.wasHover = false;
   }
@@ -931,9 +925,7 @@ export class App {
       // 240 m from the bow: the take-off run to the ski-jump
       const spot = carrier.spot(240);
       hdg = spot.heading;
-      const r = trimGround(ac, { north: spot.north, east: spot.east, heading: hdg, fuelFraction, power: 0 });
-      // moving with the deck
-      ac.spawn({ pos: [spot.north, spot.east, -r.alt], V: carrier.speed, heading: hdg, pitch: r.pitch, alpha: r.pitch, gamma: 0, power: 0, gearDown: true, fuelFraction });
+      trimGround(ac, { north: spot.north, east: spot.east, heading: hdg, fuelFraction, power: 0 });
       start = { n: spot.north, e: spot.east, alt: 3000, hdg, V: 220 };
       this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
       this.parkingBrake = true;
@@ -1028,39 +1020,42 @@ export class App {
     if (this.ejectCommand) return this.ejectCommand;
     // unconscious (G-LOC): the hand is off the stick; the throttle stays where it was
     if (this.physiology.vision.gloc) return { ...this.cmd, pitch: 0, roll: 0, yaw: 0, pitchByInstructor: false, alphaLimiter: this.limiterOn };
-    const c = this.cmd;
+    const c = this.cmd, dt = this.sim!.dt, th = ac.data.propulsion.throttle;
+    const hover = ac.fcs.status.hoverMode;
+    const throttleDown = this.input.isHeld('throttleDown');
+    const lever = Number(this.input.isHeld('throttleUp')) - Number(throttleDown);
     c.stovl = this.stovlReq;
-    c.climb = this.climb;
-    if (this.mode === 'mouseAim' && ac.fcs.status.hoverMode) {
+    c.climb = hover ? lever : 0;
+    if (hover) c.throttle = Engine.powerToLever(Math.min(ac.engines[ac.lift?.engineIndex ?? 0].power, 50), th.abDetent, th.max);
+    else if (lever) c.throttle = clamp(c.throttle + lever * CONTROLS.throttle.ratePerSecond * dt, 0, th.max);
+    if (c.throttle > 0.7 * th.abDetent && !this.playerEntity?.service.active) this.parkingBrake = false;
+    const axes = this.stick.step(c, dt, this.mode === 'fullReal' ? this.joy : undefined);
+    if (this.mode === 'mouseAim' && hover) {
       // STOVL hover law: the keys command ground velocity, the mouse turns the jet toward the aim's heading
-      c.pitch = this.keyAxes.pitch ?? 0;
-      c.roll = this.keyAxes.roll ?? 0;
+      c.pitch = axes.pitch ?? 0;
+      c.roll = axes.roll ?? 0;
       const e = Math.atan2(Math.sin(this.aim.yaw - ac.obs.heading), Math.cos(this.aim.yaw - ac.obs.heading));
-      c.yaw = this.keyAxes.yaw ?? clamp(1.5 * e, -1, 1);
+      c.yaw = axes.yaw ?? clamp(1.5 * e, -1, 1);
       c.pitchByInstructor = false;
     } else if (this.mode === 'mouseAim') {
-      const o = this.mixer.command(this.keyAxes, ac, this.sim!.dt, this.limiterOn, this.mixed);
+      const o = this.mixer.command(axes, ac, dt, this.limiterOn, this.mixed);
       c.pitch = o.pitch;
       c.roll = o.roll;
       c.yaw = o.yaw;
       c.pitchByInstructor = o.pitchByInstructor;
     } else {
       c.pitchByInstructor = false;
-      const m = CONTROLS.mouse;
-      const shape = (v: number) => {
-        const a = Math.max(0, (Math.abs(v) - m.joystickDeadzone) / (1 - m.joystickDeadzone));
-        return Math.sign(v) * ((1 - m.joystickExpo) * a + m.joystickExpo * a * a * a);
-      };
-      // Full Real: held keys take over their axis from the mouse stick
-      c.pitch = this.keyAxes.pitch ?? -shape(this.joy.y);
-      c.roll = this.keyAxes.roll ?? shape(this.joy.x);
-      c.yaw = this.keyAxes.yaw ?? 0;
+      c.pitch = axes.pitch ?? 0;
+      c.roll = axes.roll ?? 0;
+      c.yaw = axes.yaw ?? 0;
     }
     c.alphaLimiter = this.limiterOn;
     // the brake key, or (as in War Thunder) the throttle-down key held on the wheels with the throttle already at idle
-    const idleBrake = ac.wow > 0 && c.throttle <= 0 && this.input.isHeld('throttleDown');
-    const brake = this.parkingBrake || this.input.isHeld('brakes') || idleBrake || this.playerEntity?.service.active ? 1 : 0;
-    c.brakeL = c.brakeR = brake;
+    const idleBrake = ac.wow > 0 && c.throttle <= 0 && throttleDown && !hover;
+    const both = this.parkingBrake || this.input.isHeld('brakes') || idleBrake || this.playerEntity?.service.active;
+    const pad = !this.menu.visible && !this.online.chat.typing && !this.panelOpen ? this.gamepad.axes : null;
+    c.brakeL = both || this.input.isHeld('brakeL') ? 1 : pad?.brakeL ?? 0;
+    c.brakeR = both || this.input.isHeld('brakeR') ? 1 : pad?.brakeR ?? 0;
     return c;
   };
 
@@ -1153,6 +1148,10 @@ export class App {
     if (inp.consume('gear')) this.cmd.gearDown = !this.cmd.gearDown;
     if (inp.consume('flaps')) this.cmd.flaps = this.cmd.flaps >= 1 ? 0 : this.cmd.flaps + 0.5;
     if (inp.consume('speedbrake')) this.cmd.speedbrake = this.cmd.speedbrake > 0 ? 0 : 1;
+    if (inp.consume('dragChute') && this.playerEntity?.alive && !this.sim.paused) {
+      if (ac.chute) ac.chute.requestToggle();
+      else this.notifyFlight('NO DRAG CHUTE FITTED');
+    }
     if (inp.consume('alphaLimiter') && ac.data.fcs.limits.alphaLimiterSwitchable) {
       this.limiterOn = !this.limiterOn;
       this.coachRenew = true;
@@ -1183,7 +1182,7 @@ export class App {
     if (inp.consume('screenshot')) this.captureNext = true;
     if (inp.consume('hudUnits')) { this.hud.units = this.hud.units === 'metric' ? 'imperial' : 'metric'; updateUserControls({ hudUnits: this.hud.units }); }
     if (inp.consume('canopy') && this.playerEntity?.alive) {
-      const stopped = ac.wow > 0 && Math.hypot(ac.obs.vn, ac.obs.ve) < 15;
+      const stopped = ac.wow > 0 && ac.obs.surfaceSpeed < 15;
       if (!stopped) this.notifyFlight('CANOPY: STOP ON THE GROUND FIRST');
       else { ac.canopyOpen = !ac.canopyOpen; this.notifyFlight(ac.canopyOpen ? 'CANOPY OPENING' : 'CANOPY CLOSING'); }
     }
@@ -1212,43 +1211,17 @@ export class App {
       else if (this.storesPanel.visible) this.storesPanel.scroll(wheel);
       else this.rig.zoom = clamp(this.rig.zoom * Math.exp(0.00095 * wheel), 0.4, 4);
     }
-    // throttle
-    const th = ac.data.propulsion.throttle;
-    const rate = CONTROLS.throttle.ratePerSecond;
-    if (hover) {
-      this.climb = (inp.isHeld('throttleUp') ? 1 : 0) - (inp.isHeld('throttleDown') ? 1 : 0);
-      this.cmd.throttle = Engine.powerToLever(Math.min(ac.engines[ac.lift?.engineIndex ?? 0].power, 50), th.abDetent, th.max);
-    } else {
-      this.climb = 0;
-      if (inp.isHeld('throttleUp')) this.cmd.throttle = Math.min(th.max, this.cmd.throttle + rate * dt);
-      if (inp.isHeld('throttleDown')) this.cmd.throttle = Math.max(0, this.cmd.throttle - rate * dt);
-      // a throttle lever (gamepad axis) is taken when it moves: its travel spans idle to full afterburner
-      if (this.gamepad.axes.throttle !== null) this.cmd.throttle = this.gamepad.axes.throttle * th.max;
+    const pad = this.gamepad.axes;
+    if (!hover && !this.panelOpen && pad.throttle !== null) this.cmd.throttle = pad.throttle * ac.data.propulsion.throttle.max;
+    if (!this.playerEntity?.service.active) {
+      if (inp.consume('parkingBrake')) {
+        if (this.parkingBrake) this.parkingBrake = false;
+        else if (ac.wow > 0 && ac.obs.surfaceSpeed < 1 && this.cmd.throttle < 0.05) this.parkingBrake = true;
+        else this.notifyFlight('PARK BRK · STOP AT IDLE');
+      } else if (inp.consume('brakes') || inp.consume('brakeL') || inp.consume('brakeR')) this.parkingBrake = false;
     }
-    // the parking brake releases when the throttle is advanced past ~70 % or the brake key is pressed
-    if (this.parkingBrake && (this.cmd.throttle > 0.7 * th.abDetent || inp.isHeld('brakes'))) this.parkingBrake = false;
-    // keyboard axes with ramp
-    const ramp = dt / Math.max(CONTROLS.keyboard.rampTime, 1e-3);
-    const axis = (cur: number, neg: boolean, pos: boolean) => {
-      const tgt = (pos ? 1 : 0) - (neg ? 1 : 0);
-      return cur + clamp(tgt - cur, -ramp, ramp);
-    };
-    // a key taking over its axis ramps from the stick already applied (the mouse's or the instructor's), not from
-    // centre: pressing S in a hard Mouse-Aim turn first unloaded the jet by ~1 g for a few tenths of a second
-    const rollKeys = inp.isHeld('rollLeft') || inp.isHeld('rollRight');
-    const yawKeys = inp.isHeld('yawLeft') || inp.isHeld('yawRight');
-    const pitchKeys = inp.isHeld('pitchDown') || inp.isHeld('pitchUp');
-    if (rollKeys && !this.keysHeld.roll) this.keyRoll = this.cmd.roll;
-    if (yawKeys && !this.keysHeld.yaw) this.keyYaw = this.cmd.yaw;
-    if (pitchKeys && !this.keysHeld.pitch) this.keyPitch = this.cmd.pitch;
-    this.keysHeld.roll = rollKeys;
-    this.keysHeld.yaw = yawKeys;
-    this.keysHeld.pitch = pitchKeys;
-    this.keyRoll = axis(this.keyRoll, inp.isHeld('rollLeft'), inp.isHeld('rollRight'));
-    this.keyYaw = axis(this.keyYaw, inp.isHeld('yawLeft'), inp.isHeld('yawRight'));
-    this.keyPitch = axis(this.keyPitch, inp.isHeld('pitchDown'), inp.isHeld('pitchUp'));
     // mouse; a gamepad's head axes look around for as long as they are deflected (the head angle follows the stick)
-    const pad = this.gamepad.axes, padLook = pad.lookX !== null || pad.lookY !== null;
+    const padLook = pad.lookX !== null || pad.lookY !== null;
     this.aim.freeLook = inp.isHeld('freeLook') || padLook;
     if (!this.aim.freeLook && (this.aim.lookYaw !== 0 || this.aim.lookPitch !== 0)) {
       // return the free-look offset smoothly
@@ -1280,12 +1253,10 @@ export class App {
       this.mixer.reset();
     }
     this.wasHover = hover;
-    this.keyAxes.pitch = pitchHeld && !this.pitchLatch ? (pitchKeys ? this.keyPitch : pad.pitch) : null;
-    this.keyAxes.roll = rollKeys ? this.keyRoll : pad.roll;
-    this.keyAxes.yaw = yawKeys ? this.keyYaw : pad.yaw;
+    this.stick.sample(inp, pad, this.pitchLatch);
     if (this.mode === 'mouseAim' || this.aim.freeLook) {
       this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
-      if (this.mode === 'mouseAim' && !hover) this.mixer.frame(this.keyAxes, ac, dt);
+      if (this.mode === 'mouseAim' && !hover) this.mixer.frame(this.stick.target, ac, dt);
     } else {
       const sensitivity = (m.fullRealSensitivity ?? 1) / m.joystickRadiusPx;
       this.joy.x = clamp(this.joy.x + dx * sensitivity, -1, 1);
@@ -1356,7 +1327,7 @@ export class App {
       this.notifyFlight(n ? (ac.wow > 0 ? 'ENGINE START' : 'AIRSTART') : 'ENGINE START UNAVAILABLE');
       return;
     }
-    if (ac.wow > 0 && Math.hypot(ac.obs.vn, ac.obs.ve) < 5 && this.cmd.throttle < 0.05) {
+    if (ac.wow > 0 && ac.obs.surfaceSpeed < 5 && this.cmd.throttle < 0.05) {
       for (const e of ac.engines) e.shutdown();
       this.notifyFlight('ENGINES SHUT DOWN');
     } else this.notifyFlight(ac.wow > 0 ? 'SHUT DOWN AT IDLE, STOPPED' : 'ENGINES RUNNING');
@@ -1367,6 +1338,7 @@ export class App {
     updateUserControls({ mode });
     if (mode === this.mode) return;
     this.mode = mode;
+    this.stick.reset();
     if (this.mode === 'mouseAim' && this.sim) {
       // continue from where the jet points
       this.sim.interpolated(1, this.interp);

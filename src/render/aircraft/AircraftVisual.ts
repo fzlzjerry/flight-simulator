@@ -26,6 +26,7 @@ import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './plac
 import { RAD } from '../../sim/units';
 import { DamageVisual } from './DamageVisual';
 import { DragChuteView } from './DragChuteView';
+import { WheelRig } from './WheelRig';
 import { disposeObject, markShared } from '../dispose';
 import { filterMaps } from '../textureQuality';
 
@@ -82,6 +83,7 @@ export class AircraftVisual {
   private readonly tubClip: THREE.Plane[];
   private damageVisual: DamageVisual | null = null;
   private readonly chuteView: DragChuteView | null;
+  private wheelRig?: WheelRig;
 
   constructor(private readonly data: AircraftData) {
     this.storesGroup.name = 'stores';
@@ -140,6 +142,7 @@ export class AircraftVisual {
       this.source = 'procedural';
       this.drawn = fromOffsets(this.data.procedural?.surfaceOffsets_m);
     }
+    this.wheelRig = new WheelRig(this.data.gear.units, this.parts);
     this.damageVisual = new DamageVisual(this.root, this.modelFrame, this.data, this.drawn);
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
@@ -360,6 +363,7 @@ export class AircraftVisual {
         if (/_R$/.test(p.drive)) p.pivot.visible = !ac.damage.module('rightTail').detached;
       }
     }
+    this.wheelRig?.update(ac.gear);
     this.damageVisual?.update(ac.damage);
     if (this.cockpitView) this.placeTubClip();
   }

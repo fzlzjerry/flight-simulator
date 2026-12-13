@@ -29,7 +29,7 @@ let turbulenceSeed = 1;
 import { Quat } from './math/quat';
 import type { Mat3 } from './math/mat3';
 import { isa, newAtmosphereState, gravity, impactPressure, casFromImpactPressure, eas, type AtmosphereState } from './atmosphere';
-import { DEG, G0, RAD, R_EARTH, smoothstep, wrapPi } from './units';
+import { DEG, G0, RAD, R_EARTH, wrapPi } from './units';
 import { neutralCommand, type PilotCommand } from './control';
 import type { Terrain, World } from './World';
 import { defaultWorld, SURFACE_UP } from './World';
@@ -78,6 +78,7 @@ export interface Observables extends FcsObservables {
   vs: number; // vertical speed (+up) m/s
   vn: number; // ground velocity north (m/s)
   ve: number; // ground velocity east (m/s)
+  surfaceSpeed: number;
   alphaDot: number;
   mass: number;
   fuel: number;
@@ -103,6 +104,7 @@ export interface SpawnConditions {
   pos: [number, number, number];
   /** true airspeed (m/s) */
   V: number;
+  velocityFrame?: 'air' | 'surface' | 'inertial';
   heading: number; // rad
   /** flight-path angle (rad) */
   gamma?: number;
@@ -162,6 +164,7 @@ export class Aircraft implements FcsPlant {
   private readonly reach: number;
   /** effector positions (rad), held through a step */
   readonly effPos: Float64Array;
+  get speedbrakePos(): number { return this.fcs.speedbrakePosition(this.effPos); }
   /** gear extension 0..1 (1 = down and locked) */
   gearPos = 0;
   crashed = false;
@@ -177,7 +180,7 @@ export class Aircraft implements FcsPlant {
   readonly chute: DragChute | null;
   readonly damage: DamageState;
   /** steering/brake inputs to the gear (set each step from the pilot command) */
-  readonly gearCmd: GearCommand = { steer: 0, brakeL: 0, brakeR: 0 };
+  get gearCmd(): GearCommand { return this.gear.command; }
   /** wheels in contact at the last observation */
   wow = 0;
   /** last touchdown: max sink rate over the wheels that touched (m/s) */
@@ -341,6 +344,7 @@ export class Aircraft implements FcsPlant {
       vs: 0,
       vn: 0,
       ve: 0,
+      surfaceSpeed: 0,
       alphaDot: 0,
       mass: this.massModel.mass,
       fuel: this.massModel.fuelMass,
@@ -536,7 +540,7 @@ export class Aircraft implements FcsPlant {
       MZ += gM.z;
     } else if (record) {
       this.wow = 0;
-      for (const w of this.gear.wheels) w.contact = false;
+      this.gear.clearContacts();
     }
     // the airframe on the ground (belly, tail, wingtips, nose): a stiff spring-damper along the surface normal and sliding
     // friction, so a gear-up landing or a tail strike scrapes along instead of stopping dead; damage and the crash
@@ -743,6 +747,15 @@ export class Aircraft implements FcsPlant {
     const beta = ic.beta ?? 0;
     st.vel.set(ic.V * Math.cos(alpha) * Math.cos(beta), ic.V * Math.sin(beta), ic.V * Math.sin(alpha) * Math.cos(beta));
     st.quat.copy(q);
+    const wind = this.world.wind;
+    if (ic.velocityFrame === 'surface') {
+      const deck = this.world.terrain.surfaceVelocity?.(st.pos.x, st.pos.y);
+      if (deck) st.vel.add(q.rotateInverse(this.windN.set(deck[0], deck[1], 0), this.windN));
+    } else if (ic.velocityFrame !== 'inertial' && wind && !wind.calm) {
+      const agl = -st.pos.z - this.world.terrain.heightAt(st.pos.x, st.pos.y);
+      wind.velocityAt(st.pos, agl, this.windN);
+      st.vel.add(q.rotateInverse(this.windN, this.windN));
+    }
     if (ic.omega) st.omega.set(ic.omega[0], ic.omega[1], ic.omega[2]);
     this.body.spawn(st);
     if (ic.fuelFraction !== undefined) this.massModel.setFuelFraction(ic.fuelFraction);
@@ -760,12 +773,11 @@ export class Aircraft implements FcsPlant {
     this.landingEvents.length = 0; this.scraping.clear();
     this.chute?.reset();
     this.lastTouchdownSink = 0;
-    this.gearCmd.steer = 0;
     this.gear.reset();
-    this.gearCmd.brakeL = this.gearCmd.brakeR = 0;
     this.body.read(this.state);
     const atm0 = isa(-st.pos.z, this.atm);
-    for (const e of this.engines) e.evaluate(atm0, ic.V / atm0.a);
+    const mach = this.airVelocity(st, this.airVel).length() / atm0.a;
+    for (const e of this.engines) e.evaluate(atm0, mach);
     if (this.thrustOverride !== null) for (const e of this.engines) e.thrust = this.thrustOverride / this.engines.length;
     this.updateMassProps();
     this.observe(0);
@@ -836,20 +848,14 @@ export class Aircraft implements FcsPlant {
     // weapon bay doors
     this.stores.step(dt);
     // the canopy opens only at a standstill on the ground (taxi speed closes it), over ~4 s
-    const canopyWant = this.canopyJettisoned || (this.canopyOpen && this.wow > 0 && Math.hypot(this.obs.vn, this.obs.ve) < 15) ? 1 : 0;
+    const canopyWant = this.canopyJettisoned || (this.canopyOpen && this.wow > 0 && this.obs.surfaceSpeed < 15) ? 1 : 0;
     if (!canopyWant && this.wow === 0) this.canopyOpen = false;
     this.canopy = this.canopyJettisoned ? 1 : this.canopy + Math.max(-dt / 4, Math.min(dt / 4, canopyWant - this.canopy));
     // nose-wheel steering (authority fades with ground speed) and wheel brakes
-    const gs = Math.hypot(this.obs.vn, this.obs.ve);
-    const auth = 1 - (1 - gd.nwsHighSpeed) * smoothstep(gd.nwsFade_ms[0], gd.nwsFade_ms[1], gs);
-    this.gearCmd.steer = Math.max(-1, Math.min(1, c.yaw)) * auth;
-    this.gearCmd.brakeL = c.brakeL;
-    this.gearCmd.brakeR = c.brakeR;
-    this.gear.advanceWheels(dt, this.gearCmd);
+    this.gear.drive(dt, c, this.obs.surfaceSpeed);
     if (this.chute) {
-      let mainsDown = false;
-      for (const w of this.gear.wheels) if (w.id !== 'nose' && w.normal > 0) mainsDown = true;
-      this.chute.update(dt, { mainsDown, brake: Math.max(c.brakeL, c.brakeR), throttleMil: c.throttle / this.data.propulsion.throttle.abDetent, V: this.obs.V });
+      const mainsDown = this.gear.wheels.some(w => w.id !== 'nose' && w.contact);
+      this.chute.update(dt, { mainsDown, brake: Math.min(c.brakeL, c.brakeR), throttleMil: c.throttle / this.data.propulsion.throttle.abDetent, V: this.obs.V, surfaceSpeed: this.obs.surfaceSpeed });
       if (this.chute.event) { this.landingEvents.push(this.chute.event); this.chute.event = null; }
     }
     if (this.gearPos >= 1) this.gear.probe(this.state, this.massModel.cg, this.world.terrain, this.wheelProbe);
@@ -1064,6 +1070,8 @@ export class Aircraft implements FcsPlant {
     const gs = Math.hypot(vn.x, vn.y);
     o.vn = vn.x;
     o.ve = vn.y;
+    const surface = this.wow > 0 ? this.world.terrain.surfaceVelocity?.(s.pos.x, s.pos.y) : null;
+    o.surfaceSpeed = surface ? Math.hypot(vn.x - surface[0], vn.y - surface[1]) : gs;
     o.north = s.pos.x; o.east = s.pos.y;
     const ref = this.world.terrain.hoverReference?.(s.pos.x, s.pos.y, -s.pos.z);
     o.refVn = ref?.[0] ?? 0; o.refVe = ref?.[1] ?? 0;
@@ -1122,6 +1130,7 @@ export class Aircraft implements FcsPlant {
     }
     this.updateMassProps();
     this.observe(dt);
+    this.gear.advanceWheels(dt, this.gearCmd);
   }
 
   /** Copy of the current body state (for renderer interpolation). */

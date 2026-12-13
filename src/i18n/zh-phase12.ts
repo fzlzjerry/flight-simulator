@@ -12,6 +12,10 @@ export const ZH_PHASE12: Dictionary = {
     // ---- drag chute ----
     'DRAG CHUTE': '减速伞',
     'DRAG CHUTE RELEASED': '减速伞已抛',
+    'DRAG CHUTE ALREADY SPENT': '减速伞已用完',
+    'NO DRAG CHUTE FITTED': '本机未配备减速伞',
+    'DRAG CHUTE · ROLL OUT AT IDLE': '减速伞：接地滑跑时收油再放伞',
+    'PARK BRK · STOP AT IDLE': '停机刹车：先收油停稳',
     'DRAG CHUTE TORN AWAY · OVERSPEED': '减速伞超速撕裂脱落',
     // ---- close air support ----
     'Close air support · stop the breakthrough': '近距空中支援 · 阻止突破',

@@ -344,7 +344,10 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
 | G · Y · H | gear · flaps · speedbrake |
 | K | STOVL mode (F-35B, below ≈ 460 km/h): doors open, lift fan engages and the nozzle swivels down over 8 s. Slow, it hovers: W/S A/D move (ground speed), R/F climb / descend, mouse or Q/E turn, let go = hold position; descend with F to touch down softly. Vertical take-off: runway start, K, wait for the conversion, hold R. Hold W (or push the throttle) to accelerate out; K again above ≈ 300 km/h returns to conventional flight (refused while hovering — the jet would drop) |
 | L | AoA limiter on/off (Su-27, Su-57, F-22; F-16, F-35A/B as a game override — their real FCS has no such switch): with it off, the aft half of the stick pulls through the limit — Cobra: full aft stick (Full Real stick, or hold S / ↓ in Mouse Aim) below the entry speed the HUD shows (≈ 450–560 km/h at low level; faster, the G limit still caps the pull); centring the stick recovers (add afterburner; with the limiter on, the F-22's and F-35's α above 30° also needs the aft half of the stick, so a centred stick brings the nose down); the HUD suggests L after a full aft pull against the limit |
-| X | wheel brakes; or, as in War Thunder, hold F with the throttle at idle on the wheels (runway start: the parking brake releases above 70 % throttle or with X). The Su-27, Su-57 and J-20 stream a drag chute when braking below 300 km/h |
+| X | both wheel brakes; holding F at idle on the ground also brakes both wheels |
+| `.` · `/` | left / right wheel brake independently; use one side to tighten a taxi turn |
+| ⌥X / Alt+X | parking brake on / off when stopped. A runway start sets it; pressing a brake key or advancing past 70% dry throttle releases it |
+| Shift+X | deploy the drag chute during rollout or release it (Su-27, Su-57 and J-20). Braking both wheels still deploys it automatically; one pedal alone does not. A released chute needs ground service |
 | ` | debug panel (live data, coefficient breakdown, forces, FCS, live tuning, strip chart) |
 | P · U | pause · HUD units (metric ↔ imperial) |
 | Enter | respawn |
@@ -377,12 +380,21 @@ fuel. The combat keys follow a War Thunder layout (radar 1–6, Z, V, B, left �
 browser ⌘W and ⌘Q cannot be held back, so leaving a flight asks first.
 
 **Gamepads, joysticks, throttles and pedals** (browser Gamepad API; a device appears once one of its buttons is
-pressed): assign roll, pitch, yaw, throttle and head (look) axes by moving them in **Controls**, with invert and a dead
+pressed): assign roll, pitch, yaw, throttle, left/right toe brake and head (look) axes by moving them in **Controls**, with invert and a dead
 zone; a stick and a separate throttle work together (an axis remembers its device). A deflected stick axis takes over
 its axis as a held key does — in Mouse Aim the aim rides with the nose, in Full Real it is the stick; the throttle lever
 spans idle to full afterburner and is taken when it moves, so R / F keep working; the head axes look around while
 deflected. Defaults suit a standard (Xbox-layout) pad: left stick pitch/roll, right stick look, LB/RB yaw, RT cannon,
 LT missile, A lock, B countermeasures, X weapon, Y view, D-pad throttle and contacts.
+
+**Handling:** keyboard pitch, roll and yaw build from the applied stick at the physics rate. In Full Real, releasing
+a key blends back to the current joystick or mouse position. On the ground, the HUD shows speed relative to the
+runway or moving deck; at taxi speeds it also shows nose-wheel angle and left/right brake line pressure. Steering
+senses nose-wheel contact, with travel limits and high-speed authority from each aircraft's gear data. Steering
+rate and brake pressure response are shared simulator estimates, not measured aircraft specifications.
+Separate wheel meshes follow tyre spin, steering and strut compression. The F-22A model combines the tyres
+and legs in the same meshes, so its struts compress but its tyres do not rotate separately.
+Speedbrake indication, wind noise and buffet follow actual actuator travel, including during retraction.
 
 **Language:** English or 简体中文 (menu, top right; the browser's language picks the first time). The menu, panels,
 HUD messages, mission text, replay and the voice (a local Chinese system voice when one is installed) follow it;
@@ -391,7 +403,7 @@ pilot abbreviations (CAS, AGL, STT, TWS, RWR…) and the cockpit's own displays 
 **Weather & time** (menu): time of day (the sun for 35° N near an equinox — dawn, day, dusk and a moonlit night with
 stars, the eye adapting to the light), cloud cover and base, surface wind and its direction, and turbulence. The
 wind grows through the boundary layer (×1.9 at 1 km, veering 20°) and toward the tropopause (×1.6 more near 11 km);
-the aircraft fly in it (air data are air-relative: a headwind costs ground speed, a crosswind makes the jet crab),
+air starts preserve the chosen true airspeed (a headwind costs ground speed, a crosswind changes the ground track),
 the clouds and parachutes drift with it. Turbulence follows MIL-F-8785C's Dryden form (light / moderate / severe),
 each aircraft with its own seeded gusts.
 

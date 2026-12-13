@@ -322,7 +322,10 @@ export class Hud {
     this.font(11);
     g.fillText(met ? 'IAS km/h' : 'IAS kt', xs, tapeY - tapeH - 14);
     this.font(14);
-    g.fillText(`M ${o.mach.toFixed(2)}`, xs, tapeY + tapeH + 16);
+    const secondarySpeed = o.onGround
+      ? `${o.refVn || o.refVe ? 'DECK' : 'GS'} ${Math.round(o.surfaceSpeed / (met ? KMH : KT))}`
+      : `M ${o.mach.toFixed(2)}`;
+    g.fillText(secondarySpeed, xs, tapeY + tapeH + 16);
     g.fillText(`TAS ${Math.round(met ? o.tas / KMH : o.tas / KT)}`, xs, tapeY + tapeH + 34);
 
     // ---- altitude (right) ----
@@ -358,14 +361,23 @@ export class Hud {
     g.fillStyle = GREEN;
     g.fillText(`max ${f.gMax.toFixed(1)}`, xs, yb + 20);
     // α and β need airflow: blank below 15 m/s (a hovering STOVL jet, a slow taxi)
-    const airData = o.V >= 15;
+    const taxi = o.onGround && o.surfaceSpeed < 40;
+    const airData = o.V >= 15 && !taxi;
     const aoa = o.alpha * RAD;
     g.fillStyle = airData && aoa > f.ac.fcs.alphaLimit(o.mach, f.limiterOn) * RAD - 1 ? AMBER : GREEN;
     this.font(18);
-    g.fillText(airData ? `α ${aoa.toFixed(1)}°` : 'α —', xs, yb + 46);
+    let angleText = airData ? `α ${aoa.toFixed(1)}°` : 'α —';
+    if (taxi) {
+      const steer = f.ac.gear.steeringAngle;
+      const degrees = Math.round((steer ?? 0) * RAD);
+      angleText = steer === null ? 'NWS —' : `NWS ${degrees > 0 ? '+' : ''}${degrees}°`;
+    }
+    g.fillText(angleText, xs, yb + 46);
     this.font(13);
     g.fillStyle = GREEN;
-    g.fillText(airData ? `β ${(o.beta * RAD).toFixed(1)}°` : 'β —', xs, yb + 66);
+    const brakeL = Math.round(f.ac.gearCmd.brakeL * 100), brakeR = Math.round(f.ac.gearCmd.brakeR * 100);
+    const brakeReadout = `BRK L ${brakeL}% R ${brakeR}%`;
+    g.fillText(taxi ? brakeReadout : airData ? `β ${(o.beta * RAD).toFixed(1)}°` : 'β —', xs, yb + 66, Math.max(60, xs - 8));
 
     // ---- throttle / fuel (right, below the altitude readouts) ----
     const lever = f.ac.cmd.throttle;
@@ -405,11 +417,12 @@ export class Hud {
     }
     if (f.ac.cmd.gearDown || f.ac.gearPos > 0) flags.push([f.ac.gearPos >= 1 ? 'GEAR DN' : 'GEAR TRANS', f.ac.gearPos >= 1 ? GREEN : AMBER]);
     if (f.ac.cmd.flaps > 0) flags.push([`FLAPS ${Math.round(f.ac.cmd.flaps * 100)}%`, GREEN]);
-    if (f.ac.cmd.speedbrake > 0) flags.push(['SPD BRK', AMBER]);
+    const extension = Math.round(f.ac.speedbrakePos * 100);
+    if (f.ac.cmd.speedbrake > 0 || extension > 0) flags.push([extension === 100 ? 'SPD BRK' : `SPD BRK ${extension}%`, AMBER]);
     if (f.ac.stores.bays.some((b) => b.open > 0)) flags.push(['BAYS OPEN', AMBER]);
     if (f.ac.chute?.state === 'deployed') flags.push(['DRAG CHUTE', GREEN]);
     if (f.parkingBrake) flags.push(['PARK BRK', AMBER]);
-    else if (f.ac.cmd.brakeL > 0 || f.ac.cmd.brakeR > 0) flags.push(['BRAKES', AMBER]);
+    else if (brakeL || brakeR) flags.push([!taxi && brakeL !== brakeR ? brakeReadout : 'BRAKES', AMBER]);
     // α is meaningless while rolling slowly on the wheels, and no stall threatens a jet held up by its lift system (STOVL
     // hover law): no AoA/stall cautions there
     const alphaValid = airData && !(f.ac.wow > 0 && o.V < 40) && !f.ac.fcs.status.hoverMode;

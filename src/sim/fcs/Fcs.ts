@@ -129,6 +129,7 @@ export class Fcs {
   private readonly alloc: Float64Array[];
   private readonly sbAlloc: Float64Array;
   private readonly flapAlloc: Float64Array;
+  private readonly speedbrakeReadback: Float64Array;
   private readonly chMin: Float64Array;
   private readonly chMax: Float64Array;
   private readonly schedules: {
@@ -245,6 +246,9 @@ export class Fcs {
     this.alloc = [row(al.roll, 'roll'), row(al.pitch, 'pitch'), row(al.yaw, 'yaw')];
     this.sbAlloc = row(al.speedbrake, 'speedbrake');
     this.flapAlloc = row(al.flap, 'flap');
+    this.speedbrakeReadback = this.sbAlloc.map((gain, i) => this.flapAlloc[i] ? 0 : gain);
+    const norm = DEG * this.speedbrakeReadback.reduce((sum, gain) => sum + gain * gain, 0);
+    if (norm > 0) for (let i = 0; i < this.nEff; i++) this.speedbrakeReadback[i] /= norm;
     const lim = this.data.channelLimits;
     this.chMin = Float64Array.from([lim.roll[0], lim.pitch[0], lim.yaw[0]]);
     this.chMax = Float64Array.from([lim.roll[1], lim.pitch[1], lim.yaw[1]]);
@@ -432,6 +436,12 @@ export class Fcs {
     this.status.hover = this.status.autoPowerW = this.hoverW * o.stovl;
     this.status.hoverMode = this.hoverMode;
     this.seedFilters = true;
+  }
+
+  speedbrakePosition(eff: Float64Array): number {
+    let travel = 0;
+    for (let i = 0; i < this.nEff; i++) travel += this.speedbrakeReadback[i] * eff[i];
+    return clamp(travel, 0, 1);
   }
 
   /** Compute effector commands from channel values + schedules + flaps/speedbrake. */

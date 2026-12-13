@@ -19,6 +19,7 @@ export interface ChuteInputs {
   throttleMil: number;
   /** true airspeed (m/s) */
   V: number;
+  surfaceSpeed?: number;
 }
 
 const INFLATE_S = 1.1;
@@ -37,16 +38,31 @@ export class DragChute {
   since = 0;
   /** what happened last, for the HUD (cleared when read) */
   event: string | null = null;
+  private toggleRequested = false;
 
   constructor(readonly data: DragChuteData) {}
 
   /** the drag area it gives now (C_D·S, m²) */
   get dragArea(): number { return this.state === 'deployed' ? this.data.cd * this.data.area_m2 * this.data.count * this.inflation : 0; }
 
+  requestToggle(): void { this.toggleRequested = true; }
+
   update(dt: number, u: ChuteInputs): void {
-    if (this.state === 'released' || this.state === 'failed') { this.since += dt; this.inflation = Math.max(0, this.inflation - dt / INFLATE_S); return; }
+    const manual = this.toggleRequested;
+    this.toggleRequested = false;
+    if (this.state === 'released' || this.state === 'failed') {
+      this.since += dt;
+      this.inflation = Math.max(0, this.inflation - dt / INFLATE_S);
+      if (manual) this.event = 'DRAG CHUTE ALREADY SPENT';
+      return;
+    }
+    const rolling = u.surfaceSpeed ?? u.V;
     if (this.state === 'stowed') {
-      if (!u.mainsDown || u.brake < 0.3 || u.V < MIN_DEPLOY_MS || u.throttleMil > GO_AROUND_THROTTLE) return;
+      if (!manual && u.brake < 0.3) return;
+      if (!u.mainsDown || rolling < MIN_DEPLOY_MS || u.V < MIN_DEPLOY_MS || u.throttleMil > GO_AROUND_THROTTLE) {
+        if (manual) this.event = 'DRAG CHUTE · ROLL OUT AT IDLE';
+        return;
+      }
       if (u.V > this.data.maxSpeed_ms) { this.fail('DRAG CHUTE TORN AWAY · OVERSPEED'); return; }
       this.state = 'deployed'; this.inflation = 0; this.event = 'DRAG CHUTE';
       return;
@@ -54,11 +70,11 @@ export class DragChute {
     // deployed
     this.inflation = Math.min(1, this.inflation + dt / INFLATE_S);
     if (u.V > this.data.maxSpeed_ms * 1.1) this.fail('DRAG CHUTE TORN AWAY · OVERSPEED');
-    else if (u.throttleMil > GO_AROUND_THROTTLE || u.V < RELEASE_MS) { this.state = 'released'; this.since = 0; this.event = 'DRAG CHUTE RELEASED'; }
+    else if (manual || u.throttleMil > GO_AROUND_THROTTLE || rolling < RELEASE_MS || u.V < RELEASE_MS) { this.state = 'released'; this.since = 0; this.event = 'DRAG CHUTE RELEASED'; }
   }
 
   /** repacked (ground service, respawn) */
-  reset(): void { this.state = 'stowed'; this.inflation = 0; this.since = 0; this.event = null; }
+  reset(): void { this.state = 'stowed'; this.inflation = 0; this.since = 0; this.event = null; this.toggleRequested = false; }
 
   private fail(message: string): void { this.state = 'failed'; this.since = 0; this.event = message; }
 }
