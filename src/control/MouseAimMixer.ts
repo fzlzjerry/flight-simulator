@@ -110,7 +110,7 @@ export class MouseAimMixer {
     this.prevSettle.copy(next);
   }
 
-  frame(keys: KeyAxes, ac: Aircraft, dt: number): void {
+  frame(keys: KeyAxes, ac: Aircraft, dt: number, physicsRateStick = false): void {
     ac.readState(this.st);
     const q = this.st.quat;
     q.rotate(this.nose.set(1, 0, 0), this.nose);
@@ -125,7 +125,7 @@ export class MouseAimMixer {
     const alignment = this.sampled.dot(this.aim.direction(this.dir));
     const manual = !this.stabilized || this.following(keys) || keys.roll !== null;
     const window = clamp(dt, 0, 0.05);
-    this.stickRemaining = this.stabilized ? window : 0;
+    this.stickRemaining = this.stabilized && !physicsRateStick ? window : 0;
     this.remaining = manual || alignment < Math.cos(window) ? 0 : window;
     if (manual) this.recentMotion = 0;
     else if (alignment < 1 - 1e-12 && this.sampled.lengthSq() > 0) this.recentMotion = 1;

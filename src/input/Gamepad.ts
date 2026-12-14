@@ -9,7 +9,7 @@
  */
 import { CONTROLS, type Action } from './bindings';
 import type { InputManager } from './InputManager';
-import type { GamepadAxisBinding, GamepadAxisRole, GamepadButtonBinding } from './userControls';
+import { matchesAxisDevice, type GamepadAxisBinding, type GamepadAxisRole, type GamepadButtonBinding } from './userControls';
 
 export interface PadAxes {
   /** −1…1, null while centred (within the dead zone) or unbound */
@@ -18,6 +18,8 @@ export interface PadAxes {
   yaw: number | null;
   lookX: number | null;
   lookY: number | null;
+  brakeL: number | null;
+  brakeR: number | null;
   /** lever 0…1 when it has moved since the last frame, else null */
   throttle: number | null;
 }
@@ -32,7 +34,7 @@ function pads(): Gamepad[] {
 /** the raw value (−1…1, inverted as bound) of a bound axis, or null when no connected device has it */
 export function axisValue(list: readonly Gamepad[], b: GamepadAxisBinding): number | null {
   if (b.axis < 0) return null;
-  const pad = list.find((p) => (b.device === undefined || p.id === b.device) && b.axis < p.axes.length);
+  const pad = list.find((p) => b.axis < p.axes.length && matchesAxisDevice(b, p.id));
   if (!pad) return null;
   const v = pad.axes[b.axis];
   return Number.isFinite(v) ? (b.invert ? -v : v) : null;
@@ -46,13 +48,34 @@ export function shapeAxis(v: number, deadzone: number, expo: number, sensitivity
   return Math.sign(v) * Math.min(1, sensitivity * ((1 - expo) * x + expo * x * x * x));
 }
 
+export function isToeBrake(role: GamepadAxisRole): boolean {
+  return role === 'brakeL' || role === 'brakeR';
+}
+
+export function axisCurve(role: GamepadAxisRole) {
+  const g = CONTROLS.gamepad, curve = g.axisConfig?.[role];
+  const stick = role === 'roll' || role === 'pitch' || role === 'yaw';
+  return { deadzone: curve?.deadzone ?? (role === 'throttle' ? 0 : g.deadzone),
+    expo: curve?.expo ?? (stick ? g.expo : 0), sensitivity: curve?.sensitivity ?? 1 };
+}
+
+export function calibratedAxis(role: GamepadAxisRole, value: number): number | null {
+  const { deadzone, expo, sensitivity } = axisCurve(role);
+  if (isToeBrake(role)) {
+    const travel = CONTROLS.gamepad.axes[role].centerRest ? Math.max(0, value) : (value + 1) / 2;
+    return shapeAxis(travel, deadzone, expo, sensitivity) ?? 0;
+  }
+  const shaped = shapeAxis(value, deadzone, expo, sensitivity);
+  return role === 'throttle' ? ((shaped ?? 0) + 1) / 2 : shaped;
+}
+
 export interface GamepadSnapshot { deviceId: string; index: number; axes: number[]; buttons: number[]; pressed: boolean[] }
 export function gamepadSnapshots(): GamepadSnapshot[] {
   return pads().map((p) => ({ deviceId: p.id, index: p.index, axes: [...p.axes], buttons: p.buttons.map((b) => b.value), pressed: p.buttons.map((b) => b.pressed || b.value > PRESSED) }));
 }
 
 export class GamepadInput {
-  readonly axes: PadAxes = { roll: null, pitch: null, yaw: null, lookX: null, lookY: null, throttle: null };
+  readonly axes: PadAxes = { roll: null, pitch: null, yaw: null, lookX: null, lookY: null, throttle: null, brakeL: null, brakeR: null };
   /** names of the connected devices (the menu shows them) */
   devices: string[] = [];
   private lastThrottle = Number.NaN;
@@ -63,14 +86,12 @@ export class GamepadInput {
     const list = pads();
     this.devices = list.map((p) => p.id);
     const g = CONTROLS.gamepad, axes = g.axes as Record<GamepadAxisRole, GamepadAxisBinding>;
-    for (const role of ['roll', 'pitch', 'yaw', 'lookX', 'lookY'] as const) {
+    for (const role of ['roll', 'pitch', 'yaw', 'lookX', 'lookY', 'brakeL', 'brakeR'] as const) {
       const v = axisValue(list, axes[role]);
-      const curve = g.axisConfig?.[role];
-      this.axes[role] = v === null ? null : shapeAxis(v, curve?.deadzone ?? g.deadzone, curve?.expo ?? (role === 'lookX' || role === 'lookY' ? 0 : g.expo), curve?.sensitivity);
+      this.axes[role] = v === null ? null : calibratedAxis(role, v);
     }
     const t = axisValue(list, axes.throttle);
-    const curve = g.axisConfig?.throttle;
-    const lever = t === null ? Number.NaN : ((shapeAxis(t, curve?.deadzone ?? 0, curve?.expo ?? 0, curve?.sensitivity) ?? 0) + 1) / 2;
+    const lever = t === null ? Number.NaN : calibratedAxis('throttle', t) ?? Number.NaN;
     // the lever is taken when it moves (≥ 1 % of travel), so the throttle keys still work while it rests
     this.axes.throttle = Number.isFinite(lever) && (!Number.isFinite(this.lastThrottle) || Math.abs(lever - this.lastThrottle) >= 0.01) ? lever : null;
     if (this.axes.throttle !== null || !Number.isFinite(lever)) this.lastThrottle = lever;
@@ -111,14 +132,17 @@ export function captureDeviceButton(signal: AbortSignal, timeout = 8000): Promis
  * The axis moved most (past half its travel from where it rested when asked), for rebinding: `invert` so that the
  * way it was moved reads positive (move the stick right for roll, back for pitch, the throttle forward…).
  */
-export function captureAxis(signal: AbortSignal, timeout = 8000): Promise<GamepadAxisBinding | null> {
+export function captureAxis(signal: AbortSignal, timeout = 8000, role?: GamepadAxisRole): Promise<GamepadAxisBinding | null> {
   const base = new Map(pads().map((p) => [p.index, [...p.axes]]));
   return poll(signal, timeout, () => {
     for (const p of pads()) {
       const rest = base.get(p.index) ?? p.axes.map(() => 0);
       let best = -1, delta = 0;
       p.axes.forEach((v, k) => { const d = v - (rest[k] ?? 0); if (Math.abs(d) > 0.5 && Math.abs(d) > Math.abs(delta)) { best = k; delta = d; } });
-      if (best >= 0) return { axis: best, invert: delta < 0, device: p.id };
+      if (best >= 0) {
+        const centerRest = role && isToeBrake(role) && Math.abs(rest[best]) < 0.25;
+        return { axis: best, invert: delta < 0, device: p.id, ...(centerRest ? { centerRest: true } : {}) };
+      }
     }
     return undefined;
   });

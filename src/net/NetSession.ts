@@ -513,7 +513,7 @@ export class NetSession implements ClaimSink, BattleObserver {
     ac.stores.applySnapshot(s.ev.stores, this.deps.catalog, s.ev.upgrades);
     ac.massModel.setStores(ac.stores.masses);
     const q = new Quat(r.quat[0], r.quat[1], r.quat[2], r.quat[3]).normalize(), euler = q.toEuler();
-    ac.spawn({ pos: r.pos, V: Math.hypot(r.vel[0], r.vel[1], r.vel[2]), heading: euler.psi, pitch: euler.theta, roll: euler.phi, alpha: 0, power: r.engines[0]?.power ?? 50, gearDown: r.gear > 0.5 });
+    ac.spawn({ pos: r.pos, V: Math.hypot(r.vel[0], r.vel[1], r.vel[2]), velocityFrame: 'inertial', heading: euler.psi, pitch: euler.theta, roll: euler.phi, alpha: 0, power: r.engines[0]?.power ?? 50, gearDown: r.gear > 0.5 });
     if (s.damage) ac.damage.apply(s.damage);
     const e = b.add(ac, s.ev.team, s.ev.name, null, { id, driver: track, human: s.ev.human });
     // its first state at once (no blend from the spawn pose)

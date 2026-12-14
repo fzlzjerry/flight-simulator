@@ -230,7 +230,7 @@ export function trimGround(ac: Aircraft, req: GroundTrimRequest, maxIter = 40): 
   const vd = new Vec3(),
     wd = new Vec3();
   const resid = (xx: number[]) => {
-    ac.spawn({ pos: [req.north, req.east, -xx[0]], V: 0, heading: req.heading, pitch: xx[1], alpha: 0, power: req.power ?? 0, cold: req.cold, fuelFraction: fuelFrac, gearDown: true });
+    ac.spawn({ pos: [req.north, req.east, -xx[0]], V: 0, velocityFrame: 'surface', heading: req.heading, pitch: xx[1], alpha: 0, power: req.power ?? 0, cold: req.cold, fuelFraction: fuelFrac, gearDown: true });
     ac.accelerations(vd, wd);
     // world vertical acceleration (body accel rotated by pitch) and pitch acceleration
     const c = Math.cos(xx[1]),

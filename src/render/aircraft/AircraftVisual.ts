@@ -31,6 +31,7 @@ import { fromOffsets, placed, tipTrailingEdge, type DrawnSurfaces } from './plac
 import { RAD } from '../../sim/units';
 import { DamageVisual } from './DamageVisual';
 import { DragChuteView } from './DragChuteView';
+import { WheelRig } from './WheelRig';
 import { disposeObject, markShared } from '../dispose';
 import { filterMaps } from '../textureQuality';
 
@@ -92,6 +93,7 @@ export class AircraftVisual {
   private gearTravel?: (position: number) => void;
   private skin?: THREE.CanvasTexture;
   private lights?: ExteriorLights;
+  private wheelRig?: WheelRig;
 
   constructor(private readonly data: AircraftData) {
     this.storesGroup.name = 'stores';
@@ -156,7 +158,7 @@ export class AircraftVisual {
       this.detail = new AirframeDetail(this.modelFrame, this.data, this.source === 'glb');
       if (this.source === 'glb') this.gearTravel = fitGearTravel(this.data.id, this.parts);
       this.lights = new ExteriorLights(this.modelFrame, this.data, this.drawn, this.source === 'glb');
-    }
+    } else this.wheelRig = new WheelRig(this.data.gear.units, this.parts);
     this.damageVisual = new DamageVisual(this.root, this.modelFrame, this.data, this.drawn);
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
@@ -383,6 +385,7 @@ export class AircraftVisual {
     }
     this.gearTravel?.(ac.gearPos);
     this.detail?.update(ac, dt);
+    this.wheelRig?.update(ac.gear);
     this.damageVisual?.update(ac.damage);
     if (this.cockpitView) this.placeTubClip();
   }

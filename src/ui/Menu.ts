@@ -101,6 +101,8 @@ const keyHelp = (): [string, string][] => [
   [k('alphaLimiter'), 'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover (push if the nose stays up)'],
   [k('stovl'), `STOVL mode (F-35B): lift fan, nozzle down, roll posts — slow, it hovers: ${k('pitchDown')}/${k('pitchUp')} ${k('rollLeft')}/${k('rollRight')} move, ${k('throttleUp')}/${k('throttleDown')} up / down, mouse or ${k('yawLeft')}/${k('yawRight')} turn, let go = hold; hold ${k('pitchDown')} to fly out, ${k('stovl')} again above 300 km/h`],
   [k('brakes'), 'wheel brakes'],
+  [`${k('brakeL')} · ${k('brakeR')}`, 'left / right wheel brake'],
+  [`${k('parkingBrake')} · ${k('dragChute')}`, 'parking brake · drag chute'],
   [`${k('engineStart')} · ${k('canopy')}`, 'engines start (about 30 s to idle; airstart above ~430 km/h) / shut down on the ground · canopy open / close at a standstill'],
   [k('debugPanel'), 'debug panel'],
   [`${k('pause')} · ${k('hudUnits')} · ${k('mute')}`, 'pause · HUD units · sound on/off'],

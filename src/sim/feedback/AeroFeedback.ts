@@ -24,6 +24,6 @@ export function aeroFeedback(input: AeroFeedbackInput): AeroFeedback {
 
 export function aircraftAeroFeedback(ac: Aircraft): AeroFeedback {
   return aeroFeedback({ speed: ac.obs.V, qbar: ac.obs.qbar, mach: ac.obs.mach, alphaDeg: ac.obs.alpha * RAD,
-    alphaLimitDeg: ac.data.fcs.limits.alphaMax_deg, speedbrake: ac.cmd.speedbrake, gear: ac.gearPos,
+    alphaLimitDeg: ac.data.fcs.limits.alphaMax_deg, speedbrake: ac.speedbrakePos, gear: ac.gearPos,
     grounded: ac.wow > 0, disabled: ac.crashed || ac.damage.destroyed });
 }

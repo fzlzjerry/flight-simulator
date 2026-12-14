@@ -5,10 +5,10 @@
  */
 import { tr } from '../i18n';
 import { ACTION_GROUPS, CONTROLS, bindingFromEvent, isModifierCode, keyLabel, type Action } from '../input/bindings';
-import { captureAxis, captureDeviceButton, gamepadSnapshots, shapeAxis } from '../input/Gamepad';
+import { axisCurve, calibratedAxis, captureAxis, captureDeviceButton, gamepadSnapshots, isToeBrake } from '../input/Gamepad';
 import {
   CHASE_DISTANCE_RANGE, FOV_RANGE, MOUSE_SENSITIVITY_RANGE, STICK_SENSITIVITY_RANGE, bindAxis, bindButton, bindKey,
-  findDuplicateAxes, findKeyConflicts, resetUserControls, updateUserControls, userControls,
+  findDuplicateAxes, findKeyConflicts, matchesAxisDevice, resetUserControls, updateUserControls, userControls,
   type ControlMode, type GamepadAxisBinding, type GamepadAxisRole, type GamepadButtonBinding,
 } from '../input/userControls';
 
@@ -49,6 +49,8 @@ const AXES: [GamepadAxisRole, string, string][] = [
   ['pitch', 'Pitch', 'pull the stick back'],
   ['yaw', 'Yaw (pedals / twist)', 'push the right pedal or twist right'],
   ['throttle', 'Throttle', 'push the throttle fully forward'],
+  ['brakeL', 'Left wheel brake', 'press the left toe brake'],
+  ['brakeR', 'Right wheel brake', 'press the right toe brake'],
   ['lookX', 'Look left / right', 'push the head control right'],
   ['lookY', 'Look up / down', 'push the head control up'],
 ];
@@ -102,9 +104,9 @@ export class ControlsSection {
       <details class="ctl-calibration"><summary>Live axis calibration</summary>
         <p class="hint">Move each control to compare its input with the calibrated output.</p>
         ${AXES.map(([role, name]) => {
-          const curve = this.curve(role);
+          const curve = axisCurve(role);
           return `<fieldset><legend>${name}</legend><div class="spawn">
-            ${(['input', 'output'] as const).map((kind) => `<label>${kind === 'input' ? 'Input' : 'Output'} <meter data-${kind}="${role}" min="${kind === 'output' && role === 'throttle' ? 0 : -1}" max="1" value="0"></meter></label>`).join('')}
+            ${(['input', 'output'] as const).map((kind) => `<label>${kind === 'input' ? 'Input' : 'Output'} <meter data-${kind}="${role}" min="${kind === 'output' && (role === 'throttle' || isToeBrake(role)) ? 0 : -1}" max="1" value="0"></meter></label>`).join('')}
             <label>Dead zone <input data-curve="${role}" name="deadzone" type="range" min="0" max="0.5" step="0.01" value="${curve.deadzone}"/></label>
             <label>Sensitivity <input data-curve="${role}" name="sensitivity" type="range" min="${STICK_SENSITIVITY_RANGE[0]}" max="${STICK_SENSITIVITY_RANGE[1]}" step="0.05" value="${curve.sensitivity}"/></label>
             <label>Expo <input data-curve="${role}" name="expo" type="range" min="0" max="1" step="0.01" value="${curve.expo}"/></label>
@@ -150,7 +152,7 @@ export class ControlsSection {
     q('[name="ctlDeadzone"]').addEventListener('change', (e) => {
       updateUserControls({ gamepad: { deadzone: Number((e.target as HTMLInputElement).value) } });
       this.el.querySelectorAll<HTMLInputElement>('[data-curve][name="deadzone"]').forEach((input) => {
-        input.value = String(this.curve(input.dataset.curve as GamepadAxisRole).deadzone);
+        input.value = String(axisCurve(input.dataset.curve as GamepadAxisRole).deadzone);
       });
     });
     for (const [field, name] of [['search', 'ctlSearch'], ['category', 'ctlCategory'], ['mode', 'ctlActionMode']] as const) {
@@ -206,20 +208,13 @@ export class ControlsSection {
     this.el.querySelector<HTMLElement>('.ctl-count')!.textContent = total ? `${total} ${total === 1 ? 'action' : 'actions'}` : 'No matching actions. Try another search, category or mode.';
   }
 
-  private curve(role: GamepadAxisRole) {
-    const g = CONTROLS.gamepad, curve = g.axisConfig?.[role];
-    return { deadzone: curve?.deadzone ?? (role === 'throttle' ? 0 : g.deadzone),
-      expo: curve?.expo ?? (role === 'lookX' || role === 'lookY' || role === 'throttle' ? 0 : g.expo), sensitivity: curve?.sensitivity ?? 1 };
-  }
-
   private readAxes(): void {
     const snapshots = gamepadSnapshots();
     for (const [role] of AXES) {
-      const b: GamepadAxisBinding = CONTROLS.gamepad.axes[role], c = this.curve(role);
-      const raw = snapshots.find((pad) => (b.device === undefined || b.device === pad.deviceId) && b.axis < pad.axes.length)?.axes[b.axis];
+      const b: GamepadAxisBinding = CONTROLS.gamepad.axes[role];
+      const raw = snapshots.find((pad) => b.axis < pad.axes.length && matchesAxisDevice(b, pad.deviceId))?.axes[b.axis];
       const connected = raw !== undefined && Number.isFinite(raw);
-      const shaped = connected ? shapeAxis(b.invert ? -raw : raw, c.deadzone, c.expo, c.sensitivity) ?? 0 : 0;
-      const output = role === 'throttle' ? (shaped + 1) / 2 : shaped;
+      const output = connected ? calibratedAxis(role, b.invert ? -raw : raw) ?? 0 : 0;
       const inputBar = this.el.querySelector<HTMLMeterElement>(`[data-input="${role}"]`)!;
       const outputBar = this.el.querySelector<HTMLMeterElement>(`[data-output="${role}"]`)!;
       inputBar.hidden = outputBar.hidden = !connected;
@@ -304,7 +299,7 @@ export class ControlsSection {
 
   private captureAxis(button: HTMLButtonElement, role: GamepadAxisRole): void {
     const signal = this.start(button, `Now ${AXES.find(([r]) => r === role)![2]}…`);
-    void captureAxis(signal).then((b) => {
+    void captureAxis(signal, 8000, role).then((b) => {
       if (signal.aborted) return;
       if (!b) { this.done('No axis moved.'); return; }
       bindAxis(role, b);

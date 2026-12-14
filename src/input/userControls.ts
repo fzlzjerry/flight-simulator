@@ -9,7 +9,7 @@ import { bindingsOverlap, CONTROLS, type Action } from './bindings';
 
 export type GamepadAxisRole = keyof typeof controls.gamepad.axes;
 /** an axis of a device (`device` = the Gamepad API id; absent = the first device that has the axis) */
-export interface GamepadAxisBinding { axis: number; invert: boolean; device?: string }
+export interface GamepadAxisBinding { axis: number; invert: boolean; device?: string; centerRest?: boolean }
 export interface GamepadAxisConfig { deadzone?: number; sensitivity?: number; expo?: number }
 export type GamepadButtonBinding = number | { deviceId?: string; index: number };
 export type ControlMode = 'mouseAim' | 'fullReal';
@@ -66,7 +66,8 @@ function sanitize(raw: unknown): UserControls {
       for (const [role, b] of Object.entries(g.axes as Record<string, unknown>)) {
         const v = b as Record<string, unknown>;
         if (Object.hasOwn(DEFAULTS.gamepad.axes, role) && v && Number.isInteger(v.axis) && typeof v.invert === 'boolean')
-          out.gamepad.axes[role as GamepadAxisRole] = { axis: v.axis as number, invert: v.invert, ...(typeof v.device === 'string' ? { device: v.device } : {}) };
+          out.gamepad.axes[role as GamepadAxisRole] = { axis: v.axis as number, invert: v.invert, ...(typeof v.device === 'string' ? { device: v.device } : {}),
+            ...(v.centerRest === true ? { centerRest: true } : {}) };
       }
     }
     if (g.buttons && typeof g.buttons === 'object') {
@@ -166,10 +167,18 @@ function reconcileKeys(controls: UserControls): void {
     controls.keys[a] = resolved.keys![a];
 }
 
+export function matchesAxisDevice(binding: GamepadAxisBinding, id: string, axes = CONTROLS.gamepad.axes): boolean {
+  if (binding.device !== undefined) return binding.device === id;
+  return !(axes.brakeL.device === id && axes.brakeL.axis === binding.axis)
+    && !(axes.brakeR.device === id && axes.brakeR.axis === binding.axis);
+}
+
 export function findDuplicateAxes(controls: { gamepad?: { axes?: Partial<Record<GamepadAxisRole, GamepadAxisBinding>> } }): [GamepadAxisRole, GamepadAxisRole][] {
-  const entries = Object.entries({ ...DEFAULTS.gamepad.axes, ...controls.gamepad?.axes }) as [GamepadAxisRole, GamepadAxisBinding][];
+  const axes = { ...DEFAULTS.gamepad.axes, ...controls.gamepad?.axes };
+  const entries = Object.entries(axes) as [GamepadAxisRole, GamepadAxisBinding][];
   return entries.flatMap(([role, a], i) => entries.slice(i + 1).filter(([, b]) => a.axis >= 0 && a.axis === b.axis
-    && (a.device === undefined || b.device === undefined || a.device === b.device)).map(([other]): [GamepadAxisRole, GamepadAxisRole] => [role, other]));
+    && (a.device === undefined ? b.device === undefined || matchesAxisDevice(a, b.device, axes) : matchesAxisDevice(b, a.device, axes)))
+    .map(([other]): [GamepadAxisRole, GamepadAxisRole] => [role, other]));
 }
 
 /** The keys of an action, and the binding taken off any other action that had it (a key does one thing). */

@@ -179,7 +179,7 @@ export function soundParams(ac: Aircraft, L: ListenerGeometry): SoundParams {
   const qbar = o.qbar;
   // airflow: rises with dynamic pressure — the boundary layer on the canopy, heard through it as a low-mid rush in the
   // cockpit (the canopy passes the lows), rushing air outside; the speed brake adds its own
-  const wind = 0.35 * smoothstep(0, 1, Math.sqrt(Math.max(qbar, 0) / 60e3)) + 0.25 * ac.cmd.speedbrake * smoothstep(2e3, 30e3, qbar);
+  const wind = 0.35 * smoothstep(0, 1, Math.sqrt(Math.max(qbar, 0) / 60e3)) + 0.25 * ac.speedbrakePos * smoothstep(2e3, 30e3, qbar);
   // The camera and rumble use the same separated-flow, transonic and extended-surface cue.
   const feedback = aircraftAeroFeedback(ac);
   // wheels: rolling contacts

@@ -180,6 +180,8 @@ export const ZH_MENU: Dictionary = {
     'AoA limiter off / on (aircraft marked "AoA limiter switchable"): post-stall manoeuvres — Cobra: full aft stick at low speed (the HUD shows below which), centre the stick to recover (push if the nose stays up)':
       '迎角限制器关 / 开（标注“迎角限制器可切换”的机型）：过失速机动 — 眼镜蛇：低速时满杆后拉（HUD 会显示低于多少速度可做），驾驶杆回中即可改出（机头仍不下落时推杆）',
     'wheel brakes': '机轮刹车',
+    'left / right wheel brake': '左 / 右轮刹车',
+    'parking brake · drag chute': '停机刹车 · 减速伞',
     'debug panel': '调试面板',
     'pause': '暂停',
     'HUD units': 'HUD 单位',
@@ -324,6 +326,8 @@ export const ZH_MENU: Dictionary = {
     'pull the stick back': '向后拉杆',
     'push the right pedal or twist right': '踩右舵或向右扭转摇杆',
     'push the throttle fully forward': '将油门推到最前',
+    'press the left toe brake': '踩下左脚尖刹车',
+    'press the right toe brake': '踩下右脚尖刹车',
     'push the head control right': '将视角控制向右推',
     'push the head control up': '将视角控制向上推',
 
@@ -343,6 +347,10 @@ export const ZH_MENU: Dictionary = {
     'Flaps': '襟翼',
     'Speedbrake': '减速板',
     'Wheel brakes': '机轮刹车',
+    'Left wheel brake': '左轮刹车',
+    'Right wheel brake': '右轮刹车',
+    'Parking brake': '停机刹车',
+    'Drag chute: deploy / release': '减速伞：放伞 / 抛伞',
     'STOVL mode (F-35B)': 'STOVL 模式（F-35B）',
     'Eject (press twice)': '弹射（按两次）',
     'View': '视角',
