@@ -376,6 +376,22 @@ export class AudioEngine {
     this.music?.out.gain.setTargetAtTime(this.muted || this.pageHidden ? 0 : this.volume * this.musicVolume * 0.6, t, 0.3);
   }
 
+  courseChime(success: boolean): void {
+    const c = this.ctx;
+    if (!c || this.muted || this.pageHidden || !this.effectsVolume) return;
+    const start = c.currentTime;
+    for (const [i, frequency] of (success ? [660, 990] : [330, 220]).entries()) {
+      const t = start + i * 0.08;
+      const note = c.createOscillator(), envelope = c.createGain();
+      note.frequency.value = frequency;
+      envelope.gain.setValueAtTime(0, t);
+      envelope.gain.linearRampToValueAtTime(0.105, t + 0.009);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, t + 0.23);
+      note.connect(envelope).connect(this.fxBus);
+      note.start(t); note.stop(t + 0.24);
+    }
+  }
+
   /** what the music plays: the menu, a quiet cruise, combat */
   setMusicMood(mood: MusicMood): void {
     this.musicMood = this.musicVolume > 0 ? mood : 'off';

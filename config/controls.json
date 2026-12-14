@@ -32,6 +32,18 @@
     "cycleView": [
       "KeyB"
     ],
+    "navDestination": [
+      "Alt+KeyN"
+    ],
+    "navAutopilot": [
+      "Alt+KeyA"
+    ],
+    "cockpitPage": [
+      "Alt+KeyM"
+    ],
+    "flightRetry": [
+      "Backspace"
+    ],
     "missileView": [
       "KeyT"
     ],
@@ -232,6 +244,8 @@
   },
   "mouse": {
     "aimSensitivity": 0.0022,
+    "stabilized": true,
+    "scaleWithZoom": true,
     "invertY": false,
     "joystickRadiusPx": 260,
     "joystickDeadzone": 0.03,

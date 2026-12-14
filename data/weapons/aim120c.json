@@ -24,18 +24,29 @@
     }
   },
   "colour": "#e6e8ea",
-  "bands": [{"from_m": 1.03, "to_m": 1.1, "colour": "#d7b21f"}, {"from_m": 1.47, "to_m": 1.54, "colour": "#7a4a26"}],
+  "bands": [
+    {
+      "from_m": 1.03,
+      "to_m": 1.1,
+      "colour": "#d7b21f"
+    },
+    {
+      "from_m": 1.47,
+      "to_m": 1.54,
+      "colour": "#7a4a26"
+    }
+  ],
   "bandsSource": "MIL-STD-1168 colour code: yellow band at the warhead (armament) section, brown at the rocket motor; positions estimated from the section breaks",
   "motor": {
     "phases": [
       {
         "thrust_N": 24000,
-        "duration_s": 3.0,
+        "duration_s": 3,
         "delay_s": 0
       },
       {
         "thrust_N": 6000,
-        "duration_s": 6.0,
+        "duration_s": 6,
         "delay_s": 0
       }
     ],
@@ -45,7 +56,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.35
       ],
       [
@@ -53,7 +64,7 @@
         0.35
       ],
       [
-        1.0,
+        1,
         0.585
       ],
       [
@@ -65,19 +76,19 @@
         0.6
       ],
       [
-        2.0,
+        2,
         0.55
       ],
       [
-        3.0,
+        3,
         0.45
       ],
       [
-        4.0,
+        4,
         0.38
       ],
       [
-        5.0,
+        5,
         0.361
       ]
     ],
@@ -102,11 +113,13 @@
     "pn": 4,
     "loft_deg": 15,
     "loftRange_m": 30000,
-    "datalink": true
+    "datalink": true,
+    "datalinkMode": "one-way",
+    "navigation": "ins"
   },
   "fuze": {
     "proximity_m": 9,
-    "armTime_s": 1.0
+    "armTime_s": 1
   },
   "warhead": {
     "mass_kg": 18,

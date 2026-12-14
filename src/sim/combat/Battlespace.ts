@@ -278,6 +278,7 @@ export class Battlespace {
   // the ground system asks the SAM sites what transmits, and tells them of an anti-radiation missile aimed at them
   private readonly groundLinks = (() => {
     this.ground.emitting = (t) => this.sams.some((s) => s.isEmitting(t));
+    this.ground.gnssJammed = (pos) => this.gnssJammedAt(pos);
     this.ground.onRelease = (bomb) => {
       if (!this.worldAuthority) {
         if (bomb.data.guidance?.type === 'arm' && bomb.locked) this.claims?.armWarning?.(bomb.locked.id, bomb.id);
@@ -587,6 +588,11 @@ export class Battlespace {
     const site = new SamSite(this.newWorldId(), team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
     this.sams.push(site);
     return site;
+  }
+
+  /** True when an active SAM site's electronic-warfare GNSS jammer covers world point `pos`. */
+  gnssJammedAt(pos: Vec3): boolean {
+    return this.sams.some((s) => s.gnssJammedAt(pos));
   }
 
   /** A missile's owner is still in the battle (an aircraft, or a surface-to-air site): it can support the round. */

@@ -14,7 +14,8 @@
   },
   "gameplay": {
     "hitRadius_m": 12,
-    "damage": 85, "charge_kg": 25
+    "damage": 85,
+    "charge_kg": 25
   },
   "carriage": {
     "dragArea_m2": 0.06,
@@ -26,7 +27,9 @@
     "refSpeed_ms": 700,
     "seekerFov_deg": 60,
     "range_m": 80000,
-    "pn": 4
+    "pn": 4,
+    "cep_m": 5,
+    "insDrift_ms": 0.35
   },
   "motor": {
     "thrust_N": 26000,

@@ -2297,7 +2297,16 @@
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
     "dragArea_m2": 1.1,
-    "dragChute": { "area_m2": 25, "count": 1, "cd": 0.6, "maxSpeed_ms": 83.3, "attach_m": [-20.1, 0, -0.3], "riser_m": 12, "source": "single cruciform brake chute between the nozzles (photographs); area and limit speed assumed like one Su-27 chute", "estimated": true },
+    "dragChute": {
+      "area_m2": 25,
+      "count": 1,
+      "cd": 0.6,
+      "maxSpeed_ms": 83.3,
+      "attach_m": [-20.1, 0, -0.3],
+      "riser_m": 12,
+      "source": "single cruciform brake chute between the nozzles (photographs); area and limit speed assumed like one Su-27 chute",
+      "estimated": true
+    },
     "source": "estimated (positions from three-view; extended lengths from the visual model's wheels; struts sized for ≈30 t)",
     "estimated": true
   },
@@ -2426,7 +2435,12 @@
       "lerx": { "offset_m": [-1.31, 0, -0.65], "source": "moved with the drawn wing's leading edge at the LERX tip" }
     }
   },
-  "cockpit": { "stick": "center", "windscreenFrame": true, "panel": [0.03, 0.033, 0.036], "source": "J-20: framed windscreen; the stick type is not well documented — centre stick estimated" },
+  "cockpit": {
+    "stick": "center",
+    "windscreenFrame": true,
+    "panel": [0.03, 0.033, 0.036],
+    "source": "J-20: framed windscreen; the stick type is not well documented — centre stick estimated"
+  },
   "procedural": {
     "source": "shape from the Wikimedia Commons three-view 'Chengdu J-20.svg' (Kaboldy, CC BY-SA 3.0; used as a dimensional reference only, not redistributed) scaled to the 20.4 m length; the estimated aero planform's surfaces are drawn at the reference positions (surfaceOffsets_m: wing, LERX, canard, fins 0.75–1.3 m aft; fins/ventrals onto the tail booms)",
     "bodies": [
@@ -2602,23 +2616,29 @@
   },
   "signature": {
     "rcs_m2": { "front": 0.01, "side": 0.5, "rear": 0.3, "top": 1, "bottom": 1 },
-    "ir": { "mil": 1, "idle": 0.25, "ab": 6, "front": 0.15, "side": 0.5 },
+    "lobes": [{"az_deg":45, "width_deg":5, "gain_dB":10}, {"az_deg":90, "width_deg":5.5, "gain_dB":8}],
+    "bandFactor": { "x": 1, "s": 5, "vhf": 18 },
+    "ir": { "mil": 1, "idle": 0.25, "ab": 6, "front": 0.15, "side": 0.5, "skinScale": 0.82 },
     "source": "open-literature estimates (frontal 0.01–0.1 m², taken 0.01)",
     "estimated": true
   },
   "sensors": {
     "radar": {
       "name": "Type 1475 AESA",
+      "type": "aesa",
+      "band": "x",
       "range_km": 170,
       "refRcs_m2": 1,
       "az_deg": 60,
       "el_deg": 60,
       "notch_ms": 25,
       "tracks": 30,
-      "lpi": true
+      "lpi": true,
+      "lpiFactor": 0.28,
+      "eccm": 3.2
     },
-    "irst": { "name": "EOTS-86", "range_km": 55, "az_deg": 60, "el_deg": 45 },
-    "rwr": { "sensitivity": 1.6 },
+    "irst": { "name": "EOTS-86", "range_km": 55, "az_deg": 60, "el_deg": 45, "laserRange_km": 14 },
+    "rwr": { "name": "ESM/RWR", "sensitivity": 1.8, "lpiIntercept": 1.9 },
     "source": "AESA ≈170 km against 1 m² and EOTS-86 IRST (estimates; little published)",
     "estimated": true
   },
@@ -2686,16 +2706,20 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
+    "observation": { "rwrError_deg": 1.8, "interferenceChance": 0.12 },
     "hmd": "standard",
     "hmdLimit_deg": 85,
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
+    "jammerProfile": { "erp": 1.5, "technique": "drfm", "coverage": "omni" },
     "towed": false,
     "targetingPod": "internal",
-    "refuelling": { "type": "probe", "pos_m": [-1.6, 0.7, -1.0] },
+    "refuelling": { "type": "probe", "pos_m": [-1.6, 0.7, -1] },
     "datalink": { "name": "JIDS", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

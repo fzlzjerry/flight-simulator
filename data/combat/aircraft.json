@@ -15,7 +15,9 @@
       "memory_s": 3,
       "acquire_s": 0.3,
       "supportChannels": 2,
-      "minRange_m": 150
+      "minRange_m": 150,
+      "slewRate_degs": 75,
+      "interleavedSearch": false
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -27,7 +29,14 @@
     "jammer": "pod",
     "towed": true,
     "targetingPod": "pod",
-    "refuelling": { "type": "boom", "pos_m": [2.2, 0, -0.72] },
+    "refuelling": {
+      "type": "boom",
+      "pos_m": [
+        2.2,
+        0,
+        -0.72
+      ]
+    },
     "datalink": {
       "name": "Link 16",
       "range_km": 500
@@ -37,7 +46,16 @@
       "chaff": 36
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.3,
+      "rwrError_deg": 3.5
+    },
+    "jammerProfile": {
+      "erp": 1,
+      "technique": "noise",
+      "coverage": "fore-aft"
+    }
   },
   "su27": {
     "radar": {
@@ -55,7 +73,9 @@
       "memory_s": 3,
       "acquire_s": 0.3,
       "supportChannels": 1,
-      "minRange_m": 150
+      "minRange_m": 150,
+      "slewRate_degs": 65,
+      "interleavedSearch": false
     },
     "hmd": "standard",
     "hmdLimit_deg": 70,
@@ -67,13 +87,29 @@
     "jammer": "pod",
     "towed": false,
     "targetingPod": "pod",
-    "refuelling": { "type": "none", "pos_m": [0, 0, 0] },
+    "refuelling": {
+      "type": "none",
+      "pos_m": [
+        0,
+        0,
+        0
+      ]
+    },
     "countermeasures": {
       "flares": 36,
       "chaff": 36
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.42,
+      "rwrError_deg": 5.5
+    },
+    "jammerProfile": {
+      "erp": 0.9,
+      "technique": "noise",
+      "coverage": "fore-aft"
+    }
   },
   "f22a": {
     "radar": {
@@ -89,8 +125,10 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
     "hmd": "optional",
     "hmdLimit_deg": 85,
@@ -102,7 +140,14 @@
     "jammer": "standard",
     "towed": false,
     "targetingPod": "none",
-    "refuelling": { "type": "boom", "pos_m": [-7.2, 0, -0.95] },
+    "refuelling": {
+      "type": "boom",
+      "pos_m": [
+        -7.2,
+        0,
+        -0.95
+      ]
+    },
     "datalink": {
       "name": "IFDL",
       "range_km": 300
@@ -112,7 +157,16 @@
       "chaff": 48
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.1,
+      "rwrError_deg": 1.5
+    },
+    "jammerProfile": {
+      "erp": 1.6,
+      "technique": "drfm",
+      "coverage": "forward-aesa"
+    }
   },
   "f35a": {
     "radar": {
@@ -128,8 +182,10 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -141,7 +197,14 @@
     "jammer": "standard",
     "towed": true,
     "targetingPod": "internal",
-    "refuelling": { "type": "boom", "pos_m": [-5.6, 0, -0.85] },
+    "refuelling": {
+      "type": "boom",
+      "pos_m": [
+        -5.6,
+        0,
+        -0.85
+      ]
+    },
     "datalink": {
       "name": "MADL",
       "range_km": 300
@@ -151,7 +214,16 @@
       "chaff": 48
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.1,
+      "rwrError_deg": 1.5
+    },
+    "jammerProfile": {
+      "erp": 1.8,
+      "technique": "drfm",
+      "coverage": "omni"
+    }
   },
   "f35b": {
     "radar": {
@@ -167,8 +239,10 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -180,7 +254,14 @@
     "jammer": "standard",
     "towed": true,
     "targetingPod": "internal",
-    "refuelling": { "type": "probe", "pos_m": [-1.0, 0.75, -0.85] },
+    "refuelling": {
+      "type": "probe",
+      "pos_m": [
+        -1,
+        0.75,
+        -0.85
+      ]
+    },
     "datalink": {
       "name": "MADL",
       "range_km": 300
@@ -190,7 +271,16 @@
       "chaff": 48
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.1,
+      "rwrError_deg": 1.5
+    },
+    "jammerProfile": {
+      "erp": 1.8,
+      "technique": "drfm",
+      "coverage": "omni"
+    }
   },
   "su57": {
     "radar": {
@@ -206,8 +296,10 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -219,7 +311,14 @@
     "jammer": "standard",
     "towed": false,
     "targetingPod": "internal",
-    "refuelling": { "type": "probe", "pos_m": [-1.8, -0.7, -1.3] },
+    "refuelling": {
+      "type": "probe",
+      "pos_m": [
+        -1.8,
+        -0.7,
+        -1.3
+      ]
+    },
     "datalink": {
       "name": "Datalink",
       "range_km": 300
@@ -229,7 +328,16 @@
       "chaff": 48
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.15,
+      "rwrError_deg": 2.2
+    },
+    "jammerProfile": {
+      "erp": 1.4,
+      "technique": "drfm",
+      "coverage": "omni"
+    }
   },
   "j20": {
     "radar": {
@@ -245,8 +353,10 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -258,7 +368,14 @@
     "jammer": "standard",
     "towed": false,
     "targetingPod": "internal",
-    "refuelling": { "type": "probe", "pos_m": [-1.6, 0.7, -1.0] },
+    "refuelling": {
+      "type": "probe",
+      "pos_m": [
+        -1.6,
+        0.7,
+        -1
+      ]
+    },
     "datalink": {
       "name": "JIDS",
       "range_km": 300
@@ -268,6 +385,15 @@
       "chaff": 48
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
+    "estimated": true,
+    "observation": {
+      "interferenceChance": 0.12,
+      "rwrError_deg": 1.8
+    },
+    "jammerProfile": {
+      "erp": 1.5,
+      "technique": "drfm",
+      "coverage": "omni"
+    }
   }
 }

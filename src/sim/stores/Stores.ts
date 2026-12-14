@@ -257,12 +257,37 @@ export class Stores {
     return g;
   }
 
-  /** radar cross-section added by external stores and open bays (m²) */
+  /** radar cross-section added by external stores and open bays (m², nominal omnidirectional sum) */
   get rcsAdded(): number {
     let r = 0;
     for (const s of this.stations) if (s.store && !s.bay) r += s.store.carriage.rcs_m2;
     if (this.upgrades.tgp) r += 0.4;
     for (const b of this.bays) r += b.rcsOpen * b.open;
+    return r;
+  }
+
+  /**
+   * Directional RCS added by external stores and open bays toward observer unit direction `d` (body FRD: x fwd,
+   * y right, z down). Under-wing stores are partially masked from directly above; belly bays spike strongly from
+   * below/front-below and are largely shielded from straight above; side bays expose primarily toward their own side.
+   */
+  rcsAddedToward(d: Vec3): number {
+    const storeWeight = Math.max(0.45, Math.min(1, 0.45 + 0.55 * (1 - Math.max(-d.z, 0) ** 2)));
+    let r = 0;
+    for (const s of this.stations) if (s.store && !s.bay) r += s.store.carriage.rcs_m2 * storeWeight;
+    if (this.upgrades.tgp) r += 0.4 * storeWeight;
+    for (const b of this.bays) {
+      if (b.open <= 0) continue;
+      const c = this.bayCentre.get(b.id);
+      let bayWeight: number;
+      if (c && Math.abs(c.y) > 0.8) {
+        const sideDir = c.y < 0 ? -d.y : d.y;
+        bayWeight = Math.max(0.15, Math.min(1.15, 0.15 + 0.85 * Math.max(sideDir, 0) + 0.45 * Math.max(d.x, 0) + 0.35 * Math.max(d.z, 0)));
+      } else {
+        bayWeight = Math.max(0.12, Math.min(1.25, 0.12 + 0.58 * Math.max(d.x, 0) + 0.45 * Math.max(-d.x, 0) + 0.45 * Math.abs(d.y) + 1.13 * Math.max(d.z, 0)));
+      }
+      r += b.rcsOpen * b.open * bayWeight;
+    }
     return r;
   }
 

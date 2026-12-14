@@ -118,6 +118,8 @@ export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
     ['alphaLimiter', 'AoA limiter on / off'], ['gear', 'Landing gear'], ['flaps', 'Flaps'], ['speedbrake', 'Speedbrake'], ['brakes', 'Wheel brakes'],
     ['stovl', 'STOVL mode (F-35B)'], ['canopy', 'Canopy open / close (stopped on the ground)'], ['engineStart', 'Engines start / shut down'],
     ['eject', 'Eject (press twice)'],
+    ['navDestination', 'Destination: home / alternate / off'], ['navAutopilot', 'Autopilot: fly to destination'],
+    ['cockpitPage', 'Next cockpit display page'], ['flightRetry', 'Retry the last 10 seconds (solo free flight)'],
   ] },
   { name: 'View', actions: [
     ['freeLook', 'Free look (hold)'], ['cycleView', 'Cycle view'], ['zoomToggle', 'Zoom in / out'], ['zoomIn', 'Camera closer'], ['zoomOut', 'Camera farther'],

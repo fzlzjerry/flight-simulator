@@ -4,7 +4,7 @@
   "name": "KAB-500S",
   "kind": "bomb",
   "mass_kg": 560,
-  "length_m": 3.0,
+  "length_m": 3,
   "diameter_m": 0.4,
   "colour": "#7a7f6a",
   "shape": "bomb",
@@ -14,7 +14,8 @@
   },
   "gameplay": {
     "hitRadius_m": 24,
-    "damage": 130, "charge_kg": 210
+    "damage": 130,
+    "charge_kg": 210
   },
   "carriage": {
     "dragArea_m2": 0.06,
@@ -25,7 +26,10 @@
     "maxAccel_ms2": 16,
     "refSpeed_ms": 250,
     "range_m": 20000,
-    "pn": 3
+    "pn": 3,
+    "cep_m": 6,
+    "insDrift_ms": 0.55,
+    "glideRatio": 2.4
   },
   "source": "Explosive charge 210 kg TNT equivalent estimated (about 195 kg of explosive). game estimate after public figures for the KAB-500S (560 kg, GLONASS/INS guidance): to the coordinates it was given at release",
   "estimated": true

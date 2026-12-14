@@ -33,7 +33,7 @@
       },
       {
         "thrust_N": 20000,
-        "duration_s": 3.0,
+        "duration_s": 3,
         "delay_s": 15
       }
     ],
@@ -43,7 +43,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.4
       ],
       [
@@ -51,7 +51,7 @@
         0.4
       ],
       [
-        1.0,
+        1,
         0.648
       ],
       [
@@ -63,19 +63,19 @@
         0.66
       ],
       [
-        2.0,
+        2,
         0.6
       ],
       [
-        3.0,
+        3,
         0.48
       ],
       [
-        4.0,
+        4,
         0.4
       ],
       [
-        5.0,
+        5,
         0.38
       ]
     ],
@@ -100,11 +100,13 @@
     "pn": 4,
     "loft_deg": 20,
     "loftRange_m": 40000,
-    "datalink": true
+    "datalink": true,
+    "datalinkMode": "two-way",
+    "navigation": "gps-ins"
   },
   "fuze": {
     "proximity_m": 10,
-    "armTime_s": 1.0
+    "armTime_s": 1
   },
   "warhead": {
     "mass_kg": 22,

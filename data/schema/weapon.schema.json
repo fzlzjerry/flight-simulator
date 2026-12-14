@@ -313,6 +313,22 @@
             "datalink": {
               "default": false,
               "type": "boolean"
+            },
+            "datalinkMode": {
+              "type": "string",
+              "enum": [
+                "none",
+                "one-way",
+                "two-way"
+              ]
+            },
+            "navigation": {
+              "type": "string",
+              "enum": [
+                "none",
+                "ins",
+                "gps-ins"
+              ]
             }
           },
           "required": [
@@ -621,6 +637,18 @@
             },
             "pn": {
               "default": 3,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "cep_m": {
+              "type": "number",
+              "minimum": 0
+            },
+            "insDrift_ms": {
+              "type": "number",
+              "minimum": 0
+            },
+            "glideRatio": {
               "type": "number",
               "exclusiveMinimum": 0
             }

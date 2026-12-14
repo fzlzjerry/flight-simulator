@@ -38,15 +38,15 @@ const STRIKE: Record<string, { stations: Record<string, string[]>; newStations?:
   },
   f22a: {
     stations: { mainL1: ['gbu32'], mainR1: ['gbu32'] },
-    loadouts: { 'JDAM strike': { mainL3: 'aim120c', mainL1: 'gbu32', mainR1: 'gbu32', mainR3: 'aim120c', sideL: 'aim9x', sideR: 'aim9x' } },
+    loadouts: { 'JDAM strike': { mainL3: 'aim120d', mainL1: 'gbu32', mainR1: 'gbu32', mainR3: 'aim120d', sideL: 'aim9x', sideR: 'aim9x' } },
   },
   f35a: {
     stations: { bayLO: ['gbu32', 'gbu12', 'gbu31'], bayRO: ['gbu32', 'gbu12', 'gbu31'] },
-    loadouts: { 'JDAM strike': { bayLO: 'gbu32', bayLI: 'aim120c', bayRI: 'aim120c', bayRO: 'gbu32' }, 'laser strike': { bayLO: 'gbu12', bayLI: 'aim120c', bayRI: 'aim120c', bayRO: 'gbu12' } },
+    loadouts: { 'JDAM strike': { bayLO: 'gbu32', bayLI: 'aim120d', bayRI: 'aim120d', bayRO: 'gbu32' }, 'laser strike': { bayLO: 'gbu12', bayLI: 'aim120d', bayRI: 'aim120d', bayRO: 'gbu12' } },
   },
   f35b: {
     stations: { bayLO: ['gbu32', 'gbu12'], bayRO: ['gbu32', 'gbu12'] },
-    loadouts: { 'JDAM strike': { bayLO: 'gbu32', bayLI: 'aim120c', bayRI: 'aim120c', bayRO: 'gbu32' }, 'laser strike': { bayLO: 'gbu12', bayLI: 'aim120c', bayRI: 'aim120c', bayRO: 'gbu12' } },
+    loadouts: { 'JDAM strike': { bayLO: 'gbu32', bayLI: 'aim120d', bayRI: 'aim120d', bayRO: 'gbu32' }, 'laser strike': { bayLO: 'gbu12', bayLI: 'aim120d', bayRI: 'aim120d', bayRO: 'gbu12' } },
   },
   j20: {
     stations: { mainL1: ['ls6'], mainR1: ['ls6'] },

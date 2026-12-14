@@ -323,6 +323,70 @@ blender -b --factory-startup --disable-autoexec --python tools/model-contacts.py
                                         # crash-detection points from the visual models (then build-aircraft)
 ```
 
+## Aircraft interiors
+
+In **Quick Fly → Inspect interior**, drag to orbit, scroll to zoom and right-drag to pan. With the
+viewer focused, use the arrow keys and **+** / **−**. The cutaway slider takes the aircraft from
+intact skin to exposed structure. Switch views to inspect a wing, the cockpit and its instruments,
+or the powerplant. In **Landing gear**, select the nose or main gear and scrub through its travel.
+**Nose wheel well** looks up through the open doors, before they close again on the Su-57.
+
+All seven aircraft use their own exterior models and cockpit layouts. The internal frames and
+powerplant are illustrative game art, not engineering references. The offline viewer loads these
+parts on demand; switching aircraft here does not change the flight setup. **Esc** returns to the menu.
+
+## Flight challenges
+
+In **Quick Fly → Flight challenges**, select any of the seven aircraft, a course and **Start challenge**.
+The amber ring is next; blue rings preview the route. Follow the flight-path marker through the centre,
+not the nose cross. An arrow points back to a gate outside the view. One missed gate is allowed, but
+the final gate is mandatory. Each course starts in the air with fixed weather, 35% fuel and no external
+load, without changing the setup for regular flights. Autopilot, rewind and random failures are off.
+
+| Challenge | Goal | Points |
+|---|---|---|
+| Coast sprint | Follow eight turns and gates along the coast in 110 s. | 700 for accuracy, up to 300 for time (full bonus at 72 s or faster). |
+| Ridge rhythm | Climb from 840 m to 2,270 m and descend through eight gates in 155 s. | 700 for accuracy, 300 for crossing at 650–780 km/h **true** airspeed (351–421 kt). |
+| Dusk arrival | Start on final, gear down. Fly three gates, land on runway 36 and brake to a full stop within 115 s. | 450 for accuracy, 100 for stopping, 150 each for sink rate ≤2 m/s, centreline error ≤3 m and touchdown 150–450 m past the threshold. |
+
+**P** pauses. **Enter** restarts the same course, **Alt+B** opens 3D review and **M** goes back to the
+menu. Best completed scores are saved locally per course and aircraft; faster times break ties.
+
+## Solo flight test
+
+Pick an aircraft in **Quick Fly → Flight test & review**, choose a return route and click **Start test flight**.
+This uses the selected aircraft, fuel, start and weather, with no other aircraft and a flight-only HUD.
+An air start places you 12 km from the selected departure threshold on your chosen inbound heading.
+Use **Fly** instead to launch the selected mission. All seven aircraft share the following controls:
+
+| Default key | In the simulator |
+|---|---|
+| B, then Alt+M | Enter the cockpit and cycle the right display through navigation, engine and flight data. With the pointer released (Esc), click a page or the NAV header's **DEST** and **AP** keys. Click outside the displays to recapture the mouse. |
+| Alt+N | Select the departure field, an alternate or no destination. Changing it cancels the planned route and disconnects autopilot. |
+| Alt+A | Engage cruise autopilot for the selected leg at current altitude. Control throttle yourself. Steering with the mouse, keys or a stick takes over; holding C to look around does not. |
+| Backspace | Retry the last 10 seconds of eligible solo free flight. You take the controls. Fuel, elapsed time, weather, icing and wear do not rewind. Not available online, in campaigns or after a loss. |
+| Alt+B, then Tab | Open 3D replay and switch between flight traces, comparison when available, and camera only. Use P to hold and ← / → to seek. |
+
+**Routes.** A via route changes to the homeward leg as you pass the intermediate field. Heading and distance
+refer to the current leg; time and arrival fuel estimate the remaining straight legs at current airspeed,
+mean wind and fuel flow, excluding turns, descent and approach. Autopilot is for cruise only, not terrain
+avoidance or automatic landing. It requires at least 120 m above terrain and 85 m/s equivalent airspeed
+and releases within 1.2 km of the final field. Start your descent and take over for the approach.
+
+**Review.** Repeat the same solo start to compare with the previous run, or retry and compare against
+the discarded segment. The reference stays in memory. Replay plots true airspeed, altitude, angle of attack,
+load factor, throttle and both stick axes. The last runway landing shows sink rate, centreline error,
+touchdown location and rollout, with a four-goal score and one practice cue.
+
+**Handling and conditions.** In Settings → Controls, Stabilized Mouse Aim smooths small corrections at
+the physics rate without delaying the pointer. It also blends the handover from pitch keys over 250 ms.
+Direct skips that blend. Zoom sensitivity
+scaling is independent. Full Real, free look and hover retain their own inputs. Sustained overload or
+overspeed can accumulate airframe wear. Engine heat, compressor stalls, electrical and hydraulic failures
+are optional and offline only. In **Weather & time**, manual weather stays fixed; fog, showers and storms
+evolve offline with a 12× solar clock, wet runways and possible icing in cold cloud. These are gameplay
+approximations, not aircraft operating limits or real-world training data.
+
 ## Controls
 
 | key | action |

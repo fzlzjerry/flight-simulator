@@ -15,6 +15,8 @@ export const CombatSystemsS = z.object({
     minRange_m: z.number().nonnegative(),
     scanBars: z.array(z.union([z.literal(1), z.literal(3), z.literal(5)])).min(1).optional(),
     velocitySearch: z.boolean().optional(),
+    slewRate_degs: z.number().positive().optional(),
+    interleavedSearch: z.boolean().optional(),
   }),
   /** Abstract observation difficulty, not measured equipment performance. Omitted values use game defaults. */
   observation: z.object({
@@ -29,6 +31,11 @@ export const CombatSystemsS = z.object({
   hmdLimit_deg: z.number().min(0).max(120),
   maws: z.object({ range_m: z.number().nonnegative(), coverage_deg: z.number().min(0).max(180), dwell_s: z.number().positive() }),
   jammer: z.enum(['standard', 'pod', 'none']),
+  jammerProfile: z.object({
+    erp: z.number().positive(),
+    technique: z.enum(['noise', 'drfm']),
+    coverage: z.enum(['fore-aft', 'forward-aesa', 'omni']),
+  }).optional(),
   towed: z.boolean(),
   /** laser designation for guided bombs: an internal electro-optical targeting system, a pod fit (menu), or none */
   targetingPod: z.enum(['internal', 'pod', 'none']).default('none'),

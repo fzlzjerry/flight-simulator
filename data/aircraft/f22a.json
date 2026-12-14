@@ -2521,12 +2521,12 @@
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "mainL3", "pos_m": [-7.65, -0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainL2", "pos_m": [-7.65, -0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainL1", "pos_m": [-7.65, -0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c", "gbu32"] },
-      { "id": "mainR1", "pos_m": [-7.65, 0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c", "gbu32"] },
-      { "id": "mainR2", "pos_m": [-7.65, 0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120c"] },
-      { "id": "mainR3", "pos_m": [-7.65, 0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120c"] },
+      { "id": "mainL3", "pos_m": [-7.65, -0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120d", "aim120c"] },
+      { "id": "mainL2", "pos_m": [-7.65, -0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120d", "aim120c"] },
+      { "id": "mainL1", "pos_m": [-7.65, -0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120d", "aim120c", "gbu32"] },
+      { "id": "mainR1", "pos_m": [-7.65, 0.15, 0.3], "bay": "main", "launch": "eject", "types": ["aim120d", "aim120c", "gbu32"] },
+      { "id": "mainR2", "pos_m": [-7.65, 0.45, 0.42], "bay": "main", "launch": "eject", "types": ["aim120d", "aim120c"] },
+      { "id": "mainR3", "pos_m": [-7.65, 0.75, 0.3], "bay": "main", "launch": "eject", "types": ["aim120d", "aim120c"] },
       { "id": "sideL", "pos_m": [-8.78, -1.504, 0.341], "bay": "sideL", "launch": "trapeze", "types": ["aim9x"] },
       { "id": "sideR", "pos_m": [-8.78, 1.504, 0.341], "bay": "sideR", "launch": "trapeze", "types": ["aim9x"] }
     ],
@@ -2537,6 +2537,17 @@
     ],
     "loadouts": {
       "air-to-air": {
+        "mainL3": "aim120d",
+        "mainL2": "aim120d",
+        "mainL1": "aim120d",
+        "mainR1": "aim120d",
+        "mainR2": "aim120d",
+        "mainR3": "aim120d",
+        "sideL": "aim9x",
+        "sideR": "aim9x"
+      },
+      "JDAM strike": { "mainL3": "aim120d", "mainL1": "gbu32", "mainR1": "gbu32", "mainR3": "aim120d", "sideL": "aim9x", "sideR": "aim9x" },
+      "air-to-air · C-7": {
         "mainL3": "aim120c",
         "mainL2": "aim120c",
         "mainL1": "aim120c",
@@ -2545,8 +2556,7 @@
         "mainR3": "aim120c",
         "sideL": "aim9x",
         "sideR": "aim9x"
-      },
-      "JDAM strike": { "mainL3": "aim120c", "mainL1": "gbu32", "mainR1": "gbu32", "mainR3": "aim120c", "sideL": "aim9x", "sideR": "aim9x" }
+      }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "m61a2", "pos_m": [-6.6, 1.25, -0.25], "rounds": 480 },
@@ -2555,13 +2565,28 @@
   },
   "signature": {
     "rcs_m2": { "front": 0.0001, "side": 0.02, "rear": 0.005, "top": 0.05, "bottom": 0.05 },
-    "ir": { "mil": 0.6, "idle": 0.15, "ab": 4, "front": 0.1, "side": 0.35 },
+    "lobes": [{"az_deg":48, "width_deg":4.5, "gain_dB":12}, {"az_deg":90, "width_deg":5, "gain_dB":10}],
+    "bandFactor": { "x": 1, "s": 7.5, "vhf": 30 },
+    "ir": { "mil": 0.6, "idle": 0.15, "ab": 4, "front": 0.1, "side": 0.35, "skinScale": 0.7 },
     "source": "open-literature estimates (frontal ≈0.0001 m²; 2-D nozzles and exhaust cooling lower the IR signature)",
     "estimated": true
   },
   "sensors": {
-    "radar": { "name": "AN/APG-77", "range_km": 190, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 30, "lpi": true },
-    "rwr": { "name": "AN/ALR-94", "sensitivity": 2 },
+    "radar": {
+      "name": "AN/APG-77",
+      "type": "aesa",
+      "band": "x",
+      "range_km": 190,
+      "refRcs_m2": 1,
+      "az_deg": 60,
+      "el_deg": 60,
+      "notch_ms": 20,
+      "tracks": 30,
+      "lpi": true,
+      "lpiFactor": 0.22,
+      "eccm": 3.6
+    },
+    "rwr": { "name": "AN/ALR-94", "sensitivity": 2, "lpiIntercept": 2.1 },
     "source": "AN/APG-77 AESA, low probability of intercept, ≈190 km against 1 m² (estimates 125–240 km); ALR-94 passive receiver; no IRST",
     "estimated": true
   },
@@ -2641,13 +2666,17 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
+    "observation": { "rwrError_deg": 1.5, "interferenceChance": 0.1 },
     "hmd": "optional",
     "hmdLimit_deg": 85,
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
+    "jammerProfile": { "erp": 1.6, "technique": "drfm", "coverage": "forward-aesa" },
     "towed": false,
     "targetingPod": "none",
     "refuelling": { "type": "boom", "pos_m": [-7.2, 0, -0.95] },

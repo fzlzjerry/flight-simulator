@@ -64,6 +64,9 @@ export interface TacticalPicture {
   own: { heading: number; alt: number; speed: number; mach: number; pitch: number };
   radar: {
     name: string; on: boolean; lpi: boolean;
+    radarType?: 'aesa' | 'msa';
+    burnThrough_m?: number | null;
+    jammed?: boolean;
     /** STT, CRM, ACM, HMD — and the submode (RWS, SRC, TWS, 20, VS, ACQ) */
     mode: string; submode: string;
     source: SensorSource;
@@ -273,7 +276,8 @@ export class TacticalDisplays {
     g.fillText(`DL ${r.channels}/${r.maxChannels}`, x + S - 8, y + 15);
     g.fillStyle = r.source === 'irst' ? AMBER : GREEN;
     const dlw = g.measureText(`DL ${r.channels}/${r.maxChannels}`).width;
-    g.fillText(r.source === 'irst' ? 'IRST' : r.source === 'datalink' ? 'NET' : r.source === 'emitter' ? 'EMIT' : r.on ? (r.lpi ? 'LPI' : 'RDR') : 'OFF', x + S - 16 - dlw, y + 15);
+    const rdrTag = r.radarType === 'aesa' ? (r.lpi ? 'AESA LPI' : 'AESA') : (r.lpi ? 'LPI' : 'RDR');
+    g.fillText(r.source === 'irst' ? 'IRST' : r.source === 'datalink' ? 'NET' : r.source === 'emitter' ? 'EMIT' : r.on ? rdrTag : 'OFF', x + S - 16 - dlw, y + 15);
     // ---- target data block: the lock, else the bugged track
     const focus = p.tracks.find((t) => t.locked) ?? p.tracks.find((t) => t.selected);
     if (focus) {
@@ -305,6 +309,13 @@ export class TacticalDisplays {
       g.strokeStyle = AMBER; g.setLineDash([3, 5]);
       g.beginPath(); g.moveTo(bx, sy); g.lineTo(bx, sy + sh); g.stroke(); g.setLineDash([]);
       this.font(9); g.fillStyle = AMBER; g.textAlign = 'center'; g.fillText(b.selected ? 'JAM ◇' : 'JAM', bx, sy + sh - 6);
+    }
+    if (r.on && r.source === 'radar' && r.burnThrough_m && r.burnThrough_m > 0 && r.burnThrough_m <= r.scale) {
+      const by = Y(r.burnThrough_m);
+      g.strokeStyle = 'rgba(255,207,74,0.45)'; g.setLineDash([4, 4]);
+      g.beginPath(); g.moveTo(sx, by); g.lineTo(sx + sw, by); g.stroke(); g.setLineDash([]);
+      this.font(9, 600); g.fillStyle = AMBER; g.textAlign = 'right';
+      g.fillText(`BT ${this.rangeNumber(r.burnThrough_m, units, 1)}`, sx + sw - 4, Math.max(sy + 11, by - 3));
     }
     // azimuth grid: ±30° dashed, centre line
     g.strokeStyle = GREEN_FAINT;

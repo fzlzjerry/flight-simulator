@@ -314,8 +314,16 @@ export function createTerrainMaterial(sky: Sky, clouds: CloudField, baseUrl = '/
         }
         float agri = smoothstep(0.38, 0.55, vnoise(p * 0.00011 + 9.1)) * (1.0 - smoothstep(0.05, 0.13, slope))
           * (1.0 - smoothstep(650.0, 950.0, h)) * smoothstep(4.0, 12.0, h) * smoothstep(700.0, 1100.0, dRwy);
-        float tForest = smoothstep(0.55, 0.6, n1 + (nd - 0.5) * 0.12) * (1.0 - smoothstep(1100.0, 1700.0, h)) * (1.0 - 0.75 * agri);
+        float tForest = smoothstep(0.55, 0.6, n1 + (nd - 0.5) * 0.12) * (1.0 - smoothstep(1100.0, 1700.0, h)) * (1.0 - 0.75 * agri)
+          * smoothstep(350.0, 550.0, dRwy);
         col = mix(col, forest, tForest);
+        if (dRwy < 140.0) {
+          float mowing = sin(dRwy * 0.46) * (1.0 - smoothstep(2.0, 7.0, fp));
+          vec3 turf = mix(vec3(0.072, 0.118, 0.036), vec3(0.15, 0.14, 0.06), dryN);
+          col = mix(col, turf * (1.0 + 0.105 * mowing), 0.85 * (1.0 - smoothstep(70.0, 140.0, dRwy)));
+          float verge = 1.0 - smoothstep(0.8, 3.8 + fp, dRwy + 1.7 * (nd - 0.5));
+          col = mix(col, vec3(0.175, 0.15, 0.107), verge * min(1.0, 3.0 / fp));
+        }
         float tFarm = agri * (1.0 - tForest);
         if (tFarm > 0.003) col = mix(col, farmland(p, fp), tFarm);
         // paved roads on the open ground

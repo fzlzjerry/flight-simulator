@@ -10,6 +10,11 @@ import { irToward, rcsToward } from './signature';
 import { GAME_OBSERVATION_DEFAULTS, measureBearing } from './observations';
 import { seededSample } from './random';
 import { cloudTransmission } from '../CloudVisibility';
+import { COMBAT } from './tuning';
+import type { JammingContext } from './Defense';
+
+/** 4/3 effective Earth radius (m) for standard atmospheric radar refraction. */
+export const EARTH_EFFECTIVE_M = 6.371e6 * (4 / 3);
 
 export const VISUAL_RANGE = 6000;
 export type SensorSource = 'radar' | 'irst' | 'datalink' | 'emitter';
@@ -36,7 +41,7 @@ export interface Track {
   range: number; az: number; el: number; closure: number;
 }
 export interface GuidanceSupport {
-  targetId: number; kind: 'tws' | 'stt' | 'datalink'; position: Vec3; velocity: Vec3; age: number; quality: number; donorId?: number;
+  targetId: number; kind: 'tws' | 'stt' | 'datalink' | 'irst'; position: Vec3; velocity: Vec3; age: number; quality: number; donorId?: number;
 }
 /** what a radar warning receiver hears: an aircraft's radar or jammer, or a SAM site's radars */
 export type RwrSource = AircraftEntity | SamSite;
@@ -71,11 +76,46 @@ export function lineOfSight(ac: { readonly world: World }, a: Vec3, b: Vec3): bo
   }
   return true;
 }
-export function radarRange(radarAc: Aircraft, target: AircraftEntity, from: Vec3): number {
+/** True when `a` and `b` are within the 4/3-Earth refracted radar horizon. */
+export function radarHorizon(a: Vec3, b: Vec3): boolean {
+  const ground = Math.hypot(b.x - a.x, b.y - a.y);
+  const horizon = Math.sqrt(2 * EARTH_EFFECTIVE_M * Math.max(-a.z, 1)) + Math.sqrt(2 * EARTH_EFFECTIVE_M * Math.max(-b.z, 1));
+  return ground <= horizon;
+}
+
+/**
+ * Altitude-dependent MWIR/LWIR atmospheric transmission multiplier on IR detection range.
+ * Anchored to 1.0 at 5 km mean altitude: humid sea-level air absorbs more (~0.78×), dry stratospheric air
+ * transmits much farther (~1.35× at 12+ km).
+ */
+export function irAtmosphericFactor(from: Vec3, to: Vec3): number {
+  const meanAlt = Math.max(0, -(from.z + to.z) * 0.5);
+  return clamp(0.78 + 0.22 * (meanAlt / 5000) + 0.16 * clamp((meanAlt - 5000) / 7000, 0, 1.5), 0.78, 1.38);
+}
+
+/**
+ * Unjammed radar detection range (m) accounting for:
+ *  - fourth-root RCS scaling in the radar's operating band (X vs S/VHF),
+ *  - planar AESA off-boresight aperture projection loss (cos θ)^0.625 (mechanically gimbaled MSA has no scan loss),
+ *  - pulse-Doppler HPRF (head-on high closure) vs MPRF (receding tail-chase) sensitivity difference.
+ */
+export function radarRange(radarAc: Aircraft, target: AircraftEntity, from: Vec3, offBoresightRad = 0, closureMs?: number, pdMode = true): number {
   const r = radarAc.data.sensors?.radar;
   if (!r) return 0;
   const d = target.curr.quat.rotateInverse(Vec3.sub(from, target.curr.pos).normalize());
-  return r.range_km * 1000 * Math.pow(rcsToward(target.ac, d) / r.refRcs_m2, 0.25);
+  const band = r.band ?? 'x';
+  let range = r.range_km * 1000 * Math.pow(Math.max(rcsToward(target.ac, d, band), 1e-6) / r.refRcs_m2, 0.25);
+  const isAesa = r.type === 'aesa';
+  if (isAesa && offBoresightRad > 1e-4) {
+    range *= Math.pow(Math.max(Math.cos(offBoresightRad), 0.15), 0.625);
+  }
+  if (pdMode && closureMs !== undefined) {
+    // High closing (HPRF) = 1.0; cold/receding tail aspect (MPRF) reduces range (less on wideband AESA than legacy MSA)
+    const coldFloor = isAesa ? 0.84 : 0.68;
+    const t = clamp((closureMs + 60) / 140, 0, 1);
+    range *= coldFloor + (1 - coldFloor) * t;
+  }
+  return range;
 }
 
 export class SensorSuite {
@@ -94,6 +134,10 @@ export class SensorSuite {
   readonly tracks: Track[] = [];
   readonly rwr: RwrThreat[] = [];
   readonly bearingContacts: BearingContact[] = [];
+  /** Target ids currently denying own-radar range via self-screening jamming outside burn-through. */
+  readonly jammedIds = new Set<number>();
+  /** Estimated physical burn-through range (m) against the currently locked or selected jamming target, or null. */
+  lastBurnThrough_m: number | null = null;
   /** network datalink picture: hostiles held by teammates (not by this aircraft's own radar/IRST), and the teammates */
   readonly datalink: DatalinkTrack[] = [];
   readonly teammates: Teammate[] = [];
@@ -140,6 +184,7 @@ export class SensorSuite {
 
   constructor(readonly self: AircraftEntity) { this.bars = this.config.radar.scanBars?.includes(3) === false ? this.config.radar.scanBars[0] : 3; }
   get config() { return this.self.ac.data.avionics ?? BASIC_COMBAT_SYSTEMS; }
+  get radarType(): 'msa' | 'aesa' { return this.self.ac.data.sensors?.radar?.type ?? (this.config.radar.interleavedSearch ? 'aesa' : 'msa'); }
   get observationConfig() { return { ...GAME_OBSERVATION_DEFAULTS, ...this.config.observation }; }
   get hmdAvailable(): boolean { return this.config.hmd === 'standard' || (this.config.hmd === 'optional' && this.self.ac.stores.upgrades.hmd); }
   get modes(): RadarMode[] {
@@ -235,6 +280,7 @@ export class SensorSuite {
     this.cueAz = 0; this.follow = true; this.bars = this.config.radar.scanBars?.includes(3) === false ? this.config.radar.scanBars[0] : 3; this.sampleIndex = 0;
     this.datalink.length = this.teammates.length = this.bearingContacts.length = 0; this.datalinkTimer = 0; this.heard.clear();
     this.rwrLast.clear(); this.rwrMemory.clear(); this.identities.clear(); this.emittedAt.clear(); this.linkSupport.clear(); this.missionHostiles.clear();
+    this.jammedIds.clear(); this.lastBurnThrough_m = null;
     this.dropAt = -Infinity; this.dropReason = ''; this.droppedId = null;
   }
   /** start in (and return to) this search mode, if the radar has it */
@@ -354,12 +400,18 @@ export class SensorSuite {
     const i = c.findIndex((t) => t.target === this.locked); this.lock = c[i + 1]?.target ?? null; return this.locked;
   }
   track(id: number): Track | undefined { return this.tracks.find((t) => t.targetId === id); }
-  guidanceSupport(targetId: number, allowDatalink = false): GuidanceSupport | null {
+  guidanceSupport(targetId: number, allowDatalink = false, allowIrst = false): GuidanceSupport | null {
     if (!this.self.alive) return null;
     const t = this.track(targetId), o = t?.radarObservation;
-    if (this.radarOn && t?.radar && o && (this.locked?.id === targetId || !this.locked && this.mode === 'tws')) {
+    const interleaved = !!this.config.radar.interleavedSearch || this.radarType === 'aesa';
+    if (this.radarOn && t?.radar && o && (this.locked?.id === targetId || (!this.locked || interleaved) && this.mode === 'tws')) {
       const age = Math.max(0, this.clock - o.time);
       if (age <= this.config.radar.memory_s) return { targetId, kind: this.locked?.id === targetId ? 'stt' : 'tws', position: o.position, velocity: o.velocity, age, quality: o.quality * clamp(1 - age / this.config.radar.memory_s, 0, 1) };
+    }
+    if (allowIrst && t?.irst && t.irstObservation) {
+      const io = t.irstObservation;
+      const age = Math.max(0, this.clock - io.time);
+      if (age <= 1.2) return { targetId, kind: 'irst', position: io.position, velocity: io.velocity, age, quality: io.quality * clamp(1 - age / 1.2, 0, 1) };
     }
     if (allowDatalink && this.config.datalink) {
       const d = this.linkSupport.get(targetId);
@@ -384,11 +436,27 @@ export class SensorSuite {
     else if (world.events.some((e) => e.source === target.id && e.target === this.self.id && world.time - e.time <= 3 && ['launch', 'hit'].includes(e.kind))) next = { affiliation: 'hostile', source: 'attack', time: this.clock };
     this.identities.set(target.id, next); return next;
   }
-  private observe(world: Battlespace, target: AircraftEntity, velocity: Vec3, source: Exclude<ObservationSource, 'datalink'>, range: number): Observation {
+  private observe(world: Battlespace, target: AircraftEntity, velocity: Vec3, source: Exclude<ObservationSource, 'datalink'>, range: number, losUnit?: Vec3, drfm = false): Observation {
     const seed = (world as Battlespace & { seed?: number }).seed ?? 1, noise = this.observationConfig.noiseScale;
-    const weight = source === 'visual' ? 0.08 : source === 'irst' ? 0.5 : this.locked === target ? 0.2 : 1;
-    const spread = (8 + range * 0.001) * noise * weight;
     const n = (axis: string) => (seededSample(seed, `${source}:${axis}`, this.self.id, target.id, this.sampleIndex) * 2 - 1);
+    if (source === 'irst') {
+      // FPA IRST/EOTS: milliradian-class angular precision, but passive ranging degrades beyond laser rangefinder reach
+      const laserMax = (this.self.ac.data.sensors?.irst?.laserRange_km ?? 12) * 1000;
+      const crossSpread = (3 + range * 0.00045) * noise;
+      const radialSpread = range <= laserMax ? (6 + range * 0.001) * noise : (12 + (range - laserMax) * 0.12) * noise;
+      const pos = target.curr.pos.clone().add(new Vec3(n('px'), n('py'), n('pz')).scale(crossSpread));
+      if (losUnit && radialSpread > crossSpread) pos.addScaled(losUnit, n('pr') * (radialSpread - crossSpread));
+      const velScale = range <= laserMax ? 1.0 : 3.5;
+      return {
+        position: pos,
+        velocity: velocity.clone().add(new Vec3(n('vx'), n('vy'), n('vz')).scale(velScale * noise)),
+        time: this.clock,
+        source,
+        quality: clamp(range <= laserMax ? 0.94 - 0.06 * noise : 0.72 - 0.12 * noise, 0.25, 0.98),
+      };
+    }
+    const weight = (source === 'visual' ? 0.08 : this.locked === target ? 0.2 : 1) * (drfm ? (COMBAT.defense.drfmNoiseFactor ?? 1.8) : 1);
+    const spread = (8 + range * 0.001) * noise * weight;
     return { position: target.curr.pos.clone().add(new Vec3(n('px'), n('py'), n('pz')).scale(spread)),
       velocity: velocity.clone().add(new Vec3(n('vx'), n('vy'), n('vz')).scale(1.5 * noise * weight)),
       time: this.clock, source, quality: clamp(1 - 0.1 * noise * weight, 0.2, 1) };
@@ -403,9 +471,10 @@ export class SensorSuite {
     if (!this.bearingContacts.includes(c)) this.bearingContacts.push(c);
   }
   update(world: Battlespace, dt = 0.1): void {
-    this.clock += dt; this.sampleIndex++; this.emittedAt.clear();
+    this.clock += dt; this.sampleIndex++; this.emittedAt.clear(); this.jammedIds.clear(); this.lastBurnThrough_m = null;
     if (!this.self.alive) { this.lock = null; this.tracks.length = 0; this.bearingContacts.length = 0; return; }
     const me = this.self, cfg = this.config.radar, radar = this.radarOn ? me.ac.data.sensors?.radar : undefined, irst = me.ac.data.sensors?.irst;
+    const isAesa = this.radarType === 'aesa', interleaved = !!cfg.interleavedSearch || isAesa;
     const seed = (world as Battlespace & { seed?: number }).seed ?? 1;
     me.curr.quat.rotate(me.curr.vel, this.ownVelocity);
     const width = this.scanWidth, previous = this.sweep, beam = cfg.beam_deg * DEG;
@@ -415,7 +484,8 @@ export class SensorSuite {
     if (this.follow && radar && !acmMode && (followed || linkCue || bearingCue)) {
       const d = followed ? this.observationPosition(followed, this.observed).sub(me.curr.pos)
         : linkCue ? this.datalinkPosition(linkCue, this.observed).sub(me.curr.pos) : this.observed.copy(bearingCue!.direction);
-      const st = this.stabilised(d.scale(1 / Math.max(d.length(), 1)), this.stab), step = 90 * DEG * dt;
+      const st = this.stabilised(d.scale(1 / Math.max(d.length(), 1)), this.stab);
+      const step = (cfg.slewRate_degs ?? (isAesa ? 1800 : 90)) * DEG * dt;
       this.cueAz = clamp(this.cueAz + clamp(st.az - this.cueAz, -step, step), -this.cueAzLimit, this.cueAzLimit);
       this.elevation = clamp(this.elevation + clamp(st.el - this.elevation, -step, step), -45 * DEG, 45 * DEG);
     }
@@ -451,28 +521,53 @@ export class SensorSuite {
       const isLock = target === this.locked;
       const inLimits = !!radar && Math.abs(az) <= radar.az_deg * DEG && Math.abs(el) <= radar.el_deg * DEG;
       const cueAcquire = this.requestedId === target.id && Math.hypot(saz - this.cueAz, sel - this.elevation) < 12 * DEG;
-      const interrogated = inLimits && (isLock || !this.locked && (acmMode ? range <= 12000 && inAcq : scanHit || cueAcquire || this.requestedId === -1 && inAcq));
+      const adaptiveTrack = isAesa && !acmMode && this.mode === 'tws' && !!had?.radar && (this.sampleIndex % 4 === 0);
+      const interrogated = inLimits && (isLock || (!this.locked || interleaved) && (acmMode ? range <= 12000 && inAcq : scanHit || cueAcquire || adaptiveTrack || this.requestedId === -1 && inAcq));
       if (interrogated) this.emittedAt.add(target.id);
       if (isLock && !inLimits) lockFailure = 'OUTSIDE SCAN LIMIT';
       let onRadar = false;
+      const visible = lineOfSight(me.ac, me.curr.pos, target.curr.pos);
+      const withinHorizon = radarHorizon(me.curr.pos, target.curr.pos);
       if (radar && interrogated && range >= cfg.minRange_m) {
         const clutter = this.mode === 'src' ? this.los.z > 0.08 && target.ac.obs.agl < 1800 : this.los.z > Math.sin(2 * DEG) && Math.abs(this.velocity.dot(this.los)) < radar.notch_ms;
-        const detectionRange = radarRange(me.ac, target, me.curr.pos) * (isLock ? 1.25 : had?.radar ? 1.15 : 1) * (target.defense?.radarFactor(range) ?? 1);
+        const closure = -Vec3.sub(this.velocity, this.ownVelocity).dot(this.los);
+        const dwellScale = isLock ? 1.25 : had?.radar ? 1.15 : (this.locked && interleaved ? 0.92 : 1);
+        const unjammed = radarRange(me.ac, target, me.curr.pos, bodyAngle, closure, this.mode !== 'src') * dwellScale;
+        const aspectBody = target.curr.quat.rotateInverse(this.los.clone().scale(-1));
+        const targetRcs = rcsToward(target.ac, aspectBody, radar.band ?? 'x');
+        const jamCtx: JammingContext = {
+          radarRange_m: radar.range_km * 1000,
+          eccm: radar.eccm ?? (isAesa ? 3.0 : 1.0),
+          targetRcs_m2: targetRcs,
+          modeGain: isLock ? 1.45 : had?.radar ? 1.15 : 1.0,
+          aspectBody,
+        };
+        const detectionRange = target.defense ? target.defense.jammedRange(unjammed, jamCtx) : unjammed;
+        const jammed = !!target.defense?.jammerActive && target.defense.jammerRadiatesToward(me.curr.pos) && detectionRange < unjammed * 0.96;
+        if (jammed && (isLock || target.id === this.selectedId)) this.lastBurnThrough_m = target.defense.burnThroughRange(jamCtx);
         const band = this.observationConfig.detectionUncertainty, ratio = range / Math.max(detectionRange, 1);
         const chance = band === 0 ? Number(ratio <= 1) : clamp((1 + band - ratio) / (2 * band), 0, 1);
         const look = isLock || this.requestedId !== null ? this.sampleIndex : bar;
-        onRadar = !clutter && seededSample(seed, 'radar:detect', me.id, target.id, look) < chance;
-        // Abstract interference event: a live cloud can interrupt a game observation; it never grants target truth.
+        onRadar = withinHorizon && !clutter && seededSample(seed, 'radar:detect', me.id, target.id, look) < chance;
+        if (!onRadar && jammed && visible && withinHorizon && !clutter) {
+          this.jammedIds.add(target.id);
+          this.bearing(world, target, 'jammer', this.los, null, this.identify(world, target, false, false));
+          if (isLock) lockFailure = 'JAMMED';
+        }
         const cloud = world.decoys.find((d) => d.alive && d.kind === 'chaff' && d.owner.id === target.id);
-        if (onRadar && cloud && seededSample(seed, 'radar:interference', me.id, cloud.id, this.sampleIndex) < this.observationConfig.interferenceChance) {
+        const chaffChance = this.observationConfig.interferenceChance * (target.defense?.drfmActive ? 1.35 : 1);
+        if (onRadar && cloud && seededSample(seed, 'radar:interference', me.id, cloud.id, this.sampleIndex) < chaffChance) {
           onRadar = false; if (isLock) lockFailure = 'INTERFERENCE';
         }
         if (isLock && clutter) lockFailure = 'OBSERVATION INTERRUPTED';
+        if (isLock && !withinHorizon) lockFailure = 'BELOW HORIZON';
       }
       let onIrst = false;
       if (irst && Math.abs(az) <= irst.az_deg * DEG && Math.abs(el) <= irst.el_deg * DEG) {
         const toward = target.curr.quat.rotateInverse(this.los.clone().scale(-1));
-        onIrst = range <= irst.range_km * 1000 * Math.sqrt(Math.max(irToward(target.ac, toward), 0));
+        const lookDownPenalty = this.los.z > 0.05 ? 0.85 : 1.0;
+        const irstRange = irst.range_km * 1000 * Math.sqrt(Math.max(irToward(target.ac, toward), 0)) * irAtmosphericFactor(me.curr.pos, target.curr.pos) * lookDownPenalty;
+        onIrst = range <= irstRange;
       }
       const visualDirection = me.controller ? me.curr.quat.rotate(new Vec3(1, 0, 0)) : this.lookDirection;
       let visual = range <= VISUAL_RANGE && this.los.dot(visualDirection) > Math.cos((me.controller ? 150 : 80) * DEG);
@@ -481,7 +576,6 @@ export class SensorSuite {
         onIrst &&= transmission >= 0.2;
         visual &&= transmission >= 0.35;
       }
-      const visible = lineOfSight(me.ac, me.curr.pos, target.curr.pos);
       if (isLock && !visible) lockFailure = 'TERRAIN MASKED';
       if (!(onRadar || onIrst || visual) || !visible) continue;
       const identity = this.identify(world, target, onRadar, visual);
@@ -493,14 +587,14 @@ export class SensorSuite {
       if (!(onRadar || onIrst || visual)) continue;
       const t = had ?? this.newTrack(target); t.identity = identity;
       if (onRadar) {
-        t.radarAt = this.clock; t.radarObservation = this.observe(world, target, this.velocity, 'radar', range);
+        t.radarAt = this.clock; t.radarObservation = this.observe(world, target, this.velocity, 'radar', range, this.los, !!target.defense?.drfmActive);
         if (isLock) lockObserved = true;
         const want = this.requestedId === target.id || (!this.locked && (acmMode || this.requestedId === -1) && inAcq);
         const angle = this.mode === 'hmd' ? 1 - cueAngle : Math.hypot(az, el);
         if (want && angle < bestAngle) { bestAcquire = target; bestAngle = angle; }
         if (this.source === 'datalink' && this.selectedId === target.id) this.source = 'radar';
       }
-      if (onIrst) { t.irstAt = this.clock; t.irstObservation = this.observe(world, target, this.velocity, 'irst', range); }
+      if (onIrst) { t.irstAt = this.clock; t.irstObservation = this.observe(world, target, this.velocity, 'irst', range, this.los); }
       if (visual) { t.visualAt = this.clock; t.visualObservation = this.observe(world, target, this.velocity, 'visual', range); }
     }
     if (this.locked) {
@@ -604,8 +698,12 @@ export class SensorSuite {
       const radar = e.ac.data.sensors?.radar;
       this.los.copy(e.curr.pos).sub(me.curr.pos); const range = this.los.length(); this.los.scale(1 / Math.max(range, 1));
       const locked = e.sensors.radarOn && e.sensors.lock === me;
-      const heard = !!radar && e.sensors.illuminated(me.id) && range <= radar.range_km * 1000 * sensitivity * (radar.lpi && !locked ? 0.3 : 1.5);
-      const jammer = !!e.defense?.jammerActive && range < 60000;
+      const lpi = radar?.lpiFactor ?? (radar?.lpi ? 0.3 : 1.0);
+      const esm = me.ac.data.sensors?.rwr?.lpiIntercept ?? 1.0;
+      const rwrFactor = radar?.lpi ? (locked ? Math.max(1.2, lpi * 4.0) : Math.min(1.0, lpi * esm)) : 1.5;
+      const withinHorizon = radarHorizon(me.curr.pos, e.curr.pos);
+      const heard = withinHorizon && !!radar && e.sensors.illuminated(me.id) && range <= radar.range_km * 1000 * sensitivity * rwrFactor;
+      const jammer = withinHorizon && !!e.defense?.jammerActive && e.defense.jammerRadiatesToward(me.curr.pos) && range < (COMBAT.defense.jammerRange_m ?? 150000);
       if ((!heard && !jammer) || !lineOfSight(me.ac, me.curr.pos, e.curr.pos)) continue;
       const direction = measureBearing(this.los, seed, me.id, e.id, this.sampleIndex, this.observationConfig.rwrError_deg, 'rwr');
       const body = me.curr.quat.rotateInverse(direction);

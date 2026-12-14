@@ -32,14 +32,21 @@
       "id": "est-aero",
       "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
     },
-    { "id": "est-fcs", "title": "Estimated FCS gains/schedules" }
+    {
+      "id": "est-fcs",
+      "title": "Estimated FCS gains/schedules"
+    }
   ],
   "geometry": {
     "length_m": 18.92,
     "span_m": 13.56,
     "height_m": 5.08,
     "wingArea_m2": 78.04,
-    "pilotEye_m": [-4.405, 0.001, -1.195],
+    "pilotEye_m": [
+      -4.405,
+      0.001,
+      -1.195
+    ],
     "contactPointsFile": "data/raw/f22a-contacts.json",
     "source": "usaf-f22, wiki-f22 (dimensions, S 78.04 m²); est-geom",
     "planform": {
@@ -47,7 +54,11 @@
         {
           "id": "wing",
           "kind": "wing",
-          "rootLE_m": [-6.47, 0, -0.3],
+          "rootLE_m": [
+            -6.47,
+            0,
+            -0.3
+          ],
           "rootChord_m": 9.845,
           "tipChord_m": 1.665,
           "span_m": 6.78,
@@ -56,18 +67,76 @@
           "thickness": 0.05,
           "mirrored": true,
           "controls": [
-            { "effector": "ail_R", "side": "R", "span": [0.62, 0.95], "chord": 0.25, "edge": "te" },
-            { "effector": "ail_L", "side": "L", "span": [0.62, 0.95], "chord": 0.25, "edge": "te" },
-            { "effector": "flaperon_R", "side": "R", "span": [0.28, 0.6], "chord": 0.25, "edge": "te" },
-            { "effector": "flaperon_L", "side": "L", "span": [0.28, 0.6], "chord": 0.25, "edge": "te" },
-            { "effector": "lef_R", "side": "R", "span": [0.28, 1], "chord": 0.15, "edge": "le" },
-            { "effector": "lef_L", "side": "L", "span": [0.28, 1], "chord": 0.15, "edge": "le" }
+            {
+              "effector": "ail_R",
+              "side": "R",
+              "span": [
+                0.62,
+                0.95
+              ],
+              "chord": 0.25,
+              "edge": "te"
+            },
+            {
+              "effector": "ail_L",
+              "side": "L",
+              "span": [
+                0.62,
+                0.95
+              ],
+              "chord": 0.25,
+              "edge": "te"
+            },
+            {
+              "effector": "flaperon_R",
+              "side": "R",
+              "span": [
+                0.28,
+                0.6
+              ],
+              "chord": 0.25,
+              "edge": "te"
+            },
+            {
+              "effector": "flaperon_L",
+              "side": "L",
+              "span": [
+                0.28,
+                0.6
+              ],
+              "chord": 0.25,
+              "edge": "te"
+            },
+            {
+              "effector": "lef_R",
+              "side": "R",
+              "span": [
+                0.28,
+                1
+              ],
+              "chord": 0.15,
+              "edge": "le"
+            },
+            {
+              "effector": "lef_L",
+              "side": "L",
+              "span": [
+                0.28,
+                1
+              ],
+              "chord": 0.15,
+              "edge": "le"
+            }
           ]
         },
         {
           "id": "chine",
           "kind": "lex",
-          "rootLE_m": [-3, 1, -0.2],
+          "rootLE_m": [
+            -3,
+            1,
+            -0.2
+          ],
           "rootChord_m": 5,
           "tipChord_m": 0.3,
           "span_m": 0.6,
@@ -79,7 +148,11 @@
         {
           "id": "stab",
           "kind": "htail",
-          "rootLE_m": [-14.96, 1.95, -0.26],
+          "rootLE_m": [
+            -14.96,
+            1.95,
+            -0.26
+          ],
           "rootChord_m": 4.06,
           "tipChord_m": 1.14,
           "span_m": 2.42,
@@ -88,14 +161,36 @@
           "thickness": 0.045,
           "mirrored": true,
           "controls": [
-            { "effector": "stab_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
-            { "effector": "stab_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+            {
+              "effector": "stab_R",
+              "side": "R",
+              "span": [
+                0,
+                1
+              ],
+              "chord": 1,
+              "edge": "all"
+            },
+            {
+              "effector": "stab_L",
+              "side": "L",
+              "span": [
+                0,
+                1
+              ],
+              "chord": 1,
+              "edge": "all"
+            }
           ]
         },
         {
           "id": "fin",
           "kind": "vtail",
-          "rootLE_m": [-13.75, 1.6, -0.9],
+          "rootLE_m": [
+            -13.75,
+            1.6,
+            -0.9
+          ],
           "rootChord_m": 3.6,
           "tipChord_m": 1,
           "span_m": 2.75,
@@ -104,87 +199,305 @@
           "thickness": 0.05,
           "mirrored": true,
           "controls": [
-            { "effector": "rudder_R", "side": "R", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" },
-            { "effector": "rudder_L", "side": "L", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" }
+            {
+              "effector": "rudder_R",
+              "side": "R",
+              "span": [
+                0.1,
+                0.85
+              ],
+              "chord": 0.3,
+              "edge": "te"
+            },
+            {
+              "effector": "rudder_L",
+              "side": "L",
+              "span": [
+                0.1,
+                0.85
+              ],
+              "chord": 0.3,
+              "edge": "te"
+            }
           ]
         }
       ],
       "fuselage": {
         "stations": [
-          { "x_m": 0, "width_m": 0.05, "height_m": 0.05, "zc_m": 0, "n": 2 },
-          { "x_m": -1.5, "width_m": 1, "height_m": 0.75, "zc_m": 0.05, "n": 3 },
-          { "x_m": -3, "width_m": 1.5, "height_m": 1.25, "zc_m": -0.05, "n": 3 },
-          { "x_m": -4.5, "width_m": 1.8, "height_m": 1.75, "zc_m": -0.3, "n": 3 },
-          { "x_m": -6, "width_m": 3, "height_m": 1.85, "zc_m": -0.2, "n": 3.5 },
-          { "x_m": -8, "width_m": 3.7, "height_m": 1.9, "zc_m": -0.1, "n": 3.5 },
-          { "x_m": -11, "width_m": 3.6, "height_m": 1.75, "zc_m": -0.05, "n": 3.5 },
-          { "x_m": -14, "width_m": 3.2, "height_m": 1.5, "zc_m": -0.05, "n": 3.5 },
-          { "x_m": -16.5, "width_m": 2.6, "height_m": 1.1, "zc_m": -0.1, "n": 3.5 },
-          { "x_m": -18.2, "width_m": 2.3, "height_m": 0.8, "zc_m": -0.1, "n": 4 }
+          {
+            "x_m": 0,
+            "width_m": 0.05,
+            "height_m": 0.05,
+            "zc_m": 0,
+            "n": 2
+          },
+          {
+            "x_m": -1.5,
+            "width_m": 1,
+            "height_m": 0.75,
+            "zc_m": 0.05,
+            "n": 3
+          },
+          {
+            "x_m": -3,
+            "width_m": 1.5,
+            "height_m": 1.25,
+            "zc_m": -0.05,
+            "n": 3
+          },
+          {
+            "x_m": -4.5,
+            "width_m": 1.8,
+            "height_m": 1.75,
+            "zc_m": -0.3,
+            "n": 3
+          },
+          {
+            "x_m": -6,
+            "width_m": 3,
+            "height_m": 1.85,
+            "zc_m": -0.2,
+            "n": 3.5
+          },
+          {
+            "x_m": -8,
+            "width_m": 3.7,
+            "height_m": 1.9,
+            "zc_m": -0.1,
+            "n": 3.5
+          },
+          {
+            "x_m": -11,
+            "width_m": 3.6,
+            "height_m": 1.75,
+            "zc_m": -0.05,
+            "n": 3.5
+          },
+          {
+            "x_m": -14,
+            "width_m": 3.2,
+            "height_m": 1.5,
+            "zc_m": -0.05,
+            "n": 3.5
+          },
+          {
+            "x_m": -16.5,
+            "width_m": 2.6,
+            "height_m": 1.1,
+            "zc_m": -0.1,
+            "n": 3.5
+          },
+          {
+            "x_m": -18.2,
+            "width_m": 2.3,
+            "height_m": 0.8,
+            "zc_m": -0.1,
+            "n": 4
+          }
         ]
       },
       "nozzles": [
-        { "pos_m": [-16.436, -0.627, 0.011], "radius_m": 0.45, "length_m": 1.4 },
-        { "pos_m": [-16.436, 0.621, 0.011], "radius_m": 0.45, "length_m": 1.4 }
+        {
+          "pos_m": [
+            -16.436,
+            -0.627,
+            0.011
+          ],
+          "radius_m": 0.45,
+          "length_m": 1.4
+        },
+        {
+          "pos_m": [
+            -16.436,
+            0.621,
+            0.011
+          ],
+          "radius_m": 0.45,
+          "length_m": 1.4
+        }
       ],
       "intakes": [
-        { "pos_m": [-5.6, -1.45, 0.2], "width_m": 0.9, "height_m": 1.2, "length_m": 6 },
-        { "pos_m": [-5.6, 1.45, 0.2], "width_m": 0.9, "height_m": 1.2, "length_m": 6 }
+        {
+          "pos_m": [
+            -5.6,
+            -1.45,
+            0.2
+          ],
+          "width_m": 0.9,
+          "height_m": 1.2,
+          "length_m": 6
+        },
+        {
+          "pos_m": [
+            -5.6,
+            1.45,
+            0.2
+          ],
+          "width_m": 0.9,
+          "height_m": 1.2,
+          "length_m": 6
+        }
       ],
-      "canopy": { "pos_m": [-4.3, 0, -1], "length_m": 3.5, "width_m": 0.9, "height_m": 0.6 }
+      "canopy": {
+        "pos_m": [
+          -4.3,
+          0,
+          -1
+        ],
+        "length_m": 3.5,
+        "width_m": 0.9,
+        "height_m": 0.6
+      }
     }
   },
-  "reference": { "staticMargin": -0.03, "mach": 0.4, "cgZ_m": 0, "source": "estimated (relaxed static stability)" },
+  "reference": {
+    "staticMargin": -0.03,
+    "mach": 0.4,
+    "cgZ_m": 0,
+    "source": "estimated (relaxed static stability)"
+  },
   "mass": {
     "empty_kg": 19700,
-    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[-4.405, 0, -0.745]}],
+    "fixed": [
+      {
+        "id": "pilot",
+        "mass_kg": 100,
+        "pos_m": [
+          -4.405,
+          0,
+          -0.745
+        ]
+      }
+    ],
     "fuelTanks": [
-      { "id": "fwd", "capacity_kg": 2600, "dx_m": 1.8, "y_m": 0, "z_m": 0 },
-      { "id": "centre-wing", "capacity_kg": 4000, "dx_m": 0, "y_m": 0, "z_m": 0.2 },
-      { "id": "aft", "capacity_kg": 1600, "dx_m": -2, "y_m": 0, "z_m": 0.1 }
+      {
+        "id": "fwd",
+        "capacity_kg": 2600,
+        "dx_m": 1.8,
+        "y_m": 0,
+        "z_m": 0
+      },
+      {
+        "id": "centre-wing",
+        "capacity_kg": 4000,
+        "dx_m": 0,
+        "y_m": 0,
+        "z_m": 0.2
+      },
+      {
+        "id": "aft",
+        "capacity_kg": 1600,
+        "dx_m": -2,
+        "y_m": 0,
+        "z_m": 0.1
+      }
     ],
     "defaultFuelFraction": 0.5,
-    "gyration": { "Rx": 0.27, "Ry": 0.36, "Rz": 0.48, "IxzFrac": 0.02 },
+    "gyration": {
+      "Rx": 0.27,
+      "Ry": 0.36,
+      "Rz": 0.48,
+      "IxzFrac": 0.02
+    },
     "source": "usaf-f22 (empty 19 700 kg, internal fuel 8 200 kg); tank layout and gyration radii estimated"
   },
   "propulsion": {
     "engines": [
       {
         "id": "F119-L",
-        "pos_m": [-16.436, -0.627, 0.011],
-        "axis": [1, 0, 0],
+        "pos_m": [
+          -16.436,
+          -0.627,
+          0.011
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
         "deck": {
           "mil_N": 116000,
           "max_N": 156000,
           "throttleRatio": 1.15,
           "source": "pw-f119 (≈26 000 / 35 000 lbf); deck shape estimated, high throttle ratio for supercruise"
         },
-        "spool": { "timeScale": 1 },
-        "afterburner": { "lightOffDelay_s": 0.35 },
-        "tsfc": { "dry_kgPerNs": 0.00001728, "ab_kgPerNs": 0.000051, "source": "estimated (0.61 / 1.8 lb/(lbf·h))" },
-        "nozzle": { "radius_m": 0.45, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
-        "tvc": { "pitchEffector": "tvc_L", "yawEffector": null, "planeCant_deg": 0, "source": "pw-f119 (2-D pitch vectoring ±20°)" },
+        "spool": {
+          "timeScale": 1
+        },
+        "afterburner": {
+          "lightOffDelay_s": 0.35
+        },
+        "tsfc": {
+          "dry_kgPerNs": 0.00001728,
+          "ab_kgPerNs": 0.000051,
+          "source": "estimated (0.61 / 1.8 lb/(lbf·h))"
+        },
+        "nozzle": {
+          "radius_m": 0.45,
+          "areaRatio": {
+            "idle": 0.85,
+            "mil": 0.6,
+            "maxAB": 1
+          }
+        },
+        "tvc": {
+          "pitchEffector": "tvc_L",
+          "yawEffector": null,
+          "planeCant_deg": 0,
+          "source": "pw-f119 (2-D pitch vectoring ±20°)"
+        },
         "rotorH_kgm2s": 330
       },
       {
         "id": "F119-R",
-        "pos_m": [-16.436, 0.621, 0.011],
-        "axis": [1, 0, 0],
+        "pos_m": [
+          -16.436,
+          0.621,
+          0.011
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
         "deck": {
           "mil_N": 116000,
           "max_N": 156000,
           "throttleRatio": 1.15,
           "source": "pw-f119 (≈26 000 / 35 000 lbf); deck shape estimated, high throttle ratio for supercruise"
         },
-        "spool": { "timeScale": 1 },
-        "afterburner": { "lightOffDelay_s": 0.35 },
-        "tsfc": { "dry_kgPerNs": 0.00001728, "ab_kgPerNs": 0.000051, "source": "estimated (0.61 / 1.8 lb/(lbf·h))" },
-        "nozzle": { "radius_m": 0.45, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
-        "tvc": { "pitchEffector": "tvc_R", "yawEffector": null, "planeCant_deg": 0, "source": "pw-f119 (2-D pitch vectoring ±20°)" },
+        "spool": {
+          "timeScale": 1
+        },
+        "afterburner": {
+          "lightOffDelay_s": 0.35
+        },
+        "tsfc": {
+          "dry_kgPerNs": 0.00001728,
+          "ab_kgPerNs": 0.000051,
+          "source": "estimated (0.61 / 1.8 lb/(lbf·h))"
+        },
+        "nozzle": {
+          "radius_m": 0.45,
+          "areaRatio": {
+            "idle": 0.85,
+            "mil": 0.6,
+            "maxAB": 1
+          }
+        },
+        "tvc": {
+          "pitchEffector": "tvc_R",
+          "yawEffector": null,
+          "planeCant_deg": 0,
+          "source": "pw-f119 (2-D pitch vectoring ±20°)"
+        },
         "rotorH_kgm2s": 330
       }
     ],
-    "throttle": { "abDetent": 1, "max": 1.1 }
+    "throttle": {
+      "abDetent": 1,
+      "max": 1.1
+    }
   },
   "effectors": [
     {
@@ -309,10 +622,32 @@
     }
   ],
   "aeroEstimate": {
-    "settings": { "leSharpness": 0.4, "stallOnset_deg": 24, "stallFull_deg": 55, "vtBlanket": [28, 50, 0.4] },
-    "drag": { "Ewd": 1.6, "Mdd": 0.92, "misc": 0.1 },
-    "pitchGroups": ["stab"],
-    "gearDrag": { "dragArea_m2": 1, "pos_m": [-9, 0, 1.6] },
+    "settings": {
+      "leSharpness": 0.4,
+      "stallOnset_deg": 24,
+      "stallFull_deg": 55,
+      "vtBlanket": [
+        28,
+        50,
+        0.4
+      ]
+    },
+    "drag": {
+      "Ewd": 1.6,
+      "Mdd": 0.92,
+      "misc": 0.1
+    },
+    "pitchGroups": [
+      "stab"
+    ],
+    "gearDrag": {
+      "dragArea_m2": 1,
+      "pos_m": [
+        -9,
+        0,
+        1.6
+      ]
+    },
     "source": "est-aero"
   },
   "fcs": {
@@ -329,28 +664,120 @@
       "source": "usaf-f22 (+9 g); codeone-2000 (controlled flight to 60° AoA with thrust vectoring); post-stall mode (L): the thrust-vectoring FCS is built for post-stall manoeuvring (demonstrated 60° AoA, J-turn, tail slide) — the same pull-through as the Su-27/Su-57 (120°, 90°/s), estimated; Mouse-Aim α cap 30° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real or the held pitch keys",
       "mouseAimAlphaMax_deg": 30
     },
-    "pitch": { "kq": 4, "wnz": 2, "kalpha": 2, "qMax_degs": 32, "vMin_ms": 60 },
-    "roll": { "kp": 3.5, "pMax_degs": 250 },
+    "pitch": {
+      "kq": 4,
+      "wnz": 2,
+      "kalpha": 2,
+      "qMax_degs": 32,
+      "vMin_ms": 60
+    },
+    "roll": {
+      "kp": 3.5,
+      "pMax_degs": 250
+    },
     "rollShaping": {
-      "qbar": [0, 2000, 5000, 10000, 20000, 40000],
-      "kq": [0.3, 0.45, 0.7, 0.9, 1, 0.85],
-      "alpha_deg": [0, 10, 15, 20, 25, 30, 40, 60],
-      "ka": [1, 1, 0.9, 0.7, 0.55, 0.45, 0.35, 0.25]
+      "qbar": [
+        0,
+        2000,
+        5000,
+        10000,
+        20000,
+        40000
+      ],
+      "kq": [
+        0.3,
+        0.45,
+        0.7,
+        0.9,
+        1,
+        0.85
+      ],
+      "alpha_deg": [
+        0,
+        10,
+        15,
+        20,
+        25,
+        30,
+        40,
+        60
+      ],
+      "ka": [
+        1,
+        1,
+        0.9,
+        0.7,
+        0.55,
+        0.45,
+        0.35,
+        0.25
+      ]
     },
-    "yaw": { "kr": 3, "kbeta": 1.5, "betaCmdMax_deg": 8, "pedalFade_deg": [30, 45] },
+    "yaw": {
+      "kr": 3,
+      "kbeta": 1.5,
+      "betaCmdMax_deg": 8,
+      "pedalFade_deg": [
+        30,
+        45
+      ]
+    },
     "allocation": {
-      "roll": { "ail_R": 1, "ail_L": -1, "flaperon_R": 0.6, "flaperon_L": -0.6, "stab_R": 0.3, "stab_L": -0.3 },
-      "pitch": { "stab_L": 1, "stab_R": 1, "tvc_L": 0.8, "tvc_R": 0.8 },
-      "yaw": { "rudder_L": 1, "rudder_R": 1 },
-      "speedbrake": { "ail_L": -25, "ail_R": -25, "flaperon_L": 25, "flaperon_R": 25, "rudder_L": 20, "rudder_R": -20 },
-      "flap": { "flaperon_L": 20, "flaperon_R": 20 }
+      "roll": {
+        "ail_R": 1,
+        "ail_L": -1,
+        "flaperon_R": 0.6,
+        "flaperon_L": -0.6,
+        "stab_R": 0.3,
+        "stab_L": -0.3
+      },
+      "pitch": {
+        "stab_L": 1,
+        "stab_R": 1,
+        "tvc_L": 0.8,
+        "tvc_R": 0.8
+      },
+      "yaw": {
+        "rudder_L": 1,
+        "rudder_R": 1
+      },
+      "speedbrake": {
+        "ail_L": -25,
+        "ail_R": -25,
+        "flaperon_L": 25,
+        "flaperon_R": 25,
+        "rudder_L": 20,
+        "rudder_R": -20
+      },
+      "flap": {
+        "flaperon_L": 20,
+        "flaperon_R": 20
+      }
     },
-    "channelLimits": { "roll": [-25, 25], "pitch": [-25, 25], "yaw": [-30, 30] },
+    "channelLimits": {
+      "roll": [
+        -25,
+        25
+      ],
+      "pitch": [
+        -25,
+        25
+      ],
+      "yaw": [
+        -30,
+        30
+      ]
+    },
     "schedules": [
       {
-        "effectors": ["lef_L", "lef_R"],
+        "effectors": [
+          "lef_L",
+          "lef_R"
+        ],
         "type": "linear",
-        "terms": { "alpha_deg": 1 },
+        "terms": {
+          "alpha_deg": 1
+        },
         "bias_deg": -2,
         "min_deg": -3,
         "max_deg": 35,
@@ -366,7 +793,11 @@
     "units": [
       {
         "id": "nose",
-        "attach_m": [-5.975, 0.002, 0.764],
+        "attach_m": [
+          -5.975,
+          0.002,
+          0.764
+        ],
         "stroke_m": 0.3,
         "length_m": 1.1,
         "k_Npm": 200000,
@@ -380,7 +811,11 @@
       },
       {
         "id": "left",
-        "attach_m": [-11.747, -1.68, 0.757],
+        "attach_m": [
+          -11.747,
+          -1.68,
+          0.757
+        ],
         "stroke_m": 0.35,
         "length_m": 1.1,
         "k_Npm": 620000,
@@ -394,7 +829,11 @@
       },
       {
         "id": "right",
-        "attach_m": [-11.746, 1.68, 0.757],
+        "attach_m": [
+          -11.746,
+          1.68,
+          0.757
+        ],
         "stroke_m": 0.35,
         "length_m": 1.1,
         "k_Npm": 620000,
@@ -410,33 +849,241 @@
     "retractTime_s": 5,
     "dragArea_m2": 1,
     "maxSinkRate_ms": 3.7,
-    "nwsFade_ms": [8, 40],
+    "nwsFade_ms": [
+      8,
+      40
+    ],
     "nwsHighSpeed": 0.15,
     "source": "estimated (positions from three-view; struts sized for ≈30 t)",
     "estimated": true
   },
   "stores": {
     "stations": [
-      {"id": "mainL3", "pos_m": [-8.95, -0.86, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
-      {"id": "mainL2", "pos_m": [-9.25, -0.52, 0.74], "launch": "eject", "types": ["aim120c"], "bay": "main"},
-      {"id": "mainL1", "pos_m": [-8.95, -0.18, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
-      {"id": "mainR1", "pos_m": [-8.95, 0.18, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
-      {"id": "mainR2", "pos_m": [-9.25, 0.52, 0.74], "launch": "eject", "types": ["aim120c"], "bay": "main"},
-      {"id": "mainR3", "pos_m": [-8.95, 0.86, 0.62], "launch": "eject", "types": ["aim120c"], "bay": "main"},
-      {"id": "sideL", "pos_m": [-8.8, -1.62, 0.4], "launch": "trapeze", "types": ["aim9x"], "bay": "sideL"},
-      {"id": "sideR", "pos_m": [-8.8, 1.62, 0.4], "launch": "trapeze", "types": ["aim9x"], "bay": "sideR"}
+      {
+        "id": "mainL3",
+        "pos_m": [
+          -8.95,
+          -0.86,
+          0.62
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "main"
+      },
+      {
+        "id": "mainL2",
+        "pos_m": [
+          -9.25,
+          -0.52,
+          0.74
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "main"
+      },
+      {
+        "id": "mainL1",
+        "pos_m": [
+          -8.95,
+          -0.18,
+          0.62
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "main"
+      },
+      {
+        "id": "mainR1",
+        "pos_m": [
+          -8.95,
+          0.18,
+          0.62
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "main"
+      },
+      {
+        "id": "mainR2",
+        "pos_m": [
+          -9.25,
+          0.52,
+          0.74
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "main"
+      },
+      {
+        "id": "mainR3",
+        "pos_m": [
+          -8.95,
+          0.86,
+          0.62
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "main"
+      },
+      {
+        "id": "sideL",
+        "pos_m": [
+          -8.8,
+          -1.62,
+          0.4
+        ],
+        "launch": "trapeze",
+        "types": [
+          "aim9x"
+        ],
+        "bay": "sideL"
+      },
+      {
+        "id": "sideR",
+        "pos_m": [
+          -8.8,
+          1.62,
+          0.4
+        ],
+        "launch": "trapeze",
+        "types": [
+          "aim9x"
+        ],
+        "bay": "sideR"
+      }
     ],
-    "bays": [{"id": "main", "open_s": 0.6, "dragArea_m2": 0.35, "rcsOpen_m2": 2.0}, {"id": "sideL", "open_s": 0.4, "dragArea_m2": 0.12, "rcsOpen_m2": 0.5}, {"id": "sideR", "open_s": 0.4, "dragArea_m2": 0.12, "rcsOpen_m2": 0.5}],
+    "bays": [
+      {
+        "id": "main",
+        "open_s": 0.6,
+        "dragArea_m2": 0.35,
+        "rcsOpen_m2": 2
+      },
+      {
+        "id": "sideL",
+        "open_s": 0.4,
+        "dragArea_m2": 0.12,
+        "rcsOpen_m2": 0.5
+      },
+      {
+        "id": "sideR",
+        "open_s": 0.4,
+        "dragArea_m2": 0.12,
+        "rcsOpen_m2": 0.5
+      }
+    ],
     "loadouts": {
-      "air-to-air": {"mainL3": "aim120c", "mainL2": "aim120c", "mainL1": "aim120c", "mainR1": "aim120c", "mainR2": "aim120c", "mainR3": "aim120c", "sideL": "aim9x", "sideR": "aim9x"}
+      "air-to-air": {
+        "mainL3": "aim120d",
+        "mainL2": "aim120d",
+        "mainL1": "aim120d",
+        "mainR1": "aim120d",
+        "mainR2": "aim120d",
+        "mainR3": "aim120d",
+        "sideL": "aim9x",
+        "sideR": "aim9x"
+      },
+      "air-to-air · C-7": {
+        "mainL3": "aim120c",
+        "mainL2": "aim120c",
+        "mainL1": "aim120c",
+        "mainR1": "aim120c",
+        "mainR2": "aim120c",
+        "mainR3": "aim120c",
+        "sideL": "aim9x",
+        "sideR": "aim9x"
+      }
     },
     "defaultLoadout": "air-to-air",
-    "gun": {"type": "m61a2", "pos_m": [-6.6, 1.25, -0.25], "rounds": 480},
+    "gun": {
+      "type": "m61a2",
+      "pos_m": [
+        -6.6,
+        1.25,
+        -0.25
+      ],
+      "rounds": 480
+    },
     "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the FG model's bay-door panels through the model transform; launcher layout, door times, open-bay drag and radar cross-section estimated",
     "estimated": true
   },
-  "signature": {"rcs_m2": {"front": 0.0001, "side": 0.02, "rear": 0.005, "top": 0.05, "bottom": 0.05}, "ir": {"mil": 0.6, "idle": 0.15, "ab": 4, "front": 0.1, "side": 0.35}, "source": "open-literature estimates (frontal ≈0.0001 m²; 2-D nozzles and exhaust cooling lower the IR signature)", "estimated": true},
-  "sensors": {"radar": {"name": "AN/APG-77", "range_km": 190, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 30, "lpi": true}, "rwr": {"sensitivity": 2.0}, "source": "AN/APG-77 AESA, low probability of intercept, ≈190 km against 1 m² (estimates 125–240 km); ALR-94 passive receiver; no IRST", "estimated": true},
+  "signature": {
+    "rcs_m2": {
+      "front": 0.0001,
+      "side": 0.02,
+      "rear": 0.005,
+      "top": 0.05,
+      "bottom": 0.05
+    },
+    "ir": {
+      "mil": 0.6,
+      "idle": 0.15,
+      "ab": 4,
+      "front": 0.1,
+      "side": 0.35,
+      "skinScale": 0.7
+    },
+    "source": "open-literature estimates (frontal ≈0.0001 m²; 2-D nozzles and exhaust cooling lower the IR signature)",
+    "estimated": true,
+    "lobes": [
+      {
+        "az_deg": 48,
+        "width_deg": 4.5,
+        "gain_dB": 12
+      },
+      {
+        "az_deg": 90,
+        "width_deg": 5,
+        "gain_dB": 10
+      }
+    ],
+    "bandFactor": {
+      "x": 1,
+      "s": 7.5,
+      "vhf": 30
+    }
+  },
+  "sensors": {
+    "radar": {
+      "name": "AN/APG-77",
+      "range_km": 190,
+      "refRcs_m2": 1,
+      "az_deg": 60,
+      "el_deg": 60,
+      "notch_ms": 20,
+      "tracks": 30,
+      "lpi": true,
+      "type": "aesa",
+      "band": "x",
+      "lpiFactor": 0.22,
+      "eccm": 3.6
+    },
+    "rwr": {
+      "name": "AN/ALR-94",
+      "sensitivity": 2,
+      "lpiIntercept": 2.1
+    },
+    "source": "AN/APG-77 AESA, low probability of intercept, ≈190 km against 1 m² (estimates 125–240 km); ALR-94 passive receiver; no IRST",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",
@@ -445,7 +1092,10 @@
       "alt_m": 11000,
       "value": 2,
       "unit": "mach",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "usaf-f22 (\"Mach two class\")"
     },
@@ -456,7 +1106,10 @@
       "alt_m": 11000,
       "value": 1.5,
       "unit": "mach",
-      "condition": { "fuelFraction": 0.5, "throttle": "mil" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "mil"
+      },
       "tol": 0.15,
       "compare": "atLeast",
       "source": "usaf-f22 (supercruise > M 1.5 without afterburner; Wikipedia quotes M 1.76–1.82)"
@@ -468,7 +1121,10 @@
       "alt_m": 0,
       "value": 300,
       "unit": "m/s",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "estimated (no reliable public figure) — report only"
     },
@@ -480,7 +1136,10 @@
       "mach": 0.8,
       "value": 15,
       "unit": "deg/s",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "estimated — report only"
     },
@@ -497,24 +1156,194 @@
     }
   ],
   "calibration": {
-    "knobs": { "cd0Scale": 0.997, "waveDrag": 1.065, "thrustScale": 0.999, "TR": 1.09, "suction": 0.89 },
+    "knobs": {
+      "cd0Scale": 0.997,
+      "waveDrag": 1.065,
+      "thrustScale": 0.999,
+      "TR": 1.09,
+      "suction": 0.89
+    },
     "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, supercruise); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
   },
   "model": {
     "path": "models/f22a.glb",
     "license": "GPL-2.0 (FlightGear FA-22A Raptor, © 2010 Fabrizio Fracaroli; plus an ISC-style permission notice)",
     "source": "FlightGear Aircraft-2020 Lockheed-Martin-FA-22A-Raptor.zip (sha256 e1726e41…c708)",
-    "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-9.46, 0.001, -0.725] },
+    "transform": {
+      "axes": [
+        "-x",
+        "-z",
+        "-y"
+      ],
+      "scale": 1,
+      "offset_m": [
+        -9.46,
+        0.001,
+        -0.725
+      ]
+    },
     "nodesFile": "data/raw/f22a-model-nodes.json",
     "nodes": {
-      "bayMainDoor1": {"node": ["down-missile-bay-door-1"], "hinge": [[-2.53, -1.662, 1.052], [1.83, -1.662, 1.052]], "drive": "bay:main", "gain": 1, "angle_deg": -100},
-      "bayMainDoor2": {"node": ["down-missile-bay-door-2"], "hinge": [[-2.539, -1.592, 0.367], [1.749, -1.592, 0.367]], "drive": "bay:main", "gain": 1, "angle_deg": -100},
-      "bayMainDoor3": {"node": ["down-missile-bay-door-3"], "hinge": [[-2.536, -1.66, -1.063], [1.833, -1.66, -1.063]], "drive": "bay:main", "gain": 1, "angle_deg": 100},
-      "bayMainDoor4": {"node": ["down-missile-bay-door-4"], "hinge": [[-2.555, -1.593, -0.358], [1.745, -1.593, -0.358]], "drive": "bay:main", "gain": 1, "angle_deg": 100},
-      "baySideUpL": {"node": ["L-missile-bay-door-up"], "hinge": [[-2.388, -0.805, 1.955], [1.055, -0.805, 1.955]], "drive": "bay:sideL", "gain": 1, "angle_deg": -120},
-      "baySideDownL": {"node": ["L-missile-bay-door-down"], "hinge": [[-2.388, -1.4, 1.41], [1.055, -1.4, 1.41]], "drive": "bay:sideL", "gain": 1, "angle_deg": 120},
-      "baySideUpR": {"node": ["R-missile-bay-door-up"], "hinge": [[-2.388, -0.805, -1.955], [1.055, -0.805, -1.955]], "drive": "bay:sideR", "gain": 1, "angle_deg": 120},
-      "baySideDownR": {"node": ["R-missile-bay-door-down"], "hinge": [[-2.388, -1.4, -1.41], [1.055, -1.4, -1.41]], "drive": "bay:sideR", "gain": 1, "angle_deg": -120}
+      "bayMainDoor1": {
+        "node": [
+          "down-missile-bay-door-1"
+        ],
+        "hinge": [
+          [
+            -2.53,
+            -1.662,
+            1.052
+          ],
+          [
+            1.83,
+            -1.662,
+            1.052
+          ]
+        ],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "bayMainDoor2": {
+        "node": [
+          "down-missile-bay-door-2"
+        ],
+        "hinge": [
+          [
+            -2.539,
+            -1.592,
+            0.367
+          ],
+          [
+            1.749,
+            -1.592,
+            0.367
+          ]
+        ],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "bayMainDoor3": {
+        "node": [
+          "down-missile-bay-door-3"
+        ],
+        "hinge": [
+          [
+            -2.536,
+            -1.66,
+            -1.063
+          ],
+          [
+            1.833,
+            -1.66,
+            -1.063
+          ]
+        ],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": 100
+      },
+      "bayMainDoor4": {
+        "node": [
+          "down-missile-bay-door-4"
+        ],
+        "hinge": [
+          [
+            -2.555,
+            -1.593,
+            -0.358
+          ],
+          [
+            1.745,
+            -1.593,
+            -0.358
+          ]
+        ],
+        "drive": "bay:main",
+        "gain": 1,
+        "angle_deg": 100
+      },
+      "baySideUpL": {
+        "node": [
+          "L-missile-bay-door-up"
+        ],
+        "hinge": [
+          [
+            -2.388,
+            -0.805,
+            1.955
+          ],
+          [
+            1.055,
+            -0.805,
+            1.955
+          ]
+        ],
+        "drive": "bay:sideL",
+        "gain": 1,
+        "angle_deg": -120
+      },
+      "baySideDownL": {
+        "node": [
+          "L-missile-bay-door-down"
+        ],
+        "hinge": [
+          [
+            -2.388,
+            -1.4,
+            1.41
+          ],
+          [
+            1.055,
+            -1.4,
+            1.41
+          ]
+        ],
+        "drive": "bay:sideL",
+        "gain": 1,
+        "angle_deg": 120
+      },
+      "baySideUpR": {
+        "node": [
+          "R-missile-bay-door-up"
+        ],
+        "hinge": [
+          [
+            -2.388,
+            -0.805,
+            -1.955
+          ],
+          [
+            1.055,
+            -0.805,
+            -1.955
+          ]
+        ],
+        "drive": "bay:sideR",
+        "gain": 1,
+        "angle_deg": 120
+      },
+      "baySideDownR": {
+        "node": [
+          "R-missile-bay-door-down"
+        ],
+        "hinge": [
+          [
+            -2.388,
+            -1.4,
+            -1.41
+          ],
+          [
+            1.055,
+            -1.4,
+            -1.41
+          ]
+        ],
+        "drive": "bay:sideR",
+        "gain": 1,
+        "angle_deg": -120
+      }
     }
   }
 }

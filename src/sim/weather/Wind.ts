@@ -99,9 +99,9 @@ export class Turbulence {
   private seed: number;
   private spare: number | null = null;
 
-  constructor(seed = 1) { this.seed = (seed >>> 0) || 1; }
+  constructor(private readonly initialSeed = 1) { this.seed = (initialSeed >>> 0) || 1; }
 
-  reset(): void { this.gust.set(0, 0, 0); this.spare = null; }
+  reset(): void { this.seed = (this.initialSeed >>> 0) || 1; this.gust.set(0, 0, 0); this.spare = null; }
 
   step(dt: number, level: TurbulenceLevel, V: number, agl: number): Vec3 {
     if (level === 0 || dt <= 0) return this.gust.set(0, 0, 0);

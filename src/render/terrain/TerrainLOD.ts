@@ -35,9 +35,8 @@ export class TerrainLOD {
   readonly group = new THREE.Group();
   private readonly chunks = new Map<string, Chunk>();
   private readonly workers: Worker[] = [];
-  private nextWorker = 0;
-  private readonly queue: ChunkRequest[] = [];
-  private inFlight = 0;
+  private readonly slots: Worker[] = [];
+  private readonly queue: (ChunkRequest & { priority: number })[] = [];
   private readonly index: THREE.BufferAttribute;
   private frame = 0;
   private readonly selected: Chunk[] = [];
@@ -52,9 +51,14 @@ export class TerrainLOD {
   ) {
     for (let i = 0; i < workerCount; i++) {
       const w = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' });
-      w.onmessage = (ev: MessageEvent<ChunkResult>) => this.onResult(ev.data);
+      w.onmessage = (ev: MessageEvent<ChunkResult>) => {
+        this.slots.push(w);
+        this.onResult(ev.data);
+        this.pump();
+      };
       this.workers.push(w);
     }
+    for (let i = 0; i < 3; i++) this.slots.push(...this.workers);
     this.index = TerrainLOD.buildIndex(RES);
     this.group.name = 'terrain';
   }
@@ -88,26 +92,20 @@ export class TerrainLOD {
   /** Queue a chunk for generation this frame (the queue is rebuilt every frame). */
   private request(c: Chunk, priority: number): void {
     if (c.mesh || c.pending) return;
-    this.queue.push({ key: c.key, n0: c.n0, e0: c.e0, size: c.size, res: RES, priority } as ChunkRequest & { priority: number });
+    this.queue.push({ key: c.key, n0: c.n0, e0: c.e0, size: c.size, res: RES, priority });
   }
 
   private pump(): void {
-    const maxInFlight = this.workers.length * 3;
-    // nearest / coarsest first so holes fill quickly
-    (this.queue as (ChunkRequest & { priority: number })[]).sort((a, b) => a.priority - b.priority);
-    while (this.inFlight < maxInFlight && this.queue.length) {
-      const r = this.queue.shift()!;
+    while (this.slots.length && this.queue.length) {
+      const r = this.queue.pop()!;
       const c = this.chunks.get(r.key);
       if (!c || c.mesh || c.pending) continue;
       c.pending = true; // in flight
-      this.workers[this.nextWorker].postMessage({ key: r.key, n0: r.n0, e0: r.e0, size: r.size, res: r.res });
-      this.nextWorker = (this.nextWorker + 1) % this.workers.length;
-      this.inFlight++;
+      this.slots.pop()!.postMessage({ key: r.key, n0: r.n0, e0: r.e0, size: r.size, res: r.res });
     }
   }
 
   private onResult(r: ChunkResult): void {
-    this.inFlight--;
     const c = this.chunks.get(r.key);
     // a chunk already built answers a second request (never evicted while pending, so this is a safeguard)
     if (!c || c.mesh) return;
@@ -189,7 +187,7 @@ export class TerrainLOD {
       return false;
     };
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) visit(0, rx + dx, ry + dy);
-    // sort requests near-first (queue entries were pushed in DFS order; good enough), then pump
+    this.queue.sort((a, b) => b.priority - a.priority);
     this.pump();
 
     // visibility + floating origin placement. Chunks wholly below the horizon (their top hidden by the curvature
@@ -231,6 +229,7 @@ export class TerrainLOD {
   }
 
   dispose(): void {
+    this.queue.length = this.slots.length = 0;
     for (const w of this.workers) w.terminate();
   }
 }

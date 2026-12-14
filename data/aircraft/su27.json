@@ -27,7 +27,7 @@
       "url": "https://en.wikipedia.org/wiki/Sukhoi_Su-27"
     },
     { "id": "wiki-al31", "title": "Wikipedia: Saturn AL-31", "url": "https://en.wikipedia.org/wiki/Saturn_AL-31" },
-    { "id": "est-geom", "title": "Estimated from three-view drawings (positions,      chords,      stations)" },
+    { "id": "est-geom", "title": "Estimated from three-view drawings (positions,       chords,       stations)" },
     {
       "id": "est-aero",
       "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
@@ -2094,7 +2094,16 @@
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
     "dragArea_m2": 1.1,
-    "dragChute": { "area_m2": 25, "count": 2, "cd": 0.6, "maxSpeed_ms": 83.3, "attach_m": [-21.8, 0, -0.05], "riser_m": 12, "source": "Su-27/Su-30 twin cruciform brake chute (2 × 25 m², streamed at up to 260 km/h, 300 km/h in an emergency; Gliders India); C_D estimated", "estimated": true },
+    "dragChute": {
+      "area_m2": 25,
+      "count": 2,
+      "cd": 0.6,
+      "maxSpeed_ms": 83.3,
+      "attach_m": [-21.8, 0, -0.05],
+      "riser_m": 12,
+      "source": "Su-27/Su-30 twin cruciform brake chute (2 × 25 m², streamed at up to 260 km/h, 300 km/h in an emergency; Gliders India); C_D estimated",
+      "estimated": true
+    },
     "source": "fomin (wheelbase 5.88 m, track 4.34 m, tyres 680×260 / 1030×350); strut stiffness/damping estimated",
     "estimated": true
   },
@@ -2304,10 +2313,20 @@
       { "id": "tipL", "pos_m": [-15.394, -7.556, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] },
       { "id": "outerL", "pos_m": [-15.564, -6.471, -0.127], "launch": "rail", "types": ["r73", "r77"] },
       { "id": "midL", "pos_m": [-14.35, -4.85, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er", "kh31p"] },
-      { "id": "innerL", "pos_m": [-13.694, -3.401, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250", "kab500l", "kh31p"] },
+      {
+        "id": "innerL",
+        "pos_m": [-13.694, -3.401, 0.076],
+        "launch": "rail",
+        "types": ["r77", "r27er", "game-bomb-250", "kab500l", "kh31p"]
+      },
       { "id": "nacelleL", "pos_m": [-13.794, -1.221, 1.188], "launch": "eject", "types": ["r77", "r27er"] },
       { "id": "nacelleR", "pos_m": [-13.794, 1.219, 1.188], "launch": "eject", "types": ["r77", "r27er"] },
-      { "id": "innerR", "pos_m": [-13.694, 3.399, 0.076], "launch": "rail", "types": ["r77", "r27er", "game-bomb-250", "kab500l", "kh31p"] },
+      {
+        "id": "innerR",
+        "pos_m": [-13.694, 3.399, 0.076],
+        "launch": "rail",
+        "types": ["r77", "r27er", "game-bomb-250", "kab500l", "kh31p"]
+      },
       { "id": "midR", "pos_m": [-14.35, 4.848, 0.076], "launch": "rail", "types": ["r73", "r77", "r27er", "kh31p"] },
       { "id": "outerR", "pos_m": [-15.564, 6.469, -0.127], "launch": "rail", "types": ["r73", "r77"] },
       { "id": "tipR", "pos_m": [-15.394, 7.554, -0.259], "launch": "rail", "types": ["r73", "ecm-pod"] }
@@ -2350,8 +2369,30 @@
         "outerR": "r73",
         "tipR": "r73"
       },
-      "SEAD": { "tipL": "r73", "outerL": "r73", "midL": "kh31p", "innerL": "kh31p", "nacelleL": "r27er", "nacelleR": "r27er", "innerR": "kh31p", "midR": "kh31p", "outerR": "r73", "tipR": "r73" },
-      "laser strike": { "tipL": "r73", "outerL": "r73", "midL": "r27er", "innerL": "kab500l", "nacelleL": "r27er", "nacelleR": "r27er", "innerR": "kab500l", "midR": "r27er", "outerR": "r73", "tipR": "r73" }
+      "SEAD": {
+        "tipL": "r73",
+        "outerL": "r73",
+        "midL": "kh31p",
+        "innerL": "kh31p",
+        "nacelleL": "r27er",
+        "nacelleR": "r27er",
+        "innerR": "kh31p",
+        "midR": "kh31p",
+        "outerR": "r73",
+        "tipR": "r73"
+      },
+      "laser strike": {
+        "tipL": "r73",
+        "outerL": "r73",
+        "midL": "r27er",
+        "innerL": "kab500l",
+        "nacelleL": "r27er",
+        "nacelleR": "r27er",
+        "innerR": "kab500l",
+        "midR": "r27er",
+        "outerR": "r73",
+        "tipR": "r73"
+      }
     },
     "defaultLoadout": "standard",
     "gun": { "type": "gsh301", "pos_m": [-8.3, 1.15, -0.35], "rounds": 150 },
@@ -2360,14 +2401,28 @@
   },
   "signature": {
     "rcs_m2": { "front": 10, "side": 25, "rear": 15, "top": 40, "bottom": 40 },
-    "ir": { "mil": 1.1, "idle": 0.25, "ab": 6, "front": 0.2, "side": 0.5 },
+    "bandFactor": { "x": 1, "s": 1, "vhf": 1.05 },
+    "ir": { "mil": 1.1, "idle": 0.25, "ab": 6, "front": 0.2, "side": 0.5, "skinScale": 1.15 },
     "source": "open-literature estimates (frontal ≈10 m², a large unshaped airframe)",
     "estimated": true
   },
   "sensors": {
-    "radar": { "name": "N001", "range_km": 65, "refRcs_m2": 1, "az_deg": 60, "el_deg": 55, "notch_ms": 35, "tracks": 10, "lpi": false },
-    "irst": { "name": "OLS-27", "range_km": 50, "az_deg": 60, "el_deg": 30 },
-    "rwr": { "name": "SPO-15", "sensitivity": 1.4 },
+    "radar": {
+      "name": "N001",
+      "type": "msa",
+      "band": "x",
+      "range_km": 65,
+      "refRcs_m2": 1,
+      "az_deg": 60,
+      "el_deg": 55,
+      "notch_ms": 35,
+      "tracks": 10,
+      "lpi": false,
+      "lpiFactor": 1,
+      "eccm": 1
+    },
+    "irst": { "name": "OLS-27", "range_km": 50, "az_deg": 60, "el_deg": 30, "laserRange_km": 10 },
+    "rwr": { "name": "SPO-15", "sensitivity": 1.4, "lpiIntercept": 0.75 },
     "source": "N001 ≈80–100 km against 3 m² → ≈65 km against 1 m²; OLS-27 ≈50 km from behind (open-literature estimates)",
     "estimated": true
   },
@@ -2460,12 +2515,16 @@
       "memory_s": 3,
       "acquire_s": 0.3,
       "supportChannels": 1,
-      "minRange_m": 150
+      "minRange_m": 150,
+      "slewRate_degs": 65,
+      "interleavedSearch": false
     },
+    "observation": { "rwrError_deg": 5.5, "interferenceChance": 0.42 },
     "hmd": "standard",
     "hmdLimit_deg": 70,
     "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
     "jammer": "pod",
+    "jammerProfile": { "erp": 0.9, "technique": "noise", "coverage": "fore-aft" },
     "towed": false,
     "targetingPod": "pod",
     "refuelling": { "type": "none", "pos_m": [0, 0, 0] },

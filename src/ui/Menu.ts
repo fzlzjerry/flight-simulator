@@ -19,6 +19,9 @@ import { DESKTOP, SHARPEN_LEVELS, type GraphicsSettings } from '../render/graphi
 import { COMBAT, missileProfile } from '../sim/combat/tuning';
 import type { ShotRecord } from '../sim/combat/Battlespace';
 import { BINGO_FUEL_PERCENTAGES, START_FUEL_PERCENTAGES, fuelLoadSummary, resolveFuelSelection, type FuelSelection } from '../sim/FuelStatus';
+import { COURSES, type CourseId } from '../sim/FlightCourse';
+import { courseBest, soloChoice } from '../app/flightTest';
+import { courseProfile } from './courseProfile';
 
 /** the equipment fit a type starts with: an optional helmet sight retrofit (the F-22's) is fitted when the player's
  * helmet sight is on by default (config/combat.json `player.helmetSight`) */
@@ -56,6 +59,7 @@ export interface SpawnChoice {
   airfield?: string;
   /** flown as this campaign stage (CAMPAIGN index) */
   campaignStage?: number;
+  flightTest?: { via: string; course?: CourseId };
 }
 /** the career the menu shows (App owns it) */
 export interface CareerSource { record(): CareerRecord; reset(): void }
@@ -72,6 +76,10 @@ const keyHelp = (): [string, string][] => [
   ['', `Mouse Aim: a held key takes over its axis, the mouse keeps aiming (${k('pitchDown')}/${k('pitchUp')}, ${k('yawLeft')}/${k('yawRight')} carry the aim with the nose)`],
   [`${k('freeLook')} (hold) · ${actionKey('zoomToggle')}`, 'free look · zoom in / out'],
   [k('cycleView'), 'cycle view (chase / cockpit / fly-by)'],
+  [`${k('navDestination')} · ${k('navAutopilot')}`, 'select home or alternate airport · fly there at current altitude (manual throttle)'],
+  [k('cockpitPage'), 'cycle cockpit pages, or click the display buttons with the pointer unlocked'],
+  [k('flightRetry'), 'retry the last 10 seconds of solo free flight'],
+  [`${k('replay3d')} · ${k('tacticalPage')}`, '3D replay · cycle flight traces and comparison'],
   [`${k('missileView')} · ${k('nextMissileView')} · ${k('cycleView')}`, 'follow own missile / return · next own missile · return to aircraft view'],
   [`${k('storesPage')} · ${k('jettison')}`, 'weapons & fuel inventory · press twice within 3 s while airborne to jettison external missiles'],
   [`${k('groundMode')} · ${k('dropBomb')}`, 'air / ground weapon mode · release one bomb in A/G; 5 / ] and [ select briefed ground targets'],
@@ -144,6 +152,7 @@ export class Menu {
     this.controlsSection = new ControlsSection(body, host, () => this.renderKeyHelp());
   }
   private fitAircraft = '';
+  inspecting = false;
   private readonly fits = new Map<string, { loadout: Record<string, string>; equipment: EquipmentFit }>();
   private readonly fuelChoices = new Map<string, FuelSelection>();
 
@@ -168,8 +177,12 @@ export class Menu {
         <section class="cols" data-page="quick" id="flight-page-quick" role="tabpanel" aria-labelledby="flight-tab-quick">
           <div>
             <h2>Aircraft</h2>
-            <div class="aclist">${opts}</div>
-          </div><div>
+            <div class="aclist">${opts}
+              <button type="button" class="inspect-model offline-only" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7Zm-10 9 10 5 10-5M2 15l10 5 10-5"/></svg>
+                <span>Inspect interior</span>
+              </button>
+            </div>
             <h2 class="offline-only">Mission briefing</h2>
             <p class="hint scenario-goal offline-only"></p>
             <p class="hint campaign-briefing offline-only" hidden></p>
@@ -182,6 +195,31 @@ export class Menu {
             <details class="debrief" hidden><summary>Encounter debrief</summary><p class="hint debrief-summary"></p><div class="debrief-rows"></div></details>
             <button class="replay-launch" type="button" hidden>Open tactical replay</button>
             <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
+          </div><div>
+            <div class="courses offline-only">
+              <h2 id="course-title">Flight challenges</h2>
+              <div class="course-options" role="radiogroup" aria-labelledby="course-title">
+                ${Object.entries(COURSES).map(([id, course]) => `<label><input type="radio" name="course" value="${id}" ${id === 'coast' ? 'checked' : ''}><span>${course.name}</span></label>`).join('')}
+              </div>
+              <div class="course-profile"></div>
+              <p class="course-goal" id="course-goal" aria-live="polite"></p>
+              <div class="test-launch">
+                <div class="course-stats">
+                  <span><b class="gate-count"></b> <span>gates</span> · <b class="course-limit"></b></span>
+                  <span><span>Aircraft best</span> <b class="course-best"></b></span>
+                </div>
+                <button class="course-go" type="button" aria-describedby="course-goal">Start challenge</button>
+              </div>
+            </div>
+            <div class="test-flight offline-only">
+              <h2>Flight test &amp; review</h2>
+              <p class="hint">Fly solo with the selected aircraft, start and weather. Compare runs from the same starting conditions.</p>
+              <div class="test-launch">
+                <label>Return route <select name="flightVia"><option value="">Direct to departure</option>${AIRFIELDS.map(f => `<option value="${f.id}">Via ${f.name}</option>`).join('')}</select></label>
+                <button type="button" class="test-go">Start test flight</button>
+              </div>
+              <p class="hint test-keys"><kbd></kbd> Retry 10 s <kbd></kbd> Flight review</p>
+            </div>
           </div>
         </section>
         <section class="cols" data-page="mission" id="flight-page-mission" role="tabpanel" aria-labelledby="flight-tab-mission" hidden>
@@ -228,8 +266,9 @@ export class Menu {
         </section>
         <section class="cols" data-page="settings" id="flight-page-settings" role="tabpanel" aria-labelledby="flight-tab-settings" hidden>
           <div>
-            <details class="weather-options"><summary>Weather &amp; time</summary>
+            <details class="weather-options offline-only"><summary>Weather &amp; time</summary>
               <div class="spawn">
+                <label>Weather pattern <select name="wxPreset"><option value="manual">Manual · fixed</option><option value="fog">Rolling fog</option><option value="showers">Passing showers</option><option value="storm">Gusty storm</option></select></label>
                 <label>Time of day <select name="wxHour"><option value="5.75">05:45 · dawn</option><option value="7.5">07:30 · morning</option><option value="10">10:00</option><option value="12">12:00 · noon</option><option value="14.5">14:30 · afternoon</option><option value="17">17:00</option><option value="18">18:00 · sunset</option><option value="18.6">18:36 · dusk</option><option value="22">22:00 · night</option></select></label>
                 <label>Clouds <select name="wxClouds"><option value="clear">Clear sky</option><option value="few">Few</option><option value="scattered">Scattered</option><option value="broken">Broken</option><option value="overcast">Overcast</option></select></label>
                 <label>Cloud base (m) <input name="wxBase" type="number" min="300" max="8000" step="100"/></label>
@@ -237,6 +276,7 @@ export class Menu {
                 <label>Wind from (°) <input name="wxFrom" type="number" min="0" max="359" step="10"/></label>
                 <label>Turbulence <select name="wxTurb"><option value="0">None</option><option value="1">Light</option><option value="2">Moderate</option><option value="3">Severe</option></select></label>
               </div>
+              <p class="hint">Dynamic weather is offline only. The sun moves at 12× speed. Rain reduces visibility and runway grip. Watch for icing in cold clouds.</p>
               <p class="hint">The wind grows with height (≈ ×1.9 at 1 km, strongest near 11 km) and veers; the aircraft and parachutes fly in it and the clouds drift with it. Turbulence bumps the jet as real gusts do.</p>
             </details>
             <details class="controls-help"><summary>Flight &amp; combat controls</summary>
@@ -287,6 +327,21 @@ export class Menu {
       </div>`;
     parent.appendChild(this.el);
     this.initTabs();
+    const inspect = this.el.querySelector<HTMLButtonElement>('.inspect-model')!;
+    inspect.onclick = async () => {
+      if (this.inspecting || this.el.classList.contains('online')) return;
+      this.inspecting = this.el.inert = true;
+      try {
+        const { openModelRoom } = await import('./ModelRoom');
+        await openModelRoom(parent, aircraft, this.fitAircraft);
+      } catch (error) {
+        console.error(error);
+        this.showError('Could not open the aircraft viewer. Close other 3D windows and try again.');
+      } finally {
+        this.inspecting = this.el.inert = false;
+        inspect.focus({ preventScroll: true });
+      }
+    };
     this.onlineBody.addEventListener('room-rules', (e) => {
       this.roomRules = (e as CustomEvent<RoomRules | null>).detail;
       this.refreshLaunchSummary();
@@ -313,14 +368,15 @@ export class Menu {
     this.el.querySelectorAll('select[name="fuel"], select[name="bingoFuel"]').forEach((el) => el.addEventListener('change', () => {
       this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary();
     }));
-    this.el.querySelector<HTMLButtonElement>('.go')!.onclick = () => {
+    const start = (trial: boolean, course?: CourseId) => {
       const q = (n: string) => this.el.querySelector<HTMLInputElement>(`[name="${n}"]`)!;
       const id = this.el.querySelector<HTMLInputElement>('input[name="ac"]:checked')!.value;
       const sel = (n: string) => this.el.querySelector<HTMLSelectElement>(`select[name="${n}"]`)!.value;
       const fit = this.readFit();
       const online = this.el.classList.contains('online');
-      const scenario = online ? 'free' : sel('scenario') as ScenarioId;
-      const choice: SpawnChoice = {
+      if (trial && online) return;
+      const scenario = online || trial ? 'free' : sel('scenario') as ScenarioId;
+      const setup: SpawnChoice = {
         id,
         start: (sel('start') as SpawnChoice['start']) ?? 'air',
         airfield: sel('airfield'),
@@ -329,11 +385,16 @@ export class Menu {
         heading: Number(q('hdg').value),
         opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: scenarioDefinition(scenario).training && scenario !== 'defense-training' ? 'target' : sel('oppBehaviour') as OpponentChoice['behaviour'], distance_m: Number(q('distance').value) * 1000, bearing_deg: Number(q('bearing').value), aspect: sel('aspect') as 'headon' | 'tail' | 'crossing', seed: Number(q('seed').value), skill: sel('oppSkill') as AiSkill, wingmen: Number(sel('wingmen')) },
         scenario, loadout: fit.loadout, equipment: fit.equipment, ...this.readFuelSelection(),
-        ...(this.campaignStage !== null && CAMPAIGN[this.campaignStage]?.scenario === scenario ? { campaignStage: this.campaignStage } : {}),
+        ...(!trial && this.campaignStage !== null && CAMPAIGN[this.campaignStage]?.scenario === scenario ? { campaignStage: this.campaignStage } : {}),
       };
-      try { this.validateChoice(choice); if (!online) this.remember(choice); this.setBusy(true); this.onStart(choice); }
+      const choice = trial ? soloChoice(setup, sel('flightVia'), course) : setup;
+      try { this.validateChoice(choice); if (!online && !trial) this.remember(choice); this.setBusy(true); this.onStart(choice); }
       catch (error) { this.showError(error instanceof Error ? error.message : String(error)); }
     };
+    this.el.querySelector<HTMLButtonElement>('.go')!.onclick = () => start(false);
+    this.el.querySelector<HTMLButtonElement>('.test-go')!.onclick = () => start(true);
+    this.el.querySelector<HTMLButtonElement>('.course-go')!.onclick = () => start(true, this.selectedCourse);
+    this.el.querySelector('.course-options')!.addEventListener('change', () => this.refreshCourse());
     this.el.querySelectorAll<HTMLInputElement>('input[name="ac"]').forEach((radio) => radio.addEventListener('change', () => {
       if (this.fitAircraft) this.fits.set(this.fitAircraft, this.readFit()); this.renderFit(radio.value);
     }));
@@ -349,12 +410,20 @@ export class Menu {
       if ((e.target as HTMLDetailsElement).open) this.controlsSection?.render(); else this.controlsSection?.cancel();
     });
     this.restore();
+    const departure = this.el.querySelector<HTMLSelectElement>('[name="airfield"]')!;
+    const via = this.el.querySelector<HTMLSelectElement>('[name="flightVia"]')!;
+    const refreshRoute = () => {
+      if (via.value === departure.value) via.value = '';
+      for (const option of via.options) option.hidden = option.value === departure.value;
+    };
+    departure.addEventListener('change', refreshRoute);
+    refreshRoute();
     const weatherChanged = () => {
-      if (!this.weatherSource) return;
+      if (!this.weatherSource || this.el.classList.contains('online')) return;
       const sel = (n: string) => this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${n}"]`)!.value;
       const num = (n: string, lo: number, hi: number, fallback: number) => { const v = Number(sel(n)); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback; };
       const cur = this.weatherSource.settings();
-      this.weatherSource.apply({ hour: Number(sel('wxHour')), clouds: sel('wxClouds') as CloudCover, cloudBase_m: num('wxBase', 300, 8000, cur.cloudBase_m),
+      this.weatherSource.apply({ preset: sel('wxPreset') as WeatherSettings['preset'], hour: Number(sel('wxHour')), clouds: sel('wxClouds') as CloudCover, cloudBase_m: num('wxBase', 300, 8000, cur.cloudBase_m),
         windSpeed_ms: num('wxWind', 0, 40, cur.windSpeed_ms), windFrom_deg: ((num('wxFrom', -360, 720, cur.windFrom_deg) % 360) + 360) % 360, turbulence: Number(sel('wxTurb')) as WeatherSettings['turbulence'] });
     };
     this.el.querySelectorAll('[name^="wx"]').forEach((e) => e.addEventListener('change', weatherChanged));
@@ -362,6 +431,7 @@ export class Menu {
     langSelect.value = lang();
     langSelect.addEventListener('change', () => {
       setLang(langSelect.value as Lang);
+      this.refreshLaunchSummary();
       // the parts the menu writes itself are rewritten (the DOM watcher translates what is written)
       this.refreshGraphics(); this.refreshAudio(); this.renderKeyHelp(); this.controlsSection?.render();
     });
@@ -406,17 +476,33 @@ export class Menu {
       ? roomSummary(this.roomRules) : this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.selectedOptions[0]?.text ?? '';
   }
 
+  private get selectedCourse(): CourseId {
+    return this.el.querySelector<HTMLInputElement>('[name="course"]:checked')!.value as CourseId;
+  }
+
+  private refreshCourse(): void {
+    const id = this.selectedCourse, route = COURSES[id], best = courseBest(id, this.fitAircraft);
+    this.el.querySelector('.course-profile')!.innerHTML = courseProfile(id);
+    this.el.querySelector('.course-goal')!.textContent = route.goal;
+    this.el.querySelector('.gate-count')!.textContent = String(route.gates.length);
+    this.el.querySelector('.course-limit')!.textContent = `${Math.floor(route.limit / 60)}:${String(route.limit % 60).padStart(2, '0')}`;
+    this.el.querySelector('.course-best')!.textContent = best ? `${best.score} / 1000 · ${best.time.toFixed(1)} s` : '—';
+  }
+
   /** The weather section from the current weather. */
   refreshWeather(): void {
     const w = this.weatherSource?.settings();
     if (!w) return;
     const set = (n: string, v: string) => { this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${n}"]`)!.value = v; };
     const hours = [...this.el.querySelectorAll<HTMLOptionElement>('select[name="wxHour"] option')].map((o) => Number(o.value));
+    set('wxPreset', w.preset);
     set('wxHour', String(hours.reduce((a, b) => (Math.abs(b - w.hour) < Math.abs(a - w.hour) ? b : a))));
     set('wxClouds', w.clouds); set('wxBase', String(w.cloudBase_m)); set('wxWind', String(w.windSpeed_ms)); set('wxFrom', String(w.windFrom_deg)); set('wxTurb', String(w.turbulence));
   }
 
   renderKeyHelp(): void {
+    this.el.querySelector('.test-keys kbd:first-child')!.textContent = k('flightRetry');
+    this.el.querySelector('.test-keys kbd:last-child')!.textContent = k('replay3d');
     this.el.querySelector('.key-help')!.innerHTML = keyHelp().map(([key, v]) => `<tr><td>${key}</td><td>${v}</td></tr>`).join('');
   }
 
@@ -585,6 +671,9 @@ export class Menu {
   openOnline(): void { this.openTab('online'); this.el.querySelector<HTMLDetailsElement>('.online-options')!.open = true; }
 
   setBusy(busy: boolean): void {
+    this.el.querySelector<HTMLButtonElement>('.inspect-model')!.disabled = busy;
+    this.el.querySelector<HTMLButtonElement>('.test-go')!.disabled = busy;
+    this.el.querySelector<HTMLButtonElement>('.course-go')!.disabled = busy;
     const button = this.el.querySelector<HTMLButtonElement>('.go')!;
     button.disabled = busy; button.textContent = busy ? 'Starting…' : this.flyLabel;
     if (busy) this.el.querySelector<HTMLElement>('.setup-error')!.hidden = true;
@@ -638,7 +727,7 @@ export class Menu {
     if (choice.scenario === 'hmd-training' && (!missiles.some((m) => m.seekerType === 'ir') || !(data.avionics?.hmd === 'standard' || choice.equipment?.hmd))) throw new Error('Helmet training needs a helmet sight and an IR missile.');
     if (choice.scenario === 'missile-training' && !missiles.some((m) => m.seekerType !== 'ir')) throw new Error('Radar missile training needs an ARH or SARH missile.');
     if (choice.scenario === 'datalink-training' && (!data.avionics?.datalink || !missiles.some((m) => missileProfile(m).modes.includes('datalink')))) throw new Error('Datalink training needs a network-equipped aircraft and an active radar missile. One instructor wingman is included.');
-    if (choice.scenario === 'launch-modes-training' && !stores.stations.some((s) => s.weapon && (missileProfile(s.weapon).modes.some((m) => m !== 'normal' && m !== 'loal') || s.bay && missileProfile(s.weapon).modes.includes('loal')))) throw new Error('Launch-mode training needs an active radar missile or an internal IR missile.');
+    if (choice.scenario === 'launch-modes-training' && !stores.stations.some((s) => s.weapon && missileProfile(s.weapon).modes.some((m) => m !== 'normal'))) throw new Error('Launch-mode training needs an active radar missile or an internal IR missile.');
     if (choice.scenario === 'awareness-training' && (!data.sensors?.radar || !data.sensors.rwr)) throw new Error('Awareness training needs radar and a radar warning receiver.');
   }
   private readFit(): { loadout: Record<string, string>; equipment: EquipmentFit } {
@@ -652,6 +741,7 @@ export class Menu {
   }
   private renderFit(id: string): void {
     this.fitAircraft = id;
+    this.refreshCourse();
     const data = this.aircraft.find((a) => a.id === id)!, stores = data.stores;
     const fuel = this.fuelChoices.get(id) ?? resolveFuelSelection(data.mass);
     this.el.querySelector<HTMLSelectElement>('select[name="fuel"]')!.value = String(Math.round(fuel.fuelFraction * 100));
@@ -817,6 +907,7 @@ export class Menu {
     this.el.dataset.open = 'true';
     this.refreshGraphics();
     this.refreshAudio();
+    this.refreshCourse();
   }
   hide(): void {
     this.controlsSection?.abortCapture();

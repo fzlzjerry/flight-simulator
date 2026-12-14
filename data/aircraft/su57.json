@@ -2598,7 +2598,16 @@
     "nwsFade_ms": [8, 40],
     "nwsHighSpeed": 0.15,
     "dragArea_m2": 1.1,
-    "dragChute": { "area_m2": 25, "count": 2, "cd": 0.6, "maxSpeed_ms": 83.3, "attach_m": [-19.9, 0, -0.95], "riser_m": 12, "source": "two drag chutes (photographs of T-50-1 rolling out after its first flight, Air International 2011-02); each taken as the Su-27/Su-30 cruciform chute (25 m²); container in the tail sting", "estimated": true },
+    "dragChute": {
+      "area_m2": 25,
+      "count": 2,
+      "cd": 0.6,
+      "maxSpeed_ms": 83.3,
+      "attach_m": [-19.9, 0, -0.95],
+      "riser_m": 12,
+      "source": "two drag chutes (photographs of T-50-1 rolling out after its first flight, Air International 2011-02); each taken as the Su-27/Su-30 cruciform chute (25 m²); container in the tail sting",
+      "estimated": true
+    },
     "source": "estimated (positions from three-view; struts sized for ≈30 t)",
     "estimated": true
   },
@@ -2607,7 +2616,11 @@
     "license": "GPL-3.0 (FlightGear T-50 by Petar Jedvaj, Ummon Karpe, StuartC; PAK FA prototype geometry)",
     "source": "FlightGear Aircraft-2020 T-50.zip (sha256 3db84f8e…197d)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [0.426, 0, -0.81] },
-    "paint": { "albedoScale": 1, "roughness": 0.6, "source": "prototype camouflage texture averages 0.21 — plausible for its blue-grey scheme" },
+    "paint": {
+      "albedoScale": 1,
+      "roughness": 0.6,
+      "source": "prototype camouflage texture averages 0.21 — plausible for its blue-grey scheme"
+    },
     "canopy": { "tint": [0.84, 0.64, 0.28], "source": "Su-57: gold-tinted canopy" },
     "nodes": {
       "stab_L": {
@@ -2821,14 +2834,38 @@
     },
     "hide": ["antenas_probe"]
   },
-  "cockpit": { "stick": "center", "windscreenFrame": true, "panel": [0.03, 0.033, 0.036], "helmet": [0.5, 0.52, 0.52], "source": "Su-57: framed windscreen, centre stick (short), dark panels around two large displays; ZSh-10 helmet (light grey)" },
+  "cockpit": {
+    "stick": "center",
+    "windscreenFrame": true,
+    "panel": [0.03, 0.033, 0.036],
+    "helmet": [0.5, 0.52, 0.52],
+    "source": "Su-57: framed windscreen, centre stick (short), dark panels around two large displays; ZSh-10 helmet (light grey)"
+  },
   "effects": { "wingtips_m": [[-15.3548, -7.0457, -0.654], [-15.3548, 7.0457, -0.654]] },
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "mainFrontL", "pos_m": [-10.193, -0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m", "kh31p", "kab500s"] },
-      { "id": "mainFrontR", "pos_m": [-10.193, 0.279, -0.35], "bay": "mainFront", "launch": "eject", "types": ["r77m", "kh31p", "kab500s"] },
-      { "id": "mainRearL", "pos_m": [-15.888, -0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m", "kab500s"] },
+      {
+        "id": "mainFrontL",
+        "pos_m": [-10.193, -0.279, -0.35],
+        "bay": "mainFront",
+        "launch": "eject",
+        "types": ["r77m", "kh31p", "kab500s"]
+      },
+      {
+        "id": "mainFrontR",
+        "pos_m": [-10.193, 0.279, -0.35],
+        "bay": "mainFront",
+        "launch": "eject",
+        "types": ["r77m", "kh31p", "kab500s"]
+      },
+      {
+        "id": "mainRearL",
+        "pos_m": [-15.888, -0.279, -0.633],
+        "bay": "mainRear",
+        "launch": "eject",
+        "types": ["r77m", "kab500s"]
+      },
       { "id": "mainRearR", "pos_m": [-15.888, 0.279, -0.633], "bay": "mainRear", "launch": "eject", "types": ["r77m", "kab500s"] },
       { "id": "sideL", "pos_m": [-10.985, -2.784, -0.5], "bay": "sideL", "launch": "trapeze", "types": ["r74m2"] },
       { "id": "sideR", "pos_m": [-10.985, 2.784, -0.5], "bay": "sideR", "launch": "trapeze", "types": ["r74m2"] }
@@ -2848,8 +2885,22 @@
         "sideL": "r74m2",
         "sideR": "r74m2"
       },
-      "SEAD": { "mainFrontL": "kh31p", "mainFrontR": "kh31p", "mainRearL": "r77m", "mainRearR": "r77m", "sideL": "r74m2", "sideR": "r74m2" },
-      "strike": { "mainFrontL": "kab500s", "mainFrontR": "kab500s", "mainRearL": "r77m", "mainRearR": "r77m", "sideL": "r74m2", "sideR": "r74m2" }
+      "SEAD": {
+        "mainFrontL": "kh31p",
+        "mainFrontR": "kh31p",
+        "mainRearL": "r77m",
+        "mainRearR": "r77m",
+        "sideL": "r74m2",
+        "sideR": "r74m2"
+      },
+      "strike": {
+        "mainFrontL": "kab500s",
+        "mainFrontR": "kab500s",
+        "mainRearL": "r77m",
+        "mainRearR": "r77m",
+        "sideL": "r74m2",
+        "sideR": "r74m2"
+      }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "gsh301", "pos_m": [-7.8, 0.85, -1], "rounds": 150 },
@@ -2858,23 +2909,29 @@
   },
   "signature": {
     "rcs_m2": { "front": 0.3, "side": 2, "rear": 1, "top": 3, "bottom": 3 },
-    "ir": { "mil": 0.9, "idle": 0.22, "ab": 6, "front": 0.15, "side": 0.45 },
+    "lobes": [{"az_deg":46, "width_deg":5.5, "gain_dB":7}, {"az_deg":90, "width_deg":6, "gain_dB":6}],
+    "bandFactor": { "x": 1, "s": 2.2, "vhf": 5 },
+    "ir": { "mil": 0.9, "idle": 0.22, "ab": 6, "front": 0.15, "side": 0.45, "skinScale": 0.9 },
     "source": "open-literature estimates (frontal 0.1–0.5 m², taken 0.3)",
     "estimated": true
   },
   "sensors": {
     "radar": {
       "name": "N036 Byelka",
+      "type": "aesa",
+      "band": "x",
       "range_km": 160,
       "refRcs_m2": 1,
       "az_deg": 60,
       "el_deg": 60,
       "notch_ms": 25,
       "tracks": 30,
-      "lpi": false
+      "lpi": true,
+      "lpiFactor": 0.45,
+      "eccm": 2.6
     },
-    "irst": { "name": "101KS-V", "range_km": 60, "az_deg": 90, "el_deg": 60 },
-    "rwr": { "name": "L402", "sensitivity": 1.6 },
+    "irst": { "name": "101KS-V", "range_km": 60, "az_deg": 90, "el_deg": 60, "laserRange_km": 12 },
+    "rwr": { "name": "L402", "sensitivity": 1.6, "lpiIntercept": 1.6 },
     "source": "N036 AESA ≈160 km against 1 m² (estimate), 101KS-V IRST (open-literature estimates)",
     "estimated": true
   },
@@ -2954,13 +3011,17 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
+    "observation": { "rwrError_deg": 2.2, "interferenceChance": 0.15 },
     "hmd": "standard",
     "hmdLimit_deg": 85,
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
+    "jammerProfile": { "erp": 1.4, "technique": "drfm", "coverage": "omni" },
     "towed": false,
     "targetingPod": "internal",
     "refuelling": { "type": "probe", "pos_m": [-1.8, -0.7, -1.3] },

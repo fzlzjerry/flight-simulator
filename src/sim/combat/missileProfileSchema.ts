@@ -21,6 +21,16 @@ export const MissileProfileS = z.object({
   modes: z.array(LaunchModeS).min(1),
   /** Fictional position/status return channel; none never reveals onboard tracking to the launching player. */
   telemetry: z.enum(['none', 'status']),
+  /** Midcourse inertial navigation architecture: none, pure INS (drifts over coast), or GNSS-aided INS. */
+  navigation: z.enum(['none', 'ins', 'gps-ins']).optional(),
+  /** Datalink architecture: none, one-way uplink, or two-way uplink+telemetry. */
+  datalink: z.enum(['none', 'one-way', 'two-way']).optional(),
+  /** Focal-plane-array imaging IR seeker physical parameters (4th/5th-gen IIR rounds). */
+  fpa: z.object({
+    ifov_mrad: Positive,
+    bloomDeg: Positive,
+    spectralBands: z.union([z.literal(1), z.literal(2)]),
+  }).strict().optional(),
   /** Synthetic response curves, authored for this game's feel, not measured weapon coefficients. */
   flight: z.object({
     poweredLoss: Positive, coastLoss: Positive,

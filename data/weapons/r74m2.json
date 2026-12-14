@@ -28,7 +28,7 @@
     "phases": [
       {
         "thrust_N": 15000,
-        "duration_s": 5.0,
+        "duration_s": 5,
         "delay_s": 0
       }
     ],
@@ -38,7 +38,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.42
       ],
       [
@@ -46,7 +46,7 @@
         0.42
       ],
       [
-        1.0,
+        1,
         0.702
       ],
       [
@@ -58,19 +58,19 @@
         0.705
       ],
       [
-        2.0,
+        2,
         0.63
       ],
       [
-        3.0,
+        3,
         0.53
       ],
       [
-        4.0,
+        4,
         0.46
       ],
       [
-        5.0,
+        5,
         0.437
       ]
     ],
@@ -93,9 +93,11 @@
   },
   "guidance": {
     "pn": 4,
-    "loft_deg": 0,
-    "loftRange_m": 1000000000.0,
-    "datalink": false
+    "loft_deg": 8,
+    "loftRange_m": 8000,
+    "datalink": true,
+    "datalinkMode": "one-way",
+    "navigation": "ins"
   },
   "fuze": {
     "proximity_m": 5,

@@ -4,12 +4,13 @@
  */
 import type { AircraftEntity, Battlespace } from './Battlespace';
 import type { BodyState } from '../body/RigidBody6DOF';
+import { flightPoint, interpolatePoint, LandingTracker, type FlightPoint } from '../FlightTelemetry';
 import { Quat } from '../math/quat';
 import { Vec3 } from '../math/vec3';
 import { GroundReplaySampler, type GroundReplayFrame, type ReplayEntity, type ReplayEvent, type ReplayMode } from './BattleRecorder';
 
 export interface FlightSample { id: number; p: [number, number, number]; q: [number, number, number, number]; gear: number; alive: boolean }
-export interface FlightFrame { t: number; aircraft: FlightSample[]; missiles: { id: number; p: [number, number, number] }[]; ground?: GroundReplayFrame | null }
+export interface FlightFrame { t: number; aircraft: FlightSample[]; missiles: { id: number; p: [number, number, number] }[]; ground?: GroundReplayFrame | null; pilot?: FlightPoint }
 
 export class FlightRecorder {
   readonly frames: FlightFrame[] = [];
@@ -19,15 +20,50 @@ export class FlightRecorder {
   private nextGround = -Infinity;
   private finished = false;
   private next = -Infinity;
+  readonly landing = new LandingTracker();
+  private practiceKey: string | null = null;
+  private previous: { key: string; points: FlightPoint[] } | null = null;
+  comparison: readonly FlightPoint[] | null = null;
   constructor(readonly interval = 0.1, readonly keep_s = 600) {}
 
-  clear(): void { this.frames.length = this.groundEvents.length = 0; this.next = this.nextGround = -Infinity; this.groundSampler.reset(); this.finished = false; }
+  clear(): void {
+    this.previous = this.practiceKey && this.frames.length >= 10 ? { key: this.practiceKey, points: this.pilotTrace() } : null;
+    this.practiceKey = this.comparison = null;
+    this.landing.reset();
+    this.frames.length = this.groundEvents.length = 0; this.next = this.nextGround = -Infinity; this.groundSampler.reset(); this.finished = false;
+  }
+
+  beginPractice(key: string | null): void {
+    this.practiceKey = key;
+    this.comparison = key && this.previous?.key === key ? this.previous.points : null;
+    this.previous = null;
+  }
+
+  retry(from: number, now: number): void {
+    const prefix = this.frames.filter(f => f.t < from);
+    const shift = (p: FlightPoint) => ({ ...p, t: now + (p.t - from) });
+    const trace = this.pilotTrace().filter(p => p.t >= from).map(shift);
+    this.beginPractice(null);
+    this.clear();
+    for (const f of prefix) this.frames.push({ ...f, t: now + (f.t - from), pilot: f.pilot && shift(f.pilot) });
+    this.comparison = trace;
+  }
+
+  pilotTrace(): FlightPoint[] { return this.frames.flatMap(f => f.pilot ?? []); }
+
+  pilotAt(t: number): FlightPoint | null {
+    const b = this.bracket(t);
+    if (!b || !b[0].pilot) return null;
+    return interpolatePoint(b[0].pilot, b[1].pilot ?? b[0].pilot, b[2]);
+  }
+
   get start(): number { return this.frames[0]?.t ?? 0; }
   get end(): number { return this.frames.at(-1)?.t ?? 0; }
 
   record(world: Battlespace): void {
     if (world.time < this.end) this.clear();
     const player = world.playerEntity, finished = !!player && (!player.alive || world.scenario.state !== 'running');
+    if (player && !world.carrier) this.landing.update(player.ac, world.time, player.curr.pos.x, player.curr.pos.y, player.alive);
     const terminal = finished && !this.finished;
     this.finished = finished;
     if (world.time < this.next && !terminal) return;
@@ -40,6 +76,7 @@ export class FlightRecorder {
     }
     this.frames.push({
       t: world.time,
+      pilot: player ? flightPoint(player.ac, world.time) : undefined,
       ...(ground !== undefined && { ground }),
       aircraft: world.aircraft.map((e) => ({ id: e.id, p: e.curr.pos.toArray() as [number, number, number], q: [e.curr.quat.w, e.curr.quat.x, e.curr.quat.y, e.curr.quat.z], gear: e.ac.gearPos, alive: e.alive })),
       missiles: world.missiles.filter((m) => !m.dead).map((m) => ({ id: m.id, p: m.pos.toArray() as [number, number, number] })),

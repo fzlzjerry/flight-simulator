@@ -4,6 +4,11 @@
  * moves only the camera and leaves the aim frozen.
  */
 import { Vec3 } from '../sim/math/vec3';
+import { DEG, wrapPi } from '../sim/units';
+
+export function zoomAimScale(fov: number, normalFov: number): number {
+  return fov > 0 && fov < normalFov ? Math.tan(fov * DEG / 2) / Math.tan(normalFov * DEG / 2) : 1;
+}
 
 export class AimState {
   /** heading of the aim (rad, from north toward east) */
@@ -29,24 +34,15 @@ export class AimState {
    * jump to the other representation (yaw + 180°, the camera upside down and the mouse's yaw reversed).
    */
   pointAt(d: Vec3): void {
-    const p0 = Math.asin(Math.max(-1, Math.min(1, -d.z)));
-    const y0 = Math.atan2(d.y, d.x);
-    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-    let best: [number, number] = [y0, p0],
-      cost = Infinity;
-    for (const [y, p] of [
-      [y0, p0],
-      [y0 + Math.PI, Math.PI - p0],
-      [y0 + Math.PI, -Math.PI - p0],
-    ]) {
-      const c = Math.abs(wrap(y - this.yaw)) + Math.abs(wrap(p - this.pitch));
-      if (c < cost) {
-        cost = c;
-        best = [y, p];
-      }
-    }
-    this.yaw = wrap(best[0]);
-    this.pitch += wrap(best[1] - this.pitch);
+    const horizontal = Math.hypot(d.x, d.y);
+    const pitch = Math.atan2(-d.z, horizontal);
+    const yaw = horizontal < 1e-12 ? this.yaw : Math.atan2(d.y, d.x);
+    const dy = Math.abs(wrapPi(yaw - this.yaw));
+    const dp = wrapPi(pitch - this.pitch);
+    const over = wrapPi(Math.PI - pitch - this.pitch);
+    const inverted = Math.PI - dy + Math.abs(over) < dy + Math.abs(dp);
+    this.yaw = inverted ? wrapPi(yaw + Math.PI) : yaw;
+    this.pitch += inverted ? over : dp;
   }
 
   /**
@@ -69,22 +65,25 @@ export class AimState {
     this.pitch = elev;
   }
 
+  look(dx: number, dy: number, sensitivity: number, invertY: boolean): void {
+    this.lookYaw += dx * sensitivity;
+    this.lookPitch = Math.max(-1.45, Math.min(1.45, this.lookPitch + (invertY ? dy : -dy) * sensitivity));
+  }
+
   /** Apply a mouse delta (px). */
   applyMouse(dx: number, dy: number, sensitivity: number, invertY: boolean): void {
+    if (this.freeLook) return this.look(dx, dy, sensitivity, invertY);
     const sy = invertY ? 1 : -1;
-    if (this.freeLook) {
-      this.lookYaw += dx * sensitivity;
-      this.lookPitch = Math.max(-1.45, Math.min(1.45, this.lookPitch + sy * dy * sensitivity));
-      return;
-    }
     // when upside down (over the top) screen-right is world-left: flip yaw so it still feels natural
+    const dp = sy * dy * sensitivity;
+    const next = this.pitch + dp;
     const inverted = Math.cos(this.pitch) < 0;
-    this.yaw += (inverted ? -1 : 1) * dx * sensitivity;
-    this.pitch += sy * dy * sensitivity;
-    // keep angles bounded numerically
-    if (this.pitch > Math.PI) this.pitch -= 2 * Math.PI;
-    else if (this.pitch < -Math.PI) this.pitch += 2 * Math.PI;
-    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    const crossesPole = inverted !== (Math.cos(next) < 0) || Math.abs(dp) >= Math.PI;
+    const yawScale = crossesPole && Math.abs(dp) > 1e-8
+      ? (Math.asin(Math.sin(next)) - Math.asin(Math.sin(this.pitch))) / dp
+      : inverted ? -1 : 1;
+    this.yaw = wrapPi(this.yaw + yawScale * dx * sensitivity);
+    this.pitch = wrapPi(next);
   }
 
   /** Aim direction as a NED unit vector. */

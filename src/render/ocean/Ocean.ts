@@ -145,9 +145,19 @@ export class Ocean {
           float edge = max(abs(bathUv.x - 0.5), abs(bathUv.y - 0.5));
           if (edge < 0.49) {
             float depth = texture2D(uBathymetry, bathUv).r * ${DEPTH_MAX}.0;
-            float shore = (1.0 - smoothstep(0.5, 6.0, depth)) * (1.0 - smoothstep(0.43, 0.49, edge));
-            float crest = smoothstep(0.4, 0.73, oNoise(vNE * 0.05 + vec2(uTime * 0.35, 0.0)));
-            col = mix(col, (uAmbientUp + uSunColor * max(uSunDir.y, 0.0)) * 0.75, shore * crest);
+            float fade = (1.0 - smoothstep(0.34, 0.49, edge)) * (1.0 - F);
+            vec3 light = uAmbientUp + uSunColor * max(uSunDir.y, 0.0);
+            float shelf = exp(-depth * 0.17) * (1.0 - smoothstep(18.0, 29.0, depth));
+            col += light * vec3(0.011, 0.085, 0.068) * shelf * fade;
+            if (depth < 5.5) {
+              float bend = oNoise(vNE * 0.008) + 0.24 * oNoise(vNE * 0.045);
+              float swell = sin(depth * 6.8 + uTime * 1.5 + 8.0 * bend);
+              float lines = smoothstep(0.76, 1.0, swell) * (1.0 - smoothstep(2.0, 12.0, footprint));
+              float spume = oNoise(vNE * 0.22 + vec2(uTime * 0.23, bend));
+              float breakers = (0.10 + 0.85 * lines) * (1.0 - smoothstep(0.0, 5.5, depth));
+              float foam = breakers * smoothstep(0.18, 0.8, spume + 0.3 * bend);
+              col = mix(col, light * 0.55, foam * fade);
+            }
           }
           // sun glint: Beckmann lobe with the unresolved slope variance (radiance = E F D / 4 cosV)
           vec3 H = normalize(uSunDir + V);

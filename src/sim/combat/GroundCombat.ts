@@ -139,6 +139,14 @@ export class GameBomb {
   locked: GroundTarget | null = null;
   /** its seeker sees what it guides on (laser spot, emitter, target) */
   seeing = false;
+  /** true when a GPS/INS or ARM store is flying through an active GNSS jamming bubble */
+  gnssJammed = false;
+  /** accumulated horizontal INS drift (m) during GNSS jamming or un-emitted ARM coasting */
+  insDrift_m = 0;
+  /** deterministic horizontal error vector (CEP bias + accumulated INS drift) applied to guidance aimpoint */
+  readonly navOffset = new Vec3();
+  /** deterministic unit drift direction for repeatable CEP & INS drift */
+  readonly driftDir = new Vec3();
   motorLeft = 0;
   readonly pos = new Vec3();
   readonly prevPos = new Vec3();
@@ -152,8 +160,16 @@ export class GameBomb {
   constructor(readonly id: number, readonly owner: AircraftEntity, readonly data: BombData, pos: Vec3, vel: Vec3) {
     this.pos.copy(pos); this.prevPos.copy(pos); this.vel.copy(vel);
     this.quat.copy(owner.curr.quat); this.prevQuat.copy(this.quat);
+    const angle = ((id * 2.399963229728653) % (Math.PI * 2));
+    this.driftDir.set(Math.cos(angle), Math.sin(angle), 0);
+    const cep = data.guidance?.cep_m ?? 0;
+    if (cep > 0) {
+      // Deterministic radial CEP sample (~0.5..0.9 × CEP) so nominal strikes hit reliably while modelling finite weapon dispersion
+      const frac = 0.5 + 0.4 * Math.abs(Math.sin(id * 12.9898));
+      this.navOffset.copy(this.driftDir).scale(cep * frac);
+    }
   }
-  snapshot() { return { id: this.id, owner: this.owner.id, weapon: this.data.id, pos: this.pos.toArray(), vel: this.vel.toArray(), quat: [this.quat.w, this.quat.x, this.quat.y, this.quat.z], age: this.age, dead: this.dead }; }
+  snapshot() { return { id: this.id, owner: this.owner.id, weapon: this.data.id, pos: this.pos.toArray(), vel: this.vel.toArray(), quat: [this.quat.w, this.quat.x, this.quat.y, this.quat.z], age: this.age, dead: this.dead, gnssJammed: this.gnssJammed, insDrift_m: this.insDrift_m }; }
 }
 
 export interface GroundHit { target: GroundTarget; fraction: number; pos: Vec3; }
@@ -224,6 +240,8 @@ export class GroundCombat {
   readonly lasers = new Designations(() => this.time);
   /** is this ground target's radar transmitting now (set by the battlespace, which knows the SAM sites) */
   emitting: (target: GroundTarget) => boolean = () => false;
+  /** is GNSS jammed at this world point (set by the battlespace from active SAM EW jammers) */
+  gnssJammed: (pos: Vec3) => boolean = () => false;
   /** a store left its rail (the battlespace warns the SAM site an anti-radiation missile is aimed at) */
   onRelease: (bomb: GameBomb) => void = () => {};
 
@@ -419,13 +437,34 @@ export class GroundCombat {
     const fov = Math.cos(((g.seekerFov_deg ?? 180) * Math.PI) / 180);
     const sees = (p: Vec3) => { const d = Vec3.sub(p, bomb.pos); const r = d.length(); return d.dot(forward) / Math.max(r, 1) >= fov && surfaceLineOfSight(bomb.owner.ac.world.terrain, bomb.pos, p); };
     let aim: Vec3 | null = null, targetVel: Vec3 | null = null;
-    if (g.type === 'gps') aim = bomb.aim;
-    else if (g.type === 'laser') { const spot = this.lasers.get(bomb.owner.id); aim = spot && sees(spot) ? spot : null; if (aim) bomb.aim = aim.clone(); }
-    else if (g.type === 'arm') {
+    const jammed = (g.type === 'gps' || g.type === 'arm') && this.gnssJammed(bomb.pos);
+    bomb.gnssJammed = jammed;
+    if (g.type === 'gps') {
+      if (jammed && g.insDrift_ms) {
+        const step = g.insDrift_ms * dt;
+        bomb.insDrift_m += step;
+        bomb.navOffset.addScaled(bomb.driftDir, step);
+      }
+      aim = bomb.aim ? bomb.aim.clone().add(bomb.navOffset) : null;
+    } else if (g.type === 'laser') {
+      const spot = this.lasers.get(bomb.owner.id);
+      aim = spot && sees(spot) ? spot.clone().add(bomb.navOffset) : null;
+      if (spot && sees(spot)) bomb.aim = spot.clone();
+    } else if (g.type === 'arm') {
       const t = bomb.locked;
-      // hearing the radar updates the aim; silent, it flies on to where it last heard it
-      if (t && !t.destroyed && this.emitting(t) && sees(t.pos)) { bomb.aim = t.pos.clone(); bomb.seeing = true; } else bomb.seeing = false;
-      aim = bomb.aim;
+      // hearing the radar updates the aim and nulls INS drift; silent, it flies on GPS/INS memory (drifting under GNSS jamming)
+      if (t && !t.destroyed && this.emitting(t) && sees(t.pos)) {
+        bomb.aim = t.pos.clone(); bomb.seeing = true; bomb.insDrift_m = 0;
+      } else {
+        bomb.seeing = false;
+        if (g.insDrift_ms && (jammed || !bomb.seeing)) {
+          const rate = jammed ? g.insDrift_ms : g.insDrift_ms * 0.15;
+          const step = rate * dt;
+          bomb.insDrift_m += step;
+          bomb.navOffset.addScaled(bomb.driftDir, step);
+        }
+      }
+      aim = bomb.aim ? (bomb.seeing ? bomb.aim : bomb.aim.clone().add(bomb.navOffset)) : null;
     } else if (g.type === 'tv') {
       const t = bomb.locked;
       if (t && !t.destroyed && sees(t.pos)) { bomb.aim = t.pos.clone(); targetVel = t.vel; }
@@ -435,9 +474,16 @@ export class GroundCombat {
     if (aim && bomb.age >= GROUND_GAME.armDelay_s * 0.5) {
       // lead pursuit: steer the velocity toward where the target will be, against gravity's sag, within the fin limit
       const r = Vec3.sub(aim, bomb.pos);
+      const horiz = Math.hypot(r.x, r.y);
       // a powered long-range store (HARM, Kh-31P) lofts: it steers for a point above the target that sinks onto it as it
       // closes, so the cruise is flown in thin air
-      if (data.motor && g.range_m >= 40000) r.z -= Math.min(0.35 * Math.max(0, Math.hypot(r.x, r.y) - 8000), 12000);
+      if (data.motor && g.range_m >= 40000) r.z -= Math.min(0.35 * Math.max(0, horiz - 8000), 12000);
+      // Winged glide bombs (e.g. LS-6 L/D ~9, JDAM strakes L/D ~2.6) hold an optimal glide slope before terminal dive
+      const altAbove = Math.max(0, r.z);
+      if (!data.motor && g.glideRatio && g.glideRatio > 1.5 && horiz > altAbove * 0.75) {
+        const idealDrop = horiz / g.glideRatio;
+        if (altAbove > idealDrop * 1.05) r.z = idealDrop;
+      }
       const range = r.length();
       const closing = Math.max(v.dot(r) / Math.max(range, 1), 50), tgo = range / closing;
       if (targetVel) r.addScaled(targetVel, tgo);
@@ -449,6 +495,11 @@ export class GroundCombat {
       const demand = desired.length();
       if (demand > limit) desired.scale(limit / demand);
       acc.add(desired);
+      // Winged glide lift-to-drag: aerodynamic lift reduces net drag on winged glide stores and charges induced drag L / (L/D)
+      if (!data.motor && g.glideRatio && g.glideRatio > 1.5) {
+        const lift = desired.length();
+        acc.addScaled(forward, -lift / (g.glideRatio * 1.8));
+      }
     }
     bomb.vel.addScaled(acc, dt); bomb.pos.addScaled(bomb.vel, dt);
   }

@@ -657,6 +657,10 @@ const StoresS = z.object({
  */
 const SignatureS = z.object({
   rcs_m2: z.object({ front: Num, side: Num, rear: Num, top: Num, bottom: Num }),
+  /** Optional stealth edge-alignment specular spikes (azimuth deg off nose, Gaussian half-width deg, dB boost). */
+  lobes: z.array(z.object({ az_deg: Num, width_deg: Num, gain_dB: Num })).optional(),
+  /** RCS multiplier by radar frequency band relative to X-band (1.0); stealth shaping/RAM degrades in S/VHF bands. */
+  bandFactor: z.object({ x: Num.default(1), s: Num.default(1), vhf: Num.default(1) }).optional(),
   ir: z.object({
     /** per engine at military power from behind, relative; idle and full afterburner relative to that */
     mil: Num,
@@ -665,6 +669,8 @@ const SignatureS = z.object({
     /** seen from ahead / abeam relative to from behind (nozzles hidden by the airframe, cooler) */
     front: Num,
     side: Num,
+    /** aerodynamic skin-heating emissivity factor (1 = standard airframe; <1 = IR-suppressed coating) */
+    skinScale: Num.optional(),
   }),
   source: Src,
   estimated: z.boolean().optional(),
@@ -675,6 +681,10 @@ const SensorsS = z.object({
   radar: z
     .object({
       name: z.string(),
+      /** antenna architecture: mechanically scanned (MSA) or active electronically scanned array (AESA) */
+      type: z.enum(['msa', 'aesa']).optional(),
+      /** operating frequency band (X-band for fighter FCRs; S/VHF for low-band search radars) */
+      band: z.enum(['x', 's', 'vhf']).optional(),
       /** detection range (km) of a target of `refRcs_m2`; other targets scale with (σ/σref)^¼ */
       range_km: Num,
       refRcs_m2: Num,
@@ -687,6 +697,10 @@ const SensorsS = z.object({
       tracks: z.number().int(),
       /** low probability of intercept (AESA): RWRs hear it only at a fraction of the usual range */
       lpi: z.boolean(),
+      /** continuous LPI emission reduction factor for RWR detection (1 = conventional MSA, ~0.2–0.45 = AESA LPI) */
+      lpiFactor: Num.optional(),
+      /** electronic counter-countermeasures processing gain factor (1 = legacy MSA, 2–4 = modern frequency-agile AESA) */
+      eccm: Num.optional(),
     })
     .optional(),
   irst: z
@@ -696,10 +710,12 @@ const SensorsS = z.object({
       range_km: Num,
       az_deg: Num,
       el_deg: Num,
+      /** laser rangefinder reach (km); beyond this, passive angular/TMA ranging carries larger range uncertainty */
+      laserRange_km: Num.optional(),
     })
     .optional(),
   /** radar warning receiver: hears a radar out to `sensitivity` × that radar's own detection range of it (LPI: less) */
-  rwr: z.object({ name: z.string().optional(), sensitivity: Num }).optional(),
+  rwr: z.object({ name: z.string().optional(), sensitivity: Num, lpiIntercept: Num.optional() }).optional(),
   source: Src,
   estimated: z.boolean().optional(),
 });

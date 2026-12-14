@@ -4,6 +4,7 @@
  */
 import type { CloudLayer } from './CloudVisibility';
 import type { WindField } from './weather/Wind';
+import type { WeatherFront } from './weather/Weather';
 import { Vec3 } from './math/vec3';
 
 export const SURFACE_UP = Object.freeze(new Vec3(0, 0, -1));
@@ -33,8 +34,11 @@ export interface World {
   windNED: [number, number, number];
   /** the weather's wind by height and its turbulence (absent = still air); the aircraft fly in it */
   wind?: WindField;
+  weather?: WeatherFront;
   /** Optional shared cloud field for optical game sensors. Absent means clear air in headless scenarios. */
   clouds?: CloudLayer;
+  /** Optional unit NED direction vector toward the sun for IR solar glare physics. Absent in headless tests unless set. */
+  sunDirection?: [number, number, number];
 }
 
 export const defaultWorld = (terrain: Terrain = flatTerrain()): World => ({ terrain, windNED: [0, 0, 0] });

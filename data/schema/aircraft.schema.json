@@ -3050,6 +3050,45 @@
             "bottom"
           ]
         },
+        "lobes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "az_deg": {
+                "type": "number"
+              },
+              "width_deg": {
+                "type": "number"
+              },
+              "gain_dB": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "az_deg",
+              "width_deg",
+              "gain_dB"
+            ]
+          }
+        },
+        "bandFactor": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "default": 1,
+              "type": "number"
+            },
+            "s": {
+              "default": 1,
+              "type": "number"
+            },
+            "vhf": {
+              "default": 1,
+              "type": "number"
+            }
+          }
+        },
         "ir": {
           "type": "object",
           "properties": {
@@ -3066,6 +3105,9 @@
               "type": "number"
             },
             "side": {
+              "type": "number"
+            },
+            "skinScale": {
               "type": "number"
             }
           },
@@ -3100,6 +3142,21 @@
             "name": {
               "type": "string"
             },
+            "type": {
+              "type": "string",
+              "enum": [
+                "msa",
+                "aesa"
+              ]
+            },
+            "band": {
+              "type": "string",
+              "enum": [
+                "x",
+                "s",
+                "vhf"
+              ]
+            },
             "range_km": {
               "type": "number"
             },
@@ -3122,6 +3179,12 @@
             },
             "lpi": {
               "type": "boolean"
+            },
+            "lpiFactor": {
+              "type": "number"
+            },
+            "eccm": {
+              "type": "number"
             }
           },
           "required": [
@@ -3149,6 +3212,9 @@
             },
             "el_deg": {
               "type": "number"
+            },
+            "laserRange_km": {
+              "type": "number"
             }
           },
           "required": [
@@ -3165,6 +3231,9 @@
               "type": "string"
             },
             "sensitivity": {
+              "type": "number"
+            },
+            "lpiIntercept": {
               "type": "number"
             }
           },
@@ -3257,6 +3326,13 @@
             },
             "velocitySearch": {
               "type": "boolean"
+            },
+            "slewRate_degs": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "interleavedSearch": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -3347,6 +3423,35 @@
             "standard",
             "pod",
             "none"
+          ]
+        },
+        "jammerProfile": {
+          "type": "object",
+          "properties": {
+            "erp": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "technique": {
+              "type": "string",
+              "enum": [
+                "noise",
+                "drfm"
+              ]
+            },
+            "coverage": {
+              "type": "string",
+              "enum": [
+                "fore-aft",
+                "forward-aesa",
+                "omni"
+              ]
+            }
+          },
+          "required": [
+            "erp",
+            "technique",
+            "coverage"
           ]
         },
         "towed": {

@@ -30,6 +30,8 @@ export class InputManager {
   private tap: string | null = null;
   mouseDX = 0;
   mouseDY = 0;
+  private lookDX = 0;
+  private lookDY = 0;
   /** wheel travel (px, + = scroll down) since the last takeWheel() */
   wheel = 0;
   pointerLocked = false;
@@ -101,7 +103,12 @@ export class InputManager {
     if (this.pointerLocked || !this.target.isConnected) return;
     try { void this.target.requestPointerLock?.()?.catch(() => { /* A later click can retry with a fresh user gesture. */ }); } catch { /* Unsupported or inactive document. */ }
   }
-  release(): void { this.held.clear(); this.originMods.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null; this.mouseButtons.clear(); this.padHeld.clear(); this.pressedQueue.clear(); this.pressedModifiers.clear(); this.repeats.clear(); this.mouseDX = this.mouseDY = this.wheel = 0; this.onCombatRelease(); }
+  release(): void {
+    this.held.clear(); this.originMods.clear(); this.chordKeys.clear(); this.staleChords.clear(); this.tap = null;
+    this.mouseButtons.clear(); this.padHeld.clear(); this.pressedQueue.clear(); this.pressedModifiers.clear(); this.repeats.clear();
+    this.mouseDX = this.mouseDY = this.lookDX = this.lookDY = this.wheel = 0;
+    this.onCombatRelease();
+  }
 
   /** keys typed into form fields (start menu) are not flight controls */
   private static isFormField(t: EventTarget | null): boolean {
@@ -109,13 +116,13 @@ export class InputManager {
   }
 
   private allows(action: Action, code: string): boolean {
-    return this.context === 'flight' || (this.context === 'menu' && code === 'Escape' && action === 'menu')
+    return this.context === 'flight' || (this.context === 'menu' && action === 'menu' && !/^(Tab|Space|Enter|NumpadEnter|Arrow.+|Home|End)$/.test(code))
       || (this.context === 'panel' && PANEL_ACTIONS.has(action));
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || InputManager.isFormField(e.target) || this.context === 'chat'
-      || (this.context === 'menu' && e.code !== 'Escape')
+      || (this.context === 'menu' && !this.codeToActions.get(e.code)?.some(({ action }) => this.allows(action, e.code)))
       || (this.context === 'panel' && ['Tab', 'Space', 'Enter', 'NumpadEnter'].includes(e.code))) return;
     // ⌘F with ⌘ let go first: F's auto-repeat is not the throttle
     if (this.staleChords.has(e.code)) {
@@ -175,6 +182,11 @@ export class InputManager {
     if (this.context !== 'flight') return;
     if (this.pointerLocked) {
       if (e.currentTarget === window) return; // counted once (from the target)
+      if (this.isHeld('freeLook')) {
+        this.lookDX += e.movementX;
+        this.lookDY += e.movementY;
+        return;
+      }
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     } else if (e.currentTarget === window) {
@@ -200,6 +212,10 @@ export class InputManager {
       return true;
     }
     return false;
+  }
+
+  axisKey(a: 'pitchUp' | 'pitchDown' | 'rollLeft' | 'rollRight' | 'yawLeft' | 'yawRight'): boolean {
+    return this.pressedQueue.has(a) || this.isHeld(a);
   }
 
   /** a modifier key is down (⇧Enter: the chat to everyone) */
@@ -228,8 +244,13 @@ export class InputManager {
 
   /** Read and reset the accumulated mouse delta. */
   takeMouse(): [number, number] {
-    const d: [number, number] = [this.mouseDX, this.mouseDY];
-    this.mouseDX = this.mouseDY = 0;
+    const [x, y, lx, ly] = this.takeFlightMouse();
+    return [x + lx, y + ly];
+  }
+
+  takeFlightMouse(): [number, number, number, number] {
+    const d: [number, number, number, number] = [this.mouseDX, this.mouseDY, this.lookDX, this.lookDY];
+    this.mouseDX = this.mouseDY = this.lookDX = this.lookDY = 0;
     return d;
   }
 

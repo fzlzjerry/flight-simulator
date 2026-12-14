@@ -9,7 +9,11 @@
  */
 import * as THREE from 'three';
 import type { Aircraft } from '../sim/Aircraft';
-import { KMH, KT, FT, RAD, DEG, smoothstep } from '../sim/units';
+import { KMH, KT, FT, NM, LBM, RAD, DEG, smoothstep } from '../sim/units';
+import type { NavigationStatus } from '../world/navigation';
+import type { FlightCourse } from '../sim/FlightCourse';
+import type { Landing } from '../sim/FlightTelemetry';
+import { courseDebrief, courseHud } from './CourseHud';
 import { localizeCanvas, tr } from '../i18n';
 import type { IlsReading } from '../world/ils';
 import { nedToThree } from '../render/frames';
@@ -42,6 +46,12 @@ export interface GroundPicture {
 
 export interface HudFrame {
   ac: Aircraft;
+  navigation?: NavigationStatus | null;
+  flightTest?: { canRetry: boolean };
+  course?: FlightCourse | null;
+  courseRecord?: boolean;
+  courseLanding?: Landing | null;
+  courseMarker?: THREE.Vector3 | null;
   camera: THREE.PerspectiveCamera;
   /** directions (NED unit vectors) */
   nose: Vec3;
@@ -214,6 +224,11 @@ export class Hud {
     g.textBaseline = 'middle';
     g.shadowColor = 'rgba(0,0,0,0.55)';
     g.shadowBlur = 3;
+    if (f.course?.finished) {
+      courseDebrief(g, f.course, !!f.courseRecord, W, H, f.courseLanding ?? null, this.units === 'metric');
+      g.shadowBlur = 0;
+      return;
+    }
     if (f.missile) { this.missileView(f, W, H); g.shadowBlur = 0; return; }
     if (f.ejected) { this.ejectedView(f, W, H); g.shadowBlur = 0; return; }
     const o = f.ac.obs;
@@ -236,7 +251,7 @@ export class Hud {
     const panelTop = lipY < 100 ? lipY : 0;
     const mfdTop = mfdOverlap ? H - Math.max(compactS + 32, compactR * 2 + 72) : H;
     const panelBottom = Math.min(lipY < 100 ? H : lipY, mfdTop);
-    const tapeH = cockpit ? Math.max(24, Math.min(100, (panelBottom - panelTop - 168) / 2)) : TAPE_H;
+    const tapeH = cockpit ? Math.max(24, Math.min(100, (panelBottom - panelTop - 216) / 2)) : TAPE_H;
     const minTapeY = panelBottom - panelTop >= 300 ? panelTop + tapeH + 124 : panelTop + tapeH + 28;
     const tapeY = cockpit ? Math.min(panelBottom - tapeH - 42, Math.max(Math.min(cy, panelBottom - tapeH - 42), minTapeY)) : cy;
     if (cockpit) {
@@ -313,6 +328,7 @@ export class Hud {
     }
 
     // ---- speed (left) ----
+    if (cockpit) { g.save(); g.globalAlpha *= smoothstep(0.35, 0.49, lipY / H); }
     const xs = cx - tapeX;
     const spd = met ? o.cas / KMH : o.cas / KT;
     this.tape(xs, tapeY, spd, met ? 50 : 20, -1, tapeH, 0);
@@ -379,8 +395,7 @@ export class Hud {
     g.fillText(ab ? `AB ${abPct}%` : `THR ${pct}%`, xa, yb);
     this.font(13);
     g.fillStyle = GREEN;
-    const pw = f.ac.engines[0].power;
-    g.fillText(`N ${Math.round(pw <= 50 ? 70 + 0.6 * pw : 100)}%  T ${(o.thrust / 1000).toFixed(0)} kN`, xa, yb + 20);
+    g.fillText(`N ${Math.round(100 * f.ac.engines[0].spoolFraction)}%  T ${(o.thrust / 1000).toFixed(0)} kN`, xa, yb + 20);
     g.fillStyle = f.fuel?.level === 'empty' || f.fuel?.level === 'critical' ? RED : f.fuel?.level === 'bingo' ? AMBER : GREEN;
     this.font(14);
     g.fillText(`FUEL ${Math.round(met ? o.fuel : o.fuel / 0.45359237)} ${met ? 'kg' : 'lb'}`, xa, yb + 46);
@@ -392,8 +407,18 @@ export class Hud {
     }
 
     // ---- status ----
+    if (cockpit) g.restore();
     const flags: [string, string][] = [];
-    flags.push([f.mode, GREEN]);
+    flags.push([f.navigation?.active ? 'AUTOPILOT · MANUAL THROTTLE' : f.mode, GREEN]);
+    const systems = f.ac.systems;
+    if (systems.overG) flags.push(['AIRFRAME OVER G', RED]);
+    if (systems.overspeed) flags.push(['OVERSPEED', RED]);
+    if (systems.wear >= 0.01) flags.push([`${tr('AIRFRAME WEAR')} ${Math.round(systems.wear * 100)}%`, AMBER]);
+    if (systems.overheat) flags.push(['ENGINE OVERHEAT', RED]);
+    if (systems.compressorStall) flags.push(['COMPRESSOR STALL', RED]);
+    if (systems.electricalLow) flags.push(['LOW ELECTRICAL POWER', AMBER]);
+    if (systems.hydraulicLow) flags.push(['LOW HYDRAULIC PRESSURE', AMBER]);
+    if (f.ac.wingIce.amount >= 0.05) flags.push([`${tr('WING ICE')} ${Math.round(f.ac.wingIce.amount * 100)}%`, AMBER]);
     if (f.fuel && f.fuel.level !== 'normal') flags.push([f.fuel.level === 'empty' ? 'FUEL EMPTY · FLAMEOUT' : f.fuel.level === 'critical' ? 'FUEL CRITICAL' : 'BINGO FUEL · RETURN TO BASE', f.fuel.level === 'bingo' ? AMBER : RED]);
     if (!f.limiterOn) flags.push(['AOA LIM OFF', AMBER]);
     const ls = f.ac.lift;
@@ -435,15 +460,16 @@ export class Hud {
       const marker = f.ground.selected;
       picture = { ...picture, groundObservation: { source: 'briefing', label: marker?.name ?? null, affiliation: marker?.affiliation } };
     }
-    this.displays.draw(picture, showRwr ? f.rwr : null, W, H, this.units, !!f.declutterMfd);
+    if (!f.flightTest) this.displays.draw(picture, showRwr ? f.rwr : null, W, H, this.units, !!f.declutterMfd);
     g.textAlign = 'center';
     this.font(14);
     const flagWidth = Math.min(620, W - 32);
     const columns = !cockpit && flags.length >= 5 ? Math.max(1, Math.min(3, Math.floor(flagWidth / 170))) : 1;
     const rows = Math.ceil(flags.length / columns);
     const flagTop = H - 70 - (rows - 1) * 19;
-    const missionOffset = cockpit ? 0 : Math.max(0, H - 110 - flagTop + 18);
-    const cockpitFlagTop = f.combat?.incoming ? 136 : 92;
+    const navHeight = f.navigation ? 21 : 0;
+    const missionOffset = cockpit ? 0 : Math.max(0, H - 110 - flagTop + 18 + navHeight);
+    const cockpitFlagTop = (f.combat?.incoming ? 136 : f.padlock ? 102 : 92) + navHeight;
     const topFlagsBottom = cockpit ? cockpitFlagTop + flags.length * 19 : 92;
     flags.forEach(([t, c], i) => {
       g.fillStyle = c;
@@ -451,6 +477,17 @@ export class Hud {
       const x = cx + (i % columns - (count - 1) / 2) * flagWidth / columns;
       g.fillText(t, x, cockpit ? cockpitFlagTop + i * 19 : flagTop + row * 19, flagWidth / columns - 8);
     });
+    if (f.navigation) {
+      const n = f.navigation;
+      const heading = String(Math.round(n.heading_deg) % 360).padStart(3, '0');
+      const distance = `${(n.distance_m / (met ? 1000 : NM)).toFixed(1)} ${met ? 'km' : 'NM'}`;
+      const reserve = n.reserve_kg === null ? '' : ` · ${tr('ARRIVAL FUEL')} ${Math.round(n.reserve_kg / (met ? 1 : LBM))} ${met ? 'kg' : 'lb'}`;
+      const leg = n.arrived ? tr('ARRIVED') : `${heading}° · ${distance}`;
+      g.fillStyle = n.lowReserve ? AMBER : FRIEND;
+      this.font(13, 700);
+      const route = tr(n.destination.name) + (n.next ? ` → ${tr(n.next.name)}` : '');
+      g.fillText(`NAV · ${route} · ${leg}${reserve}`, cx, (cockpit ? cockpitFlagTop : flagTop) - navHeight, Math.min(flagWidth, W * 0.64));
+    }
     if (f.message) {
       this.font(22, 700);
       g.fillStyle = RED;
@@ -459,7 +496,11 @@ export class Hud {
     if (f.hint) {
       this.font(12, 500);
       g.fillStyle = 'rgba(255,255,255,0.7)';
-      g.fillText(f.hint, cx, H - 36);
+      if (f.flightTest && cockpit) {
+        g.textAlign = 'right';
+        g.fillText(f.hint, W - 14, 43, W * 0.27);
+        g.textAlign = 'center';
+      } else g.fillText(f.hint, cx, H - 36);
     }
     if (f.coach && f.coachAlpha > 0) {
       this.font(14, 600);
@@ -475,8 +516,27 @@ export class Hud {
     this.combatStatus(f, W, H, missionOffset);
     this.groundStatus(f, W, H, missionOffset, topFlagsBottom);
     if (f.wingmen) { this.font(11); g.textAlign = 'left'; g.fillStyle = FRIEND; g.fillText(`${actionKey('wingmanMenu')} WINGMEN · ${f.wingmen} AVAILABLE`, 18, 235); }
-    this.font(10); g.textAlign = 'left'; g.fillStyle = GREEN;
-    g.fillText(`${actionKey('engagementPage')} AIR CONTACTS · HOLD ${actionKey('padlock')} TARGET VIEW`, 18, 253, Math.max(180, W / 2 - 35));
+    if (f.course) {
+      courseHud(g, f.course, f.ac, f.camera, f.courseMarker ?? null, W, H, met);
+    } else if (f.flightTest) {
+      const seconds = Math.floor(f.battleTime ?? 0);
+      const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      const width = Math.min(290, W * 0.27);
+      g.textAlign = 'left'; g.fillStyle = GREEN; this.font(14, 700);
+      g.fillText(`${tr('FLIGHT TEST')} · ${f.ac.data.id.toUpperCase()} · ${elapsed}`, 18, 22, width);
+      this.font(12);
+      g.fillStyle = '#e8edf2';
+      g.fillText(`${actionKey('replay3d')}  ${tr('Flight review')}`, 18, 44, width);
+      g.fillStyle = f.flightTest.canRetry ? FRIEND : '#becbd5';
+      g.fillText(f.flightTest.canRetry ? `${actionKey('flightRetry')}  ${tr('Retry 10 s')}` : tr('Recording flight'), 18, 63, width);
+      if (W >= 850) {
+        g.fillStyle = '#e8edf2';
+        g.fillText(`${actionKey('navAutopilot')}  ${tr('Autopilot')}  ·  ${actionKey('cockpitPage')}  MFD`, 18, 82, width);
+      }
+    } else {
+      this.font(10); g.textAlign = 'left'; g.fillStyle = GREEN;
+      g.fillText(`${actionKey('engagementPage')} AIR CONTACTS · HOLD ${actionKey('padlock')} TARGET VIEW`, 18, 253, Math.max(180, W / 2 - 35));
+    }
     if (f.padlock) { g.textAlign = 'center'; g.fillStyle = f.padlock.includes('TN') ? FRIEND : AMBER; g.fillText(f.padlock, W / 2, 82, W * 0.6); }
     if (f.radio) {
       const top = H - Math.round(Math.min(Math.max(H * 0.3, 220), 420)) - 14;
@@ -524,7 +584,7 @@ export class Hud {
     if (!f.notice) return;
     const g = this.g;
     this.font(13, 700); g.textAlign = 'center'; g.fillStyle = AMBER;
-    g.fillText(f.notice, W / 2, H - 185 - missionOffset, Math.min(760, W - 36));
+    g.fillText(f.notice, W / 2, f.flightTest && f.view === 'cockpit' ? Math.max(145, H * 0.2) : H - 185 - missionOffset, Math.min(760, W - 36));
   }
 
   private impactFeedback(f: HudFrame, W: number, H: number): void {
@@ -586,7 +646,7 @@ export class Hud {
       }
     }
     // The airfield is a known map coordinate; this marker does not claim a radar detection.
-    if (picture.active || f.ac.wow > 0 || (f.fuel && f.fuel.level !== 'normal')) {
+    if (!f.flightTest && (picture.active || f.ac.wow > 0 || (f.fuel && f.fuel.level !== 'normal'))) {
       const home = picture.home, point = this.project(home.direction, f.camera);
       if (point && home.range > 500 && point[0] > 26 && point[0] < W - 26 && point[1] > 80 && point[1] < H - 120) {
         g.strokeStyle = FRIEND; g.lineWidth = 1.5;
@@ -597,7 +657,7 @@ export class Hud {
       g.fillText(`BASE ${(home.range / 1000).toFixed(1)} km · HDG ${String(Math.round(home.bearing)).padStart(3, '0')} · ${actionKey('tacticalPage')} MAP`, W / 2, picture.active && f.ac.wow === 0 ? 196 : H - 166 - missionOffset);
     }
     const service = picture.service;
-    if (service.active || f.ac.wow > 0 && picture.home.range < RUNWAY_SERVICE_DISPLAY_RANGE) {
+    if (service.active || !f.flightTest && f.ac.wow > 0 && picture.home.range < RUNWAY_SERVICE_DISPLAY_RANGE) {
       const width = Math.min(520, W - 36), x = (W - width) / 2, y = Math.max(146, topFlagsBottom + 6);
       g.fillStyle = 'rgba(7,17,22,.85)'; g.fillRect(x, y, width, 67);
       this.font(13, 700); g.textAlign = 'center'; g.fillStyle = service.active ? AMBER : GREEN;
@@ -782,7 +842,7 @@ export class Hud {
     if (c.launchMode === 'DATALINK' && /TEAM TRACK|SEEKER OFF/.test(c.status)) return `${k('sensorSource')} DL · ${k('targetNext')} select shared track · ${k('seeker')} prepare`;
     if (c.launchMode === 'HOJ' && /EMITTER|SEEKER OFF/.test(c.status)) return `${k('sensorSource')} emitter · ${k('targetNext')} select bearing · ${k('seeker')} prepare`;
     if (c.launchMode === 'BORESIGHT') return c.ready ? `${k('fireMissile')} launch searching ahead · ${k('launchMode')} mode` : `${k('seeker')} prepare · searches ahead after launch`;
-    if (c.launchMode === 'LOAL') return c.ready ? `${k('fireMissile')} release, then capture · ${k('launchMode')} mode` : `${k('seeker')} prepare · cue with helmet or observed track`;
+    if (c.launchMode === 'LOAL') return c.ready ? `${k('fireMissile')} release, then capture · ${k('launchMode')} mode` : `${k('seeker')} prepare · cue with helmet, radar, IRST or datalink`;
     const helmet = c.guidance === 'IR' && c.hmd === 'on';
     // radar-guided rounds need a radar track first (STT, or a TWS pick for ARH), which the circle alone does not give
     const radar = c.guidance !== 'IR' && /RADAR LOCK|STT/.test(c.status);

@@ -3,6 +3,8 @@
  * the sky-view LUT addressing and the aerial-perspective helpers used by terrain and ocean shaders.
  * Units: metres, radiance in arbitrary linear units (tone-mapped later).
  */
+import { FOG_GLSL } from '../weather/fogGlsl';
+
 export const ATMOSPHERE_GLSL = /* glsl */ `
 #ifndef PI
 #define PI 3.141592653589793
@@ -130,6 +132,7 @@ float expIntegral(float h0, float h1, float L, float H) {
   if (abs(dh) < 1.0) return L * exp(-0.5 * (h0 + h1) / H);
   return L * H * (exp(-h0 / H) - exp(-h1 / H)) / dh;
 }
+${FOG_GLSL}
 // aerial perspective for a segment camera→point: returns in-scattered radiance, writes transmittance
 vec3 aerialPerspective(vec3 viewDir, float dist, float hCam, float hPt, out vec3 T) {
   vec3 betaR = vec3(5.802e-6, 13.558e-6, 33.1e-6);
@@ -144,6 +147,7 @@ vec3 aerialPerspective(vec3 viewDir, float dist, float hCam, float hPt, out vec3
   // and no eye adaptation turns nearby ground teal and dark forest blue. Trimmed there; untouched once the
   // path becomes opaque, so distant terrain still merges into the sky at the horizon.
   float f = 1.0 - dot(T, vec3(1.0 / 3.0));
-  return ins * mix(0.55, 1.0, smoothstep(0.05, 0.6, f));
+  ins *= mix(0.55, 1.0, smoothstep(0.05, 0.6, f));
+  return weatherAir(ins, T, dist, hCam, hPt);
 }
 `;

@@ -253,10 +253,15 @@ export class Engine {
     }
   }
 
+  get spoolFraction(): number {
+    if (!this.running) return Number.isNaN(this.starting) ? 0 : 0.7 * this.starting;
+    return 0.7 + 0.3 * Math.min(this.power, 50) / 50;
+  }
+
   /** Rotor angular momentum magnitude (scales with spool speed ≈ 70% at idle, 100% at MIL+). */
   rotorH(): number {
     if (!this.running) return this.cutoff ? 0 : this.rundownH * Math.exp(-this.rundownTime / (4 * (this.data.spool.timeScale ?? 1)));
-    return this.data.rotorH_kgm2s * (0.7 + 0.3 * Math.min(this.power, 50) / 50);
+    return this.data.rotorH_kgm2s * this.spoolFraction;
   }
 
   /**

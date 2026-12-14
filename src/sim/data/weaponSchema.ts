@@ -79,8 +79,12 @@ export const MissileS = z.object({
     /** long shots: climb this much (deg) above the line of sight beyond `loftRange_m` */
     loft_deg: Num.default(0),
     loftRange_m: Num.default(Infinity),
-    /** mid-course updates from the launcher's radar (ARH) */
+    /** mid-course updates from the launcher's sensors/network (ARH and 4th-gen IR LOAL) */
     datalink: z.boolean().default(false),
+    /** datalink directionality: none, one-way uplink (AIM-120C / AIM-9X Block II), or two-way (AIM-120D / PL-15 / R-77M) */
+    datalinkMode: z.enum(['none', 'one-way', 'two-way']).optional(),
+    /** midcourse inertial navigation type: none, pure INS, or GNSS-aided INS */
+    navigation: z.enum(['none', 'ins', 'gps-ins']).optional(),
   }),
   fuze: z.object({ proximity_m: Num, armTime_s: Num }),
   warhead: z.object({ mass_kg: Num, lethalRadius_m: Num }),
@@ -147,6 +151,12 @@ export const BombS = z.object({
     range_m: z.number().positive(),
     /** proportional navigation constant */
     pn: z.number().positive().default(3),
+    /** nominal circular error probable (m) under GNSS/laser guidance */
+    cep_m: z.number().nonnegative().optional(),
+    /** pure-INS fallback drift rate (m/s of flight) when GNSS is denied or emitter goes silent */
+    insDrift_ms: z.number().nonnegative().optional(),
+    /** aerodynamic lift-to-drag glide ratio for winged glide bombs (e.g. LS-6) */
+    glideRatio: z.number().positive().optional(),
   }).optional(),
   /** a rocket motor (air-to-ground missiles): thrust along the body for a burn time */
   motor: z.object({ thrust_N: z.number().positive(), duration_s: z.number().positive() }).optional(),

@@ -32,14 +32,21 @@
       "id": "est-aero",
       "title": "Estimated: component strip model (tools/aero), back-tested on the F-16 (docs/reports/aero-backtest.md)"
     },
-    { "id": "est-fcs", "title": "Estimated FCS gains/schedules" }
+    {
+      "id": "est-fcs",
+      "title": "Estimated FCS gains/schedules"
+    }
   ],
   "geometry": {
     "length_m": 15.67,
     "span_m": 10.7,
     "height_m": 4.38,
     "wingArea_m2": 42.7,
-    "pilotEye_m": [-3.042, 0, -0.905],
+    "pilotEye_m": [
+      -3.042,
+      0,
+      -0.905
+    ],
     "contactPointsFile": "data/raw/f35a-contacts.json",
     "source": "f35-com, wiki-f35 (dimensions, S 42.7 m²); est-geom",
     "planform": {
@@ -47,7 +54,11 @@
         {
           "id": "wing",
           "kind": "wing",
-          "rootLE_m": [-5.66, 0, -0.28],
+          "rootLE_m": [
+            -5.66,
+            0,
+            -0.28
+          ],
           "rootChord_m": 6.46,
           "tipChord_m": 1.52,
           "span_m": 5.35,
@@ -56,16 +67,56 @@
           "thickness": 0.05,
           "mirrored": true,
           "controls": [
-            { "effector": "flaperon_R", "side": "R", "span": [0.3, 0.9], "chord": 0.25, "edge": "te" },
-            { "effector": "flaperon_L", "side": "L", "span": [0.3, 0.9], "chord": 0.25, "edge": "te" },
-            { "effector": "lef_R", "side": "R", "span": [0.3, 1], "chord": 0.17, "edge": "le" },
-            { "effector": "lef_L", "side": "L", "span": [0.3, 1], "chord": 0.17, "edge": "le" }
+            {
+              "effector": "flaperon_R",
+              "side": "R",
+              "span": [
+                0.3,
+                0.9
+              ],
+              "chord": 0.25,
+              "edge": "te"
+            },
+            {
+              "effector": "flaperon_L",
+              "side": "L",
+              "span": [
+                0.3,
+                0.9
+              ],
+              "chord": 0.25,
+              "edge": "te"
+            },
+            {
+              "effector": "lef_R",
+              "side": "R",
+              "span": [
+                0.3,
+                1
+              ],
+              "chord": 0.17,
+              "edge": "le"
+            },
+            {
+              "effector": "lef_L",
+              "side": "L",
+              "span": [
+                0.3,
+                1
+              ],
+              "chord": 0.17,
+              "edge": "le"
+            }
           ]
         },
         {
           "id": "chine",
           "kind": "lex",
-          "rootLE_m": [-3.5, 1.1, -0.2],
+          "rootLE_m": [
+            -3.5,
+            1.1,
+            -0.2
+          ],
           "rootChord_m": 3.1,
           "tipChord_m": 0.3,
           "span_m": 0.4,
@@ -77,7 +128,11 @@
         {
           "id": "stab",
           "kind": "htail",
-          "rootLE_m": [-12.95, 1, -0.07],
+          "rootLE_m": [
+            -12.95,
+            1,
+            -0.07
+          ],
           "rootChord_m": 2.5,
           "tipChord_m": 1,
           "span_m": 2.63,
@@ -86,14 +141,36 @@
           "thickness": 0.045,
           "mirrored": true,
           "controls": [
-            { "effector": "stab_R", "side": "R", "span": [0, 1], "chord": 1, "edge": "all" },
-            { "effector": "stab_L", "side": "L", "span": [0, 1], "chord": 1, "edge": "all" }
+            {
+              "effector": "stab_R",
+              "side": "R",
+              "span": [
+                0,
+                1
+              ],
+              "chord": 1,
+              "edge": "all"
+            },
+            {
+              "effector": "stab_L",
+              "side": "L",
+              "span": [
+                0,
+                1
+              ],
+              "chord": 1,
+              "edge": "all"
+            }
           ]
         },
         {
           "id": "fin",
           "kind": "vtail",
-          "rootLE_m": [-12, 1.25, -0.37],
+          "rootLE_m": [
+            -12,
+            1.25,
+            -0.37
+          ],
           "rootChord_m": 2.6,
           "tipChord_m": 0.9,
           "span_m": 2.35,
@@ -102,62 +179,246 @@
           "thickness": 0.05,
           "mirrored": true,
           "controls": [
-            { "effector": "rudder_R", "side": "R", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" },
-            { "effector": "rudder_L", "side": "L", "span": [0.1, 0.85], "chord": 0.3, "edge": "te" }
+            {
+              "effector": "rudder_R",
+              "side": "R",
+              "span": [
+                0.1,
+                0.85
+              ],
+              "chord": 0.3,
+              "edge": "te"
+            },
+            {
+              "effector": "rudder_L",
+              "side": "L",
+              "span": [
+                0.1,
+                0.85
+              ],
+              "chord": 0.3,
+              "edge": "te"
+            }
           ]
         }
       ],
       "fuselage": {
         "stations": [
-          { "x_m": 0, "width_m": 0.05, "height_m": 0.05, "zc_m": 0, "n": 2 },
-          { "x_m": -1.5, "width_m": 1.05, "height_m": 0.85, "zc_m": 0.05, "n": 3 },
-          { "x_m": -3, "width_m": 1.5, "height_m": 1.35, "zc_m": -0.05, "n": 3 },
-          { "x_m": -4.5, "width_m": 1.9, "height_m": 1.75, "zc_m": -0.3, "n": 2.8 },
-          { "x_m": -6, "width_m": 2.9, "height_m": 1.8, "zc_m": -0.15, "n": 3 },
-          { "x_m": -8, "width_m": 3.3, "height_m": 1.8, "zc_m": -0.1, "n": 3 },
-          { "x_m": -10, "width_m": 3.1, "height_m": 1.7, "zc_m": -0.1, "n": 3 },
-          { "x_m": -12, "width_m": 2.5, "height_m": 1.45, "zc_m": -0.15, "n": 2.8 },
-          { "x_m": -14, "width_m": 1.9, "height_m": 1.3, "zc_m": -0.2, "n": 2.5 },
-          { "x_m": -15.4, "width_m": 1.3, "height_m": 1.2, "zc_m": -0.2, "n": 2 }
+          {
+            "x_m": 0,
+            "width_m": 0.05,
+            "height_m": 0.05,
+            "zc_m": 0,
+            "n": 2
+          },
+          {
+            "x_m": -1.5,
+            "width_m": 1.05,
+            "height_m": 0.85,
+            "zc_m": 0.05,
+            "n": 3
+          },
+          {
+            "x_m": -3,
+            "width_m": 1.5,
+            "height_m": 1.35,
+            "zc_m": -0.05,
+            "n": 3
+          },
+          {
+            "x_m": -4.5,
+            "width_m": 1.9,
+            "height_m": 1.75,
+            "zc_m": -0.3,
+            "n": 2.8
+          },
+          {
+            "x_m": -6,
+            "width_m": 2.9,
+            "height_m": 1.8,
+            "zc_m": -0.15,
+            "n": 3
+          },
+          {
+            "x_m": -8,
+            "width_m": 3.3,
+            "height_m": 1.8,
+            "zc_m": -0.1,
+            "n": 3
+          },
+          {
+            "x_m": -10,
+            "width_m": 3.1,
+            "height_m": 1.7,
+            "zc_m": -0.1,
+            "n": 3
+          },
+          {
+            "x_m": -12,
+            "width_m": 2.5,
+            "height_m": 1.45,
+            "zc_m": -0.15,
+            "n": 2.8
+          },
+          {
+            "x_m": -14,
+            "width_m": 1.9,
+            "height_m": 1.3,
+            "zc_m": -0.2,
+            "n": 2.5
+          },
+          {
+            "x_m": -15.4,
+            "width_m": 1.3,
+            "height_m": 1.2,
+            "zc_m": -0.2,
+            "n": 2
+          }
         ]
       },
-      "nozzles": [{"pos_m":[-13.896, 0, 0.026], "radius_m":0.5, "length_m":1.4}],
-      "intakes": [
-        { "pos_m": [-5.2, -1.25, 0.05], "width_m": 0.75, "height_m": 1, "length_m": 5 },
-        { "pos_m": [-5.2, 1.25, 0.05], "width_m": 0.75, "height_m": 1, "length_m": 5 }
+      "nozzles": [
+        {
+          "pos_m": [
+            -13.896,
+            0,
+            0.026
+          ],
+          "radius_m": 0.5,
+          "length_m": 1.4
+        }
       ],
-      "canopy": { "pos_m": [-3.2, 0, -0.85], "length_m": 3, "width_m": 0.85, "height_m": 0.6 }
+      "intakes": [
+        {
+          "pos_m": [
+            -5.2,
+            -1.25,
+            0.05
+          ],
+          "width_m": 0.75,
+          "height_m": 1,
+          "length_m": 5
+        },
+        {
+          "pos_m": [
+            -5.2,
+            1.25,
+            0.05
+          ],
+          "width_m": 0.75,
+          "height_m": 1,
+          "length_m": 5
+        }
+      ],
+      "canopy": {
+        "pos_m": [
+          -3.2,
+          0,
+          -0.85
+        ],
+        "length_m": 3,
+        "width_m": 0.85,
+        "height_m": 0.6
+      }
     }
   },
-  "reference": { "staticMargin": -0.04, "mach": 0.4, "cgZ_m": 0, "source": "estimated (relaxed static stability)" },
+  "reference": {
+    "staticMargin": -0.04,
+    "mach": 0.4,
+    "cgZ_m": 0,
+    "source": "estimated (relaxed static stability)"
+  },
   "mass": {
     "empty_kg": 13290,
-    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[-3.042, 0, -0.455]}],
+    "fixed": [
+      {
+        "id": "pilot",
+        "mass_kg": 100,
+        "pos_m": [
+          -3.042,
+          0,
+          -0.455
+        ]
+      }
+    ],
     "fuelTanks": [
-      { "id": "fwd", "capacity_kg": 2500, "dx_m": 1.5, "y_m": 0, "z_m": 0 },
-      { "id": "centre-wing", "capacity_kg": 4000, "dx_m": 0, "y_m": 0, "z_m": 0.2 },
-      { "id": "aft", "capacity_kg": 1778, "dx_m": -1.6, "y_m": 0, "z_m": 0.1 }
+      {
+        "id": "fwd",
+        "capacity_kg": 2500,
+        "dx_m": 1.5,
+        "y_m": 0,
+        "z_m": 0
+      },
+      {
+        "id": "centre-wing",
+        "capacity_kg": 4000,
+        "dx_m": 0,
+        "y_m": 0,
+        "z_m": 0.2
+      },
+      {
+        "id": "aft",
+        "capacity_kg": 1778,
+        "dx_m": -1.6,
+        "y_m": 0,
+        "z_m": 0.1
+      }
     ],
     "defaultFuelFraction": 0.5,
-    "gyration": { "Rx": 0.26, "Ry": 0.37, "Rz": 0.49, "IxzFrac": 0.02 },
+    "gyration": {
+      "Rx": 0.26,
+      "Ry": 0.37,
+      "Rz": 0.49,
+      "IxzFrac": 0.02
+    },
     "source": "f35-com (empty 13 290 kg, internal fuel 8 278 kg); tank layout and gyration radii estimated"
   },
   "propulsion": {
     "engines": [
       {
         "id": "F135",
-        "pos_m": [-13.896, 0, 0.026],
-        "axis": [1, 0, 0],
-        "deck": { "mil_N": 125000, "max_N": 191000, "throttleRatio": 1.07, "source": "wiki-f135 (125 / 191 kN); deck shape estimated" },
-        "spool": { "timeScale": 1.1 },
-        "afterburner": { "lightOffDelay_s": 0.4 },
-        "tsfc": { "dry_kgPerNs": 0.0000198, "ab_kgPerNs": 0.0000538, "source": "estimated (0.70 / 1.9 lb/(lbf·h))" },
-        "nozzle": { "radius_m": 0.5, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "pos_m": [
+          -13.896,
+          0,
+          0.026
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "deck": {
+          "mil_N": 125000,
+          "max_N": 191000,
+          "throttleRatio": 1.07,
+          "source": "wiki-f135 (125 / 191 kN); deck shape estimated"
+        },
+        "spool": {
+          "timeScale": 1.1
+        },
+        "afterburner": {
+          "lightOffDelay_s": 0.4
+        },
+        "tsfc": {
+          "dry_kgPerNs": 0.0000198,
+          "ab_kgPerNs": 0.0000538,
+          "source": "estimated (0.70 / 1.9 lb/(lbf·h))"
+        },
+        "nozzle": {
+          "radius_m": 0.5,
+          "areaRatio": {
+            "idle": 0.85,
+            "mil": 0.6,
+            "maxAB": 1
+          }
+        },
         "tvc": null,
         "rotorH_kgm2s": 355
       }
     ],
-    "throttle": { "abDetent": 1, "max": 1.1 }
+    "throttle": {
+      "abDetent": 1,
+      "max": 1.1
+    }
   },
   "effectors": [
     {
@@ -242,10 +503,32 @@
     }
   ],
   "aeroEstimate": {
-    "settings": { "leSharpness": 0.4, "stallOnset_deg": 24, "stallFull_deg": 55, "vtBlanket": [28, 50, 0.4] },
-    "drag": { "Ewd": 1.9, "Mdd": 0.88, "misc": 0.15 },
-    "pitchGroups": ["stab"],
-    "gearDrag": { "dragArea_m2": 0.9, "pos_m": [-7.5, 0, 1.5] },
+    "settings": {
+      "leSharpness": 0.4,
+      "stallOnset_deg": 24,
+      "stallFull_deg": 55,
+      "vtBlanket": [
+        28,
+        50,
+        0.4
+      ]
+    },
+    "drag": {
+      "Ewd": 1.9,
+      "Mdd": 0.88,
+      "misc": 0.15
+    },
+    "pitchGroups": [
+      "stab"
+    ],
+    "gearDrag": {
+      "dragArea_m2": 0.9,
+      "pos_m": [
+        -7.5,
+        0,
+        1.5
+      ]
+    },
     "source": "est-aero"
   },
   "fcs": {
@@ -263,28 +546,114 @@
       "source": "f35-com, wiki-f35 (9 g, 50° AoA); Mouse-Aim α cap 30° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real or the held pitch keys; limiter switch (L): game override — the real F-35 FCS cannot switch its AoA limiter off; pull-through values as the Su-27/Su-57/F-22 (120°, 90°/s), estimated",
       "mouseAimAlphaMax_deg": 30
     },
-    "pitch": { "kq": 4, "wnz": 2, "kalpha": 2, "qMax_degs": 30, "vMin_ms": 60 },
-    "roll": { "kp": 3.5, "pMax_degs": 230 },
+    "pitch": {
+      "kq": 4,
+      "wnz": 2,
+      "kalpha": 2,
+      "qMax_degs": 30,
+      "vMin_ms": 60
+    },
+    "roll": {
+      "kp": 3.5,
+      "pMax_degs": 230
+    },
     "rollShaping": {
-      "qbar": [0, 2000, 5000, 10000, 20000, 40000],
-      "kq": [0.3, 0.45, 0.7, 0.9, 1, 0.85],
-      "alpha_deg": [0, 10, 15, 20, 25, 30, 40, 50],
-      "ka": [1, 1, 0.9, 0.7, 0.55, 0.45, 0.35, 0.25]
+      "qbar": [
+        0,
+        2000,
+        5000,
+        10000,
+        20000,
+        40000
+      ],
+      "kq": [
+        0.3,
+        0.45,
+        0.7,
+        0.9,
+        1,
+        0.85
+      ],
+      "alpha_deg": [
+        0,
+        10,
+        15,
+        20,
+        25,
+        30,
+        40,
+        50
+      ],
+      "ka": [
+        1,
+        1,
+        0.9,
+        0.7,
+        0.55,
+        0.45,
+        0.35,
+        0.25
+      ]
     },
-    "yaw": { "kr": 3, "kbeta": 1.5, "betaCmdMax_deg": 8, "pedalFade_deg": [28, 40] },
+    "yaw": {
+      "kr": 3,
+      "kbeta": 1.5,
+      "betaCmdMax_deg": 8,
+      "pedalFade_deg": [
+        28,
+        40
+      ]
+    },
     "allocation": {
-      "roll": { "flaperon_R": 1, "flaperon_L": -1, "stab_R": 0.4, "stab_L": -0.4 },
-      "pitch": { "stab_L": 1, "stab_R": 1 },
-      "yaw": { "rudder_L": 1, "rudder_R": 1 },
-      "speedbrake": { "rudder_L": 25, "rudder_R": -25, "flaperon_L": 10, "flaperon_R": 10 },
-      "flap": { "flaperon_L": 25, "flaperon_R": 25 }
+      "roll": {
+        "flaperon_R": 1,
+        "flaperon_L": -1,
+        "stab_R": 0.4,
+        "stab_L": -0.4
+      },
+      "pitch": {
+        "stab_L": 1,
+        "stab_R": 1
+      },
+      "yaw": {
+        "rudder_L": 1,
+        "rudder_R": 1
+      },
+      "speedbrake": {
+        "rudder_L": 25,
+        "rudder_R": -25,
+        "flaperon_L": 10,
+        "flaperon_R": 10
+      },
+      "flap": {
+        "flaperon_L": 25,
+        "flaperon_R": 25
+      }
     },
-    "channelLimits": { "roll": [-25, 25], "pitch": [-25, 25], "yaw": [-30, 30] },
+    "channelLimits": {
+      "roll": [
+        -25,
+        25
+      ],
+      "pitch": [
+        -25,
+        25
+      ],
+      "yaw": [
+        -30,
+        30
+      ]
+    },
     "schedules": [
       {
-        "effectors": ["lef_L", "lef_R"],
+        "effectors": [
+          "lef_L",
+          "lef_R"
+        ],
         "type": "linear",
-        "terms": { "alpha_deg": 1 },
+        "terms": {
+          "alpha_deg": 1
+        },
         "bias_deg": -2,
         "min_deg": -3,
         "max_deg": 30,
@@ -300,7 +669,11 @@
     "units": [
       {
         "id": "nose",
-        "attach_m": [-3.998, -0.004, 1.093],
+        "attach_m": [
+          -3.998,
+          -0.004,
+          1.093
+        ],
         "stroke_m": 0.3,
         "length_m": 1.15,
         "k_Npm": 180000,
@@ -314,7 +687,11 @@
       },
       {
         "id": "left",
-        "attach_m": [-9.496, -2.061, 1.092],
+        "attach_m": [
+          -9.496,
+          -2.061,
+          1.092
+        ],
         "stroke_m": 0.33,
         "length_m": 1.15,
         "k_Npm": 480000,
@@ -328,7 +705,11 @@
       },
       {
         "id": "right",
-        "attach_m": [-9.496, 2.08, 1.092],
+        "attach_m": [
+          -9.496,
+          2.08,
+          1.092
+        ],
         "stroke_m": 0.33,
         "length_m": 1.15,
         "k_Npm": 480000,
@@ -344,29 +725,180 @@
     "retractTime_s": 5,
     "dragArea_m2": 0.9,
     "maxSinkRate_ms": 3.7,
-    "nwsFade_ms": [8, 40],
+    "nwsFade_ms": [
+      8,
+      40
+    ],
     "nwsHighSpeed": 0.15,
     "source": "estimated (positions from three-view; struts sized for ≈22 t)",
     "estimated": true
   },
   "stores": {
     "stations": [
-      {"id": "bayLO", "pos_m": [-7.9, -1.05, 0.66], "launch": "eject", "types": ["aim120c"], "bay": "left"},
-      {"id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "launch": "eject", "types": ["aim120c"], "bay": "left"},
-      {"id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "launch": "eject", "types": ["aim120c"], "bay": "right"},
-      {"id": "bayRO", "pos_m": [-7.9, 1.05, 0.66], "launch": "eject", "types": ["aim120c"], "bay": "right"}
+      {
+        "id": "bayLO",
+        "pos_m": [
+          -7.9,
+          -1.05,
+          0.66
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "left"
+      },
+      {
+        "id": "bayLI",
+        "pos_m": [
+          -7.85,
+          -0.55,
+          0.68
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "left"
+      },
+      {
+        "id": "bayRI",
+        "pos_m": [
+          -7.85,
+          0.55,
+          0.68
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "right"
+      },
+      {
+        "id": "bayRO",
+        "pos_m": [
+          -7.9,
+          1.05,
+          0.66
+        ],
+        "launch": "eject",
+        "types": [
+          "aim120d",
+          "aim120c"
+        ],
+        "bay": "right"
+      }
     ],
-    "bays": [{"id": "left", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1.0}, {"id": "right", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1.0}],
+    "bays": [
+      {
+        "id": "left",
+        "open_s": 0.8,
+        "dragArea_m2": 0.25,
+        "rcsOpen_m2": 1
+      },
+      {
+        "id": "right",
+        "open_s": 0.8,
+        "dragArea_m2": 0.25,
+        "rcsOpen_m2": 1
+      }
+    ],
     "loadouts": {
-      "air-to-air": {"bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c"}
+      "air-to-air": {
+        "bayLO": "aim120d",
+        "bayLI": "aim120d",
+        "bayRI": "aim120d",
+        "bayRO": "aim120d"
+      },
+      "air-to-air · C-7": {
+        "bayLO": "aim120c",
+        "bayLI": "aim120c",
+        "bayRI": "aim120c",
+        "bayRO": "aim120c"
+      }
     },
     "defaultLoadout": "air-to-air",
-    "gun": {"type": "gau22", "pos_m": [-6.4, -0.75, -0.6], "rounds": 181},
+    "gun": {
+      "type": "gau22",
+      "pos_m": [
+        -6.4,
+        -0.75,
+        -0.6
+      ],
+      "rounds": 181
+    },
     "source": "f35-com (two internal bays, two stations each: four AIM-120 air-to-air); inner station from the FG F-35B payload placement through the model transform, outer station and door data estimated; GAU-22/A, 181 rounds, above the left intake",
     "estimated": true
   },
-  "signature": {"rcs_m2": {"front": 0.001, "side": 0.05, "rear": 0.02, "top": 0.1, "bottom": 0.1}, "ir": {"mil": 0.85, "idle": 0.2, "ab": 6, "front": 0.12, "side": 0.45}, "source": "open-literature estimates (frontal ≈0.001 m²)", "estimated": true},
-  "sensors": {"radar": {"name": "AN/APG-81", "range_km": 150, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 25, "lpi": true}, "irst": {"name": "AN/AAQ-40 EOTS", "range_km": 60, "az_deg": 75, "el_deg": 60}, "rwr": {"sensitivity": 2.0}, "source": "AN/APG-81 AESA ≈150 km against 1 m², EOTS IRST mode, ASQ-239 (open-literature estimates)", "estimated": true},
+  "signature": {
+    "rcs_m2": {
+      "front": 0.001,
+      "side": 0.05,
+      "rear": 0.02,
+      "top": 0.1,
+      "bottom": 0.1
+    },
+    "ir": {
+      "mil": 0.85,
+      "idle": 0.2,
+      "ab": 6,
+      "front": 0.12,
+      "side": 0.45,
+      "skinScale": 0.8
+    },
+    "source": "open-literature estimates (frontal ≈0.001 m²)",
+    "estimated": true,
+    "lobes": [
+      {
+        "az_deg": 54,
+        "width_deg": 5,
+        "gain_dB": 11
+      },
+      {
+        "az_deg": 90,
+        "width_deg": 5.5,
+        "gain_dB": 9
+      }
+    ],
+    "bandFactor": {
+      "x": 1,
+      "s": 6.5,
+      "vhf": 25
+    }
+  },
+  "sensors": {
+    "radar": {
+      "name": "AN/APG-81",
+      "range_km": 150,
+      "refRcs_m2": 1,
+      "az_deg": 60,
+      "el_deg": 60,
+      "notch_ms": 20,
+      "tracks": 25,
+      "lpi": true,
+      "type": "aesa",
+      "band": "x",
+      "lpiFactor": 0.24,
+      "eccm": 3.4
+    },
+    "irst": {
+      "name": "AN/AAQ-40 EOTS",
+      "range_km": 60,
+      "az_deg": 75,
+      "el_deg": 60,
+      "laserRange_km": 15
+    },
+    "rwr": {
+      "name": "AN/ASQ-239",
+      "sensitivity": 2,
+      "lpiIntercept": 2.2
+    },
+    "source": "AN/APG-81 AESA ≈150 km against 1 m², EOTS IRST mode, ASQ-239 (open-literature estimates)",
+    "estimated": true
+  },
   "performanceTargets": [
     {
       "id": "vmax_11km",
@@ -375,7 +907,10 @@
       "alt_m": 11000,
       "value": 1.6,
       "unit": "mach",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "f35-com (Mach 1.6)"
     },
@@ -387,7 +922,10 @@
       "mach": 0.8,
       "value": 10.57,
       "unit": "deg/s",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "dote-fy2012: the sustained-turn KPP was relaxed from 5.3 g to 4.6 g because the F-35A could not meet 5.3 g → capability between 4.6 and 5.3 g; the midpoint 4.95 g at M 0.8 / 15 000 ft = 10.57°/s is taken (combat weight taken as 50 % fuel)"
     },
@@ -409,7 +947,10 @@
       "alt_m": 0,
       "value": 1.06,
       "unit": "mach",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "M 1.06 at sea level = the 700 KCAS airspeed limit, not a thrust-limited speed → report only"
     },
@@ -420,7 +961,10 @@
       "alt_m": 0,
       "value": 230,
       "unit": "m/s",
-      "condition": { "fuelFraction": 0.5, "throttle": "max" },
+      "condition": {
+        "fuelFraction": 0.5,
+        "throttle": "max"
+      },
       "tol": 0.15,
       "source": "estimated — report only"
     },
@@ -437,20 +981,114 @@
     }
   ],
   "calibration": {
-    "knobs": { "cd0Scale": 1.24, "waveDrag": 1.128, "thrustScale": 0.908, "TR": 1.055, "suction": 0.564 },
+    "knobs": {
+      "cd0Scale": 1.24,
+      "waveDrag": 1.128,
+      "thrustScale": 0.908,
+      "TR": 1.055,
+      "suction": 0.564
+    },
     "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, sustained_turn, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
   },
   "model": {
     "path": "models/f35a.glb",
     "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
     "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
-    "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
+    "transform": {
+      "axes": [
+        "-x",
+        "-z",
+        "-y"
+      ],
+      "scale": 1,
+      "offset_m": [
+        -7.742,
+        0,
+        0.245
+      ]
+    },
     "nodesFile": "data/raw/f35a-model-nodes.json",
     "nodes": {
-      "bayDoorLI": {"node": ["door bayLI"], "hinge": [[-1.48, -0.74, 0.32], [1.82, -0.73, 0.31]], "drive": "bay:left", "gain": 1, "angle_deg": 110},
-      "bayDoorLO": {"node": ["door bayLO"], "hinge": [[-1.94, -0.49, 1.45], [0.4, -0.69, 1.44]], "drive": "bay:left", "gain": 1, "angle_deg": -100},
-      "bayDoorRI": {"node": ["door bayRI"], "hinge": [[-1.48, -0.74, -0.32], [1.82, -0.73, -0.31]], "drive": "bay:right", "gain": 1, "angle_deg": -110},
-      "bayDoorRO": {"node": ["door bayRO"], "hinge": [[-1.94, -0.49, -1.45], [0.4, -0.69, -1.44]], "drive": "bay:right", "gain": 1, "angle_deg": 100}
+      "bayDoorLI": {
+        "node": [
+          "door bayLI"
+        ],
+        "hinge": [
+          [
+            -1.48,
+            -0.74,
+            0.32
+          ],
+          [
+            1.82,
+            -0.73,
+            0.31
+          ]
+        ],
+        "drive": "bay:left",
+        "gain": 1,
+        "angle_deg": 110
+      },
+      "bayDoorLO": {
+        "node": [
+          "door bayLO"
+        ],
+        "hinge": [
+          [
+            -1.94,
+            -0.49,
+            1.45
+          ],
+          [
+            0.4,
+            -0.69,
+            1.44
+          ]
+        ],
+        "drive": "bay:left",
+        "gain": 1,
+        "angle_deg": -100
+      },
+      "bayDoorRI": {
+        "node": [
+          "door bayRI"
+        ],
+        "hinge": [
+          [
+            -1.48,
+            -0.74,
+            -0.32
+          ],
+          [
+            1.82,
+            -0.73,
+            -0.31
+          ]
+        ],
+        "drive": "bay:right",
+        "gain": 1,
+        "angle_deg": -110
+      },
+      "bayDoorRO": {
+        "node": [
+          "door bayRO"
+        ],
+        "hinge": [
+          [
+            -1.94,
+            -0.49,
+            -1.45
+          ],
+          [
+            0.4,
+            -0.69,
+            -1.44
+          ]
+        ],
+        "drive": "bay:right",
+        "gain": 1,
+        "angle_deg": 100
+      }
     },
     "petals": {
       "nodes": [

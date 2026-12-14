@@ -22,7 +22,7 @@ import { neutralCommand, type PilotCommand } from '../sim/control';
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, clamp } from '../sim/units';
 import { Instructor } from './Instructor';
-import { COMBAT } from '../sim/combat/tuning';
+import { COMBAT, missileProfile } from '../sim/combat/tuning';
 import { seededSample } from '../sim/combat/random';
 import type { Missile } from '../sim/combat/Missile';
 import type { Track } from '../sim/combat/Sensors';
@@ -356,10 +356,12 @@ export class AiPilot implements AircraftController {
     desired.z -= 60 + row * 40;
     const correction = desired.sub(self.curr.pos);
     const along = correction.dot(forward);
+    correction.addScaled(forward, -along);
     this.aim.copy(leader.velocity).addScaled(correction, 0.2);
     if (this.aim.lengthSq() < 1) this.aim.copy(forward);
     this.aim.normalize();
-    return clamp(leader.velocity.length() + along * 0.04, 170, Math.max(250, this.opts.speed_ms + 100));
+    const closing = this.vel.dot(forward) - leader.velocity.dot(forward);
+    return clamp(leader.velocity.length() + along * 0.08 - closing * 0.25, 170, Math.max(250, this.opts.speed_ms + 100));
   }
 
   private reportOrder(self: AircraftEntity): void {
@@ -514,9 +516,14 @@ export class AiPilot implements AircraftController {
     if (!engaging && !supporting) return;
     self.sensors.selectedId = target.id;
     const weapons = self.ac.stores.stations.flatMap((s) => s.weapon ? [s.weapon] : []);
-    const weapon = (track.range < 5000 ? weapons.find((w) => w.seekerType === 'ir') : null) ?? weapons.find((w) => w.seekerType === 'arh') ?? weapons.find((w) => w.seekerType === 'sarh') ?? weapons[0];
+    const loalIr = weapons.find((w) => w.seekerType === 'ir' && missileProfile(w).modes.includes('loal'));
+    const bvr = weapons.find((w) => w.seekerType === 'arh') ?? weapons.find((w) => w.seekerType === 'sarh');
+    const useLoalIr = !!loalIr && track.range >= 5000 && track.range < 11000 && (!bvr || (track.range < 8500 && !track.radar && track.irst));
+    const weapon = (track.range < 5000 ? weapons.find((w) => w.seekerType === 'ir') : null) ?? (useLoalIr ? loalIr : null) ?? bvr ?? weapons[0];
     if (weapon) {
       self.weapons.select(weapon.id);
+      const wantMode = useLoalIr && weapon === loalIr ? 'loal' : 'normal';
+      if (self.weapons.launchMode !== wantMode && !self.weapons.pending) self.weapons.setLaunchMode(wantMode);
       self.sensors.source = track.radar ? 'radar' : 'irst';
       // requestLock toggles (a lock on another aircraft is dropped first, then the target requested next step); called
       // while a request is pending it would cancel it again, every physics step
@@ -582,12 +589,8 @@ export class AiPilot implements AircraftController {
     return 2 * seededSample(this.battleSeed, 'ai-reaction', self, missile, 0) - 1;
   }
 
-  /**
-   * Collision avoidance over the attack and the defence: another jet whose closest approach comes within 150 m in the
-   * next 4 s turns the bot away from where that jet will be (up or down when they meet head-on), the harder the closer
-   * and sooner.
-   */
   private avoidTraffic(self: AircraftEntity, world: Battlespace, p: Vec3): void {
+    const horizon = 6, responseTime = 0.15;
     let urgency = 0;
     for (const e of world.aircraft) {
       if (e === self || e.ac.crashed) continue;
@@ -596,35 +599,45 @@ export class AiPilot implements AircraftController {
       if (this.opts.behaviour === 'combat' && !observed && !friend) continue;
       const position = observed ? self.sensors.observationPosition(observed, this.tmp) : friend?.position ?? e.curr.pos;
       const r = Vec3.sub(position, p, this.rel);
-      if (r.lengthSq() > 2500 * 2500) continue;
+      if (r.lengthSq() > 3000 * 3000) continue;
       const w = (observed ? this.relVel.copy(observed.velocity) : friend ? this.relVel.copy(friend.velocity) : e.curr.quat.rotate(e.curr.vel, this.relVel)).sub(this.vel);
-      const t = clamp(-r.dot(w) / Math.max(w.lengthSq(), 1), 0, 4);
+      const relativeSpeedSq = w.lengthSq();
+      const t = clamp(-r.dot(w) / Math.max(relativeSpeedSq, 1), 0, horizon);
       const vertical = r.z;
       const d = r.addScaled(w, t), miss = d.length();
-      const u = clamp(2 * (1 - miss / AiPilot.TRAFFIC_M) * (1 - t / 4), 0, 1);
+      const responseMargin = Math.min(75, Math.min(t, responseTime) * Math.sqrt(relativeSpeedSq));
+      const u = (1 - miss / (AiPilot.TRAFFIC_M + responseMargin)) * (1 - t / horizon);
       if (u <= urgency) continue;
       urgency = u;
-      if (miss > 10) this.away.copy(d).scale(-1 / miss);
+      const sameLevel = Math.abs(vertical) < 50 && Math.abs(d.z) < 50;
+      if (sameLevel && w.x * w.x + w.y * w.y > 1) {
+        this.away.set(w.y, -w.x, 0).normalize();
+        if (this.away.dot(d) > 40) this.away.negate();
+      } else if (miss > 10) this.away.copy(d).scale(-1 / miss);
       else this.away.set(0, 0, vertical > 5 || (Math.abs(vertical) <= 5 && self.id < e.id) ? -1 : 1);
     }
-    if (urgency > 0) this.aim.scale(1 - urgency).addScaled(this.away, 3 * urgency).normalize();
+    if (urgency > 0) this.aim.addScaled(this.away, Math.min(0.4, 3 * urgency)).normalize();
   }
   static readonly TRAFFIC_M = 150;
 
-  /**
-   * Never aim lower than the climb that keeps it clear of the ground: the terrain under the next ~6 s of flight path
-   * (and 2 km ahead) plus 300 m; within 150 m of the ground, a firm climb.
-   */
   private avoidTerrain(ac: Aircraft, p: Vec3, aim: Vec3): void {
     const o = ac.obs;
     const T = ac.world.terrain;
-    let ground = T.heightAt(p.x, p.y);
+    if (T.maxHeight !== undefined && o.alt - T.maxHeight > 600) return;
     const vh = Math.hypot(o.vn, o.ve) || 1;
-    for (const s of [2, 4, 6]) ground = Math.max(ground, T.heightAt(p.x + o.vn * s, p.y + o.ve * s));
-    ground = Math.max(ground, T.heightAt(p.x + (o.vn / vh) * 2000, p.y + (o.ve / vh) * 2000));
-    const clearance = o.alt - ground;
-    // the lowest aim elevation allowed: level at 600 m clearance, a 25° climb at 150 m and below
-    const minEl = clearance > 600 ? -Math.PI / 2 : clamp(((600 - clearance) / 450) * 25 * DEG, 0, 25 * DEG) - (clearance > 300 ? 10 * DEG : 0);
+    const step = Math.max(2, 600 / vh), pullUpTime = 1.5;
+    let clearance = o.agl, climb = -Math.PI / 2;
+    for (let i = 1; i <= 5; i++) {
+      const t = i * step;
+      const gap = o.alt - T.heightAt(p.x + o.vn * t, p.y + o.ve * t);
+      if (i <= 3) clearance = Math.min(clearance, gap);
+      if (gap < 300) {
+        const availableDistance = Math.max(400, vh * (t - pullUpTime));
+        climb = Math.max(climb, Math.atan2(300 - gap, availableDistance));
+      }
+    }
+    const floor = clearance > 600 ? -Math.PI / 2 : clamp(((600 - clearance) / 450) * 25 * DEG, 0, 25 * DEG) - (clearance > 300 ? 10 * DEG : 0);
+    const minEl = clamp(climb, floor, 40 * DEG);
     const el = Math.asin(clamp(-aim.z, -1, 1));
     if (el >= minEl) return;
     const h = Math.hypot(aim.x, aim.y) || 1;

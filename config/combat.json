@@ -63,8 +63,12 @@
   "defense": {
     "jammerWork_s": 20,
     "jammerCool_s": 12,
-    "jammerRange_m": 45000,
+    "jammerRange_m": 150000,
     "burnThrough_m": 5500,
+    "burnThroughRef_m": 15000,
+    "burnThroughRefRadar_m": 72000,
+    "drfmNoiseFactor": 1.8,
+    "drfmDecoyBoost": 1.5,
     "towedCount": 2,
     "towedDeploy_s": 2,
     "towedLife_s": 90,

@@ -5,7 +5,7 @@
   "name": "PL-10",
   "seekerType": "ir",
   "mass_kg": 89,
-  "length_m": 3.0,
+  "length_m": 3,
   "diameter_m": 0.16,
   "fins": {
     "mid": {
@@ -28,7 +28,7 @@
     "phases": [
       {
         "thrust_N": 13000,
-        "duration_s": 5.0,
+        "duration_s": 5,
         "delay_s": 0
       }
     ],
@@ -38,7 +38,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.4
       ],
       [
@@ -46,7 +46,7 @@
         0.4
       ],
       [
-        1.0,
+        1,
         0.648
       ],
       [
@@ -58,19 +58,19 @@
         0.66
       ],
       [
-        2.0,
+        2,
         0.6
       ],
       [
-        3.0,
+        3,
         0.5
       ],
       [
-        4.0,
+        4,
         0.44
       ],
       [
-        5.0,
+        5,
         0.418
       ]
     ],
@@ -93,9 +93,11 @@
   },
   "guidance": {
     "pn": 4,
-    "loft_deg": 0,
-    "loftRange_m": 1000000000.0,
-    "datalink": false
+    "loft_deg": 10,
+    "loftRange_m": 8000,
+    "datalink": true,
+    "datalinkMode": "one-way",
+    "navigation": "ins"
   },
   "fuze": {
     "proximity_m": 5,

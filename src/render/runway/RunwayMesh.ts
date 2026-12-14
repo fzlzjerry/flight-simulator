@@ -11,6 +11,7 @@ import type { Sky } from '../sky/Sky';
 import { CLOUD_COMMON_GLSL, type CloudField } from '../sky/Clouds';
 
 const PX_PER_M = 8;
+export const PAVING_SPAN_M = 160;
 
 function drawEnd(designation: string): HTMLCanvasElement {
   // covers the first 600 m of the runway: piano keys, number, TDZ bars, aiming point
@@ -20,7 +21,7 @@ function drawEnd(designation: string): HTMLCanvasElement {
   c.width = Math.round(W * PX_PER_M);
   c.height = Math.round(L * PX_PER_M);
   const g = c.getContext('2d')!;
-  asphalt(g, c.width, c.height);
+  asphalt(g, c.width, c.height, Number(designation));
   const m = (v: number) => v * PX_PER_M;
   g.fillStyle = '#e8e8e2';
   // y in canvas grows downward = along the runway from the threshold
@@ -32,11 +33,10 @@ function drawEnd(designation: string): HTMLCanvasElement {
   // designation: 9 m tall digits
   g.save();
   g.translate(m(W / 2), m(48));
-  g.rotate(Math.PI);
   g.font = `bold ${m(9)}px Arial, Helvetica, sans-serif`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.scale(1, 1.6);
+  g.scale(1, -1.6);
   g.fillText(designation, 0, 0);
   g.restore();
   // touchdown zone bars (pairs) at 150, 300, 450 m; aiming point at 300 m (two big blocks)
@@ -47,7 +47,7 @@ function drawEnd(designation: string): HTMLCanvasElement {
   }
   for (const s of [-1, 1]) g.fillRect(m(W / 2 + s * 6 - (s < 0 ? 10 : 0)), m(300), m(10), m(45));
   edges(g, c.width, c.height);
-  centreline(g, c.width, c.height, 70);
+  centreline(g, c.width, c.height, 60);
   return c;
 }
 
@@ -59,18 +59,20 @@ function drawMiddle(): HTMLCanvasElement {
   const g = c.getContext('2d')!;
   asphalt(g, c.width, c.height);
   edges(g, c.width, c.height);
-  centreline(g, c.width, c.height, 0);
+  centreline(g, c.width, c.height, 10);
   return c;
 }
 
-function asphalt(g: CanvasRenderingContext2D, w: number, h: number) {
+function asphalt(g: CanvasRenderingContext2D, w: number, h: number, designation = 0) {
+  let seed = 821 + designation * 97;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   // weathered asphalt, reflectance ≈ 0.09 (fresh 0.05, aged 0.10–0.15): grey seen from the air, not black
   g.fillStyle = '#545557';
   g.fillRect(0, 0, w, h);
   // grain
   const img = g.getImageData(0, 0, w, h);
   for (let i = 0; i < img.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 18;
+    const n = (random() - 0.5) * 18;
     img.data[i] += n;
     img.data[i + 1] += n;
     img.data[i + 2] += n;
@@ -81,6 +83,24 @@ function asphalt(g: CanvasRenderingContext2D, w: number, h: number) {
   for (const [x, a] of [[0.3, 0], [0.4, 0.2], [0.47, 0.12], [0.5, 0.08], [0.53, 0.12], [0.6, 0.2], [0.7, 0]] as const) rubber.addColorStop(x, `rgba(12,12,12,${a})`);
   g.fillStyle = rubber;
   g.fillRect(0, 0, w, h);
+  for (let i = 1; i < 8; i++) {
+    const x = w * i / 8;
+    g.fillStyle = 'rgba(28,26,25,0.24)'; g.fillRect(x, 0, 1, h);
+    g.fillStyle = 'rgba(160,157,152,0.12)'; g.fillRect(x + 1, 0, 1, h);
+  }
+  if (!designation) return;
+  for (let i = 0; i < 120; i++) {
+    const track = PX_PER_M * (1.4 + 1.9 * random());
+    const x = w / 2 + PX_PER_M * (random() + random() - 1) * 2.8;
+    const y = PX_PER_M * (105 + 205 * (random() + random()));
+    const length = PX_PER_M * (4 + random() * 50);
+    const smear = g.createLinearGradient(0, y, 0, y + length);
+    smear.addColorStop(0, 'rgba(14,13,12,0)');
+    smear.addColorStop(0.12, `rgba(14,13,12,${0.14 + 0.28 * random()})`);
+    smear.addColorStop(1, 'rgba(14,13,12,0)');
+    g.fillStyle = smear;
+    for (const side of [-1, 1]) g.fillRect(x + side * track, y, 1.5 + random() * 1.8, length);
+  }
 }
 
 function edges(g: CanvasRenderingContext2D, w: number, h: number) {
@@ -101,9 +121,10 @@ function centreline(g: CanvasRenderingContext2D, w: number, h: number, start: nu
  * threshold, m, kept up to date by the owner): the aggregate and binder at ~0.3 m, patching and wear at ~2 m and
  * weathering at ~15 m, each faded out as it shrinks below a pixel — the canvas maps alone are smooth up close.
  */
-export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, elevation: number, fieldRel: THREE.IUniform<THREE.Vector2>): THREE.ShaderMaterial {
+export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, elevation: number, fieldRel: THREE.IUniform<THREE.Vector2>, floodlights: THREE.Vector3[] = []): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map }, uFieldRel: fieldRel },
+    defines: { APRON_LAMPS: floodlights.length },
+    uniforms: { ...shadowUniforms(), ...sky.shared, ...clouds.uniforms, uMap: { value: map }, uFieldRel: fieldRel, uFloodlights: { value: floodlights } },
     lights: true,
     vertexShader: /* glsl */ `
       #include <common>
@@ -129,6 +150,9 @@ export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, el
       ${NOISE_GLSL}
       uniform sampler2D uMap;
       uniform vec2 uFieldRel;
+      #if APRON_LAMPS > 0
+        uniform vec3 uFloodlights[APRON_LAMPS];
+      #endif
       ${SHADOW_FRAGMENT_PARS}
       varying vec2 vUv;
       varying vec3 vRel;
@@ -140,11 +164,23 @@ export function groundPaint(sky: Sky, clouds: CloudField, map: THREE.Texture, el
         float g = (vnoise(p * 3.1) - 0.5) * 0.34 * (1.0 - smoothstep(0.12, 0.45, fp))
                 + (vnoise(p * 0.47 + 7.1) - 0.5) * 0.30 * (1.0 - smoothstep(0.8, 3.0, fp))
                 + (vnoise(p * 0.065 + 3.3) - 0.5) * 0.36 * (1.0 - smoothstep(6.0, 30.0, fp));
+        if (fp < 0.07) {
+          g += (vnoise(p * 27.0) - 0.5) * 0.26 * (1.0 - smoothstep(0.012, 0.07, fp));
+          g += (vnoise(p * 117.0) - 0.5) * 0.49 * (1.0 - smoothstep(0.002, 0.012, fp));
+        }
         albedo *= 1.0 + g;
         vec3 N = vec3(0.0, 1.0, 0.0);
         float ndl = max(dot(N, uSunDir), 0.0);
         vec3 lit = albedo * (uSunColor * ndl * getShadowMask() * cloudShadow(vec2(-vRel.z, vRel.x), ${elevation.toFixed(1)}) + uAmbientUp);
+        #if APRON_LAMPS > 0
+          for (int i = 0; i < APRON_LAMPS; ++i) {
+            vec2 delta = (p - uFloodlights[i].xy) / 56.0;
+            float beam = max(0.0, 1.0 - dot(delta, delta));
+            lit += albedo * vec3(0.005, 0.0038, 0.0024) * (uFloodlights[i].z * beam * beam * beam);
+          }
+        #endif
         float dist = length(vRel);
+        lit = wetPavement(lit, vRel / max(dist, 1e-3), g);
         vec3 T;
         vec3 ins = aerialPerspective(vRel / max(dist, 1e-3), dist, uCamAlt, ${elevation.toFixed(1)}, T);
         gl_FragColor = vec4(lit * T + ins, 1.0);
@@ -181,7 +217,7 @@ export class RunwayMesh {
     // segments along the runway (u from threshold): [0,600] end A, [600, L-600] middle, [L-600, L] end B
     const seg = (u0: number, u1: number, map: THREE.Texture, flip: boolean, repeat: number) => {
       const mat = this.makeMaterial(sky, clouds, map);
-      const geo = new THREE.PlaneGeometry(W, u1 - u0, 1, 1);
+      const geo = new THREE.PlaneGeometry(W, u1 - u0, 1, Math.ceil((u1 - u0) / PAVING_SPAN_M));
       // plane in x (width) / y (length) → lay it flat: three x = east (runway right), −z = north (along)
       geo.rotateX(-Math.PI / 2);
       const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
@@ -212,13 +248,15 @@ export class RunwayMesh {
   /** Position the runway segments relative to the floating origin. */
   update(originN: number, originE: number, originD: number): void {
     this.fieldRel.value.set(originN - this.field.north0, originE - this.field.east0);
+    const range = Math.hypot(this.field.distance(originN, originE), this.field.elevation + originD);
+    const lift = THREE.MathUtils.lerp(0.014, 0.08, THREE.MathUtils.smoothstep(range, 120, 900));
     const c = Math.cos(this.field.heading),
       s = Math.sin(this.field.heading);
     for (const mesh of this.group.children) {
       const u = mesh.userData.u as number;
       const n = this.field.north0 + u * c,
         e = this.field.east0 + u * s;
-      mesh.position.set(e - originE, this.field.elevation + 0.08 + originD, -(n - originN));
+      mesh.position.set(e - originE, this.field.elevation + lift + originD, -(n - originN));
       mesh.rotation.y = -this.field.heading;
     }
   }

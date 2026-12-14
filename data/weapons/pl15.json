@@ -5,7 +5,7 @@
   "name": "PL-15",
   "seekerType": "arh",
   "mass_kg": 210,
-  "length_m": 4.0,
+  "length_m": 4,
   "diameter_m": 0.203,
   "fins": {
     "tail": {
@@ -21,12 +21,12 @@
     "phases": [
       {
         "thrust_N": 30000,
-        "duration_s": 4.0,
+        "duration_s": 4,
         "delay_s": 0
       },
       {
         "thrust_N": 18000,
-        "duration_s": 4.0,
+        "duration_s": 4,
         "delay_s": 12
       }
     ],
@@ -36,7 +36,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.38
       ],
       [
@@ -44,7 +44,7 @@
         0.38
       ],
       [
-        1.0,
+        1,
         0.612
       ],
       [
@@ -56,19 +56,19 @@
         0.62
       ],
       [
-        2.0,
+        2,
         0.56
       ],
       [
-        3.0,
+        3,
         0.45
       ],
       [
-        4.0,
+        4,
         0.38
       ],
       [
-        5.0,
+        5,
         0.361
       ]
     ],
@@ -93,11 +93,13 @@
     "pn": 4,
     "loft_deg": 25,
     "loftRange_m": 40000,
-    "datalink": true
+    "datalink": true,
+    "datalinkMode": "two-way",
+    "navigation": "gps-ins"
   },
   "fuze": {
     "proximity_m": 10,
-    "armTime_s": 1.0
+    "armTime_s": 1
   },
   "warhead": {
     "mass_kg": 25,

@@ -603,7 +603,10 @@ function gear(data: AircraftData, mat: Materials, obj: THREE.Object3D, nodes: No
     tyre.translate(x, y, wz);
     const hub = new THREE.CylinderGeometry(r - w * 0.75, r - w * 0.75, w * 0.85, 20);
     hub.translate(x, y, wz); // axis along body y
-    g.add(new THREE.Mesh(tyre, mat.tyre), new THREE.Mesh(hub, mat.metal));
+    const wheel = new THREE.Group();
+    wheel.name = `proc:wheel:${u.id}`;
+    wheel.add(new THREE.Mesh(tyre, mat.tyre), new THREE.Mesh(hub, mat.metal));
+    g.add(wheel);
     // gear door beside the strut
     const door = new THREE.BoxGeometry(nose ? 0.9 : 1.3, 0.02, 0.55 * h);
     door.translate(x - (nose ? 0.1 : 0.2), y + (nose ? 0.22 : y < 0 ? -0.25 : 0.25), z + 0.3 * h);

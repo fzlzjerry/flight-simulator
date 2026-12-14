@@ -27,17 +27,16 @@ const EDGE = 0.05, PAPI = 3;
 
 export class RunwayLights {
   readonly points: THREE.Points;
-  private readonly lights: Light[] = [];
   private readonly papi: ReturnType<typeof papiUnits>;
-  private readonly pos: Float32Array;
-  private readonly col: Float32Array;
+  private readonly col: THREE.BufferAttribute;
   private readonly papiStart: number;
 
   constructor(readonly field: Airfield = RUNWAY) {
     this.papi = papiUnits(field);
+    const lights: Light[] = [];
     const c = Math.cos(this.field.heading), s = Math.sin(this.field.heading);
     const at = (u: number, v: number, color: [number, number, number], size = 3) =>
-      this.lights.push({ n: this.field.north0 + u * c - v * s, e: this.field.east0 + u * s + v * c, color, size });
+      lights.push({ n: this.field.north0 + u * c - v * s, e: this.field.east0 + u * s + v * c, color, size });
     const L = this.field.length, hw = this.field.width / 2 + 1.5;
     for (let u = 0; u <= L + 0.1; u += 60) for (const v of [-hw, hw]) at(u, v, u > L - 600 ? AMBER : WHITE);
     for (let v = -hw; v <= hw + 0.1; v += 3) { at(-1, v, GREEN); at(L + 1, v, RED); at(1, v, RED); at(L - 1, v, GREEN); }
@@ -48,18 +47,22 @@ export class RunwayLights {
     }
     // the taxiways' blue edge lights, the apron floodlights on their masts
     for (const [u, v] of layoutOf(field).lights) at(u, v, BLUE, 2.5);
-    for (const p of layoutOf(field).props) if (p.kind === 'floodlight') for (const dv of [-0.8, 0.8]) {
-      at(p.u + dv, p.v, FLOOD, 8);
-      Object.assign(this.lights[this.lights.length - 1], { radiance: 0.5, height: 20 });
+    for (const p of layoutOf(field).props) if (p.kind === 'floodlight') for (const du of [-0.8, 0.8]) {
+      at(p.u + du, p.v - 0.3, FLOOD, 8);
+      Object.assign(lights[lights.length - 1], { radiance: 0.5, height: 20 });
     }
-    this.papiStart = this.lights.length;
-    for (const p of this.papi) this.lights.push({ n: p.n, e: p.e, color: RED, size: 6 });
-    const n = this.lights.length;
-    this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 4);
+    this.papiStart = lights.length;
+    for (const p of this.papi) lights.push({ n: p.n, e: p.e, color: RED, size: 6 });
+    const n = lights.length;
+    const positions = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    this.col = new THREE.BufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    geo.setAttribute('aColor', new THREE.BufferAttribute(this.col, 4));
-    this.lights.forEach((l, i) => this.paint(i, l.color, i >= this.papiStart ? PAPI : l.radiance ?? EDGE, l.size));
+    geo.setAttribute('position', positions);
+    geo.setAttribute('aColor', this.col);
+    lights.forEach((l, i) => {
+      positions.setXYZ(i, l.e - field.east0, l.height ?? 0.4, field.north0 - l.n);
+      this.paint(i, l.color, i >= this.papiStart ? PAPI : l.radiance ?? EDGE, l.size);
+    });
     const material = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
         #include <common>
@@ -98,13 +101,12 @@ export class RunwayLights {
   }
 
   private paint(i: number, color: [number, number, number], radiance: number, size: number): void {
-    this.col.set([color[0] * radiance, color[1] * radiance, color[2] * radiance, size], i * 4);
+    this.col.setXYZW(i, color[0] * radiance, color[1] * radiance, color[2] * radiance, size);
   }
 
   /** Per frame: positions relative to the floating origin, and the PAPI colours as seen from the camera. */
   update(origin: FloatingOrigin, camN: number, camE: number, camAlt: number, pixelRatio: number): void {
-    const v = new THREE.Vector3();
-    this.lights.forEach((l, i) => { origin.place(l.n, l.e, -this.field.elevation - (l.height ?? 0.4), v); this.pos.set([v.x, v.y, v.z], i * 3); });
+    origin.place(this.field.north0, this.field.east0, -this.field.elevation, this.points.position);
     this.papi.forEach((p, k) => {
       const d = Math.hypot(camN - p.n, camE - p.e);
       const angle = (Math.atan2(camAlt - this.field.elevation, Math.max(d, 1)) * 180) / Math.PI;
@@ -112,9 +114,9 @@ export class RunwayLights {
       const t = Math.min(1, Math.max(0, (angle - p.angle + 0.1) / 0.2));
       this.paint(this.papiStart + k, [RED[0] + (WHITE[0] - RED[0]) * t, RED[1] + (WHITE[1] - RED[1]) * t, RED[2] + (WHITE[2] - RED[2]) * t], PAPI, 6);
     });
-    const geo = this.points.geometry;
-    (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    (geo.getAttribute('aColor') as THREE.BufferAttribute).needsUpdate = true;
+    this.col.clearUpdateRanges();
+    this.col.addUpdateRange(this.papiStart * 4, this.papi.length * 4);
+    this.col.needsUpdate = true;
     (this.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio.value = pixelRatio;
   }
 }

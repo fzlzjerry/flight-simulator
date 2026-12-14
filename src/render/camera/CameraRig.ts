@@ -21,6 +21,7 @@ export class CameraRig {
   readonly fwd = new Vec3(1, 0, 0);
   readonly up = new Vec3(0, 0, -1);
   view: ViewMode = 'chase';
+  cockpitPitch = 0;
   /** chase distance multiplier (zoom) */
   zoom = 1;
   /** the player's chase distance setting (multiplies the zoom) */
@@ -88,7 +89,8 @@ export class CameraRig {
       case 'cockpit': {
         const eye = s.quat.rotate(Vec3.sub(this.pilotEye, this.cg), new Vec3());
         this.pos.copy(s.pos).add(eye);
-        const f = aim.freeLook ? this.orbitBody(s.quat, aim.lookYaw, aim.lookPitch) : bodyFwd;
+        const pitch = this.cockpitPitch + aim.lookPitch;
+        const f = aim.lookYaw || pitch ? this.orbitBody(s.quat, aim.lookYaw, pitch) : bodyFwd;
         this.fwd.copy(f);
         orthoUp(this.fwd, bodyUp, this.up);
         break;

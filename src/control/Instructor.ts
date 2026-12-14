@@ -125,14 +125,14 @@ export class Instructor {
     this.aimHdgRate = this.aimPitchRate = 0;
   }
 
-  update(aimNED: Vec3, ac: Aircraft, dt: number, limiterOn = true): InstructorOutput {
+  update(aimNED: Vec3, ac: Aircraft, dt: number, limiterOn = true, mouseDamping = 0): InstructorOutput {
     const g = this.gains;
     const o = ac.obs;
     const fcs = ac.fcs;
     const L = fcs.data.limits;
     ac.readState(this.st);
-    const nzPerA0 = Math.max(ac.nzPerAlpha(), 0.5);
-    const a1g = alphaOneG(o, nzPerA0);
+    const nzPerA = Math.max(ac.nzPerAlpha(), 0.5);
+    const a1g = alphaOneG(o, nzPerA);
     if (!this.initialized) {
       this.alphaF = o.alpha;
       this.betaF = o.beta;
@@ -231,7 +231,7 @@ export class Instructor {
     const nzMin = Math.max(L.nzMin + g.nzMargin, -2);
     // load factor actually available now (lift-limited at low q̄, G-limited at high q̄)
     const aLimNow = aActive - g.alphaMargin;
-    const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA0, 1.05, nzMax);
+    const nzAvail = clamp(o.nz + (aLimNow - o.alpha) * nzPerA, 1.05, nzMax);
     const qAcc = Math.max((G0 * (nzAvail - 1)) / V / 0.6, 0.05);
     const n0 = fcs.pathHoldNz(o);
     // an aim straight behind the pointer (thetaE → 180°) lies in every lift plane: its roll angle is noise, and far
@@ -275,7 +275,9 @@ export class Instructor {
     this.aimHdgRate += (clamp(wrapPi(aimHdg - this.prevAimHdg) / dt, -1, 1) - this.aimHdgRate) * kf;
     this.aimPitchRate += (clamp((aimPitch - this.prevAimPitch) / dt, -1, 1) - this.aimPitchRate) * kf;
     this.prevAimHdg = aimHdg; this.prevAimPitch = aimPitch;
-    const ffW = 1 - w;
+    const fine = mouseDamping * (1 - smoothstep(g.blend0, g.blend1, pathErr));
+    const fineRoll = fine * (1 - smoothstep(4 * DEG, 9 * DEG, Math.abs(this.aimHdgRate)));
+    const ffW = (1 - w) * (1 - fineRoll * (1 - 0.72 * smoothstep(0.15 * DEG, 1.2 * DEG, Math.abs(eHdg))));
     // heading gain rises with speed (at low speed the higher gain overshot 30° turns by 9–11° instead of 5–7°)
     const fast = smoothstep(130, 230, V);
     const KH = g.kHdg + (g.kHdgFast - g.kHdg) * fast;
@@ -290,8 +292,9 @@ export class Instructor {
     const turnRate = (eH > Math.abs(eElevP) ? KH * eH * 1.3 * smoothstep(0.5 * DEG, 2 * DEG, eH) * fast : 0) + Math.abs(ffW * this.aimHdgRate);
     const bankCap = Math.min(75 * DEG, bankAvail, Math.max(6 * DEG + 5 * eH, Math.atan((V * turnRate) / G0)));
     const bankDes = clamp(Math.atan((V * hdgDes) / G0), -bankCap, bankCap);
-    const elevDes = sqrtLaw(eElevP - g.leadPitch * pathElevRate, g.kPitch, qAcc) + ffW * this.aimPitchRate;
-    const cb = Math.max(Math.cos(bankDes), 0.5);
+    const elevDes = sqrtLaw(eElevP - g.leadPitch * pathElevRate - 0.12 * fine * o.q * cphi, g.kPitch, qAcc)
+      + (1 - w) * (1 - 0.85 * fine) * this.aimPitchRate;
+    const cb = Math.max(Math.cos(bankDes + fine * wrapPi(o.roll - bankDes) * 0.7), 0.5);
     const nzSmall = (o.gRatio * Math.cos(o.gamma) + (elevDes * V) / G0) / cb;
     const eRollSmall = wrapPi(bankDes - o.roll) - leadRoll * pStab;
 
@@ -314,7 +317,6 @@ export class Instructor {
     const qDes = ((nzDes - n0) * G0) / V;
     // α protection: predict α from the current lift slope
     const aLim = Math.min(aActive, limiterOn ? fcs.alphaLimitForNz(Math.max(nzDes, 1)) * DEG : Infinity) - g.alphaMargin;
-    const nzPerA = Math.max(ac.nzPerAlpha(), 0.5);
     const nzAtLimit = o.nz + (aLim - o.alpha) * nzPerA;
     // at the FCS limit the FCS itself protects α, so never ask for less than flight-path hold; when the (lower)
     // Mouse-Aim cap binds, the cap is strict — at low speed even the neutral (bank-compensated) Nz needs too much α

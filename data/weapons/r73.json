@@ -45,7 +45,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.45
       ],
       [
@@ -53,7 +53,7 @@
         0.45
       ],
       [
-        1.0,
+        1,
         0.72
       ],
       [
@@ -65,19 +65,19 @@
         0.725
       ],
       [
-        2.0,
+        2,
         0.65
       ],
       [
-        3.0,
+        3,
         0.55
       ],
       [
-        4.0,
+        4,
         0.48
       ],
       [
-        5.0,
+        5,
         0.456
       ]
     ],
@@ -101,8 +101,10 @@
   "guidance": {
     "pn": 4,
     "loft_deg": 0,
-    "loftRange_m": 1000000000.0,
-    "datalink": false
+    "loftRange_m": 1000000000,
+    "datalink": false,
+    "datalinkMode": "none",
+    "navigation": "none"
   },
   "fuze": {
     "proximity_m": 5,

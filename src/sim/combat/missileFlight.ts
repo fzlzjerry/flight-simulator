@@ -16,8 +16,21 @@ export function gameCurve(points: readonly (readonly [number, number])[], input:
   return points[points.length - 1][1];
 }
 
-export function gameMotor(p: MissileProfile, poweredAge: number): number {
+/** True when a missile's propulsion profile has an unpowered coast interval followed by a second burn pulse. */
+export function isDualPulse(p: MissileProfile): boolean {
+  return p.motor.length >= 3 && p.motor[1][1] === 0 && p.motor[2][1] > 0;
+}
+
+export function gameMotor(p: MissileProfile, poweredAge: number, pulse2Start?: number): number {
   if (poweredAge < 0) return 0;
+  if (pulse2Start !== undefined && isDualPulse(p)) {
+    const [b1Dur, b1Acc] = p.motor[0];
+    if (poweredAge < b1Dur) return b1Acc;
+    if (poweredAge < pulse2Start) return 0;
+    const [b2Dur, b2Acc] = p.motor[2];
+    if (poweredAge < pulse2Start + b2Dur) return b2Acc;
+    return 0;
+  }
   for (const [duration, acceleration] of p.motor) {
     if (poweredAge < duration) return acceleration;
     poweredAge -= duration;
@@ -26,8 +39,8 @@ export function gameMotor(p: MissileProfile, poweredAge: number): number {
 }
 
 /** Flight and advisory fly-outs use the same authored speed loss, including powered/coast and turn costs. */
-export function gameSpeedChange(p: MissileProfile, speed: number, altitude: number, poweredAge: number, turning = 0): number {
-  const motor = gameMotor(p, poweredAge), f = p.flight;
+export function gameSpeedChange(p: MissileProfile, speed: number, altitude: number, poweredAge: number, turning = 0, pulse2Start?: number): number {
+  const motor = gameMotor(p, poweredAge, pulse2Start), f = p.flight;
   const loss = p.drag * speed * speed * gameCurve(f.speedLoss, speed / f.speedReference_ms)
     * gameCurve(f.altitudeLoss, Math.max(0, altitude)) * (motor > 0 ? f.poweredLoss : f.coastLoss);
   return motor - loss - p.turnLoss * speed * turning * turning;

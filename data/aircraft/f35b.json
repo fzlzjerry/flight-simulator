@@ -2383,24 +2383,43 @@
       "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
     }
   },
-  "cockpit": { "stick": "side", "windscreenFrame": false, "panel": [0.035, 0.037, 0.04], "helmet": [0.025, 0.027, 0.03], "source": "as the F-35A" },
+  "cockpit": {
+    "stick": "side",
+    "windscreenFrame": false,
+    "panel": [0.035, 0.037, 0.04],
+    "helmet": [0.025, 0.027, 0.03],
+    "source": "as the F-35A"
+  },
   "effects": { "wingtips_m": [[-10.7886, -5.35, -0.28], [-10.7886, 5.35, -0.28]] },
   "hud": { "units": "metric" },
   "stores": {
     "stations": [
-      { "id": "bayLO", "pos_m": [-7.9, -1.05, 0.66], "bay": "left", "launch": "eject", "types": ["aim120c", "gbu32", "gbu12"] },
-      { "id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "bay": "left", "launch": "eject", "types": ["aim120c"] },
-      { "id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "bay": "right", "launch": "eject", "types": ["aim120c"] },
-      { "id": "bayRO", "pos_m": [-7.9, 1.05, 0.66], "bay": "right", "launch": "eject", "types": ["aim120c", "gbu32", "gbu12"] }
+      {
+        "id": "bayLO",
+        "pos_m": [-7.9, -1.05, 0.66],
+        "bay": "left",
+        "launch": "eject",
+        "types": ["aim120d", "aim120c", "gbu32", "gbu12"]
+      },
+      { "id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "bay": "left", "launch": "eject", "types": ["aim120d", "aim120c"] },
+      { "id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "bay": "right", "launch": "eject", "types": ["aim120d", "aim120c"] },
+      {
+        "id": "bayRO",
+        "pos_m": [-7.9, 1.05, 0.66],
+        "bay": "right",
+        "launch": "eject",
+        "types": ["aim120d", "aim120c", "gbu32", "gbu12"]
+      }
     ],
     "bays": [
       { "id": "left", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 },
       { "id": "right", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 }
     ],
     "loadouts": {
-      "air-to-air": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" },
-      "JDAM strike": { "bayLO": "gbu32", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "gbu32" },
-      "laser strike": { "bayLO": "gbu12", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "gbu12" }
+      "air-to-air": { "bayLO": "aim120d", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "aim120d" },
+      "JDAM strike": { "bayLO": "gbu32", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "gbu32" },
+      "laser strike": { "bayLO": "gbu12", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "gbu12" },
+      "air-to-air · C-7": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" }
     },
     "defaultLoadout": "air-to-air",
     "source": "f35-com (two internal bays, two stations each: four AIM-120 air-to-air); inner station from the FG F-35B payload placement through the model transform, outer station and door data estimated; the F-35B has no internal gun (gun pod not modelled)",
@@ -2408,14 +2427,29 @@
   },
   "signature": {
     "rcs_m2": { "front": 0.001, "side": 0.05, "rear": 0.02, "top": 0.1, "bottom": 0.1 },
-    "ir": { "mil": 0.85, "idle": 0.2, "ab": 6, "front": 0.12, "side": 0.45 },
+    "lobes": [{"az_deg":54, "width_deg":5, "gain_dB":11}, {"az_deg":90, "width_deg":5.5, "gain_dB":9}],
+    "bandFactor": { "x": 1, "s": 6.5, "vhf": 25 },
+    "ir": { "mil": 0.85, "idle": 0.2, "ab": 6, "front": 0.12, "side": 0.45, "skinScale": 0.8 },
     "source": "open-literature estimates (frontal ≈0.001 m²; as the F-35A)",
     "estimated": true
   },
   "sensors": {
-    "radar": { "name": "AN/APG-81", "range_km": 150, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 20, "tracks": 25, "lpi": true },
-    "irst": { "name": "AN/AAQ-40 EOTS", "range_km": 60, "az_deg": 75, "el_deg": 60 },
-    "rwr": { "name": "AN/ASQ-239", "sensitivity": 2 },
+    "radar": {
+      "name": "AN/APG-81",
+      "type": "aesa",
+      "band": "x",
+      "range_km": 150,
+      "refRcs_m2": 1,
+      "az_deg": 60,
+      "el_deg": 60,
+      "notch_ms": 20,
+      "tracks": 25,
+      "lpi": true,
+      "lpiFactor": 0.24,
+      "eccm": 3.4
+    },
+    "irst": { "name": "AN/AAQ-40 EOTS", "range_km": 60, "az_deg": 75, "el_deg": 60, "laserRange_km": 15 },
+    "rwr": { "name": "AN/ASQ-239", "sensitivity": 2, "lpiIntercept": 2.2 },
     "source": "as the F-35A",
     "estimated": true
   },
@@ -2507,16 +2541,20 @@
       "searchElevation_deg": 24,
       "memory_s": 3,
       "acquire_s": 0.3,
-      "supportChannels": 4,
-      "minRange_m": 150
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
     },
+    "observation": { "rwrError_deg": 1.5, "interferenceChance": 0.1 },
     "hmd": "standard",
     "hmdLimit_deg": 85,
     "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
     "jammer": "standard",
+    "jammerProfile": { "erp": 1.8, "technique": "drfm", "coverage": "omni" },
     "towed": true,
     "targetingPod": "internal",
-    "refuelling": { "type": "probe", "pos_m": [-1.0, 0.75, -0.85] },
+    "refuelling": { "type": "probe", "pos_m": [-1, 0.75, -0.85] },
     "datalink": { "name": "MADL", "range_km": 300 },
     "countermeasures": { "flares": 48, "chaff": 48 },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",

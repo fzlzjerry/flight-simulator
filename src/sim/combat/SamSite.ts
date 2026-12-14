@@ -25,7 +25,7 @@ import type { GroundCombat, GroundTarget, GroundTargetKind } from './GroundComba
 import type { MissileOwner } from './Missile';
 import type { GuidanceSupport } from './Sensors';
 import { lineOfSight } from './Sensors';
-import { rcsToward } from './signature';
+import { rcsToward, type RadarBand } from './signature';
 import { seededSample } from './random';
 
 export type SamSystemId = 'sa11' | 'sa15';
@@ -57,13 +57,20 @@ export interface SamSystem {
   parts: { kind: GroundTargetKind; along: number; across: number; search?: boolean; track?: boolean; rounds?: number; name: string }[];
   /** launch elevation (deg): inclined rails, or vertical launch */
   launchElevation_deg: number;
+  /** operating frequency bands of search and fire-control tracking radars */
+  searchBand: RadarBand;
+  trackBand: RadarBand;
+  /** radar ECCM gain factor for burn-through calculation */
+  eccm: number;
+  /** GNSS jamming bubble radius around an active site (m; 0 = none) */
+  gnssJamRadius_m: number;
 }
 
 export const SAM_SYSTEMS: Record<SamSystemId, SamSystem> = {
   sa11: {
     id: 'sa11', name: 'SA-11 Gadfly', rwr: '11', missile: '9m317', searchRange_m: 85000, scan_s: 4.5, trackRange_m: 42000, trackBeam_deg: 2,
     reaction_s: 8, minRange_m: 3000, maxRange_m: 35000, minAlt_m: 15, maxAlt_m: 22000, salvo: 2, salvoInterval_s: 3, reengage_s: 14, notch_ms: 25,
-    antennaHeight_m: 8, launchElevation_deg: 55,
+    antennaHeight_m: 8, launchElevation_deg: 55, searchBand: 's', trackBand: 'x', eccm: 1.15, gnssJamRadius_m: 25000,
     parts: [
       { kind: 'sam-radar', along: 0, across: 0, search: true, name: 'SA-11 search radar' },
       { kind: 'sam-telar', along: 160, across: 40, track: true, rounds: 4, name: 'SA-11 TELAR' },
@@ -73,7 +80,7 @@ export const SAM_SYSTEMS: Record<SamSystemId, SamSystem> = {
   sa15: {
     id: 'sa15', name: 'SA-15 Gauntlet', rwr: '15', missile: '9m331', searchRange_m: 25000, scan_s: 1, trackRange_m: 15000, trackBeam_deg: 3,
     reaction_s: 5, minRange_m: 1000, maxRange_m: 12000, minAlt_m: 10, maxAlt_m: 6000, salvo: 2, salvoInterval_s: 3, reengage_s: 8, notch_ms: 20,
-    antennaHeight_m: 6, launchElevation_deg: 88,
+    antennaHeight_m: 6, launchElevation_deg: 88, searchBand: 'x', trackBand: 'x', eccm: 1.25, gnssJamRadius_m: 0,
     parts: [{ kind: 'sam-tor', along: 0, across: 0, search: true, track: true, rounds: 8, name: 'SA-15 launcher' }],
   },
 };
@@ -166,10 +173,20 @@ export class SamSite implements MissileOwner {
     return { targetId, kind: 'stt', position: this.trackPos.clone(), velocity: this.trackVel.clone(), age: this.clock - this.trackSeen, quality: 1 };
   }
 
-  /** The site's search reach against this aircraft (m): its RCS toward the radar, its jammer. */
-  private reach(e: AircraftEntity, from: Vec3, base: number, range: number): number {
+  /** True when this site's electronic-warfare GNSS jammer covers world point `pos`. */
+  gnssJammedAt(pos: Vec3): boolean {
+    const r = this.system.gnssJamRadius_m;
+    const part = this.searchPart ?? this.trackPart;
+    if (r <= 0 || !part) return false;
+    return Math.hypot(pos.x - part.target.pos.x, pos.y - part.target.pos.y) <= r;
+  }
+
+  /** The site's radar reach against this aircraft (m): frequency-band RCS toward the radar and physical S/J burn-through. */
+  private reach(e: AircraftEntity, from: Vec3, base: number, band: RadarBand, modeGain: number): number {
     const toward = e.curr.quat.rotateInverse(Vec3.sub(from, e.curr.pos).normalize());
-    return base * Math.pow(Math.max(rcsToward(e.ac, toward), 1e-6), 0.25) * (e.defense?.radarFactor(range) ?? 1);
+    const rcs = Math.max(rcsToward(e.ac, toward, band), 1e-6);
+    const unjammed = base * Math.pow(rcs, 0.25);
+    return e.defense ? e.defense.jammedRange(unjammed, { radarRange_m: base, eccm: this.system.eccm, targetRcs_m2: rcs, modeGain, aspectBody: toward }) : unjammed;
   }
 
   /** What a radar at `from` can see of this aircraft: line of sight over the terrain and the curved Earth, not notched. */
@@ -204,7 +221,7 @@ export class SamSite implements MissileOwner {
       if (Math.floor(turn1 - phase) === Math.floor(turn0 - phase)) continue;
       const seen = this.visible(e, antenna);
       if (!seen) continue;
-      const ratio = seen.range / Math.max(this.reach(e, antenna, searchRange, seen.range), 1);
+      const ratio = seen.range / Math.max(this.reach(e, antenna, searchRange, search ? sys.searchBand : sys.trackBand, 1.0), 1);
       const chance = clamp((1 + DETECTION_BAND - ratio) / (2 * DETECTION_BAND), 0, 1);
       if (seededSample(seed, 'sam:search', this.id, e.id, Math.floor(turn1)) >= chance) continue;
       const d = this.detected.get(e.id);
@@ -233,7 +250,7 @@ export class SamSite implements MissileOwner {
     // keep the track while the tracking radar sees it (chaff from it can break the track)
     if (this.track) {
       const e = this.track, seen = e.alive ? this.visible(e, radar) : null;
-      const inReach = seen && seen.range <= this.reach(e, radar, sys.trackRange_m * 1.15, seen.range);
+      const inReach = seen && seen.range <= this.reach(e, radar, sys.trackRange_m * 1.15, sys.trackBand, 1.45);
       const chaff = world.decoys.some((d) => d.alive && d.kind === 'chaff' && d.owner === e && Vec3.sub(d.pos, e.curr.pos).length() < 400);
       const broken = chaff && seededSample(world.seed, 'sam:chaff', this.id, e.id, this.sample) < 0.18;
       if (inReach && !broken) { this.trackSeen = this.clock; this.trackPos.copy(e.curr.pos); e.curr.quat.rotate(e.curr.vel, this.trackVel); }

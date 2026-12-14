@@ -43,6 +43,19 @@ function dangerousFriendly(relativePosition: Vec3, relativeVelocity: Vec3): bool
   const ahead = -relativePosition.dot(relativeVelocity) / speedSq;
   return ahead > 0 && ahead < 12 && relativePosition.clone().addScaled(relativeVelocity, ahead).length() < 25;
 }
+export interface JammingContext {
+  /** Nominal detection range (m) of the illuminating radar against 1 m² (or missile seeker seekRange_m). */
+  radarRange_m: number;
+  /** Radar/seeker ECCM processing gain (1 = legacy MSA, 2.5–3.6 = modern AESA). */
+  eccm: number;
+  /** Target's actual RCS (m²) toward the illuminating radar in its operating band. */
+  targetRcs_m2: number;
+  /** Mode dwell/focus gain (search = 1.0, TWS = 1.15, STT = 1.45, missile monopulse = 3.0). */
+  modeGain?: number;
+  /** Unit vector in target body FRD pointing from target → illuminating radar (for directional jammer coverage). */
+  aspectBody?: Vec3;
+}
+
 export class DefensiveSystems {
   jammerRequested = false;
   heat = 0;
@@ -67,8 +80,69 @@ export class DefensiveSystems {
   get advice(): string { const active = this.threats.filter((t) => t.state === 'fresh'); return this.automatic === 'off' && active.length ? active.every((t) => t.kind === 'radar') ? 'DISPENSE CHAFF · MANEUVER' : 'DISPENSE COUNTERMEASURES · MANEUVER' : ''; }
   toggleJammer(): void { if (this.jammerAvailable) this.jammerRequested = !this.jammerRequested; }
   toggleAutomatic(): void { this.automatic = this.automatic === 'off' ? 'auto' : 'off'; }
-  radarFactor(range: number): number {
-    if (!this.jammerActive || range > COMBAT.defense.jammerRange_m) return 1;
+  get jammerProfile() {
+    return this.config.jammerProfile ?? { erp: 1.0, technique: 'noise' as const, coverage: 'fore-aft' as const };
+  }
+  get drfmActive(): boolean {
+    return this.jammerActive && this.jammerProfile.technique === 'drfm';
+  }
+  /** Effective jammer radiated power (relative) toward `aspectBody` (unit FRD, aircraft → observer). */
+  jammerErpToward(aspectBody?: Vec3): number {
+    if (!this.jammerActive) return 0;
+    const p = this.jammerProfile;
+    if (!aspectBody || p.coverage === 'omni') return p.erp;
+    if (p.coverage === 'forward-aesa') {
+      // AESA electronic attack concentrates power inside ±65° forward array FOV; minimal rear/beam spill
+      return p.erp * (aspectBody.x >= 0.42 ? 1.0 : aspectBody.x > 0 ? 0.15 + 0.85 * (aspectBody.x / 0.42) : 0.15);
+    }
+    // Pod jammer: strongest in forward and aft cones, weaker directly abeam
+    return p.erp * (0.45 + 0.55 * clamp(Math.abs(aspectBody.x) / 0.5, 0, 1));
+  }
+  /** True when this aircraft's active jammer radiates significant power toward world point `from`. */
+  jammerRadiatesToward(from: Vec3): boolean {
+    if (!this.jammerActive) return false;
+    const aspect = this.self.curr.quat.rotateInverse(Vec3.sub(from, this.self.curr.pos).normalize());
+    return this.jammerErpToward(aspect) >= 0.25;
+  }
+  /**
+   * Physical self-screening burn-through range (m) from the S/J radar equation:
+   *   R_bt ∝ (R_radar / R_ref)^1.35 · √σ · √(ECCM · modeGain / ERP_j)
+   * Returns Infinity when no active jamming covers this direction.
+   */
+  burnThroughRange(ctx: JammingContext): number {
+    const erp = this.jammerErpToward(ctx.aspectBody);
+    if (erp <= 1e-4) return Infinity;
+    const refBt = COMBAT.defense.burnThroughRef_m ?? 15000;
+    const refRadar = COMBAT.defense.burnThroughRefRadar_m ?? 72000;
+    const radarScale = Math.pow(Math.max(ctx.radarRange_m, 1000) / refRadar, 1.35);
+    const rcsScale = Math.sqrt(Math.max(ctx.targetRcs_m2, 1e-5));
+    const gainScale = Math.sqrt(Math.max(ctx.eccm, 0.2) * (ctx.modeGain ?? 1) / erp);
+    return refBt * radarScale * rcsScale * gainScale;
+  }
+  /**
+   * Exact combined thermal-noise + self-screening-jamming effective detection range (m):
+   * solves (R / R_0)^4 + (R / R_bt)^2 = 1 smoothly across all ranges (no artificial distance cutoff).
+   */
+  jammedRange(unjammedRange: number, ctx: JammingContext): number {
+    if (!this.jammerActive || unjammedRange <= 0) return unjammedRange;
+    const rBt = this.burnThroughRange(ctx);
+    if (!Number.isFinite(rBt) || rBt <= 0) return unjammedRange;
+    const ratio = rBt / Math.max(unjammedRange, 1);
+    if (ratio > 100) return unjammedRange;
+    const r4 = ratio * ratio * ratio * ratio;
+    const u = (unjammedRange * unjammedRange) / (2 * ratio * ratio) * (Math.sqrt(1 + 4 * r4) - 1);
+    return Math.sqrt(Math.max(0, u));
+  }
+  /**
+   * Jamming attenuation factor on radar detection range. With full `JammingContext`, uses the physical S/J
+   * burn-through equation; single-argument fallback preserves legacy callers without any 45 km unphysical cutoff.
+   */
+  radarFactor(range: number, ctx?: JammingContext, unjammedRange?: number): number {
+    if (!this.jammerActive) return 1;
+    if (ctx) {
+      const r0 = unjammedRange ?? Math.max(range, ctx.radarRange_m);
+      return clamp(this.jammedRange(r0, ctx) / Math.max(r0, 1), 0.01, 1);
+    }
     return 1 - 0.68 * clamp((range - COMBAT.defense.burnThrough_m) / 14000, 0, 1);
   }
   toggleTowed(world: Battlespace): boolean {

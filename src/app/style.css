@@ -27,6 +27,28 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .menu button.go { margin-top: 18px; width: 100%; padding: 12px; font-size: 16px; font-weight: 700; color: #0b1a08; background: var(--hud); border: 0; border-radius: 8px; cursor: pointer; }
 .menu button.go:hover { filter: brightness(1.08); }
 .menu .hint { color: var(--muted); font-size: 12px; }
+.test-flight { border-block: 1px solid #ffffff1f; margin: 18px 0 12px; }
+.test-launch { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; }
+.test-launch label { display: grid; flex: 1; gap: 5px; color: var(--muted); font-size: 12px; }
+.test-launch button { font: inherit; font-weight: 600; padding: 6px 14px; background: #142b20; color: var(--hud); border: 1px solid #648874; border-radius: 5px; cursor: pointer; }
+.test-launch button:hover { background: #1d3a29; }
+.test-launch button:disabled { opacity: .55; cursor: wait; }
+.test-keys kbd { color: var(--accent); font-family: ui-monospace, Menlo, monospace; margin-right: 4px; }
+.test-keys kbd + kbd { margin-left: 12px; }
+.course-profile svg { display: block; width: 100%; margin-top: 9px; border-radius: 4px; }
+.course-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); background: #0c1419; border: 1px solid #34454e; border-radius: 6px; }
+.course-options label { position: relative; display: grid; cursor: pointer; }
+.course-options input { margin: 0; position: absolute; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.course-options span { display: grid; place-items: center; padding: 8px 2px; font-size: 13px; font-weight: 600; text-align: center; border-radius: 4px; }
+.course-options label:hover span { background: #1d2a30; }
+.course-options input:checked + span { color: var(--accent); background: #342f1d; box-shadow: inset 0 -2px var(--accent); }
+.course-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.course-goal { margin: 10px 0; min-height: 2.9em; font-size: 13px; line-height: 1.45; color: #c6d1d8; }
+.courses .test-launch { align-items: center; justify-content: space-between; }
+.course-stats { display: grid; gap: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.course-stats b { color: var(--ink); font-weight: 600; }
+.courses .course-go { background: var(--accent); border-color: var(--accent); color: #201902; padding-block: 8px; }
+.courses .course-go:hover { background: #ffdb73; }
 .menu table.keys { border-collapse: collapse; width: 100%; }
 .menu table.keys td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
 .menu table.keys td:first-child { white-space: nowrap; color: var(--accent); font-family: ui-monospace, Menlo, monospace; }
@@ -54,6 +76,10 @@ canvas.debug-chart { position: fixed; left: 12px; bottom: 12px; width: 330px; he
 .controls-help summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
 .menu button.go:disabled { opacity: .55; cursor: wait; }
 .menu .aclist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.menu .inspect-model { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; min-height: 40px; font: inherit; font-size: 13px; font-weight: 600; color: var(--hud); background: #142b20; border: 1px solid #527b64; border-radius: 8px; cursor: pointer; }
+.menu .inspect-model:hover { background: #1d3a29; }
+.menu .inspect-model:disabled { opacity: .55; cursor: wait; }
+.menu .inspect-model svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .menu label.ac { padding: 8px; }
 .menu label.ac .name { font-size: 12px; }
 .menu label.ac .desc { font-size: 10px; }
@@ -175,11 +201,14 @@ body:has(.menu[data-open=true]) :is(.scoreboard, .vision-overlay) { display: non
 .menu .flight-actions .resume { border: 1px solid #485b63; background: #1c292f; color: var(--ink); font: inherit; cursor: pointer; }
 .flight-actions .setup-error { grid-column: 1/-1; margin: 0; }
 .career-type,.campaign-stages small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
-.menu label.ac:has(input:checked) { background: #192b22; box-shadow: inset 2px 0 var(--hud); }
+.menu label.ac:has(input:checked) { background: #192b22; box-shadow: inset 0 0 0 1px #619e64; }
+.menu label.ac input { accent-color: var(--hud); }
 .menu input[type=search] { min-width: 0; max-width: 100%; color: var(--ink); background: #18252b; border: 1px solid #3a4d55; border-radius: 4px; padding: 6px 8px; }
 .chatbox,.photo-hint,canvas.debug-chart { z-index: 3; }
 .stores-panel { z-index: 5; }
 @media (max-width: 680px) {
+  .menu label.ac { min-height: 40px; grid-template-rows: auto; align-items: center; }
+  .menu label.ac .desc { display: none; }
   .menu .panel { width: 100%; height: 100dvh; border: 0; border-radius: 0; padding-top: max(12px,env(safe-area-inset-top)); }
   .menu h1 { font-size: 19px; }
   .menu .lang-select { position: static; order: -1; align-self: flex-end; font-size: 11px; }

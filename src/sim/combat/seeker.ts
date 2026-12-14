@@ -6,7 +6,8 @@ import type { MissileProfile } from './tuning';
 import { clamp } from '../units';
 import { irToward, rcsToward } from './signature';
 import { COMBAT } from './tuning';
-import { lineOfSight } from './Sensors';
+import { irAtmosphericFactor, lineOfSight } from './Sensors';
+import { cloudTransmission } from '../CloudVisibility';
 import { DEG } from '../units';
 
 export interface SeekerCandidate {
@@ -31,7 +32,7 @@ export function insideIllumination(owner: MissileOwner, position: Vec3, illumina
 export function seekerCandidates(w: MissileData, p: MissileProfile, owner: MissileOwner, aircraft: readonly AircraftEntity[], from: Vec3, nose: Vec3, view: Vec3, illumination: SeekerIllumination | null = null): SeekerCandidate[] {
   const result: SeekerCandidate[] = [];
   if (w.seekerType === 'sarh' && !illumination) return result;
-  const maxRange = p.seekRange_m * (w.seekerType === 'ir' ? Math.sqrt(2.5) : 1.25);
+  const maxRange = p.seekRange_m * (w.seekerType === 'ir' ? Math.sqrt(8) * 1.4 : 1.25);
   const gimbalCos = Math.cos(p.gimbal_deg * DEG), viewCos = Math.cos(p.fov_deg * DEG);
   for (const e of aircraft) {
     if (e === owner || !e.alive) continue;
@@ -44,7 +45,19 @@ export function seekerCandidates(w: MissileData, p: MissileProfile, owner: Missi
     if ((nose.x * dx + nose.y * dy + nose.z * dz) * inverse < gimbalCos || dot < viewCos) continue;
     if (w.seekerType === 'sarh' && !insideIllumination(owner, e.curr.pos, illumination)) continue;
     const direction = new Vec3(dx * inverse, dy * inverse, dz * inverse);
-    if (range > seekerRange(w, p, e, from) * (w.seekerType === 'ir' ? 1 : e.defense.radarFactor(range))) continue;
+    const unjammed = seekerRange(w, p, e, from);
+    let effectiveRange = unjammed;
+    if (w.seekerType !== 'ir') {
+      const aspectBody = e.curr.quat.rotateInverse(direction.clone().scale(-1));
+      effectiveRange = e.defense.jammedRange(unjammed, {
+        radarRange_m: p.seekRange_m,
+        eccm: 1 + p.rejection * 2.5,
+        targetRcs_m2: rcsToward(e.ac, aspectBody, 'x'),
+        modeGain: 1.3,
+        aspectBody,
+      });
+    }
+    if (range > effectiveRange) continue;
     const velocity = e.curr.quat.rotate(e.curr.vel);
     if (w.seekerType !== 'ir' && direction.z > 0.04 && Math.abs(velocity.dot(direction)) < COMBAT.guidance.clutterSpeed_ms) continue;
     if (!lineOfSight(owner.ac, from, e.curr.pos)) continue;
@@ -78,10 +91,36 @@ export function radarSignal(target: AircraftEntity, from: Vec3): number {
 }
 
 export function seekerRange(w: MissileData, p: MissileProfile, target: AircraftEntity, from: Vec3): number {
-  if (w.seekerType === 'ir') return p.seekRange_m * Math.sqrt(clamp(heatSignal(target, from), 0.08, 2.5));
+  if (w.seekerType === 'ir') {
+    const cloudTx = cloudTransmission(target.ac.world.clouds, from, target.curr.pos);
+    if (cloudTx < 0.15) return 0;
+    const los = Vec3.sub(target.curr.pos, from);
+    const dist = Math.max(los.length(), 1);
+    los.scale(1 / dist);
+    const heat = clamp(heatSignal(target, from), 0.08, 8.0);
+    const atmo = irAtmosphericFactor(from, target.curr.pos);
+    // Warm terrain clutter degrades look-down IR contrast (FPA imaging rejects structured clutter better than legacy reticles)
+    const lookDown = los.z > 0.05 ? clamp((los.z - 0.05) / 0.35, 0, 1) * clamp(1 - Math.max(-target.curr.pos.z, 0) / 4500, 0, 1) : 0;
+    const background = 1 - lookDown * (p.imaging ? 0.12 : 0.28);
+    // Solar glare cone: legacy seekers lose lock looking into the sun; dual-band FPA narrows the exclusion cone
+    let sunFactor = 1;
+    const sun = target.ac.world.sunDirection;
+    if (sun && sun[2] < -0.02) {
+      const sunDot = los.x * sun[0] + los.y * sun[1] + los.z * sun[2];
+      const glareCos = Math.cos((p.imaging ? 4.5 : 12) * DEG);
+      const blindCos = Math.cos((p.imaging ? 1.5 : 4.5) * DEG);
+      if (sunDot > glareCos) {
+        const skyClear = target.ac.world.clouds ? clamp(1 - target.ac.world.clouds.coverage * 0.7, 0.2, 1) : 1;
+        if (!p.imaging && sunDot > blindCos && skyClear > 0.5) return 0;
+        const t = clamp((sunDot - glareCos) / Math.max(1 - glareCos, 1e-6), 0, 1);
+        sunFactor = 1 - t * skyClear * (p.imaging ? 0.55 : 0.85);
+      }
+    }
+    return p.seekRange_m * Math.sqrt(heat * cloudTx) * atmo * background * sunFactor;
+  }
   const direction = target.curr.quat.rotateInverse(Vec3.sub(from, target.curr.pos).normalize());
   // A bounded signature modifier for the game, rather than a target-independent sphere.
-  const signature = rcsToward(target.ac, direction);
+  const signature = rcsToward(target.ac, direction, 'x');
   return p.seekRange_m * clamp((Math.log10(Math.max(signature, 0.0001)) + 4.5) / 5, 0.18, 1.25);
 }
 

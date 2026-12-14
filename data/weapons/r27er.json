@@ -28,12 +28,12 @@
     "phases": [
       {
         "thrust_N": 40000,
-        "duration_s": 4.0,
+        "duration_s": 4,
         "delay_s": 0
       },
       {
         "thrust_N": 12000,
-        "duration_s": 6.0,
+        "duration_s": 6,
         "delay_s": 0
       }
     ],
@@ -43,7 +43,7 @@
   "aero": {
     "cd0": [
       [
-        0.0,
+        0,
         0.45
       ],
       [
@@ -51,7 +51,7 @@
         0.45
       ],
       [
-        1.0,
+        1,
         0.72
       ],
       [
@@ -63,19 +63,19 @@
         0.725
       ],
       [
-        2.0,
+        2,
         0.65
       ],
       [
-        3.0,
+        3,
         0.55
       ],
       [
-        4.0,
+        4,
         0.48
       ],
       [
-        5.0,
+        5,
         0.456
       ]
     ],
@@ -100,11 +100,13 @@
     "pn": 3.5,
     "loft_deg": 10,
     "loftRange_m": 30000,
-    "datalink": false
+    "datalink": false,
+    "datalinkMode": "none",
+    "navigation": "none"
   },
   "fuze": {
     "proximity_m": 11,
-    "armTime_s": 1.0
+    "armTime_s": 1
   },
   "warhead": {
     "mass_kg": 39,
@@ -112,7 +114,7 @@
   },
   "carriage": {
     "dragArea_m2": 0.09,
-    "rcs_m2": 1.0
+    "rcs_m2": 1
   },
   "envelope": {
     "rMin_m": 1500,

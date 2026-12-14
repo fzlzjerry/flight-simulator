@@ -1,0 +1,138 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "aim120d",
+  "name": "AIM-120D-3 AMRAAM",
+  "seekerType": "arh",
+  "mass_kg": 161.5,
+  "length_m": 3.66,
+  "diameter_m": 0.178,
+  "fins": {
+    "mid": {
+      "span_m": 0.135,
+      "rootChord_m": 0.42,
+      "tipChord_m": 0.12,
+      "x_m": 1.55,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.135,
+      "rootChord_m": 0.3,
+      "tipChord_m": 0.16,
+      "x_m": 3.3,
+      "count": 4
+    }
+  },
+  "colour": "#e6e8ea",
+  "bands": [
+    {
+      "from_m": 1.03,
+      "to_m": 1.1,
+      "colour": "#d7b21f"
+    },
+    {
+      "from_m": 1.47,
+      "to_m": 1.54,
+      "colour": "#7a4a26"
+    }
+  ],
+  "bandsSource": "MIL-STD-1168 colour code: yellow band at the warhead (armament) section, brown at the rocket motor",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 26000,
+        "duration_s": 3.4,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 7800,
+        "duration_s": 9,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 58,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0,
+        0.33
+      ],
+      [
+        0.8,
+        0.33
+      ],
+      [
+        1,
+        0.56
+      ],
+      [
+        1.15,
+        0.62
+      ],
+      [
+        1.5,
+        0.57
+      ],
+      [
+        2,
+        0.52
+      ],
+      [
+        3,
+        0.42
+      ],
+      [
+        4,
+        0.36
+      ],
+      [
+        5,
+        0.34
+      ]
+    ],
+    "cnAlpha_perRad": 16.5,
+    "xcp_m": 2.05,
+    "cnDelta_perRad": 7.4,
+    "xFin_m": 3.45,
+    "finMax_deg": 22,
+    "tvc_deg": 0,
+    "cmq": -60
+  },
+  "maxG": 42,
+  "life_s": 115,
+  "seeker": {
+    "gimbal_deg": 65,
+    "fov_deg": 9,
+    "range_m": 22000,
+    "trackRate_degs": 38,
+    "ccm": 0.78
+  },
+  "guidance": {
+    "pn": 4.2,
+    "loft_deg": 24,
+    "loftRange_m": 32000,
+    "datalink": true,
+    "datalinkMode": "two-way",
+    "navigation": "gps-ins"
+  },
+  "fuze": {
+    "proximity_m": 10,
+    "armTime_s": 1
+  },
+  "warhead": {
+    "mass_kg": 18,
+    "lethalRadius_m": 10
+  },
+  "carriage": {
+    "dragArea_m2": 0.03,
+    "rcs_m2": 0.5
+  },
+  "envelope": {
+    "rMin_m": 1000,
+    "rMax_m": 160000
+  },
+  "source": "wiki-aim120, navy-aim120 (AIM-120D/D-3: two-way datalink, GPS-aided INS, expanded HOBS & NEZ, ~160 km high-alt envelope); motor, aero and seeker range estimated",
+  "estimated": true
+}

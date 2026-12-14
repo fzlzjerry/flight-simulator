@@ -20,9 +20,11 @@ import { Stores } from './stores/Stores';
 import { DamageState } from './combat/Damage';
 import type { MissileData, WeaponCatalog } from './data/weaponSchema';
 import { Actuator } from './systems/Actuator';
+import { FlightSystems } from './systems/FlightSystems';
 import { Fcs, type FcsObservables, type FcsPlant } from './fcs/Fcs';
 import { Vec3 } from './math/vec3';
 import { Turbulence } from './weather/Wind';
+import { WingIce } from './weather/Weather';
 
 /** each aircraft's turbulence has its own seed (in creation order, so a session repeats) */
 let turbulenceSeed = 1;
@@ -114,6 +116,7 @@ export interface SpawnConditions {
   omega?: [number, number, number];
   /** engine power level 0..100 */
   power?: number;
+  cold?: boolean;
   /** FCS virtual channel values (deg) — normally from trim */
   u?: [number, number, number];
   /** sideslip (rad) */
@@ -144,6 +147,7 @@ export class Aircraft implements FcsPlant {
   readonly aero: AeroModel;
   readonly massModel: MassModel;
   readonly engines: Engine[];
+  readonly systems: FlightSystems;
   /** STOVL lift system (data `propulsion.stovl`), else null */
   readonly lift: LiftSystem | null;
   readonly actuators: Actuator[];
@@ -219,6 +223,7 @@ export class Aircraft implements FcsPlant {
   private readonly c4 = new Vec3();
   /** this aircraft's turbulence (body-axis gusts, advanced each step while the weather has turbulence) */
   readonly turbulence = new Turbulence(turbulenceSeed++);
+  readonly wingIce = new WingIce();
   /** canopy position (0 closed … 1 open), what the pilot wants, and whether it has been jettisoned (an ejection) */
   canopy = 0;
   canopyOpen = false;
@@ -245,6 +250,7 @@ export class Aircraft implements FcsPlant {
     this.damage = new DamageState(data);
     this.massModel = new MassModel(data.mass);
     this.engines = data.propulsion.engines.map((e) => new Engine(e, data.propulsion.tables));
+    this.systems = new FlightSystems(data, this.engines);
     this.actuators = data.effectors.map((e) => new Actuator(e.id, e.min_deg * DEG, e.max_deg * DEG, e.rate_degs * DEG, e.tau_s));
     this.effectorIds = data.effectors.map((e) => e.id);
     this.effScale = new Float64Array(this.effectorIds.length).fill(1);
@@ -257,7 +263,7 @@ export class Aircraft implements FcsPlant {
     this.contactPoints = data.geometry.contactPoints_m.map((p) => Vec3.from(p));
     // how far any contact point can be from the CG (CG travel included)
     this.reach = Math.max(data.geometry.length_m, data.geometry.span_m, ...this.contactPoints.map((p) => p.length()));
-    this.gear = new LandingGear(data.gear);
+    this.gear = new LandingGear(data.gear, world.weather);
     this.wheelProbe = this.gear.units.map(() => ({ height: 0, sink: 0 }));
     this.inputMix = Object.entries(data.aero.inputs).map(([name, mix]) => {
       const ids = Object.keys(mix);
@@ -391,7 +397,9 @@ export class Aircraft implements FcsPlant {
     const cg = this.massModel.cg;
     // aero force (body) and moment about ref → CG
     const Fa = this.t1.set(qS * c.CX, qS * c.CY, qS * c.CZ);
+    this.wingIce.apply(Fa, vel, qS, Vh);
     const Ma = this.t2.set(qS * ref.b * c.Cl, qS * ref.cbar * c.Cm, qS * ref.b * c.Cn);
+    if (this.systems.wear > 0) Fa.addScaled(vel, -qS * 0.008 * this.systems.wear / Vh);
     if (this.damage.dragArea > 0) {
       Ma.x += qS * c.CL * ref.b * 0.125 * (this.damage.leftWing - this.damage.rightWing);
       Fa.z *= this.damage.liftScale;
@@ -733,6 +741,7 @@ export class Aircraft implements FcsPlant {
     this.massModel.setDetachedWings(null, null);
     this.canopy = 0; this.canopyOpen = this.canopyJettisoned = false;
     this.turbulence.reset();
+    this.wingIce.amount = 0;
     const gamma = ic.gamma ?? 0;
     const alpha = ic.alpha ?? 2 * DEG;
     const roll = ic.roll ?? 0;
@@ -747,13 +756,15 @@ export class Aircraft implements FcsPlant {
     this.body.spawn(st);
     if (ic.fuelFraction !== undefined) this.massModel.setFuelFraction(ic.fuelFraction);
     this.massModel.update();
+    const power = ic.cold ? 0 : ic.power ?? 50;
     for (const e of this.engines) {
-      e.reset(ic.power ?? 50);
-      if (this.massModel.fuelMass <= 0) { e.running = false; e.abFraction = 0; }
+      e.reset(power);
+      if (ic.cold || this.massModel.fuelMass <= 0) { e.running = false; e.abFraction = 0; }
     }
+    this.systems.reset();
     if (this.lift) this.lift.conv = Math.max(0, Math.min(1, ic.stovl ?? 0));
     this.gearPos = ic.gearDown ? 1 : 0;
-    this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(ic.power ?? 50, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
+    this.cmd = { ...neutralCommand(), gearDown: !!ic.gearDown, throttle: Engine.powerToLever(power, this.data.propulsion.throttle.abDetent, this.data.propulsion.throttle.max) };
     this.crashed = false;
     this.crashReason = '';
     this.gearDamaged = this.gearCollapsed = this.ditched = false; this.collapsedAt = -Infinity; this.collapseReason = '';
@@ -770,9 +781,14 @@ export class Aircraft implements FcsPlant {
     this.updateMassProps();
     this.observe(0);
     this.prevAlpha = this.obs.alpha;
-    this.fcs.reset(ic.u ?? [0, 0, 0], this.obs);
     this.placeEffectors(ic.u ?? [0, 0, 0]);
     this.observe(0);
+    this.fcs.rollAuthority = this.fcs.pitchAuthority = this.systems.controlAuthority;
+    this.fcs.xNz = 0;
+    this.fcs.decelUp = this.fcs.decelDown = this.fcs.downNow = 1;
+    this.fcs.rollAccel = 10;
+    this.fcs.status.saturated.fill(false);
+    this.fcs.reset(ic.u ?? [0, 0, 0], this.obs);
   }
 
   /** Initial-condition helper: set actuators to the positions implied by channel values u + schedules. */
@@ -816,6 +832,7 @@ export class Aircraft implements FcsPlant {
     if (this.crashed) return;
     this.lastDt = dt;
     this.cmd = c;
+    this.systems.step(dt, this.obs, c.throttle);
     this.damage.step(dt, this.massModel.fuelMass, c.throttle, this.obs.V);
     this.syncWingMass();
     if (this.damage.hasDamage) for (const s of this.stores.stations) {
@@ -825,9 +842,12 @@ export class Aircraft implements FcsPlant {
     const d = this.damage;
     this.fcs.rollAuthority = d.hasDamage ? 0.3 + 0.7 * d.controls * (0.5 + 0.5 * Math.min(d.leftWing, d.rightWing)) : 1;
     this.fcs.pitchAuthority = d.hasDamage ? 0.3 + 0.7 * d.controls * (0.5 + 0.5 * (d.health('leftTail') + d.health('rightTail')) / 2) : 1;
+    const authority = this.systems.controlAuthority;
+    this.fcs.rollAuthority *= authority;
+    this.fcs.pitchAuthority *= authority;
     const cmd = this.fcs.update(c, this.obs, dt);
     // 2. actuators
-    for (let i = 0; i < this.actuators.length; i++) this.effPos[i] = this.actuators[i].step(cmd[i], dt);
+    for (let i = 0; i < this.actuators.length; i++) this.effPos[i] = this.actuators[i].step(cmd[i], dt * authority);
     // gear extension/retraction (weight-on-wheels interlock: the gear cannot retract on the ground)
     const gd = this.data.gear;
     const gr = dt / Math.max(gd.retractTime_s, 0.1);
@@ -859,10 +879,12 @@ export class Aircraft implements FcsPlant {
     const powerCmd = fs.autoPowerW > 0 ? fs.autoPowerW * fs.autoPower + (1 - fs.autoPowerW) * Engine.leverToPower(c.throttle, th.abDetent, th.max) : Engine.leverToPower(c.throttle, th.abDetent, th.max);
     const fuelOk = this.massModel.fuelMass > 0;
     const atm = isa(this.obs.alt, this.atm);
+    this.wingIce.step(dt, this.world.weather, this.obs.alt, atm.T);
     if (this.lift) this.lift.stepConversion(!!c.stovl, this.obs.V, dt);
     for (let i = 0; i < this.engines.length; i++) {
       const dry = this.lift !== null && this.lift.engineIndex === i && this.lift.conv > 0;
-      this.engines[i].step(dry ? Math.min(powerCmd, 50) : powerCmd, atm, this.obs.mach, dt, fuelOk);
+      const limit = Math.min(dry ? 50 : 100, this.systems.powerLimit(i));
+      this.engines[i].step(Math.min(powerCmd, limit), atm, this.obs.mach, dt, fuelOk);
       this.engines[i].thrust *= this.damage.engineScale(i);
       this.engines[i].fuelFlow *= this.damage.engineScale(i);
     }

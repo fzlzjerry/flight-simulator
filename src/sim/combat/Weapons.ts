@@ -25,12 +25,15 @@ export interface LaunchSolution {
   offAxis?: number;
   cue?: LaunchCueSource;
   source?: LaunchCueSource;
-  support?: 'tws' | 'stt' | 'datalink' | 'none';
+  support?: 'tws' | 'stt' | 'datalink' | 'irst' | 'none';
   cuePosition?: Vec3 | null;
   cueVelocity?: Vec3 | null;
   cueDirection?: Vec3;
 }
-interface PendingLaunch { station: Station; target: AircraftEntity | null; designatedId: number | null; mode: LaunchMode; elapsed: number; autoBay: string | null; }
+interface PendingLaunch {
+  station: Station; target: AircraftEntity | null; designatedId: number | null; mode: LaunchMode; elapsed: number; autoBay: string | null;
+  latchedCue?: { direction: Vec3; position: Vec3 | null; velocity: Vec3 | null; source: LaunchCueSource };
+}
 interface Cue { cue: LaunchCueSource; helmet: boolean; track: Track | undefined; direction: Vec3; }
 
 export interface JettisonResult {
@@ -132,7 +135,7 @@ export class WeaponControl {
   }
   get launchModes(): readonly LaunchMode[] {
     const station = this.station;
-    return station?.weapon ? missileProfile(station.weapon).modes.filter((mode) => mode !== 'loal' || !!station.bay).filter((mode) => mode !== 'datalink' || !!this.self.sensors.config.datalink) : ['normal'];
+    return station?.weapon ? missileProfile(station.weapon).modes.filter((mode) => mode !== 'datalink' || !!this.self.sensors.config.datalink) : ['normal'];
   }
   cycleLaunchMode(): void {
     const modes = this.launchModes;
@@ -200,7 +203,7 @@ export class WeaponControl {
     if (self.ac.wow > 0 || self.ac.obs.agl < 20) return no('LAUNCH INHIBITED — ON GROUND');
     if (world.missiles.length >= COMBAT.launch.maxMissiles) return no('LAUNCH INHIBITED');
     const w = station.weapon, p = missileProfile(w), mode = this.launchMode, sensors = self.sensors;
-    if (!p.modes.includes(mode) || mode === 'loal' && !station.bay || mode === 'datalink' && !sensors.config.datalink) return no('MODE UNAVAILABLE');
+    if (!p.modes.includes(mode) || mode === 'datalink' && !sensors.config.datalink) return no('MODE UNAVAILABLE');
     const nose = self.curr.quat.rotate(new Vec3(1, 0, 0));
     const aimed = this.cueing(w.seekerType);
     let source: LaunchCueSource = aimed.cue, direction = aimed.direction;
@@ -223,13 +226,35 @@ export class WeaponControl {
       position = support.position.clone().addScaled(support.velocity, support.age); velocity = support.velocity.clone();
       direction = Vec3.sub(position, self.curr.pos).normalize(); source = support.kind === 'datalink' ? 'datalink' : 'radar';
     } else if (mode === 'loal') {
+      const linkId = designatedId ?? target?.id ?? (sensors.source === 'datalink' ? sensors.selectedId : null);
+      const linkSupport = linkId !== null && sensors.config.datalink ? sensors.guidanceSupport(linkId, true, false) : null;
       const track = designatedId !== undefined && designatedId !== null ? sensors.track(designatedId) : aimed.track;
-      if (aimed.helmet) { target = null; id = null; source = 'hmd'; }
-      else if (track && (track.radar || track.irst)) {
-        position = sensors.observationPosition(track); velocity = track.velocity.clone(); id = track.targetId; target = track.target;
-        direction = Vec3.sub(position, self.curr.pos).normalize(); source = track.radar ? 'radar' : 'irst';
-      }
-      else return no('LOAL CUE REQUIRED');
+      const trackPos = track && (track.radar || track.irst) ? sensors.observationPosition(track) : null;
+      const trackDir = trackPos ? Vec3.sub(trackPos, self.curr.pos).normalize() : null;
+      if (sensors.source === 'datalink' && linkSupport) {
+        position = linkSupport.position.clone().addScaled(linkSupport.velocity, linkSupport.age);
+        velocity = linkSupport.velocity.clone();
+        id = linkSupport.targetId;
+        target = world.aircraft.find((e) => e.id === id) ?? null;
+        direction = Vec3.sub(position, self.curr.pos).normalize();
+        source = linkSupport.kind === 'datalink' ? 'datalink' : 'radar';
+        support = linkSupport;
+      } else if (track && trackPos && trackDir && (!aimed.helmet || trackDir.dot(aimed.direction) >= Math.cos(15 * DEG))) {
+        position = trackPos; velocity = track.velocity.clone(); id = track.targetId; target = track.target;
+        direction = trackDir;
+        source = aimed.helmet ? 'hmd' : track.radar ? 'radar' : 'irst';
+        support = sensors.guidanceSupport(id, !!sensors.config.datalink, true);
+      } else if (aimed.helmet) {
+        target = null; id = null; source = 'hmd';
+      } else if (linkSupport) {
+        position = linkSupport.position.clone().addScaled(linkSupport.velocity, linkSupport.age);
+        velocity = linkSupport.velocity.clone();
+        id = linkSupport.targetId;
+        target = world.aircraft.find((e) => e.id === id) ?? null;
+        direction = Vec3.sub(position, self.curr.pos).normalize();
+        source = 'datalink';
+        support = linkSupport;
+      } else return no('LOAL CUE REQUIRED');
     } else {
       const searchDirection = this.seekerOn && station === this.station ? self.curr.quat.rotate(this.seekerDirection) : direction;
       if (w.seekerType === 'ir' && station.bay) {
@@ -264,7 +289,8 @@ export class WeaponControl {
       if (!channels.has(id) && channels.size >= sensors.config.radar.supportChannels) return no('DATALINK CHANNELS FULL');
     }
     const offAxis = Math.acos(clamp(nose.dot(direction), -1, 1)) / DEG;
-    if (offAxis > p.gimbal_deg) return no('OUTSIDE SEEKER LIMIT');
+    const launchLimit = mode === 'loal' && w.seekerType === 'ir' && p.navigation !== 'none' ? Math.max(p.gimbal_deg, 150) : p.gimbal_deg;
+    if (offAxis > launchLimit) return no('OUTSIDE SEEKER LIMIT');
     const friendly = id !== null && sensors.identity(id).affiliation === 'friendly';
     const warning = friendly ? 'FRIENDLY TARGET' : mode === 'boresight' ? 'UNLOCKED SEARCH' : mode === 'hoj' ? 'BEARING ONLY' : '';
     let range = 0, rMax = 0, rNe = 0;
@@ -293,8 +319,10 @@ export class WeaponControl {
   }
   private slaveSeeker(seekerType: string, p: ReturnType<typeof missileProfile>, dt: number): void {
     const { helmet, direction } = this.cueing(seekerType), desired = this.self.curr.quat.rotateInverse(direction);
-    if (!toGimbal(desired, Math.min(p.gimbal_deg, helmet ? this.self.sensors.config.hmdLimit_deg : p.gimbal_deg) * DEG)) return;
-    slewDirection(this.seekerDirection, desired, p.trackRate_degs * DEG * dt);
+    const loalIr = this.launchMode === 'loal' && seekerType === 'ir' && p.navigation !== 'none';
+    const limitDeg = loalIr ? Math.max(p.gimbal_deg, 150) : Math.min(p.gimbal_deg, helmet ? this.self.sensors.config.hmdLimit_deg : p.gimbal_deg);
+    if (!toGimbal(desired, limitDeg * DEG)) return;
+    slewDirection(this.seekerDirection, desired, (loalIr ? Math.max(p.trackRate_degs, 180) : p.trackRate_degs) * DEG * dt);
   }
   solution(world: Battlespace, station = this.station, target?: AircraftEntity | null, designatedId?: number | null): LaunchSolution {
     if (!this.self.alive) return this.emptySolution('AIRCRAFT DISABLED', station);
@@ -317,7 +345,10 @@ export class WeaponControl {
     const bay = this.self.ac.stores.bays.find((b) => b.id === s.station!.bay);
     const autoBay = bay && (bay.want === 0 || this.preparationBay === bay.id) ? bay.id : null;
     if (bay) this.self.ac.stores.setBay(bay.id, true);
-    this.pending = { station: s.station, target: s.target, designatedId: s.designatedId, mode: this.launchMode, elapsed: 0, autoBay };
+    const latchedCue = this.launchMode === 'loal' && s.cueDirection
+      ? { direction: s.cueDirection.clone(), position: s.cuePosition?.clone() ?? null, velocity: s.cueVelocity?.clone() ?? null, source: s.source ?? 'hmd' }
+      : undefined;
+    this.pending = { station: s.station, target: s.target, designatedId: s.designatedId, mode: this.launchMode, elapsed: 0, autoBay, latchedCue };
     this.notify(bay && bay.open < 1 ? 'OPENING BAY' : 'LAUNCH QUEUED'); return true;
   }
   cancel(reason: string): void {
@@ -360,12 +391,20 @@ export class WeaponControl {
     pending.elapsed += dt;
     if (pending.mode !== this.launchMode) { this.cancel('LAUNCH CANCELLED'); return; }
     const solution = this.solution(world, pending.station, pending.target, pending.designatedId);
-    if (!solution.ready || pending.elapsed > COMBAT.launch.queueTimeout_s) { this.cancel(solution.ready ? 'LAUNCH CANCELLED' : solution.reason); return; }
+    const useLatched = !solution.ready && pending.mode === 'loal' && !!pending.latchedCue && this.self.alive && this.self.ac.wow === 0 && this.self.ac.obs.agl >= 20;
+    if ((!solution.ready && !useLatched) || pending.elapsed > COMBAT.launch.queueTimeout_s) { this.cancel(solution.ready ? 'LAUNCH CANCELLED' : solution.reason); return; }
     const bay = this.self.ac.stores.bays.find((b) => b.id === pending.station.bay);
     if (bay && (bay.want === 0 || bay.open < 0.99)) { if (bay.want === 0) this.cancel('LAUNCH CANCELLED'); return; }
     const weaponReleased = this.self.ac.releaseStore(pending.station.id);
     if (weaponReleased) {
-      const options: MissileLaunchOptions = { controlled: true, mode: this.launchMode, designatedId: solution.designatedId, source: solution.source, cuePosition: solution.cuePosition, cueVelocity: solution.cueVelocity, cueDirection: this.self.curr.quat.rotate(this.seekerDirection) };
+      const loalUseLatched = pending.mode === 'loal' && pending.designatedId === null && !!pending.latchedCue;
+      const cueDirection = loalUseLatched
+        ? pending.latchedCue!.direction.clone()
+        : (this.launchMode === 'loal' && solution.cueDirection ? solution.cueDirection.clone() : this.self.curr.quat.rotate(this.seekerDirection));
+      const cuePosition = useLatched ? pending.latchedCue!.position : solution.cuePosition;
+      const cueVelocity = useLatched ? pending.latchedCue!.velocity : solution.cueVelocity;
+      const source = useLatched || loalUseLatched ? pending.latchedCue!.source : solution.source;
+      const options: MissileLaunchOptions = { controlled: true, mode: this.launchMode, designatedId: pending.designatedId ?? solution.designatedId, source, cuePosition, cueVelocity, cueDirection };
       world.launch(this.self, pending.target, weaponReleased, pending.station, options);
       this.cooldown = COMBAT.launch.cooldown_s; this.notify(`${weaponReleased.id.toUpperCase()} AWAY`);
       if (pending.autoBay) this.closeBay = { id: pending.autoBay, left: COMBAT.launch.bayCloseDelay_s };

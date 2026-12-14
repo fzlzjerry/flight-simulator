@@ -9,7 +9,7 @@
  *    scope and a standby attitude indicator between them, the up-front controls with their data display under the
  *    HUD, caution lights;
  *  - side consoles with switch panels, the throttle (moves with the lever), the stick (right-hand side stick or centre
- *    stick, deflects with the pilot's input), the ejection seat with its handle;
+ *    stick, deflects with the pilot's input), the seat;
  *  - canopy sills, the canopy's rear arch, the windscreen bow where the type has one (they cast shadows into the
  *    cockpit), and the glazing seen from inside as a tint (gold on the coated canopies).
  * The displays redraw at 12 Hz.
@@ -18,14 +18,19 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
+import type { NavigationStatus } from '../../world/navigation';
 import { TacticalDisplays, type RwrPicture, type TacticalPicture } from '../../ui/TacticalDisplays';
 import type { HudUnits } from '../../ui/Hud';
-import { markOwned } from '../dispose';
-import { TEXTURE_QUALITY } from '../textureQuality';
+import { FlightInstruments, panelAction, type FlightPage, type PanelAction } from './FlightInstruments';
+import { buildGrip, buildInstrumentFrame, buildPedal, buildTubTrim, canvasTexture } from './CockpitHardware';
+import { buildConsoles, buildThrottle } from './CockpitConsoles';
+import { buildLiner } from './CockpitLiner';
+import { buildSeat } from './CockpitSeat';
 
 const DISPLAY_HZ = 12;
 /** logical page size the tactical displays draw at (their canvases are 512 px) */
 const PAGE = 240;
+const PAGES: readonly ('sa' | FlightPage)[] = ['sa', 'nav', 'engine', 'flight'];
 
 type Pixel = readonly [number, number];
 export type HudAperture = readonly [Pixel, Pixel, Pixel, Pixel];
@@ -51,87 +56,43 @@ export function canopySurface(node: string, material: string, opacity: number, b
   return blended ? 'glass' : 'paint';
 }
 
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): { texture: THREE.CanvasTexture; g: CanvasRenderingContext2D } {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d')!;
-  draw(g);
-  // the cockpit's own drawing: freed with it (AircraftVisual.dispose)
-  const texture = markOwned(new THREE.CanvasTexture(c));
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = TEXTURE_QUALITY.anisotropy;
-  return { texture, g };
-}
-
-/** an MFD bezel: dark frame with the option-select buttons round the screen, the screen area left black */
 function bezelTexture(): THREE.CanvasTexture {
   return canvasTexture(256, 256, (g) => {
     g.fillStyle = '#1b1e21';
     g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#0c0d0e';
-    g.fillRect(26, 26, 204, 204);
-    g.fillStyle = '#3a3f44';
-    for (let i = 0; i < 5; i++) {
-      const p = 50 + i * 39;
-      g.fillRect(p - 9, 6, 18, 12); g.fillRect(p - 9, 238, 18, 12);
-      g.fillRect(6, p - 9, 12, 18); g.fillRect(238, p - 9, 12, 18);
-    }
-    g.fillStyle = '#5a6066';
-    g.font = 'bold 9px monospace';
-    g.fillText('BRT', 4, 252); g.fillText('CON', 226, 252);
+    g.fillStyle = '#06080a';
+    g.fillRect(16, 16, 224, 224);
   }).texture;
 }
 
 /** the instrument panel's face: the panel colour with a fine grain, engraved outlines and screw heads */
 function panelTexture(panel: THREE.Color): THREE.CanvasTexture {
   const c = (v: number) => Math.round(Math.pow(Math.min(v, 1), 1 / 2.2) * 255);
-  return canvasTexture(512, 296, (g) => {
+  return canvasTexture(1024, 592, (g) => {
     g.fillStyle = `rgb(${c(panel.r)},${c(panel.g)},${c(panel.b)})`;
-    g.fillRect(0, 0, 512, 296);
-    const img = g.getImageData(0, 0, 512, 296);
-    for (let i = 0; i < img.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
+    g.fillRect(0, 0, 1024, 592);
+    const img = g.getImageData(0, 0, 1024, 592);
+    let seed = 143;
+    for (let i = 0; i < img.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = (seed / 4294967296 - 0.5) * 16;
+      img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+    }
     g.putImageData(img, 0, 0);
     g.strokeStyle = 'rgba(0,0,0,0.55)';
-    g.lineWidth = 2;
-    g.strokeRect(6, 6, 500, 284);
-    g.fillStyle = 'rgba(200,200,200,0.35)';
-    for (const [x, y] of [[14, 14], [498, 14], [14, 282], [498, 282]]) { g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); }
-  }).texture;
-}
-
-/** a console switch panel: grey panel, lettering, toggles and knobs */
-function consoleTexture(seed: number, panel: THREE.Color): THREE.CanvasTexture {
-  let s = seed;
-  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const base = `rgb(${Math.round(Math.pow(panel.r, 1 / 2.2) * 255)},${Math.round(Math.pow(panel.g, 1 / 2.2) * 255)},${Math.round(Math.pow(panel.b, 1 / 2.2) * 255)})`;
-  return canvasTexture(512, 256, (g) => {
-    g.fillStyle = base;
-    g.fillRect(0, 0, 512, 256);
-    // panels separated by grooves, each with a few controls and white labels
-    for (let px = 0; px < 512; px += 128) {
-      g.strokeStyle = 'rgba(0,0,0,0.7)';
-      g.lineWidth = 3;
-      g.strokeRect(px + 2, 2, 124, 252);
-      for (let k = 0; k < 4; k++) {
-        const x = px + 20 + (k % 2) * 60, y = 30 + Math.floor(k / 2) * 110 + rnd() * 20;
-        g.fillStyle = 'rgba(230,230,230,0.8)';
-        g.font = '10px monospace';
-        g.fillText(['RADAR', 'ECM', 'FUEL', 'ENG', 'NAV', 'COMM', 'IFF', 'OXY', 'LIGHT', 'AVION'][Math.floor(rnd() * 10)], x - 10, y - 8);
-        if (rnd() < 0.5) {
-          // knob
-          g.fillStyle = '#111';
-          g.beginPath(); g.arc(x + 14, y + 22, 13, 0, Math.PI * 2); g.fill();
-          g.strokeStyle = '#ddd'; g.lineWidth = 2;
-          g.beginPath(); g.moveTo(x + 14, y + 22); g.lineTo(x + 14 + 10 * Math.cos(rnd() * 6), y + 22 + 10 * Math.sin(rnd() * 6)); g.stroke();
-        } else {
-          // toggle switches
-          for (let t = 0; t < 3; t++) {
-            g.fillStyle = '#222'; g.fillRect(x + t * 14, y + 10, 9, 24);
-            g.fillStyle = '#bbb'; g.fillRect(x + t * 14 + 2, y + (rnd() < 0.5 ? 10 : 22), 5, 12);
-          }
-        }
-      }
+    g.lineWidth = 3;
+    g.strokeRect(10, 10, 1004, 572);
+    g.strokeRect(85, 57, 854, 108);
+    g.strokeRect(412, 57, 200, 133);
+    for (const side of [-1, 1]) {
+      g.strokeRect(512 + side * 428, 173, -side * 328, 300);
+      g.strokeRect(512 + side * 387, 479, -side * 312, 81);
+    }
+    g.fillStyle = '#d4d9d9'; g.textAlign = 'center'; g.font = 'bold 11px monospace';
+    for (const [i, x] of [286, 362, 662, 738].entries()) g.fillText(['PANEL', 'LIGHTS', 'AUDIO', 'CABIN'][i], x, 80);
+    for (const s of [-1, 1]) {
+      g.fillText(s < 0 ? 'FLIGHT CONTROLS' : 'SYSTEMS', 512 + s * 354, 80);
+      g.fillText(s < 0 ? 'AIR DATA' : 'ELECTRICAL', 512 + s * 234, 496);
     }
   }).texture;
 }
@@ -149,13 +110,22 @@ export class CockpitShell {
   readonly group = new THREE.Group();
   private readonly combiner: THREE.Mesh;
   private readonly corner = new THREE.Vector3();
-  private readonly fcr: { t: THREE.CanvasTexture; d: TacticalDisplays };
-  private readonly sa: { t: THREE.CanvasTexture; d: TacticalDisplays };
+  private readonly fcr: { t: THREE.CanvasTexture; d: TacticalDisplays; mesh: THREE.Mesh };
+  private readonly sa: { t: THREE.CanvasTexture; d: TacticalDisplays; mesh: THREE.Mesh; g: CanvasRenderingContext2D };
+  private readonly instruments: FlightInstruments;
+  private readonly auxiliary: FlightInstruments;
+  private flightTest = false;
+  private pageIndex = 0;
+  private navigation: NavigationStatus | null = null;
   private readonly rwrScope: { t: THREE.CanvasTexture; d: TacticalDisplays };
   private readonly adi: { t: THREE.CanvasTexture; g: CanvasRenderingContext2D };
   private readonly ded: { t: THREE.CanvasTexture; g: CanvasRenderingContext2D };
-  private readonly throttle = new THREE.Group();
+  private readonly lamps: { texture: THREE.CanvasTexture; g: CanvasRenderingContext2D }[] = [];
+  private lampState = -1;
+  private readonly throttle: THREE.Mesh;
   private readonly stick = new THREE.Group();
+  private readonly pedals: THREE.Mesh[] = [];
+  private readonly pedalX: number;
   private throttleX0 = 0;
   private lastDraw = -1;
 
@@ -171,10 +141,7 @@ export class CockpitShell {
     const panel = new THREE.MeshStandardMaterial({ color: panelColor, metalness: 0.05, roughness: 0.75, envMapIntensity: 0.35 });
     // painted frames and sills: matte (a metallic finish lit the sill edge as a bright line across the view)
     const frame = new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0, roughness: 0.75, envMapIntensity: 0.35 });
-    const metal = new THREE.MeshStandardMaterial({ color: 0x55595e, metalness: 0.8, roughness: 0.35 });
     const black = new THREE.MeshStandardMaterial({ color: 0x080808, metalness: 0.1, roughness: 0.6 });
-    const cushion = new THREE.MeshStandardMaterial({ color: 0x2a2b22, metalness: 0, roughness: 0.95 });
-    const yellow = new THREE.MeshStandardMaterial({ color: 0xc8a000, metalness: 0, roughness: 0.6 });
     const add = (geo: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = g, cast = false) => {
       const mesh = new THREE.Mesh(geo, m);
       mesh.receiveShadow = true;
@@ -191,6 +158,16 @@ export class CockpitShell {
     };
     // a plane facing the pilot (−x): plane +X → body +y (right), plane +Y → body −z (up)
     const facePilot = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0));
+    const trim = buildTubTrim(facePilot);
+    trim.position.set(ex, 0, ez);
+    g.add(trim);
+    this.pedalX = ex + 0.71;
+    for (const side of [-1, 1]) {
+      const pedal = buildPedal(facePilot);
+      pedal.position.set(this.pedalX, side * 0.148, ez + 0.746);
+      this.pedals.push(pedal);
+      g.add(pedal);
+    }
     const screen = (w: number, h: number, x: number, y: number, z: number, lean: number, map: THREE.Texture, toneMapped = false) => {
       const mat = toneMapped
         ? new THREE.MeshStandardMaterial({ map, roughness: 0.7, envMapIntensity: 0.35 })
@@ -257,16 +234,23 @@ export class CockpitShell {
     // ---- MFDs (bezel + live screen), the RWR scope and the standby attitude indicator between them
     const bezel = bezelTexture();
     const zPage = ez + layout.drop;
+    const controls = buildInstrumentFrame(layout, facePilot, LEAN);
+    controls.position.set(faceX(zPage), 0, zPage);
+    g.add(controls);
     if (layout.panoramic) screen(2.5 * layout.page, 1.25 * layout.page, faceX(zPage) + 0.002, 0, zPage, LEAN, bezel, true).name = 'mfd:panoramic-bezel';
     const mfd = (y: number, name: string) => {
       if (!layout.panoramic) screen(1.25 * layout.page, 1.25 * layout.page, faceX(zPage) + 0.002, y, zPage, LEAN, bezel, true).name = 'mfd:bezel';
       const { texture, g: cg } = canvasTexture(512, 512, () => {});
-      screen(layout.page, layout.page, faceX(zPage) - 0.002, y, zPage, LEAN, texture).name = name;
-      return { t: texture, d: new TacticalDisplays(cg) };
+      const mesh = screen(layout.page, layout.page, faceX(zPage) - 0.002, y, zPage, LEAN, texture);
+      mesh.name = name;
+      return { t: texture, d: new TacticalDisplays(cg), mesh, g: cg };
     };
     const yPage = layout.page / 2 + layout.gap;
-    this.fcr = mfd(-yPage, 'mfd:fcr');
+    const left = mfd(-yPage, 'mfd:fcr');
+    this.fcr = left;
+    this.auxiliary = new FlightInstruments(left.g);
     this.sa = mfd(yPage, 'mfd:sa');
+    this.instruments = new FlightInstruments(this.sa.g);
     this.rwrScope = (() => {
       const z = ez + (layout.panoramic ? layout.drop : 0.338);
       const { texture, g: cg } = canvasTexture(256, 256, () => {});
@@ -278,52 +262,29 @@ export class CockpitShell {
     const az = ez + (layout.panoramic ? layout.drop : 0.452);
     screen(0.07, 0.07, faceX(az) - 0.002, layout.panoramic ? 0.293 : 0, az, LEAN, this.adi.t).name = 'mfd:adi';
     // caution and warning lights, top left and right of the panel
-    const lights = canvasTexture(256, 64, (cg) => {
-      for (const [i, [label, col]] of [['MASTER CAUTION', '#5a4a10'], ['WARN', '#4a1410'], ['TF FAIL', '#3a3a14'], ['AOA', '#123a14']].entries()) {
-        cg.fillStyle = col; cg.fillRect(4 + i * 63, 6, 58, 52);
-        cg.fillStyle = 'rgba(255,255,255,0.55)'; cg.font = 'bold 10px monospace'; cg.textAlign = 'center';
-        cg.fillText(label.split(' ')[0], 33 + i * 63, 30); if (label.includes(' ')) cg.fillText(label.split(' ')[1], 33 + i * 63, 44);
-      }
-    }).texture;
-    for (const y of [-0.29, 0.29]) screen(0.12, 0.03, faceX(ez + 0.225), y, ez + 0.225, LEAN, lights, true);
+    for (const y of [-0.29, 0.29]) {
+      const lamp = canvasTexture(512, 128, () => {});
+      this.lamps.push(lamp);
+      screen(0.12, 0.03, faceX(ez + 0.225), y, ez + 0.225, LEAN, lamp.texture).name = 'cockpit:annunciator';
+    }
 
-    // ---- side consoles with switch panels
     const consoleTop = ez + 0.47;
-    for (const s of [-1, 1]) {
-      rbox(0.85, 0.17, 0.12, ex - 0.1, s * 0.335, consoleTop + 0.06, panel, 0, 0.015);
-      const top = add(new THREE.PlaneGeometry(0.82, 0.16), new THREE.MeshStandardMaterial({ map: consoleTexture(s > 0 ? 7 : 3, panelColor), roughness: 0.8 }));
-      top.rotation.x = Math.PI; // facing up (−z)
-      top.position.set(ex - 0.1, s * 0.335, consoleTop - 0.001);
+    const twin = data.propulsion.engines.length > 1, sideStick = ck.stick === 'side';
+    const consoles = buildConsoles(panelColor, sideStick, twin, !!layout.panoramic);
+    for (const item of [buildLiner(TUB, panelColor, sideStick), buildSeat(data.id), consoles]) {
+      item.position.set(ex, 0, ez);
+      g.add(item);
     }
     // ---- throttle on the left console (moves fore and aft with the lever)
-    rbox(0.32, 0.03, 0.012, ex - 0.02, -0.3, consoleTop - 0.006, black, 0, 0.004); // its slot
     this.throttleX0 = ex - 0.13;
-    rbox(0.02, 0.016, 0.07, 0, 0, -0.035, metal, 0, 0.006, this.throttle);
-    rbox(0.07, 0.05, 0.05, 0.01, -0.005, -0.08, black, 0, 0.018, this.throttle, true);
+    this.throttle = buildThrottle(twin);
     this.throttle.position.set(this.throttleX0, -0.3, consoleTop);
     g.add(this.throttle);
     // ---- stick: a right-hand side stick on the console, or a centre stick from the floor
-    if (ck.stick === 'side') {
-      this.stick.position.set(ex + 0.1, 0.33, consoleTop);
-      rbox(0.026, 0.026, 0.1, 0, 0, -0.05, black, 0, 0.01, this.stick, true);
-      rbox(0.045, 0.04, 0.06, 0.005, 0, -0.12, black, 0, 0.016, this.stick, true);
-    } else {
-      this.stick.position.set(ex + 0.42, 0, ez + 0.88);
-      add(new THREE.CylinderGeometry(0.012, 0.016, 0.42, 10).rotateX(Math.PI / 2).translate(0, 0, -0.21), metal, this.stick, true);
-      rbox(0.05, 0.045, 0.1, 0.005, 0, -0.45, black, 0, 0.018, this.stick, true);
-    }
+    if (sideStick) this.stick.position.set(ex + 0.1, 0.33, consoleTop);
+    else this.stick.position.set(ex + 0.42, 0, ez + 0.88);
+    this.stick.add(buildGrip(sideStick, facePilot));
     g.add(this.stick);
-
-    // ---- tub: side walls, floor and a bulkhead under the panel (the fuselage is drawn front faces only from the seat)
-    const len = TUB.aft + TUB.fwd, cx = ex + (TUB.fwd - TUB.aft) / 2, wall = TUB.halfWidth + 0.01, w = 2 * wall + 0.02;
-    for (const s of [-1, 1]) rbox(len, 0.02, 0.62, cx, s * wall, ez + TUB.floor - 0.31, coaming, 0, 0.008);
-    rbox(len, w, 0.02, cx, 0, ez + TUB.floor, coaming, 0, 0.008);
-    rbox(0.02, w, 0.42, ex + TUB.fwd, 0, ez + TUB.floor - 0.2, coaming, 0, 0.008);
-    // ---- ejection seat: headrest, back, side bolsters, the yellow handle between the legs
-    rbox(0.16, 0.34, 0.3, ex - 0.32, 0, ez - 0.02, cushion, 0, 0.04);
-    rbox(0.2, 0.42, 0.22, ex - 0.34, 0, ez - 0.2, black, 0, 0.03);
-    for (const s of [-1, 1]) rbox(0.1, 0.05, 0.6, ex - 0.27, s * 0.22, ez + 0.32, black, 0, 0.02);
-    add(new THREE.TorusGeometry(0.04, 0.008, 8, 20, Math.PI).rotateY(-Math.PI / 2).translate(ex + 0.25, 0, ez + 0.6), yellow);
 
     // ---- canopy: sills, the rear arch behind the head, a windscreen bow where the type has one
     for (const s of [-1, 1]) rbox(1.5, 0.03, 0.035, ex - 0.1, s * 0.44, ez + 0.28, frame, 0, 0.01, g, true);
@@ -335,7 +296,7 @@ export class CockpitShell {
         const up = Math.sin(a);
         pts.push(new THREE.Vector3(x0 + (x1 - x0) * up, -Math.cos(a) * 0.44, z0 - up * height));
       }
-      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, r, 8, false), frame, g, true);
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, r, 12, false), frame, g, true);
     };
     arch(ex - 0.42, ex - 0.52, 0.03);
     // the windscreen bow rises from the glareshield to ~17° above the eye line
@@ -345,10 +306,11 @@ export class CockpitShell {
     const t = new THREE.Color(tint[0], tint[1], tint[2]).lerp(new THREE.Color(1, 1, 1), 0.55);
     const glass = new THREE.MeshBasicMaterial({ color: t, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, toneMapped: false });
     const dome = add(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+    dome.name = 'cockpit:tint';
     // the sphere's +y pole → body −z (up); scaled to the canopy (half-length 1.1, half-width 0.44, height 0.62)
     dome.geometry.rotateX(Math.PI / 2).scale(1.1, 0.44, 0.62);
     dome.position.set(ex - 0.05, 0, ez + 0.28);
-    dome.renderOrder = 4;
+    dome.renderOrder = 5.5;
     dome.receiveShadow = false;
   }
 
@@ -369,6 +331,41 @@ export class CockpitShell {
     return pixels;
   }
 
+  get page(): 'sa' | FlightPage { return PAGES[this.pageIndex]; }
+
+  resetPages(flightTest: boolean): void {
+    this.flightTest = flightTest;
+    this.pageIndex = flightTest ? 1 : 0;
+    this.navigation = null;
+    this.lastDraw = -1;
+  }
+
+  cyclePage(): 'sa' | FlightPage {
+    this.pageIndex = (this.pageIndex + 1) % PAGES.length;
+    if (this.flightTest && this.pageIndex === 0) this.pageIndex++;
+    this.lastDraw = -1;
+    return this.page;
+  }
+
+  setNavigation(nav: NavigationStatus | null): void {
+    if (this.navigation?.destination !== nav?.destination || this.navigation?.active !== nav?.active) this.lastDraw = -1;
+    this.navigation = nav;
+  }
+
+  hitTest(camera: THREE.PerspectiveCamera, x: number, y: number, width: number, height: number): PanelAction | null {
+    if (!this.group.visible || width <= 0 || height <= 0 || x < 0 || y < 0 || x >= width || y >= height) return null;
+    camera.updateWorldMatrix(true, false);
+    this.sa.mesh.updateWorldMatrix(true, false);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(x * 2 / width - 1, 1 - y * 2 / height), camera);
+    if (this.flightTest) this.fcr.mesh.updateWorldMatrix(true, false);
+    const hit = this.flightTest ? ray.intersectObjects([this.sa.mesh, this.fcr.mesh], false)[0] : ray.intersectObject(this.sa.mesh, false)[0];
+    if (!hit?.uv) return null;
+    const z = hit.point.applyMatrix4(camera.matrixWorldInverse).z;
+    if (-z < camera.near || -z > camera.far) return null;
+    return hit.object === this.fcr.mesh ? 'page' : panelAction(this.page, hit.uv.x, hit.uv.y);
+  }
+
   /**
    * Per frame: throttle and stick follow the pilot's controls; the displays redraw at DISPLAY_HZ from the pictures
    * the HUD uses.
@@ -377,14 +374,43 @@ export class CockpitShell {
     const th = ac.data.propulsion.throttle;
     this.throttle.position.x = this.throttleX0 + 0.2 * Math.min(ac.cmd.throttle / Math.max(th.max, 1e-3), 1);
     this.stick.rotation.set(ac.cmd.roll * 0.18, ac.cmd.pitch * -0.2, 0);
+    this.pedals[0].position.x = this.pedalX - ac.cmd.yaw * 0.035;
+    this.pedals[1].position.x = this.pedalX + ac.cmd.yaw * 0.035;
+    this.pedals[0].rotation.y = -0.3 - ac.cmd.brakeL * 0.13;
+    this.pedals[1].rotation.y = -0.3 - ac.cmd.brakeR * 0.13;
     const now = performance.now() / 1000;
     if (now - this.lastDraw < 1 / DISPLAY_HZ) return;
     this.lastDraw = now;
-    this.fcr.d.drawPage('fcr', pic, rwr, PAGE, units); this.fcr.t.needsUpdate = true;
-    this.sa.d.drawPage('sa', pic, rwr, PAGE, units); this.sa.t.needsUpdate = true;
+    if (this.flightTest) this.auxiliary.draw(this.page === 'engine' ? 'flight' : 'engine', ac, this.navigation, units);
+    else this.fcr.d.drawPage('fcr', pic, rwr, PAGE, units);
+    this.fcr.t.needsUpdate = true;
+    if (this.page === 'sa') this.sa.d.drawPage('sa', pic, rwr, PAGE, units);
+    else this.instruments.draw(this.page, ac, this.navigation, units);
+    this.sa.t.needsUpdate = true;
     this.rwrScope.d.drawPage('rwr', pic, rwr, 200, units); this.rwrScope.t.needsUpdate = true;
     this.drawAdi(ac.obs.pitch, ac.obs.roll);
     this.drawDed(ac);
+    this.drawLamps(ac);
+  }
+
+  private drawLamps(ac: Aircraft): void {
+    const flags = [ac.gearPos > 0.99, ac.cmd.flaps > 0, ac.cmd.brakeL > 0 || ac.cmd.brakeR > 0, ac.canopy > 0.02,
+      !!this.navigation, this.navigation?.active, ac.systems.hydraulicLow, ac.systems.electricalLow];
+    const state = flags.reduce<number>((v, lit, i) => lit ? v | (1 << i) : v, 0);
+    if (state === this.lampState) return;
+    this.lampState = state;
+    const names = ['GEAR', 'FLAP', 'BRK', 'CAN', 'NAV', 'AP', 'HYD', 'ELEC'];
+    this.lamps.forEach(({ g, texture }, row) => {
+      g.fillStyle = '#080b0d'; g.fillRect(0, 0, 512, 128);
+      g.font = 'bold 35px monospace'; g.textAlign = 'center';
+      for (let i = 0; i < 4; i++) {
+        const k = 4 * row + i;
+        const color = k === 2 || k === 3 || k > 5 ? '#f8ad47' : '#7cdfa4';
+        g.fillStyle = flags[k] ? color : '#20282c'; g.fillRect(i * 128 + 5, 9, 118, 110);
+        g.fillStyle = flags[k] ? '#101919' : '#8c989c'; g.fillText(names[k], i * 128 + 64, 76);
+      }
+      texture.needsUpdate = true;
+    });
   }
 
   /** standby attitude indicator: the ball (sky over ground) turned by bank and moved by pitch, fixed aircraft symbol */

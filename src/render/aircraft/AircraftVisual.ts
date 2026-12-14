@@ -18,6 +18,11 @@ import type { BodyState } from '../../sim/body/RigidBody6DOF';
 import { axesToQuaternion, bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { buildProceduralAircraft } from './ProceduralAircraft';
+import { AirframeDetail } from './AirframeDetail';
+import { fitGearTravel } from './GearDetail';
+import { fitAirframeSkin } from './AirframeSkin';
+import { refineShell } from './CurvedShell';
+import { ExteriorLights } from './ExteriorLights';
 import { canopySurface, CockpitShell, TUB, type HudAperture } from './CockpitShell';
 import { buildPilotFigure } from './PilotFigure';
 import type { RwrPicture, TacticalPicture } from '../../ui/TacticalDisplays';
@@ -67,6 +72,7 @@ export class AircraftVisual {
   /** generic cockpit (cockpit view only) and the exterior parts hidden from the seat */
   private cockpit: THREE.Group | null = null;
   private cockpitShell: CockpitShell | null = null;
+  get panel(): CockpitShell | null { return this.cockpitShell; }
   private cockpitHidden: THREE.Object3D[] = [];
   private exteriorMaterials: THREE.Material[] = [];
   private cockpitView = false;
@@ -82,6 +88,10 @@ export class AircraftVisual {
   private readonly tubClip: THREE.Plane[];
   private damageVisual: DamageVisual | null = null;
   private readonly chuteView: DragChuteView | null;
+  private detail?: AirframeDetail;
+  private gearTravel?: (position: number) => void;
+  private skin?: THREE.CanvasTexture;
+  private lights?: ExteriorLights;
 
   constructor(private readonly data: AircraftData) {
     this.storesGroup.name = 'stores';
@@ -140,6 +150,13 @@ export class AircraftVisual {
       this.source = 'procedural';
       this.drawn = fromOffsets(this.data.procedural?.surfaceOffsets_m);
     }
+    if (opts.cockpit) {
+      refineShell(this.modelFrame, this.source === 'glb');
+      this.skin = fitAirframeSkin(this.modelFrame, this.data);
+      this.detail = new AirframeDetail(this.modelFrame, this.data, this.source === 'glb');
+      if (this.source === 'glb') this.gearTravel = fitGearTravel(this.data.id, this.parts);
+      this.lights = new ExteriorLights(this.modelFrame, this.data, this.drawn, this.source === 'glb');
+    }
     this.damageVisual = new DamageVisual(this.root, this.modelFrame, this.data, this.drawn);
     // cockpit view: generic cockpit around the pilot eye; canopy glazing, pilot figures and the models' own
     // (partial) interiors are hidden from the seat
@@ -194,6 +211,10 @@ export class AircraftVisual {
     this.cockpit = this.cockpitShell.group;
     this.cockpit.visible = false;
     this.root.add(this.cockpit);
+  }
+
+  updateExteriorLights(on: boolean, time: number): void {
+    this.lights?.update(this.root, on, time);
   }
 
   /** Cockpit view: throttle, stick and the cockpit displays (live radar, situation and RWR pages). */
@@ -360,6 +381,8 @@ export class AircraftVisual {
         if (/_R$/.test(p.drive)) p.pivot.visible = !ac.damage.module('rightTail').detached;
       }
     }
+    this.gearTravel?.(ac.gearPos);
+    this.detail?.update(ac, dt);
     this.damageVisual?.update(ac.damage);
     if (this.cockpitView) this.placeTubClip();
   }
@@ -367,6 +390,7 @@ export class AircraftVisual {
   /** detach and free what this aircraft owns: its materials, the cockpit, the pilot, procedural parts and effects under
    * the root (the model file's geometry and the store caches are shared and stay) */
   dispose(): void {
+    this.skin?.dispose();
     this.chuteView?.dispose();
     this.root.removeFromParent();
     this.damageVisual?.dispose();
@@ -424,7 +448,8 @@ export class AircraftVisual {
         // strut compression (m) of one gear unit, up to its stroke (wheels and struts ride up with it)
         if (drive.startsWith('gearCompression:')) {
           const i = this.data.gear.units.findIndex((u) => u.id === drive.slice(16));
-          return i < 0 ? 0 : Math.min(ac.gear.wheels[i].compression, this.data.gear.units[i].stroke_m);
+          if (i < 0 || (this.detail && (!ac.gear.wheels[i].contact || ac.gearPos < 1))) return 0;
+          return Math.min(ac.gear.wheels[i].compression, this.data.gear.units[i].stroke_m);
         }
         // a weapon bay's doors, 0 closed … 1 open
         if (drive.startsWith('bay:')) return ac.stores.bays.find((b) => b.id === drive.slice(4))?.open ?? 0;
@@ -514,13 +539,16 @@ export function tunePbr(scene: THREE.Object3D, paint?: { albedoScale: number; ro
       const surface = src.userData.canopySurface ?? canopySurface(node, src.name, src.opacity, src.transparent);
       const label = `${node} ${src.name}`;
       const unnamedGlazing = src.transparent && src.opacity < 0.6 && !/logo|decal|stencil|flame|smoke/i.test(label);
-      const kind = surface ?? (unnamedGlazing ? 'glass' : metalRe.test(label) ? 'metal' : 'paint');
+      const kind = surface ?? (unnamedGlazing ? 'glass' : /tyre|tire/i.test(node) ? 'tyre' : metalRe.test(label) ? 'metal' : 'paint');
       const key = `${src.uuid}:${surface === 'paint' ? 'frame' : kind}`;
       const cached = byKind.get(key);
       if (cached) return cached;
       const m = src.clone();
       if (surface === 'paint') { m.transparent = false; m.opacity = 1; m.depthWrite = true; }
-      if (kind === 'metal') {
+      if (kind === 'tyre') {
+        m.metalness = 0;
+        m.roughness = 0.79;
+      } else if (kind === 'metal') {
         m.metalness = 0.85;
         m.roughness = 0.35;
       } else if (kind === 'glass') {

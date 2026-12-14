@@ -16,7 +16,7 @@ export type ControlMode = 'mouseAim' | 'fullReal';
 
 export interface UserControls {
   keys?: Partial<Record<Action, string[]>>;
-  mouse?: { aimSensitivity?: number; invertY?: boolean; fullRealSensitivity?: number; fullRealInvertY?: boolean };
+  mouse?: { aimSensitivity?: number; invertY?: boolean; stabilized?: boolean; scaleWithZoom?: boolean; fullRealSensitivity?: number; fullRealInvertY?: boolean };
   camera?: { fov?: number; chaseDistance?: number };
   gamepad?: { deadzone?: number; axes?: Partial<Record<GamepadAxisRole, GamepadAxisBinding>>; buttons?: Partial<Record<Action, GamepadButtonBinding[]>>; axisConfig?: Partial<Record<GamepadAxisRole, GamepadAxisConfig>> };
   hudUnits?: 'metric' | 'imperial';
@@ -25,6 +25,7 @@ export interface UserControls {
   mode?: ControlMode;
   /** grey-out, black-out and G-LOC (on unless switched off) */
   gEffects?: boolean;
+  malfunctions?: boolean;
 }
 
 const KEY = 'flightsim.controls';
@@ -51,6 +52,8 @@ function sanitize(raw: unknown): UserControls {
   const m = r.mouse as Record<string, unknown> | undefined;
   if (m && typeof m === 'object') out.mouse = {
     aimSensitivity: finite(m.aimSensitivity, ...MOUSE_SENSITIVITY_RANGE), invertY: typeof m.invertY === 'boolean' ? m.invertY : undefined,
+    stabilized: typeof m.stabilized === 'boolean' ? m.stabilized : undefined,
+    scaleWithZoom: typeof m.scaleWithZoom === 'boolean' ? m.scaleWithZoom : undefined,
     fullRealSensitivity: finite(m.fullRealSensitivity, ...STICK_SENSITIVITY_RANGE), fullRealInvertY: typeof m.fullRealInvertY === 'boolean' ? m.fullRealInvertY : undefined,
   };
   const c = r.camera as Record<string, unknown> | undefined;
@@ -87,6 +90,7 @@ function sanitize(raw: unknown): UserControls {
   if (typeof r.cockpitDedupMfd === 'boolean') out.cockpitDedupMfd = r.cockpitDedupMfd;
   if (r.mode === 'mouseAim' || r.mode === 'fullReal') out.mode = r.mode;
   if (typeof r.gEffects === 'boolean') out.gEffects = r.gEffects;
+  if (typeof r.malfunctions === 'boolean') out.malfunctions = r.malfunctions;
   return out;
 }
 
@@ -96,6 +100,8 @@ function apply(): void {
   for (const a of Object.keys(DEFAULTS.keys) as Action[]) keys[a] = [...(user.keys?.[a] ?? (DEFAULTS.keys as Record<Action, string[]>)[a])];
   CONTROLS.mouse.aimSensitivity = user.mouse?.aimSensitivity ?? DEFAULTS.mouse.aimSensitivity;
   CONTROLS.mouse.invertY = user.mouse?.invertY ?? DEFAULTS.mouse.invertY;
+  CONTROLS.mouse.stabilized = user.mouse?.stabilized ?? DEFAULTS.mouse.stabilized;
+  CONTROLS.mouse.scaleWithZoom = user.mouse?.scaleWithZoom ?? DEFAULTS.mouse.scaleWithZoom;
   CONTROLS.mouse.fullRealSensitivity = user.mouse?.fullRealSensitivity ?? 1;
   CONTROLS.mouse.fullRealInvertY = user.mouse?.fullRealInvertY ?? DEFAULTS.mouse.invertY;
   CONTROLS.camera.fov = user.camera?.fov ?? DEFAULTS.camera.fov;

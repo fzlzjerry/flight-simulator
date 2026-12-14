@@ -18,7 +18,8 @@ import type { AircraftData } from '../data/schema';
 import type { BodyState } from '../body/RigidBody6DOF';
 import { SURFACE_UP, type Terrain } from '../World';
 import { Vec3 } from '../math/vec3';
-import { DEG } from '../units';
+import { clamp, DEG, smoothstep } from '../units';
+import type { WeatherFront } from '../weather/Weather';
 
 type GearData = AircraftData['gear'];
 
@@ -81,7 +82,7 @@ export class LandingGear {
   private readonly f = new Vec3();
   private readonly side = new Vec3();
 
-  constructor(data: GearData) {
+  constructor(data: GearData, public weather?: Pick<WeatherFront, 'wetness'>) {
     this.units = data.units.map((u) => ({
       id: u.id,
       p0: new Vec3(u.attach_m[0], u.attach_m[1], u.attach_m[2] + u.length_m),
@@ -102,6 +103,12 @@ export class LandingGear {
     for (const w of this.wheels) { w.treadSpeed = w.slipRatio = 0; w.brakePressure = 1; w.contact = false; }
   }
 
+  private grip(surface: string, speed: number): number {
+    if (surface !== 'runway' || !this.weather?.wetness) return surfaceGrip(surface);
+    const loss = 0.15 + 0.3 * smoothstep(5, 55, Math.abs(speed));
+    return 1 - loss * clamp(this.weather.wetness, 0, 1);
+  }
+
   advanceWheels(dt: number, cmd: GearCommand): void {
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i], u = this.units[i];
@@ -109,7 +116,7 @@ export class LandingGear {
       const brake = u.brakeSide < 0 ? cmd.brakeL : u.brakeSide > 0 ? cmd.brakeR : 0;
       const target = Math.abs(w.rollSpeed) > 4 && w.slipRatio > 0.18 ? 0.4 : 1;
       w.brakePressure += (target - w.brakePressure) * -Math.expm1(-dt / (target < w.brakePressure ? 0.035 : 0.15));
-      const grip = surfaceGrip(w.surface);
+      const grip = this.grip(w.surface, w.rollSpeed);
       const tread = w.rollSpeed * Math.max(0, 1 - 0.145 * brake * w.brakePressure / grip);
       w.treadSpeed += (tread - w.treadSpeed) * -Math.expm1(-dt / 0.055);
     }
@@ -160,9 +167,9 @@ export class LandingGear {
       const side = Vec3.cross(ex, up, this.side);
       const vRoll = vw.dot(ex), vSide = vw.dot(side);
       const surface = terrain.surfaceAt?.(pw.x, pw.y) ?? 'runway';
-      const grip = surfaceGrip(surface);
+      const grip = this.grip(surface, vRoll);
       const brake = u.brakeSide < 0 ? cmd.brakeL : u.brakeSide > 0 ? cmd.brakeR : 0;
-      const roll = u.muRoll * (grip < 1 ? 2 : 1);
+      const roll = u.muRoll * (surfaceGrip(surface) < 1 ? 2 : 1);
       const pressure = Math.abs(vRoll) > 4 ? wh.brakePressure : 1;
       const muX = roll + Math.min(Math.max(brake, 0), 1) * pressure * (grip * u.muBrake - roll);
       let fRoll = -muX * N * sat(vRoll / V0);

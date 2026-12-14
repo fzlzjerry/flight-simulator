@@ -34,7 +34,7 @@ const text = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').r
 const cameraActions: Action[] = ['menu', 'cycleView', 'targetNext', 'screenshot', 'throttleUp', 'pitchDown', 'pitchUp', 'rollLeft', 'rollRight', 'yawLeft', 'yawRight'];
 const cameraModes: Record<'photo' | 'replay', ReadonlySet<Action>> = {
   photo: new Set([...cameraActions, 'photoMode']),
-  replay: new Set([...cameraActions, 'replay3d', 'pause', 'panelPrevious', 'panelNext', 'zoomIn', 'zoomOut']),
+  replay: new Set([...cameraActions, 'replay3d', 'tacticalPage', 'pause', 'panelPrevious', 'panelNext', 'zoomIn', 'zoomOut']),
 };
 
 function inMode(a: Action, mode: string): boolean {
@@ -83,11 +83,14 @@ export class ControlsSection {
         <label>HUD units <select name="ctlUnits"><option value="metric">Metric (km/h, m)</option><option value="imperial">Imperial (kt, ft)</option></select></label>
         <label>Mouse Aim sensitivity <input name="ctlSens" type="range" min="${MOUSE_SENSITIVITY_RANGE[0]}" max="${MOUSE_SENSITIVITY_RANGE[1]}" step="0.0001" value="${m.aimSensitivity}"/></label>
         <label>Mouse Aim: invert Y <select name="ctlInvert"><option value="0">No</option><option value="1">Yes</option></select></label>
+        <label>Mouse Aim response <select name="ctlStabilized"><option value="1">Stabilized</option><option value="0">Direct</option></select></label>
+        <label>Reduce sensitivity when zoomed <select name="ctlScaleZoom"><option value="1">Yes</option><option value="0">No</option></select></label>
         <label>Full Real stick sensitivity <input name="ctlStickSens" type="range" min="${STICK_SENSITIVITY_RANGE[0]}" max="${STICK_SENSITIVITY_RANGE[1]}" step="0.05" value="${m.fullRealSensitivity ?? 1}"/></label>
         <label>Full Real: invert Y <select name="ctlStickInvert"><option value="0">No</option><option value="1">Yes</option></select></label>
         <label>Field of view <input name="ctlFov" type="range" min="${FOV_RANGE[0]}" max="${FOV_RANGE[1]}" step="1" value="${c.fov}"/> <span class="ctl-fov">${c.fov}°</span></label>
         <label>G effects <select name="ctlGfx"><option value="1">On (grey-out, black-out, G-LOC)</option><option value="0">Off</option></select></label>
         <label>Chase distance <input name="ctlChase" type="range" min="${CHASE_DISTANCE_RANGE[0]}" max="${CHASE_DISTANCE_RANGE[1]}" step="0.05" value="${c.chaseDistance}"/></label>
+        <label>Engine and system failures (offline) <select name="ctlFailures"><option value="0">Off</option><option value="1">On</option></select></label>
       </div>
       <h3>Gamepad / joystick</h3>
       <p class="hint">${devices.length ? `Connected: ${devices.map((d) => text(d.slice(0, 48))).join(' · ')}` : 'No device seen yet — connect it and press any of its buttons.'}</p>
@@ -122,6 +125,14 @@ export class ControlsSection {
     q<HTMLSelectElement>('[name="ctlMode"]').value = this.host.mode();
     q<HTMLSelectElement>('[name="ctlUnits"]').value = this.host.hudUnits();
     q<HTMLSelectElement>('[name="ctlInvert"]').value = m.invertY ? '1' : '0';
+    const toggle = (name: string, enabled: boolean, save: (value: boolean) => void) => {
+      const select = q<HTMLSelectElement>(`[name="${name}"]`);
+      select.value = enabled ? '1' : '0';
+      select.addEventListener('change', () => save(select.value === '1'));
+    };
+    toggle('ctlStabilized', m.stabilized, (stabilized) => updateUserControls({ mouse: { stabilized } }));
+    toggle('ctlScaleZoom', m.scaleWithZoom, (scaleWithZoom) => updateUserControls({ mouse: { scaleWithZoom } }));
+    toggle('ctlFailures', !!userControls().malfunctions, (malfunctions) => updateUserControls({ malfunctions }));
     q<HTMLSelectElement>('[name="ctlStickInvert"]').value = m.fullRealInvertY ? '1' : '0';
     q('[name="ctlStickSens"]').addEventListener('change', (e) => updateUserControls({ mouse: { fullRealSensitivity: Number((e.target as HTMLInputElement).value) } }));
     q('[name="ctlStickInvert"]').addEventListener('change', (e) => updateUserControls({ mouse: { fullRealInvertY: (e.target as HTMLSelectElement).value === '1' } }));

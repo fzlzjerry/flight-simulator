@@ -216,7 +216,7 @@ export class Sky {
           float disk = 1.0 - smoothstep(radius - aa, radius + aa, chord);
           col += uSunColor * disk * 60.0;
           // below the geometric horizon fade to a dark sea-level haze (terrain/ocean normally cover it)
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(weatherSky(col, d), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

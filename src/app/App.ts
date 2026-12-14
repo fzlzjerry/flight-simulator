@@ -18,7 +18,7 @@ import type { WeaponCatalog } from '../sim/data/weaponSchema';
 import { newBodyState, type BodyState } from '../sim/body/RigidBody6DOF';
 import { Vec3 } from '../sim/math/vec3';
 import { Quat } from '../sim/math/quat';
-import { DEG, KMH, clamp } from '../sim/units';
+import { DEG, KMH, clamp, smoothstep } from '../sim/units';
 import { AIRFIELDS, RUNWAY, airfieldAt } from '../world/runway';
 import { groundHeight, surfaceHeight, surfaceType, TERRAIN_MAX_M } from '../world/terrainHeight';
 import { InputManager } from '../input/InputManager';
@@ -31,7 +31,12 @@ import type { CombatPicture } from '../ui/Hud';
 import type { RwrPicture, TacTrack, TacticalPicture } from '../ui/TacticalDisplays';
 import { AiPilot } from '../control/AiPilot';
 import { warnings, type ListenerGeometry } from '../audio/soundModel';
-import { AimState } from '../control/AimState';
+import { AimState, zoomAimScale } from '../control/AimState';
+import { FlightNavigation } from '../control/FlightNavigation';
+import { COURSES } from '../sim/FlightCourse';
+import { CourseGates } from '../render/CourseGates';
+import { airStart, courseWeather, recordCourse } from './flightTest';
+import type { PanelAction } from '../render/aircraft/FlightInstruments';
 import { MouseAimMixer, type KeyAxes, type MixedStick } from '../control/MouseAimMixer';
 import { Instructor } from '../control/Instructor';
 import { FloatingOrigin } from '../render/FloatingOrigin';
@@ -76,6 +81,7 @@ import { StoresPanel } from '../ui/StoresPanel';
 import { WingmanPanel, takeWingmanCommand, type WingmanCommand } from '../ui/WingmanPanel';
 import { EngagementPanel, selectEngagementContact } from '../ui/EngagementPanel';
 import { BattleReplayPanel } from '../ui/BattleReplayPanel';
+import { ReplayTelemetry } from '../ui/ReplayTelemetry';
 import { GamepadInput } from '../input/Gamepad';
 import { updateUserControls, userControls } from '../input/userControls';
 import { TankerView } from '../render/aircraft/TankerView';
@@ -90,8 +96,10 @@ import { isa } from '../sim/atmosphere';
 import { ParachuteView } from '../render/effects/ParachuteView';
 import { stallTable } from '../sim/stallWarning';
 import { watchDom } from '../i18n';
-import { CLOUD_COVER, loadWeather, saveWeather, sunPosition, windSettings, type WeatherSettings } from './weather';
+import { CLOUD_COVER, loadWeather, roomWeather, saveWeather, sunPosition, windSettings, type WeatherSettings } from './weather';
 import { SpatialWake, WindField } from '../sim/weather/Wind';
+import { WeatherFront } from '../sim/weather/Weather';
+import { WeatherEffects } from '../render/weather/WeatherEffects';
 import { stallWarningState } from '../sim/stallWarning';
 import { teamsOf } from '../net/protocol';
 import { scenarioDefinition } from '../sim/combat/Scenario';
@@ -119,6 +127,7 @@ export class App {
   readonly camera: THREE.PerspectiveCamera;
   readonly origin = new FloatingOrigin();
   readonly sky = new Sky();
+  private readonly weatherEffects = new WeatherEffects(this.sky);
   readonly skyEnv: SkyEnvironment;
   readonly clouds = new CloudField(this.sky);
   readonly terrain: TerrainLOD;
@@ -133,6 +142,12 @@ export class App {
   readonly instructor = new Instructor();
   /** Mouse Aim with the keyboard mixed in (held flight keys take over their axis; the mouse always aims) */
   private readonly mixer = new MouseAimMixer(this.aim, this.instructor);
+  readonly nav = new FlightNavigation();
+  private flightTest = false;
+  private readonly courseGates = new CourseGates();
+  private courseRecord: boolean | null = null;
+  private navDx = 0;
+  private navDy = 0;
   readonly hud: Hud;
   readonly debug: DebugPanel;
   readonly menu: Menu;
@@ -183,12 +198,15 @@ export class App {
   private careerEventId = 0;
   /** the 3D replay: playing the flight recorder back through the models, with the photo camera */
   private replay3d: { time: number; speed: number; playing: boolean; wasPaused: boolean } | null = null;
+  private replayTelemetry: ReplayTelemetry | null = null;
   private replayMissiles!: ReplayMissiles;
   private carrierView!: CarrierView;
   /** the eject key was pressed once: a second press before this time ejects */
   private ejectConfirmUntil = 0;
   /** the weather chosen in the menu */
   private weather: WeatherSettings = loadWeather();
+  private readonly front = new WeatherFront({ ...this.weather, ...CLOUD_COVER[this.weather.clouds] });
+  private solarHour = NaN;
   /** the player's tolerance to g (grey-out, black-out, G-LOC) and what it does to the view */
   readonly physiology = new PilotPhysiology();
   private visionOverlay!: VisionOverlay;
@@ -362,7 +380,7 @@ export class App {
     this.scene.add(this.ocean.mesh);
     this.runways = AIRFIELDS.map((f) => new RunwayMesh(this.sky, this.clouds, renderer, f));
     for (const lights of this.runwayLights) this.scene.add(lights.points);
-    this.scene.add(this.clouds.mesh);
+    this.scene.add(this.clouds.mesh, this.weatherEffects.rain, this.courseGates.root);
     for (const r of this.runways) this.scene.add(r.group);
     const parked = (id: string) => { const d = this.aircraftList.find((a) => a.id === id); return d ? parkedType(d, import.meta.env.BASE_URL) : Promise.resolve(null); };
     this.airfieldViews = LAYOUTS.map((l) => new AirfieldView(l, this.sky, this.clouds, renderer.capabilities.getMaxAnisotropy(), parked, this.battle.ground.structures.ruins));
@@ -370,6 +388,7 @@ export class App {
     // the land and sea, with a carrier's deck on it when a mission has one
     this.seaTerrain = new CarrierTerrain({ heightAt: (n, e) => groundHeight(n, e, this.battle.ground.structures.ruins), surfaceAt: surfaceType, maxHeight: TERRAIN_MAX_M });
     this.world = defaultWorld(this.seaTerrain);
+    this.world.weather = this.front;
     const cloudSettings = this.clouds.uniforms;
     this.world.clouds = { get base_m() { return cloudSettings.uCloudBase.value; }, get thickness_m() { return cloudSettings.uCloudThick.value; },
       get coverage() { return cloudSettings.uCloudCover.value; }, sampleCoverage: (n, e) => this.clouds.coverageAt(n, e, this.cloudClock) };
@@ -406,7 +425,7 @@ export class App {
     // the menu and panels in the interface language (the debug panel stays English)
     watchDom(container);
     this.menu.graphics = { settings: this.graphics, info: () => this.graphicsInfo(), apply: (g) => this.setGraphics(g) };
-    this.applyWeather(loadWeather(), false);
+    this.applyWeather(this.weather, false);
     this.menu.weather = { settings: () => this.weather, apply: (w) => this.applyWeather(w, true) };
     this.menu.controls = {
       mode: () => this.mode, setMode: (mode) => this.setControlMode(mode),
@@ -443,8 +462,8 @@ export class App {
     this.online = new Online(container, this.menu.onlineBody, {
       build,
       battle: this.battle, world: this.world, weapons: this.weapons, aircraft: this.aircraftList,
-      weather: () => this.weather,
-      roomWeather: (w) => this.applyWeather(w ? { ...w, turbulence: Math.round(w.turbulence) as WeatherSettings['turbulence'] } : loadWeather(), false),
+      weather: () => roomWeather(this.weather),
+      roomWeather: (w) => this.applyWeather(w ? { ...w, preset: 'manual', turbulence: Math.round(w.turbulence) as WeatherSettings['turbulence'] } : this.weather, false),
       resetBattle: () => this.leaveFlight(),
       joined: () => this.menu.setOnline('Fly online', this.online.session?.settings),
       nextCoopRound: () => {
@@ -468,9 +487,22 @@ export class App {
     window.addEventListener('beforeunload', (e) => { if (this.ac && !this.menu.visible) { e.preventDefault(); e.returnValue = ''; } });
     // the audio context needs a gesture: any press in the page starts it (the menu music with it)
     document.addEventListener('pointerdown', () => { this.audio.resume(); if (this.menu.visible) this.audio.setMusicMood('menu'); }, { capture: true });
-    renderer.domElement.addEventListener('click', () => {
+    const cockpitButton = (event: MouseEvent) => {
+      if (this.input.pointerLocked || this.rig?.view !== 'cockpit' || this.missileCamera.active || this.photo.active || this.replay3d
+        || this.menu.visible || this.panelOpen || this.online.chat.typing || !this.playerEntity?.alive) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      return this.visual?.panel?.hitTest(this.camera, event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height);
+    };
+    renderer.domElement.addEventListener('mousemove', (event) => {
+      if (!this.input.pointerLocked) renderer.domElement.style.cursor = cockpitButton(event) ? 'pointer' : '';
+    });
+    renderer.domElement.addEventListener('click', (event) => {
       this.audio.resume();
-      if (this.playerEntity && !this.menu.visible && !this.panelOpen && !this.online.chat.typing) { this.enterFullscreen(); this.input.requestPointerLock(); }
+      if (!this.playerEntity || this.menu.visible || this.panelOpen || this.online.chat.typing) return;
+      const action = cockpitButton(event);
+      if (action) { this.panelAction(action); return; }
+      this.enterFullscreen();
+      this.input.requestPointerLock();
     });
     this.audio.volume = CONTROLS.audio.volume;
     this.audio.voiceEnabled = CONTROLS.audio.voiceEnabled;
@@ -693,6 +725,10 @@ export class App {
     this.cmd = { ...neutralCommand(), throttle: tr.lever };
     this.parkingBrake = false;
     this.resetControls(p.heading, tr.alpha);
+    this.flightTest = false;
+    this.visual?.panel?.resetPages(false);
+    this.nav.reset(c.airfield, c.bingoFuelFraction);
+    ac.systems.malfunctions = false;
     sim.resync();
     this.rig!.reset(sim.curr);
     const e = this.battle.add(ac, session.team, session.name, null, { human: true });
@@ -728,7 +764,7 @@ export class App {
     this.booms.clear();
     this.playerEntity = null;
     this.lastCombatSound = this.careerEventId = 0;
-    if (this.sim) { this.sim.locked = false; this.sim.paused = true; }
+    if (this.sim) { this.sim.locked = false; this.sim.paused = true; this.sim.course = null; }
     this.menu.setResumable(false);
     this.menu.setOnline(this.online?.open ? 'Fly online' : null, this.online?.session?.settings);
   }
@@ -827,7 +863,7 @@ export class App {
       this.wingmanPanel.hide();
       this.engagementPanel.hide();
       this.padlock.reset();
-      if (this.lastSpawn) this.menu.select(this.lastSpawn);
+      if (this.lastSpawn && !this.lastSpawn.flightTest) this.menu.select(this.lastSpawn);
       if (online) this.menu.openOnline();
       this.menu.setDebrief(this.battle.shots.filter((s) => s.owner === this.playerEntity?.id), this.battle.scenario.state !== 'running' || !this.playerEntity?.alive);
       this.menu.setReplayAvailable(this.battle.recorder.getRecording(this.battle.scenario.state !== 'running' || !this.playerEntity?.alive) !== null);
@@ -871,6 +907,7 @@ export class App {
 
   /** a new aircraft for the player (a spawn, online or not): what the last flight left behind goes */
   private resetPlayerState(): void {
+    this.courseRecord = null;
     this.ejectCommand = null; this.ejectConfirmUntil = 0; this.physiology.reset();
     this.input.release();
     this.playerEntity?.service.reset();
@@ -899,10 +936,18 @@ export class App {
     this.climb = 0;
     this.pitchLatch = false;
     this.wasHover = false;
+    this.keyPitch = this.keyRoll = this.keyYaw = 0;
+    this.keyAxes.pitch = this.keyAxes.roll = this.keyAxes.yaw = null;
+    this.keysHeld.pitch = this.keysHeld.roll = this.keysHeld.yaw = false;
+    this.ejectConfirmUntil = 0;
+    this.nav.disconnect();
+    this.navDx = this.navDy = 0;
   }
 
   private spawn(c: SpawnChoice): void {
     if (this.online.open) { this.spawnOnline(c); return; }
+    const course = c.flightTest?.course;
+    this.applyWeather(course ? courseWeather(course) : this.weather, false);
     this.closeSortie();
     this.clearWakes();
     this.sortie = new Sortie(c.id, c.scenario ?? 'free', c.campaignStage ?? null, this.sortieRule(c));
@@ -943,27 +988,30 @@ export class App {
       const field = AIRFIELDS.find((f) => f.id === c.airfield) ?? RUNWAY;
       hdg = field.heading;
       const [n, e] = field.point(150);
-      trimGround(ac, { north: n, east: e, heading: hdg, fuelFraction, power: 0 });
+      trimGround(ac, { north: n, east: e, heading: hdg, fuelFraction, power: 0, cold: c.start === 'cold' });
       start = { n, e, alt: 3000, hdg, V: 220 };
       this.cmd = { ...neutralCommand(), throttle: 0, gearDown: true, brakeL: 1, brakeR: 1 };
       this.parkingBrake = true;
       // cold and dark: engines stopped, canopy open (start them, close it, taxi)
-      if (c.start === 'cold') { for (const engine of ac.engines) engine.shutdown(); ac.canopyOpen = true; ac.canopy = 1; }
+      if (c.start === 'cold') { ac.canopyOpen = true; ac.canopy = 1; }
     } else {
       const V = c.speedKmh * KMH;
-      // air start 12 km before the airfield, on the runway axis
-      const n = onRange ? GROUND_RANGE.approachNorth : -12000 * Math.cos(hdg),
-        e = onRange ? GROUND_RANGE.approachEast : -12000 * Math.sin(hdg);
-      const alt = Math.max(c.alt, surfaceHeight(n, e) + 300);
-      const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e, fuelFraction });
-      ac.spawn({ pos: [n, e, -alt], V, heading: hdg, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u, fuelFraction });
+      const [n, e] = onRange ? [GROUND_RANGE.approachNorth, GROUND_RANGE.approachEast] : airStart(c, hdg);
+      const alt = course ? COURSES[course].start.alt : Math.max(c.alt, surfaceHeight(n, e) + 300);
+      const gamma = course ? COURSES[course].start.gamma : 0, gearDown = course === 'dusk';
+      const tr = trimLevel(ac, { alt, V, heading: hdg, north: n, east: e, gamma, gearDown, fuelFraction });
+      ac.spawn({ pos: [n, e, -alt], V, heading: hdg, gamma, gearDown, alpha: tr.alpha, beta: tr.beta, power: tr.power, u: tr.u, fuelFraction });
       start = { n, e, alt, hdg, V };
-      aimEl = tr.alpha;
-      this.cmd = { ...neutralCommand(), throttle: tr.lever };
+      aimEl = tr.alpha + gamma;
+      this.cmd = { ...neutralCommand(), throttle: tr.lever, gearDown };
       this.parkingBrake = false;
     }
     this.resetControls(hdg, aimEl);
-    sim.resync();
+    this.flightTest = !!c.flightTest;
+    this.visual?.panel?.resetPages(this.flightTest);
+    this.nav.reset(c.airfield, c.bingoFuelFraction, course ? undefined : c.flightTest);
+    sim.resync(course);
+    if (course) sim.paused = false;
     this.rig!.reset(sim.curr);
     // the opponents start over with the player
     this.battle.clear();
@@ -1023,15 +1071,79 @@ export class App {
   }
 
   /** Per-physics-step command (instructor runs at the physics rate). */
+  private handBack(ac: Aircraft): void {
+    this.nav.disconnect();
+    this.aim.yaw = ac.obs.heading;
+    this.aim.pitch = ac.obs.pitch;
+    this.mixer.reset();
+    this.instructor.reset({ pitch: this.cmd.pitch, roll: this.cmd.roll, yaw: this.cmd.yaw });
+    this.navDx = this.navDy = 0;
+    this.notifyFlight(this.nav.status(ac)?.arrived ? 'ARRIVED · MANUAL CONTROL' : 'AUTOPILOT OFF', 2);
+  }
+
+  private panelAction(action: PanelAction): void {
+    const ac = this.ac;
+    if (!ac || !this.playerEntity?.alive || this.ejectCommand || this.physiology.vision.gloc) return;
+    if (action === 'page') {
+      const panel = this.visual?.panel;
+      if (!panel || this.rig?.view !== 'cockpit') { this.notifyFlight('SWITCH TO COCKPIT VIEW FIRST', 2); return; }
+      this.notifyFlight(`MFD · ${panel.cyclePage().toUpperCase()}`, 1.5);
+    } else if (this.sim?.course) {
+      this.notifyFlight('CHALLENGE · FOLLOW THE GATES MANUALLY', 2);
+    } else if (action === 'destination') {
+      if (this.nav.active) this.handBack(ac);
+      const field = this.nav.cycleDestination();
+      this.notifyFlight(field ? `NAV · ${field.name}` : 'NAV OFF', 2);
+    } else if (this.nav.active) this.handBack(ac);
+    else if (this.nav.toggleAutopilot(ac)) {
+      this.navDx = this.navDy = this.joy.x = this.joy.y = 0;
+      this.notifyFlight('AUTOPILOT ON · MANUAL THROTTLE', 3);
+    } else this.notifyFlight('AUTOPILOT UNAVAILABLE · CHECK FLIGHT AND DESTINATION', 3);
+  }
+
+  private get practiceAllowed(): boolean {
+    return !this.sim?.course && !this.online.open && !this.menu.visible && !this.panelOpen && !this.ejectCommand && !this.physiology.vision.gloc
+      && this.sortie?.scenario === 'free' && this.sortie.campaignStage === null && this.sortie.outcome === 'flying' && !this.sortie.landed;
+  }
+
+  private retryFlight(ac: Aircraft, sim: Simulation): void {
+    if (sim.course) { this.notifyFlight('CHALLENGE · REWIND UNAVAILABLE'); return; }
+    const retry = this.practiceAllowed ? sim.retryPractice() : null;
+    if (!retry) { this.notifyFlight('REQUIRES 10 S OF CLEAN SOLO FREE FLIGHT'); return; }
+    this.input.release();
+    this.resetControls(ac.obs.heading, ac.obs.pitch);
+    this.cmd = { ...retry.command };
+    this.limiterOn = this.cmd.alphaLimiter;
+    this.parkingBrake = false;
+    this.effects?.reset();
+    this.cameraBuffet.reset();
+    this.clearWakes();
+    this.rig!.reset(sim.curr);
+    sim.paused = false;
+    this.notifyFlight('RETRY · 10 S BACK · YOU HAVE CONTROL', 3);
+  }
+
   private commandFn = (): PilotCommand => {
+    this.front.step(this.sim!.dt);
     const ac = this.ac!;
     if (this.ejectCommand) return this.ejectCommand;
     // unconscious (G-LOC): the hand is off the stick; the throttle stays where it was
-    if (this.physiology.vision.gloc) return { ...this.cmd, pitch: 0, roll: 0, yaw: 0, pitchByInstructor: false, alphaLimiter: this.limiterOn };
+    if (this.physiology.vision.gloc) {
+      if (this.nav.active) this.handBack(ac);
+      return { ...this.cmd, pitch: 0, roll: 0, yaw: 0, pitchByInstructor: false, alphaLimiter: this.limiterOn };
+    }
     const c = this.cmd;
     c.stovl = this.stovlReq;
     c.climb = this.climb;
-    if (this.mode === 'mouseAim' && ac.fcs.status.hoverMode) {
+    const navigating = this.nav.active;
+    const ap = this.nav.command(ac, this.sim!.dt);
+    if (navigating && !ap) this.handBack(ac);
+    if (ap) {
+      c.pitch = ap.pitch;
+      c.roll = ap.roll;
+      c.yaw = ap.yaw;
+      c.pitchByInstructor = true;
+    } else if (this.mode === 'mouseAim' && ac.fcs.status.hoverMode) {
       // STOVL hover law: the keys command ground velocity, the mouse turns the jet toward the aim's heading
       c.pitch = this.keyAxes.pitch ?? 0;
       c.roll = this.keyAxes.roll ?? 0;
@@ -1167,6 +1279,10 @@ export class App {
     // STOVL hover law: R/F become the climb input and the lever follows the power the law flies, so it hands back
     // where the engine is
     const hover = ac.fcs.status.hoverMode;
+    if (inp.consume('navDestination')) this.panelAction('destination');
+    if (inp.consume('navAutopilot')) this.panelAction('autopilot');
+    if (inp.consume('cockpitPage')) this.panelAction('page');
+    if (inp.consume('flightRetry')) { this.retryFlight(ac, this.sim); inp.endFrame(); return; }
     if (this.sim.locked) {
       // online: the world cannot stop for one player; Enter talks (⇧Enter to everyone), a new aircraft comes from the menu
       if (inp.consume('pause') || inp.consume('photoMode') || inp.consume('replay3d')) this.notifyFlight('NOT AVAILABLE IN AN ONLINE GAME');
@@ -1175,7 +1291,7 @@ export class App {
         inp.release(); this.online.chat.open(team); this.syncInputContext(); inp.endFrame(); return;
       }
     } else {
-      if (inp.consume('pause')) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
+      if (inp.consume('pause') && !this.sim.course?.finished) { this.sim.paused = !this.sim.paused; if (this.sim.paused) this.stopCombatActions(); }
       if (inp.consume('photoMode')) { this.setPhotoMode(true); inp.endFrame(); return; }
       if (inp.consume('replay3d')) { this.startReplay3d(); inp.endFrame(); return; }
       if (inp.consume('respawn') && this.lastSpawn && !this.combatPanelFrame) this.spawn(this.lastSpawn);
@@ -1235,18 +1351,19 @@ export class App {
     };
     // a key taking over its axis ramps from the stick already applied (the mouse's or the instructor's), not from
     // centre: pressing S in a hard Mouse-Aim turn first unloaded the jet by ~1 g for a few tenths of a second
-    const rollKeys = inp.isHeld('rollLeft') || inp.isHeld('rollRight');
-    const yawKeys = inp.isHeld('yawLeft') || inp.isHeld('yawRight');
-    const pitchKeys = inp.isHeld('pitchDown') || inp.isHeld('pitchUp');
+    const left = inp.axisKey('rollLeft'), right = inp.axisKey('rollRight');
+    const yawLeft = inp.axisKey('yawLeft'), yawRight = inp.axisKey('yawRight');
+    const down = inp.axisKey('pitchDown'), up = inp.axisKey('pitchUp');
+    const rollKeys = left || right, yawKeys = yawLeft || yawRight, pitchKeys = down || up;
     if (rollKeys && !this.keysHeld.roll) this.keyRoll = this.cmd.roll;
     if (yawKeys && !this.keysHeld.yaw) this.keyYaw = this.cmd.yaw;
     if (pitchKeys && !this.keysHeld.pitch) this.keyPitch = this.cmd.pitch;
     this.keysHeld.roll = rollKeys;
     this.keysHeld.yaw = yawKeys;
     this.keysHeld.pitch = pitchKeys;
-    this.keyRoll = axis(this.keyRoll, inp.isHeld('rollLeft'), inp.isHeld('rollRight'));
-    this.keyYaw = axis(this.keyYaw, inp.isHeld('yawLeft'), inp.isHeld('yawRight'));
-    this.keyPitch = axis(this.keyPitch, inp.isHeld('pitchDown'), inp.isHeld('pitchUp'));
+    this.keyRoll = axis(this.keyRoll, left, right);
+    this.keyYaw = axis(this.keyYaw, yawLeft, yawRight);
+    this.keyPitch = axis(this.keyPitch, down, up);
     // mouse; a gamepad's head axes look around for as long as they are deflected (the head angle follows the stick)
     const pad = this.gamepad.axes, padLook = pad.lookX !== null || pad.lookY !== null;
     this.aim.freeLook = inp.isHeld('freeLook') || padLook;
@@ -1258,15 +1375,15 @@ export class App {
       if (Math.abs(this.aim.lookYaw) < 1e-3 && Math.abs(this.aim.lookPitch) < 1e-3) this.aim.lookYaw = this.aim.lookPitch = 0;
     }
     if (padLook) { this.aim.lookYaw = (pad.lookX ?? 0) * 150 * DEG; this.aim.lookPitch = clamp((pad.lookY ?? 0) * 80 * DEG, -1.45, 1.45); }
-    const delta = inp.takeMouse();
+    const [mx, my, lookX, lookY] = inp.takeFlightMouse();
     // Observing a missile keeps the aircraft's existing mouse aim/stick; keys still fly the aircraft.
-    const [dx, dy] = this.missileCamera.active || this.panelOpen || this.padlock.active ? [0, 0] : delta;
+    const blocked = this.missileCamera.active || this.panelOpen || this.padlock.active;
+    let dx = blocked ? 0 : mx, dy = blocked ? 0 : my;
     const m = CONTROLS.mouse;
-    // held flight keys take over their own stick axis (the ramped key value); the mouse keeps aiming
-    const held = (a: Action, b: Action) => inp.isHeld(a) || inp.isHeld(b);
+    if (!blocked && (lookX || lookY)) this.aim.look(lookX, lookY, m.aimSensitivity, m.invertY);
     // leaving the hover law with a pitch key held (W to accelerate out): ignore it until released
     // a deflected gamepad axis takes over its stick axis as a held key does (the keys first)
-    const pitchHeld = held('pitchUp', 'pitchDown') || pad.pitch !== null;
+    const pitchHeld = pitchKeys || pad.pitch !== null;
     if (this.wasHover && !hover && pitchHeld) this.pitchLatch = true;
     if (!pitchHeld) this.pitchLatch = false;
     if (this.wasHover && !hover && this.mode === 'mouseAim') {
@@ -1283,9 +1400,26 @@ export class App {
     this.keyAxes.pitch = pitchHeld && !this.pitchLatch ? (pitchKeys ? this.keyPitch : pad.pitch) : null;
     this.keyAxes.roll = rollKeys ? this.keyRoll : pad.roll;
     this.keyAxes.yaw = yawKeys ? this.keyYaw : pad.yaw;
+    if (this.nav.active) {
+      this.aim.yaw = ac.obs.heading;
+      this.aim.pitch = ac.obs.pitch;
+      if (!this.aim.freeLook) {
+        this.navDx += dx; this.navDy += dy;
+        dx = dy = 0;
+      }
+      const moved = Math.hypot(this.navDx, this.navDy) > 2;
+      if (moved || hover || pitchHeld || this.keyAxes.roll !== null || this.keyAxes.yaw !== null) {
+        if (moved) { dx = this.navDx; dy = this.navDy; }
+        this.handBack(ac);
+      }
+    }
     if (this.mode === 'mouseAim' || this.aim.freeLook) {
-      this.aim.applyMouse(dx, dy, m.aimSensitivity, m.invertY);
-      if (this.mode === 'mouseAim' && !hover) this.mixer.frame(this.keyAxes, ac, dt);
+      const scale = m.scaleWithZoom && !this.aim.freeLook && !hover ? zoomAimScale(this.camera.fov, CONTROLS.camera.fov) : 1;
+      this.aim.applyMouse(dx, dy, m.aimSensitivity * scale, m.invertY);
+      if (this.mode === 'mouseAim' && !hover && !this.nav.active) {
+        this.mixer.stabilized = m.stabilized;
+        this.mixer.frame(this.keyAxes, ac, dt * (this.sim.locked || this.sim.course ? 1 : this.sim.timeScale));
+      }
     } else {
       const sensitivity = (m.fullRealSensitivity ?? 1) / m.joystickRadiusPx;
       this.joy.x = clamp(this.joy.x + dx * sensitivity, -1, 1);
@@ -1323,15 +1457,16 @@ export class App {
 
   /** The weather: the sun for the time of day, the cloud layer, the wind (the aircraft fly in it) and turbulence. */
   private applyWeather(w: WeatherSettings, save: boolean): void {
-    if (w.hour !== this.weather?.hour) { this.adaptedGain = 0; this.sky.invalidateIrradiance(); }
-    this.weather = w;
-    if (save) saveWeather(w);
-    const sun = sunPosition(w.hour);
-    this.sky.sunElevation = sun.elevation; this.sky.sunAzimuth = sun.azimuth;
-    const c = CLOUD_COVER[w.clouds], u = this.clouds.uniforms;
-    u.uCloudCover.value = c.coverage; u.uCloudBase.value = w.cloudBase_m; u.uCloudThick.value = c.thickness_m;
+    if (save) { this.weather = w; saveWeather(w); }
+    if (save && this.sim?.course) return;
+    this.front.reset({ ...w, ...CLOUD_COVER[w.clouds] });
+    this.weatherEffects.reset();
+    if (this.solarHour !== this.front.hour) { this.adaptedGain = 0; this.sky.invalidateIrradiance(); }
+    this.updateWeatherSky();
     const wind = this.world.wind ??= new WindField();
     wind.settings = windSettings(w);
+    if (w.preset === 'storm') wind.registerSource('storm', this.front);
+    else wind.removeSource('storm');
     const seaWind = wind.meanAt(10, 10);
     this.ocean.setWind(seaWind.x, seaWind.y);
     // the drifting effects (trails, parachutes) use the wind 1 km up; the cloud field moves with the wind at its base
@@ -1339,6 +1474,18 @@ export class App {
     this.world.windNED = [aloft.x, aloft.y, 0];
     const atBase = wind.meanAt(Math.max(w.cloudBase_m - 200, 10), w.cloudBase_m);
     this.clouds.wind.set(atBase.x, atBase.y);
+  }
+
+  private updateWeatherSky(): void {
+    const f = this.front, u = this.clouds.uniforms;
+    if (this.solarHour !== f.hour) {
+      this.solarHour = f.hour;
+      const sun = sunPosition(f.hour);
+      this.sky.sunElevation = sun.elevation; this.sky.sunAzimuth = sun.azimuth;
+      const ce = Math.cos(sun.elevation);
+      this.world.sunDirection = [ce * Math.cos(sun.azimuth), ce * Math.sin(sun.azimuth), -Math.sin(sun.elevation)];
+    }
+    u.uCloudCover.value = f.coverage; u.uCloudBase.value = f.base_m; u.uCloudThick.value = f.thickness_m;
   }
 
   /**
@@ -1401,6 +1548,7 @@ export class App {
   private ejectPlayer(): void {
     const p = this.playerEntity;
     if (!p?.alive) return;
+    this.nav.disconnect();
     this.stopCombatActions();
     this.battle.eject(p);
     this.ejectCommand = { ...p.ac.cmd };
@@ -1732,6 +1880,7 @@ export class App {
   }
 
   private frameAt(dtReal: number, rawForegroundMs = dtReal * 1000): void {
+    if (this.menu.inspecting) return;
     this.time += dtReal;
     if (!this.sim?.paused) this.worldTime += dtReal;
     this.trackFps(dtReal);
@@ -1743,9 +1892,12 @@ export class App {
       rig = this.rig,
       visual = this.visual;
     if (ac && sim && rig && visual) {
+      ac.systems.malfunctions = !sim.course && !sim.locked && !this.online.open && !!userControls().malfunctions;
       const wasServicing = this.playerEntity?.service.active;
       this.updateWakes();
+      const gateCount = sim.course?.splits.length;
       const alpha = sim.advance(dtReal, this.commandFn);
+      if (sim.course && gateCount !== undefined && gateCount < sim.course.splits.length) this.audio.courseChime(sim.course.splits[gateCount].points > 0);
       const mission = this.battle.scenario.airMission?.snapshot();
       if (mission && mission.noticeSerial !== this.lastMissionNotice) {
         this.lastMissionNotice = mission.noticeSerial;
@@ -1755,6 +1907,11 @@ export class App {
       // what the landing did: hard landing, gear collapse, a strike, a ditching
       if (ac.landingEvents.length) { this.notifyFlight(ac.landingEvents.join(' · '), 5); ac.landingEvents.length = 0; }
       if (!sim.paused && (!this.menu.visible || sim.locked)) this.updateSortie(sim.lastSteps * sim.dt);
+      if (sim.course?.finished && this.courseRecord === null) {
+        this.courseRecord = recordCourse(sim.course, ac.data.id);
+        sim.paused = true;
+        this.input.release();
+      }
       this.stats.physicsMs = sim.lastPhysicsMs;
       // the 3D replay plays the recorded states (the live world stays paused under it)
       const replayStates = this.replay3d ? this.advanceReplay(dtReal) : null;
@@ -1762,6 +1919,7 @@ export class App {
       const s = replayMe ? replayMe.state : sim.interpolated(alpha, this.interp);
       rig.cg.copy(ac.massModel.cg);
       rig.distanceScale = CONTROLS.camera.chaseDistance;
+      rig.cockpitPitch = this.flightTest ? -4.5 * DEG * smoothstep(CONTROLS.camera.zoomFov, 60, this.camera.fov) : 0;
       // after an ejection the chase camera follows the pilot down (the fly-by view keeps watching the jet)
       const chute = this.playerEntity?.ejected ? this.battle.chutes.find((c) => c.ownerId === this.playerEntity!.id) : undefined;
       rig.subjectLength = chute && rig.view !== 'flyby' ? 4 : null;
@@ -1820,11 +1978,13 @@ export class App {
       // position lights: on in free flight and training, off when there is someone to fight (lights out)
       const pe = this.playerEntity;
       const lights = this.battle.scenario.definition.training || !this.battle.aircraft.some((e) => e.alive && pe !== null && e.team !== pe.team);
-      if (this.effects) { this.effects.navLights.on = lights; this.effects.contrailQuality = this.graphics.trails; }
+      const playerLights = lights && !ac.systems.electricalLow && !ac.crashed && !replayStates;
+      if (this.effects) { this.effects.navLights.on = playerLights; this.effects.contrailQuality = this.graphics.trails; }
       this.battleView.navLights = lights;
       this.battleView.contrailQuality = this.graphics.trails;
       this.effects?.setVisible(!replayStates);
       if (!replayStates) this.effects?.update(ac, this.camera, this.origin, this.worldTime);
+      visual.updateExteriorLights(playerLights && !inCockpit, this.worldTime);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
@@ -1939,6 +2099,10 @@ export class App {
       this.camera.updateMatrixWorld(true);
     }
     const camAlt = -this.origin.d;
+    if (this.front.preset !== 'manual') {
+      this.updateWeatherSky();
+      this.weatherEffects.update(this.front, this.origin, this.world, this.ac ? this.front.time : this.time);
+    }
     // the GPU time of everything drawn from here to the canvas
     this.gpuTimer?.begin();
     this.sky.update(this.renderer, this.camera, camAlt, dtReal);
@@ -1952,10 +2116,11 @@ export class App {
     this.terrain.update(this.origin.n, this.origin.e, camAlt, this.origin);
     this.ocean.update(this.worldTime, camAlt, this.origin.n, this.origin.e, this.camera, this.renderSize(this.bufSize).y);
     for (const r of this.runways) r.update(this.origin.n, this.origin.e, this.origin.d);
-    const wx = this.weather;
+    this.courseGates.update(this.photo.active ? null : sim?.course, this.origin, this.adaptedGain);
+    const wx = this.world.wind!.settings;
     // the buildings' windows light up as the sun goes down (fully lit 6° below the horizon)
     const night = Math.min(1, Math.max(0, (0.05 - this.sky.sunElevation) / 0.155));
-    for (const v of this.airfieldViews) v.update(this.origin, this.origin.n, this.origin.e, dtReal, ((wx?.windFrom_deg ?? 0) * Math.PI) / 180, wx?.windSpeed_ms ?? 0, night);
+    for (const v of this.airfieldViews) v.update(this.origin, this.origin.n, this.origin.e, dtReal, wx.from_deg * DEG, wx.speed_ms, night);
     for (const lights of this.runwayLights) lights.update(this.origin, this.origin.n, this.origin.e, -this.origin.d, this.res.ratio);
     this.clouds.update(this.sim?.paused ? 0 : dtReal, this.origin.n, this.origin.e, camAlt, this.ac ? this.cloudClock : this.time);
     // the player's aircraft is never hidden by the cloud it flies in (cloud depth is one mean distance per pixel)
@@ -1976,7 +2141,11 @@ export class App {
       this.coachLine.update(this.coachText(ac, dtReal), dtReal, this.coachRenew);
       this.coachRenew = false;
       const radarPic = this.tacticalPicture(), rwrPic = this.rwrPicture();
-      if (rig.view === 'cockpit' && !this.missileCamera.active) this.visual?.updateCockpit(ac, radarPic, rwrPic, this.hud.units);
+      const navigation = this.nav.status(ac);
+      if (rig.view === 'cockpit' && !this.missileCamera.active) {
+        visual?.panel?.setNavigation(navigation);
+        visual?.updateCockpit(ac, radarPic, rwrPic, this.hud.units);
+      }
       const selectedStation = this.playerEntity && this.battle.ground.selectedBomb(this.playerEntity, this.groundWeapon ?? undefined);
       this.storesPanel.update(this.playerEntity, this.lastSpawn?.bingoFuelFraction, this.time, this.groundMode, selectedStation?.id ?? null);
       const wingmen = this.availableWingmen();
@@ -1994,11 +2163,18 @@ export class App {
       }), this.time);
       this.hud.draw({
         ac,
+        navigation,
+        flightTest: this.flightTest ? { canRetry: this.practiceAllowed && sim.canRetryPractice } : undefined,
+        course: sim.course,
+        courseRecord: this.courseRecord === true,
+        courseLanding: this.battle.flight.landing.latest,
+        courseMarker: this.courseGates.marker,
         camera: this.camera,
         stallWarning: stallWarningState(ac).active,
         highContrast: this.menu.hudPreferences.highContrast,
-        declutterMfd: rig.view === 'cockpit' && this.menu.hudPreferences.hideCockpitMfds,
+        declutterMfd: this.flightTest || (rig.view === 'cockpit' && this.menu.hudPreferences.hideCockpitMfds),
         hudAperture: rig.view === 'cockpit' ? visual?.projectHudAperture(this.camera, window.innerWidth, window.innerHeight) : undefined,
+        lipY: rig.view === 'cockpit' ? window.innerHeight / 2 * (1 + Math.tan(13 * DEG + rig.cockpitPitch + Math.min(0, this.aim.lookPitch)) / Math.tan(this.camera.fov * DEG / 2)) : undefined,
         deck: this.deckDrift(ac),
         nose: this.noseDir,
         velocity: this.velDir,
@@ -2020,13 +2196,13 @@ export class App {
         gMax: this.gMax,
         message: sim.locked && this.playerEntity && !this.playerEntity.alive ? (this.online.missionBlocks() ? 'AIRCRAFT LOST — THE MISSION GOES ON WITHOUT YOU' : this.online.respawnIn() > 0 ? `AIRCRAFT LOST — NEW AIRCRAFT IN ${Math.ceil(this.online.respawnIn())} s` : `AIRCRAFT LOST — ${actionKey('menu')}: CHOOSE AN AIRCRAFT AND RESPAWN`)
           : this.playerEntity?.ejected ? `EJECTED — ${actionKey('respawn')} to respawn` : ac.ditched ? `DITCHED · PILOT SURVIVED — ${actionKey('respawn')} to respawn` : ac.damage.destroyed ? `AIRCRAFT DESTROYED — ${actionKey('respawn')} to respawn` : ac.crashed ? `CRASHED (${ac.crashReason}) — press ${actionKey('respawn')} to respawn` : '',
-        hint: !ac.crashed && !this.input.pointerLocked ? 'click to capture the mouse' : '',
+        hint: !ac.crashed && !this.input.pointerLocked ? (rig.view === 'cockpit' ? 'Click a display, or outside it to steer' : 'click to capture the mouse') : '',
         coach: this.coachLine.text,
         coachAlpha: this.coachLine.alpha,
         contacts: this.battleView.contacts,
         radar: radarPic,
         rwr: rwrPic,
-        combat: this.combatPicture(),
+        combat: this.flightTest ? null : this.combatPicture(),
         ground: this.groundPicture(),
         wingmen: wingmen.length,
         padlock: this.padlock.status,
@@ -2149,7 +2325,11 @@ export class App {
     const reach = data.motor ? g.range_m : g.range_m * clamp(p.ac.obs.alt / 9000, 0.35, 1.25) * clamp(p.ac.obs.V / 250, 0.6, 1.4);
     const range = target ? ` · ${km.toFixed(1)} km${km * 1000 <= reach ? ' · IN RANGE' : ' · OUT OF RANGE'}` : '';
     switch (g.type) {
-      case 'gps': return target ? `GPS${range}` : 'GPS · SELECT TARGET';
+      case 'gps': {
+        if (!target) return 'GPS · SELECT TARGET';
+        const gnssJammed = this.battle.gnssJammedAt(target.pos) || this.battle.gnssJammedAt(p.curr.pos);
+        return `${gnssJammed ? 'GPS (GNSS JAM · INS)' : 'GPS'}${range}`;
+      }
       case 'laser': {
         const tgp = p.ac.data.avionics?.targetingPod, fitted = tgp === 'internal' || (tgp === 'pod' && p.ac.stores.upgrades.tgp);
         if (!fitted) return 'LASER · NO TARGETING POD';
@@ -2237,6 +2417,8 @@ export class App {
     this.photo.enter(rig.pos, rig.fwd, me?.state.pos ?? rig.pos);
     this.photo.distance = 40;
     this.hud.canvas.style.visibility = 'hidden';
+    const parent = this.hud.canvas.parentElement;
+    if (parent && rec.frames.some(f => f.pilot)) this.replayTelemetry = new ReplayTelemetry(parent, rec, this.hud.units === 'metric');
     if (!this.photoHint) {
       this.photoHint = document.createElement('div'); this.photoHint.className = 'photo-hint';
       this.hud.canvas.parentElement?.appendChild(this.photoHint);
@@ -2247,6 +2429,7 @@ export class App {
   private stopReplay3d(): void {
     if (!this.replay3d || !this.sim) return;
     this.sim.paused = this.replay3d.wasPaused; this.replay3d = null;
+    this.replayTelemetry?.dispose(); this.replayTelemetry = null;
     this.effects?.setVisible(true);
     this.combatEffects.setVisible(true);
     this.photo.exit(); this.hud.canvas.style.visibility = '';
@@ -2259,9 +2442,10 @@ export class App {
     if (r.playing) r.time += dt * r.speed;
     if (r.time >= rec.end) { r.time = rec.end; r.playing = false; }
     r.time = Math.max(rec.start, r.time);
+    this.replayTelemetry?.update(r.time);
     if (this.photoHint) {
       const k = actionKey, mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-      this.photoHint.textContent = `3D REPLAY · ${mmss(r.time - rec.start)} / ${mmss(rec.end - rec.start)} · ×${r.speed} · ${r.playing ? 'PLAYING' : 'HELD'} · ${k('pause')} play/hold · ← / → seek 5 s · ${k('zoomOut')} / ${k('zoomIn')} speed · ${k('targetNext')} next aircraft · ${k('cycleView')} orbit/free · ${k('screenshot')} save picture · ${k('replay3d')} or Esc exit`;
+      this.photoHint.textContent = `3D REPLAY · ${mmss(r.time - rec.start)} / ${mmss(rec.end - rec.start)} · ×${r.speed} · ${r.playing ? 'PLAYING' : 'HELD'}${this.replayTelemetry?.hint ?? ''} · ${k('pause')} play/hold · ← / → seek 5 s · ${k('zoomOut')} / ${k('zoomIn')} speed · ${k('targetNext')} next aircraft · ${k('cycleView')} orbit/free · ${k('screenshot')} save picture · ${k('replay3d')} or Esc exit`;
     }
     return rec.aircraftAt(r.time);
   }
@@ -2272,6 +2456,7 @@ export class App {
     if (inp.consume('pause')) { if (r.time >= rec.end) r.time = rec.start; r.playing = !r.playing; }
     if (inp.consume('panelPrevious')) r.time = Math.max(rec.start, r.time - 5);
     if (inp.consume('panelNext')) r.time = Math.min(rec.end, r.time + 5);
+    if (inp.consume('tacticalPage')) this.replayTelemetry?.cycle();
     const speeds = [0.25, 0.5, 1, 2, 4];
     if (inp.consume('zoomIn')) r.speed = speeds[Math.min(speeds.length - 1, speeds.indexOf(r.speed) + 1)];
     if (inp.consume('zoomOut')) r.speed = speeds[Math.max(0, speeds.indexOf(r.speed) - 1)];
@@ -2384,11 +2569,17 @@ export class App {
       offAxis: Math.acos(clamp(p.curr.quat.rotate(new Vec3(1, 0, 0)).dot(p.sensors.lookDirection), -1, 1)) / DEG,
       hmd: !p.sensors.hmdAvailable ? 'none' : p.sensors.hmdOn ? 'on' : 'off',
       hmdDir: p.sensors.hmdOn && p.sensors.hmdAvailable && p.sensors.viewAvailable ? p.sensors.lookDirection : null,
-      hmdLimit: Math.min(p.sensors.config.hmdLimit_deg, profile?.gimbal_deg ?? p.sensors.config.hmdLimit_deg),
-      hmdWithinLimit: p.curr.quat.rotate(new Vec3(1, 0, 0)).dot(p.sensors.lookDirection) >= Math.cos(Math.min(p.sensors.config.hmdLimit_deg, profile?.gimbal_deg ?? 90) * DEG),
+      ...(() => {
+        const loalIr = w.launchMode === 'loal' && weapon?.seekerType === 'ir' && profile?.navigation !== 'none';
+        const hmdLimit = loalIr ? Math.max(p.sensors.config.hmdLimit_deg, 150) : Math.min(p.sensors.config.hmdLimit_deg, profile?.gimbal_deg ?? p.sensors.config.hmdLimit_deg);
+        return {
+          hmdLimit,
+          hmdWithinLimit: p.curr.quat.rotate(new Vec3(1, 0, 0)).dot(p.sensors.lookDirection) >= Math.cos(hmdLimit * DEG),
+        };
+      })(),
       gunRounds: p.ac.stores.gun?.rounds ?? null, gunFiring: p.gun.firing, gunLead: p.gun.leadValid ? p.gun.leadDirection : null,
       countermeasureMode: p.countermeasures.mode.toUpperCase(), countermeasureProgram: `${p.countermeasures.program.toUpperCase()}${p.countermeasures.periodic ? ' RUNNING' : ''}`,
-      defense: `ECM ${p.defense.jammerAvailable ? p.defense.cooling ? 'COOL' : p.defense.jammerActive ? `${Math.round(p.defense.heat * 100)}%` : 'OFF' : 'N/A'} · TOW ${p.defense.towedState} ${p.defense.towedAvailable ? p.defense.towedRemaining : ''} · AUTO ${p.defense.automatic.toUpperCase()}`,
+      defense: `ECM ${p.defense.jammerAvailable ? p.defense.cooling ? 'COOL' : p.defense.jammerActive ? `${p.defense.drfmActive ? 'DRFM ' : ''}${Math.round(p.defense.heat * 100)}%` : 'OFF' : 'N/A'} · TOW ${p.defense.towedState} ${p.defense.towedAvailable ? p.defense.towedRemaining : ''} · AUTO ${p.defense.automatic.toUpperCase()}`,
       warningSource: [...new Set(p.defense.threats.flatMap((t) => t.sources.map((s) => s.toUpperCase())))].join('/'), warnings: p.defense.threats,
       defenseAdvice: p.defense.advice,
       launchMode: w.launchMode.toUpperCase(), weaponWarning: solution.warning ?? '', primaryThreat: p.defense.primaryThreat,
@@ -2474,7 +2665,9 @@ export class App {
       const half = s.rangeScale / 2, bounds = s.scanBounds;
       const cover = (a: number) => -me.pos.z + half * Math.tan(Math.max(-1.4, Math.min(1.4, a)));
       radar = {
-        name: radarData.name, on: s.radarOn, lpi: !!radarData.lpi, mode, submode: s.lock ? (s.mode === 'tws' ? 'TWS' : '') : sub,
+        name: radarData.name, on: s.radarOn, lpi: !!radarData.lpi, radarType: s.radarType,
+        burnThrough_m: s.lastBurnThrough_m, jammed: s.jammedIds.size > 0,
+        mode, submode: s.lock ? (s.mode === 'tws' ? 'TWS' : '') : sub,
         source: s.source, scale: s.rangeScale, az: radarData.az_deg * DEG, scanWidth: s.scanWidth, bars: s.bars,
         scanAz: s.scanAz, scanEl: s.scanEl, elevation: s.elevation, searchEl: bounds.elMax - bounds.elMin,
         cueAz: s.mode === 'acm' || s.mode === 'vertical' || s.mode === 'hmd' ? 0 : s.cueAz,

@@ -1,0 +1,101 @@
+.model-room {
+  width: min(1540px, 96vw);
+  height: min(1020px, 94dvh);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid #45555d;
+  background: #10191e;
+  color: var(--ink);
+  overflow: hidden;
+  --room-gutter: clamp(14px, 2.2vw, 32px);
+}
+.model-room[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+.model-room::backdrop { background: rgb(3 8 12 / 89%); }
+.model-room :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.model-room header, .model-room footer, .model-room nav, .room-tools, .room-slider, .room-angle {
+  display: flex;
+  align-items: center;
+}
+.model-room [hidden] { display: none; }
+.model-room header { gap: 12px; padding: 14px var(--room-gutter) 6px; }
+.model-room h2 { margin: 0; font-size: 19px; }
+.model-room select {
+  min-width: 0;
+  max-width: 46%;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: #1c292f;
+  border: 1px solid #42545e;
+  border-radius: 5px;
+}
+.model-room button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #b7c7ce;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.25;
+  font-weight: 600;
+  cursor: pointer;
+}
+.model-room button:hover { background: #233139; color: #fff; }
+.model-room .room-reset { margin-left: auto; }
+.model-room button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.model-room .room-close { width: 36px; padding: 0; background: #1c292f; }
+.model-room nav { padding: 0 var(--room-gutter); gap: 4px; border-bottom: 1px solid #374851; }
+.model-room nav button { border-radius: 0; padding: 12px 14px; border-bottom: 2px solid transparent; }
+.model-room nav button[aria-pressed=true] { color: var(--hud); border-color: var(--hud); }
+.room-stage {
+  position: relative;
+  min-height: 0;
+  background: radial-gradient(ellipse at 50% 45%, #374953, #1f303a 59%, #131e25);
+}
+.room-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+.room-stage canvas:active { cursor: grabbing; }
+.room-status { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; }
+.room-tools { min-height: 66px; justify-content: center; flex-wrap: wrap; padding: 10px var(--room-gutter); gap: 10px 22px; border-top: 1px solid #374851; }
+.room-angle { gap: 3px; }
+.room-angle button[aria-pressed=true] { background: #20362c; color: var(--hud); }
+.room-slider { gap: 14px; font-weight: 600; }
+.room-slider input { margin: 0; width: clamp(144px, 30vw, 450px); height: 26px; accent-color: var(--hud); cursor: ew-resize; }
+.room-slider output { width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--hud); }
+.room-note { color: #ccdadf; font-size: 14px; }
+.model-room footer { justify-content: space-between; gap: 12px; padding: 0 var(--room-gutter) 14px; color: #a2b5bf; font-size: 12px; }
+.room-touch { display: none; }
+@media (pointer: coarse) {
+  .model-room footer span:first-child { display: none; }
+  .room-touch { display: inline; }
+}
+@media (max-width: 825px) {
+  .room-tools { gap: 4px 10px; }
+  .room-slider input { width: clamp(118px, 29vw, 210px); }
+}
+@media (max-width: 700px) {
+  .model-room { width: 100%; height: 100dvh; border-radius: 0; border: 0; }
+  .model-room header { gap: 7px; padding-top: max(10px, env(safe-area-inset-top)); }
+  .model-room h2, .model-room .room-reset span { display: none; }
+  .model-room select { max-width: none; flex: 1; }
+  .model-room nav { padding: 0 6px; gap: 0; align-items: stretch; }
+  .model-room nav button { font-size: 12px; flex: 1; padding: 8px 2px; overflow-wrap: anywhere; }
+  .model-room footer { font-size: 11px; text-align: center; justify-content: center; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .model-room footer span:first-child { display: none; }
+  .room-angle button { padding: 6px; font-size: 13px; }
+  .room-slider { gap: 7px; font-size: 13px; }
+}
+@media (max-height: 520px) {
+  .model-room { height: 100dvh; }
+  .model-room header, .room-tools { min-height: 0; padding-block: 4px; }
+  .model-room nav button { padding-block: 6px; }
+  .model-room footer { display: none; }
+}

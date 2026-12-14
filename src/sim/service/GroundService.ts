@@ -191,6 +191,7 @@ export class GroundService {
       engine.thrust *= ac.damage.engineScale(i); engine.fuelFlow *= ac.damage.engineScale(i);
     });
     this.self.defense.automatic = session.automatic;
+    if (this.state === 'complete') ac.systems.reset();
     ac.observe(0);
   }
 
