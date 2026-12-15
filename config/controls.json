@@ -200,8 +200,14 @@
     "radarMode": [
       "Digit2"
     ],
+    "radarNctr": [
+      "Alt+Digit2"
+    ],
     "radarAcm": [
       "Digit3"
+    ],
+    "radarAcmBox": [
+      "Alt+Digit3"
     ],
     "radarScan": [
       "Digit4"

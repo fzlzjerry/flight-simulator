@@ -85,7 +85,9 @@ export const ZH_PANELS: Dictionary = {
     'Weapon · Seeker · Fire missile': '切导弹 · 导引头 · 发射导弹',
     'Lock · Next / Prev contact': '锁定 · 下一个 / 上一个目标',
     'Radar on/off · Mode · ACM': '雷达开关 · 模式 · ACM 近距格斗',
+    'NCTR target ID · ACM box': '雷达开盒 NCTR · 格斗框切换',
     'Range · Scan width · Bars': '量程 · 扫描宽度 · 扫描线数',
+    'Range · Wide/Narrow/Spotlight · Bars': '量程 · 宽/窄/聚束凝视 · 扫描线数',
     'Source · HMD · Launch mode': '信息源 · 头盔瞄准 · 发射模式',
     'A/G mode · Release / Arm CCRP': '对地模式 · 投弹 / CCRP 待命',
     'CCIP / CCRP bombing mode': '切换 CCIP / CCRP 轰炸模式',
@@ -276,6 +278,13 @@ export const ZH_PANELS: Dictionary = {
     'Fuel critical.': '燃油告急。',
     'Bingo fuel. Return to base.': '已到返航油量，请返航。',
     'Aircraft hit.': '本机被击中。',
+
+    // ---- NCTR class tags in engagement panel ----
+    'FIGHTER': '战斗机',
+    'STEALTH': '隐身战机',
+    'AWACS': '预警机',
+    'TANKER': '加油机',
+    'LARGE': '大型机',
   },
   patterns: [
     // ---- names and counts ----

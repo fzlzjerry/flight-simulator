@@ -464,9 +464,23 @@ export class CombatController {
 
     if (input.consume('radar')) sensors.setRadar(!sensors.radarOn);
     if (input.consume('radarMode')) sensors.cycleMode();
-    if (input.consume('radarAcm')) sensors.toggleAcm();
+    if (input.consume('radarNctr')) notify(sensors.toggleNctr().message);
+    if (input.consume('radarAcm')) {
+      sensors.toggleAcm();
+      notify(sensors.acmNotice);
+    }
+    if (input.consume('radarAcmBox')) {
+      if (sensors.cycleAcmBox()) notify(sensors.acmNotice);
+    }
     if (input.consume('radarRange')) sensors.cycleRange();
-    if (input.consume('radarScan')) sensors.narrow = !sensors.narrow;
+    if (input.consume('radarScan')) {
+      if (sensors.inAcmMode) {
+        if (sensors.cycleAcmBox()) notify(sensors.acmNotice);
+      } else {
+        sensors.cycleScanPattern();
+        notify(sensors.scanPatternNotice);
+      }
+    }
     if (input.consume('radarBars')) sensors.cycleBars();
     if (input.consume('hmd')) sensors.toggleHmd();
     if (input.consume('sensorSource')) sensors.cycleSource();

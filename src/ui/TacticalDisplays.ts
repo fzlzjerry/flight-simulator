@@ -15,7 +15,7 @@
  * Colours: green display furniture, red hostile, cyan friendly, white own missiles; RWR green/amber/red by level.
  */
 import type { HudUnits } from './Hud';
-import type { AgRadarMap, BearingContact, ContactIdentity, SensorSource } from '../sim/combat/Sensors';
+import type { AcmBoxSpec, AgRadarMap, BearingContact, ContactIdentity, NctrCategory, NctrClassification, RadarScanPattern, SensorSource, SpotlightBoxSpec } from '../sim/combat/Sensors';
 import { actionKey } from '../input/bindings';
 
 export type AvionicsStyle = 'us' | 'f35' | 'ru-classic' | 'ru-modern' | 'cn';
@@ -54,6 +54,7 @@ export interface TacTrack {
   aspect: number; side: 'L' | 'R';
   radar: boolean; irst: boolean; datalink: boolean;
   das?: boolean; lBand?: boolean;
+  nctr?: NctrClassification;
   locked: boolean; selected: boolean; hostile: boolean;
   affiliation: ContactIdentity['affiliation'];
   quality: number; coasting: boolean;
@@ -110,6 +111,11 @@ export interface TacticalPicture {
   radar: {
     name: string; on: boolean; lpi: boolean;
     radarType?: 'aesa' | 'msa';
+    nctrOn?: boolean;
+    nctrTier?: 'full' | 'basic' | 'none';
+    acmBox?: AcmBoxSpec | null;
+    scanPattern?: RadarScanPattern;
+    spotlightBox?: SpotlightBoxSpec | null;
     burnThrough_m?: number | null;
     jammed?: boolean;
     /** STT, CRM, ACM, HMD — and the submode (RWS, SRC, TWS, 20, VS, ACQ) */
@@ -175,6 +181,7 @@ const WHITE = '#f2f7f2';
 const BG = 'rgba(2,14,6,0.62)';
 const FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
 const DEG = Math.PI / 180;
+const NCTR_SHORT: Record<NctrCategory, string> = { FIGHTER: 'FTR', STEALTH: 'STLH', AWACS: 'AWX', TANKER: 'TNK', LARGE: 'LRG' };
 
 /** Compact bottom-corner FCR/SA square size (S) and RWR radius (R) scaled cleanly to both viewport axes. */
 export function compactDisplaySizes(W: number, H: number): { S: number; R: number } {
@@ -441,7 +448,18 @@ export class TacticalDisplays {
     this.font(11, 700);
     g.textAlign = 'left';
     const scaleText = this.rangeNumber(r.scale, units);
-    const items: [string, string][] = [[r.mode, r.mode === 'STT' ? AMBER : GREEN], [r.submode, GREEN], [scaleText, GREEN], [`A${Math.round(r.scanWidth / DEG / 10)}`, GREEN], [`${r.bars}B`, GREEN], [r.follow, r.follow === 'TGT' ? AMBER : GREEN]];
+    const widthTag: [string, string] = r.scanPattern === 'spotlight' && !r.acmBox
+      ? ['SPOT', FRIEND]
+      : [`A${Math.round(r.scanWidth / DEG / 10)}`, GREEN];
+    const items: [string, string][] = [
+      [r.mode, r.mode === 'STT' ? AMBER : GREEN],
+      [r.submode, GREEN],
+      ...(r.nctrOn ? [['NCTR', FRIEND] as [string, string]] : []),
+      [scaleText, GREEN],
+      widthTag,
+      [`${r.bars}B`, r.scanPattern === 'spotlight' && !r.acmBox ? FRIEND : GREEN],
+      [r.follow, r.follow === 'TGT' ? AMBER : GREEN],
+    ];
     let cx = x + 8;
     for (const [text, color] of items) {
       if (!text) continue;
@@ -459,14 +477,35 @@ export class TacticalDisplays {
     // ---- target data block: the lock, else the bugged track
     const focus = p.tracks.find((t) => t.locked) ?? p.tracks.find((t) => t.selected);
     if (focus) {
-      // two lines: track number, aspect, course, Mach — closure, altitude, range
+      // two lines: track number, aspect, course, Mach — closure, altitude, range (plus NCTR classification on right)
       this.font(10, 600);
       g.textAlign = 'left';
       g.fillStyle = focus.affiliation === 'unknown' ? AMBER : focus.hostile ? HOSTILE : FRIEND;
       const aspect = `${String(Math.round(focus.aspect / DEG / 10)).padStart(2, '0')}${focus.side}`;
       const mach = p.own.mach > 0.05 && p.own.speed > 1 ? focus.speed / (p.own.speed / p.own.mach) : 0;
-      g.fillText(`TN${String(focus.id).padStart(2, '0')} ${focus.affiliation === 'unknown' ? 'UNK' : focus.affiliation === 'friendly' ? 'FRD' : 'HOS'} ASP ${aspect} M${mach.toFixed(2)}`, x + 8, y + 30);
-      g.fillText(`Vc ${this.speed(focus.closure, units)}  ALT ${this.altitude(focus.alt, units)}  RNG ${this.rangeNumber(focus.range, units, 1)}`, x + 8, y + 42);
+      const nctrBadge = focus.nctr
+        ? focus.nctr.typeCode
+          ? `${focus.nctr.typeCode}${focus.nctr.engines ? ` ${focus.nctr.engines}E` : ''}`
+          : focus.nctr.category
+            ? `${focus.nctr.category} ${Math.round(focus.nctr.progress * 100)}%`
+            : focus.nctr.blockedReason
+              ? `NCTR ${focus.nctr.blockedReason}`
+              : `ID ${Math.round(focus.nctr.progress * 100)}%`
+        : '';
+      g.fillText(
+        `TN${String(focus.id).padStart(2, '0')} ${focus.affiliation === 'unknown' ? 'UNK' : focus.affiliation === 'friendly' ? 'FRD' : 'HOS'} ASP ${aspect} M${mach.toFixed(2)}`,
+        x + 8,
+        y + 30,
+        nctrBadge ? Math.max(80, S - 108) : S - 16,
+      );
+      if (nctrBadge) {
+        g.textAlign = 'right';
+        g.fillStyle = focus.nctr?.typeCode ? FRIEND : AMBER;
+        g.fillText(nctrBadge, x + S - 8, y + 30, 96);
+        g.textAlign = 'left';
+        g.fillStyle = focus.affiliation === 'unknown' ? AMBER : focus.hostile ? HOSTILE : FRIEND;
+      }
+      g.fillText(`Vc ${this.speed(focus.closure, units)}  ALT ${this.altitude(focus.alt, units)}  RNG ${this.rangeNumber(focus.range, units, 1)}`, x + 8, y + 42, S - 16);
     }
     const lock = r.lockStatus;
     if (lock.state !== 'idle' && lock.state !== 'locked') {
@@ -504,16 +543,47 @@ export class TacticalDisplays {
     g.stroke();
     g.setLineDash([]);
     if (r.on && r.source === 'radar') {
+      if (r.acmBox) {
+        const box = r.acmBox;
+        const bx0 = X(-Math.min(box.azHalf, r.az));
+        const bx1 = X(Math.min(box.azHalf, r.az));
+        const byTop = Y(Math.min(box.range_m, r.scale));
+        const byBot = sy + sh;
+        g.fillStyle = box.acquiring > 0 ? 'rgba(255,207,74,0.16)' : 'rgba(134,255,106,0.11)';
+        g.fillRect(bx0, byTop, Math.max(2, bx1 - bx0), Math.max(2, byBot - byTop));
+        g.strokeStyle = box.acquiring > 0 ? AMBER : GREEN;
+        g.setLineDash([4, 3]);
+        g.strokeRect(bx0 + 0.5, byTop + 0.5, Math.max(1, bx1 - bx0 - 1), Math.max(1, byBot - byTop - 1));
+        g.setLineDash([]);
+        this.font(9, 700);
+        g.fillStyle = box.acquiring > 0 ? AMBER : GREEN;
+        g.textAlign = 'center';
+        g.fillText(`${box.label} ${this.rangeNumber(box.range_m, units)}`, sx + sw / 2, Math.max(sy + 12, byTop - 4));
+      }
+      if (r.spotlightBox) {
+        const bx0 = X(r.scanLo), bx1 = X(r.scanHi);
+        g.fillStyle = 'rgba(106,208,255,0.16)';
+        g.fillRect(bx0, sy, Math.max(2, bx1 - bx0), sh);
+        g.strokeStyle = FRIEND;
+        g.beginPath();
+        g.moveTo(bx0, sy); g.lineTo(bx0, sy + sh);
+        g.moveTo(bx1, sy); g.lineTo(bx1, sy + sh);
+        g.stroke();
+        this.font(9, 700);
+        g.fillStyle = FRIEND;
+        g.textAlign = 'center';
+        g.fillText(`SPOT · +${Math.round((r.spotlightBox.rangeGain - 1) * 100)}% RNG`, sx + sw / 2, sy + 12);
+      }
       // scan limits and the antenna's sweep line
-      g.strokeStyle = GREEN_DIM;
+      g.strokeStyle = r.spotlightBox ? FRIEND : GREEN_DIM;
       g.beginPath();
       for (const a of [r.scanLo, r.scanHi]) { g.moveTo(X(a), sy); g.lineTo(X(a), sy + sh); }
       g.stroke();
       // the scan centre (cue): a notch on the top edge
-      g.strokeStyle = r.follow === 'TGT' ? AMBER : GREEN;
+      g.strokeStyle = r.follow === 'TGT' ? AMBER : r.spotlightBox ? FRIEND : GREEN;
       g.beginPath(); g.moveTo(X(r.cueAz) - 5, sy + 1); g.lineTo(X(r.cueAz), sy + 7); g.lineTo(X(r.cueAz) + 5, sy + 1); g.stroke();
       if (r.mode !== 'STT') {
-        g.strokeStyle = 'rgba(134,255,106,0.28)';
+        g.strokeStyle = r.spotlightBox ? 'rgba(106,208,255,0.65)' : 'rgba(134,255,106,0.28)';
         g.beginPath(); g.moveTo(X(r.scanAz), sy); g.lineTo(X(r.scanAz), sy + sh); g.stroke();
       }
     }
@@ -806,14 +876,20 @@ export class TacticalDisplays {
     // radar coverage: the search volume and the scan
     const r = p.radar;
     if (r && r.on && r.source === 'radar') {
-      g.fillStyle = 'rgba(134,255,106,0.06)';
+      g.fillStyle = r.spotlightBox ? 'rgba(106,208,255,0.22)' : 'rgba(134,255,106,0.06)';
       g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, -Math.PI / 2 + r.scanLo, -Math.PI / 2 + r.scanHi); g.closePath(); g.fill();
+      if (r.spotlightBox) {
+        g.strokeStyle = FRIEND;
+        g.beginPath();
+        for (const a of [r.scanLo, r.scanHi]) { g.moveTo(cx, cy); g.lineTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R); }
+        g.stroke();
+      }
       g.strokeStyle = GREEN_FAINT;
       g.beginPath();
       for (const a of [-r.az, r.az]) { g.moveTo(cx, cy); g.lineTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R); }
       g.stroke();
       if (r.mode !== 'STT') {
-        g.strokeStyle = 'rgba(134,255,106,0.3)';
+        g.strokeStyle = r.spotlightBox ? 'rgba(106,208,255,0.7)' : 'rgba(134,255,106,0.3)';
         g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sin(r.scanAz) * R, cy - Math.cos(r.scanAz) * R); g.stroke();
       }
     }
@@ -957,6 +1033,12 @@ export class TacticalDisplays {
       this.font(9, 600);
       const focus = t.locked || t.selected;
       if (t.affiliation === 'unknown') this.label('?', x - 10, y - 7, 'right', focus);
+      const nctrShort = t.nctr?.typeCode ?? (t.nctr?.category ? NCTR_SHORT[t.nctr.category] : null);
+      if (nctrShort) {
+        g.fillStyle = t.nctr?.typeCode ? FRIEND : AMBER;
+        this.label(nctrShort, x, y - 11, 'center', focus);
+        g.fillStyle = color;
+      }
       this.label(this.altitudeShort(t.alt, units), x, y + 18, 'center', focus);
       if (t.tof) { g.fillStyle = WHITE; this.label(t.tof, x + 10, y - 7, 'left', focus); }
     }

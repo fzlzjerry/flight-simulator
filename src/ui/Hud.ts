@@ -18,6 +18,8 @@ import { localizeCanvas, tr } from '../i18n';
 import type { IlsReading } from '../world/ils';
 import { nedToThree } from '../render/frames';
 import { Vec3 } from '../sim/math/vec3';
+import { Quat } from '../sim/math/quat';
+import type { AcmBoxSpec, SpotlightBoxSpec } from '../sim/combat/Sensors';
 import type { Contact } from '../app/BattleView';
 import { actionKey, actionKeys } from '../input/bindings';
 import { TacticalDisplays, compactDisplaySizes, resolveAvionicsStyle, type AvionicsStyle, type RwrPicture, type TacticalPicture } from './TacticalDisplays';
@@ -58,6 +60,8 @@ export interface HudFrame {
   courseLanding?: Landing | null;
   courseMarker?: THREE.Vector3 | null;
   camera: THREE.PerspectiveCamera;
+  /** aircraft attitude (body → NED); falls back to ac.obs Euler angles when omitted */
+  quat?: Quat | null;
   /** directions (NED unit vectors) */
   nose: Vec3;
   velocity: Vec3;
@@ -175,6 +179,8 @@ export class Hud {
   private readonly v = new THREE.Vector3();
   private readonly d = new Vec3();
   private readonly qInv = new THREE.Quaternion();
+  private readonly qScratch = new Quat();
+  private readonly acmScratch = new Vec3();
   private readonly displays: TacticalDisplays;
   private highContrast = false;
   private hudInk = GREEN;
@@ -310,6 +316,10 @@ export class Hud {
     }
     if (cockpit) g.restore();
     this.contacts(f, cx, cy, W, H);
+    const acmBox = !f.ground?.active && f.radar?.radar?.on && f.radar.radar.source === 'radar' ? f.radar.radar.acmBox ?? null : null;
+    if (acmBox) this.drawAcmBox(f, acmBox, W, H, met, !!f.radar?.radar?.nctrOn);
+    const spotlightBox = !f.ground?.active && !acmBox && f.radar?.radar?.on && f.radar.radar.source === 'radar' ? f.radar.radar.spotlightBox ?? null : null;
+    if (spotlightBox) this.drawSpotlightBox(f, spotlightBox, W, H);
     if (f.aim) {
       const a = this.project(f.aim, f.camera);
       if (a) this.circle(a[0], a[1], 14, '#ffffff');
@@ -317,27 +327,31 @@ export class Hud {
     const seeker = f.ground?.active ? null : f.combat;
     // helmet sight: a small box where the pilot looks. In Mouse Aim it sits on the aim circle until the head is turned
     // (free look), so it is drawn only once it leaves it; past the helmet's limit it turns amber
-    if (seeker?.hmdDir && !(f.aim && f.aim.dot(seeker.hmdDir) > Math.cos(1.5 * DEG))) {
+    const hmdBoxActive = acmBox?.kind === 'hmd';
+    if (seeker?.hmdDir && (hmdBoxActive || !(f.aim && f.aim.dot(seeker.hmdDir) > Math.cos(1.5 * DEG)))) {
       const point = this.project(seeker.hmdDir, f.camera);
       if (point) {
         const colour = seeker.hmdWithinLimit ? (this.avionicsStyle === 'f35' ? this.hudInk : '#ffffff') : AMBER;
-        g.strokeStyle = colour; g.strokeRect(point[0] - 10, point[1] - 10, 20, 20);
-        this.font(10); g.fillStyle = colour; g.textAlign = 'center';
-        // above the box: a contact under the sight has its own labels below
-        if (!seeker.hmdWithinLimit) g.fillText(`LIMIT ${seeker.hmdLimit.toFixed(0)}°`, point[0], point[1] - 15);
-        else if (seeker.offAxis >= 10) g.fillText(`${seeker.offAxis.toFixed(0)}°`, point[0], point[1] - 15);
+        if (!hmdBoxActive) {
+          g.strokeStyle = colour; g.strokeRect(point[0] - 10, point[1] - 10, 20, 20);
+          this.font(10); g.fillStyle = colour; g.textAlign = 'center';
+          // above the box: a contact under the sight has its own labels below
+          if (!seeker.hmdWithinLimit) g.fillText(`LIMIT ${seeker.hmdLimit.toFixed(0)}°`, point[0], point[1] - 15);
+          else if (seeker.offAxis >= 10) g.fillText(`${seeker.offAxis.toFixed(0)}°`, point[0], point[1] - 15);
+        }
         // Full-sphere HMD / F-35 HMDS off-boresight flight data (avoids tape regex prefixes)
         if (seeker.offAxis >= 12 || this.avionicsStyle === 'f35') {
           const hmdSpd = Math.round(met ? o.cas / KMH : o.cas / KT);
           const hmdAlt = Math.round(met ? o.alt : o.alt / FT);
+          const pad = hmdBoxActive ? 34 : 14;
           this.font(9.5, 600);
           g.fillStyle = colour;
           g.textAlign = 'right';
-          g.fillText(`${hmdSpd}`, point[0] - 14, point[1] + 1);
+          g.fillText(`${hmdSpd}`, point[0] - pad, point[1] + 1);
           g.textAlign = 'left';
-          g.fillText(`${hmdAlt}`, point[0] + 14, point[1] + 1);
+          g.fillText(`${hmdAlt}`, point[0] + pad, point[1] + 1);
           g.textAlign = 'center';
-          g.fillText(`${o.nz.toFixed(1)}G`, point[0], point[1] + 20);
+          g.fillText(`${o.nz.toFixed(1)}G`, point[0], point[1] + (hmdBoxActive ? 38 : 20));
         }
       }
     }
@@ -518,6 +532,12 @@ export class Hud {
     if (fires.length) {
       flags.push(['AIRFRAME FIRE', RED]);
       for (const zone of fires) flags.push([`${zone.label.toUpperCase()} FIRE`, RED]);
+    }
+    if (f.radar?.radar?.on && f.radar.radar.spotlightBox) {
+      flags.push([`SPOTLIGHT · +${Math.round((f.radar.radar.spotlightBox.rangeGain - 1) * 100)}% RNG`, FRIEND]);
+    }
+    if (f.radar?.radar?.on && f.radar.radar.nctrOn) {
+      flags.push([f.radar.radar.nctrTier === 'full' ? 'NCTR · AESA HRR' : 'NCTR · JEM', FRIEND]);
     }
     if (f.paused) flags.push(['PAUSED', AMBER]);
     if (f.timeScale && f.timeScale > 1.01) flags.push([`TIME ${f.timeScale}×`, GREEN]);
@@ -1104,7 +1124,24 @@ export class Hud {
         if (c.selected && !c.locked) g.strokeRect(p[0] - s - 4, p[1] - s - 4, 2 * s + 8, 2 * s + 8);
         g.setLineDash([]);
         g.fillText(`${c.label} ${km}${c.via ? ' ' + c.via : ''}`, p[0], p[1] + s + 10);
-        if (c.locked || c.selected || c.coasting) g.fillText(`${c.coasting ? 'MEM' : c.locked ? 'LOCK' : 'SELECT'}  Vc ${Math.round(c.closure * 3.6)}`, p[0], p[1] + s + 23);
+        const hasLine2 = c.locked || c.selected || c.coasting;
+        if (hasLine2) g.fillText(`${c.coasting ? 'MEM' : c.locked ? 'LOCK' : 'SELECT'}  Vc ${Math.round(c.closure * 3.6)}`, p[0], p[1] + s + 23);
+        const showDetailedNctr = (c.locked || c.selected) && (c.nctrType || c.nctrCategory || c.nctrBlocked || (c.nctrProgress ?? 0) > 0);
+        const showCompactNctr = !showDetailedNctr && !c.nctrType && (!!c.nctrBlocked || (c.nctrProgress ?? 0) > 0);
+        if (showDetailedNctr || showCompactNctr) {
+          const nctrLine = c.nctrType
+            ? `NCTR · ${c.nctrCategory ?? 'AIR'}${c.nctrEngines ? ` · ${c.nctrEngines}×ENG` : ''}`
+            : c.nctrBlocked
+              ? `NCTR · ${c.nctrBlocked}${c.nctrCategory ? ` (${c.nctrCategory})` : ''}`
+              : c.nctrCategory
+                ? `NCTR · ${c.nctrCategory} ${Math.round((c.nctrProgress ?? 0) * 100)}%`
+                : `NCTR SCAN ${Math.round((c.nctrProgress ?? 0) * 100)}%`;
+          this.font(9.5, 700);
+          g.fillStyle = c.nctrType ? FRIEND : AMBER;
+          g.fillText(nctrLine, p[0], p[1] + s + (hasLine2 ? 35 : 22));
+          this.font(11, 600);
+          g.fillStyle = col;
+        }
       } else {
         const a = Math.atan2(-this.v.y, this.v.x);
         const x = cx + R * Math.cos(a),
@@ -1122,6 +1159,250 @@ export class Hud {
   }
 
 
+
+  /**
+   * Close-combat radar acquisition box ("ACM 格斗框") projected onto the HUD:
+   *  - Bore (16°×16°), HUD Wide (36°×26°), Vertical Scan (10°×58° rising along the lift vector) in aircraft body frame;
+   *  - HMD Acquisition (12°×12°) slaved to the pilot's helmet look direction.
+   */
+  private drawAcmBox(f: HudFrame, box: AcmBoxSpec, W: number, H: number, met: boolean, nctrOn: boolean): void {
+    const g = this.g;
+    const rangeStr = met ? `${Math.round(box.range_m / 1000)} km` : `${Math.round(box.range_m / NM)} NM`;
+    const acquiring = box.acquiring > 0;
+    const hmdLimited = box.kind === 'hmd' && f.combat != null && !f.combat.hmdWithinLimit;
+    const col = hmdLimited || acquiring ? AMBER : this.hudInk;
+    const pingPong = box.scanPhase < 0.5 ? box.scanPhase * 2 : 2 - box.scanPhase * 2;
+    const header = `${box.label} · ${rangeStr}${nctrOn ? ' · NCTR' : ''}`;
+    const footer = `${actionKey('radarAcmBox')} BOX · ${actionKey('radarAcm')} EXIT`;
+
+    g.save();
+    if (box.kind === 'hmd') {
+      const centerDir = box.centerDir ?? f.combat?.hmdDir ?? f.nose;
+      const pt = this.project(centerDir, f.camera);
+      if (!pt) { g.restore(); return; }
+      const halfPx = Math.min(Math.min(W, H) * 0.2, Math.max(24, (H / 2) * Math.tan(box.azHalf) / Math.tan((f.camera.fov * DEG) / 2)));
+      const x0 = pt[0] - halfPx, y0 = pt[1] - halfPx, size = halfPx * 2;
+      g.strokeStyle = col;
+      g.lineWidth = acquiring ? 2.1 : 1.4;
+      g.setLineDash(acquiring ? [] : [6, 5]);
+      g.strokeRect(x0, y0, size, size);
+      g.setLineDash([]);
+      // Corner brackets
+      const leg = Math.min(12, halfPx * 0.42);
+      g.lineWidth = 2.2;
+      g.beginPath();
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        const cx = pt[0] + sx * halfPx, cy = pt[1] + sy * halfPx;
+        g.moveTo(cx - sx * leg, cy); g.lineTo(cx, cy); g.lineTo(cx, cy - sy * leg);
+      }
+      g.stroke();
+      // Animated scan bar inside HMD box
+      g.globalAlpha = 0.42;
+      g.lineWidth = 1.25;
+      const sx = x0 + 3 + pingPong * Math.max(2, size - 6);
+      g.beginPath(); g.moveTo(sx, y0 + 3); g.lineTo(sx, y0 + size - 3); g.stroke();
+      g.globalAlpha = 1;
+      // Labels
+      this.font(10.5, 700); g.textAlign = 'center'; g.fillStyle = col;
+      g.fillText(hmdLimited ? `LIMIT ${f.combat!.hmdLimit.toFixed(0)}°` : header, pt[0], y0 - 10);
+      if (acquiring) {
+        g.fillText(`ACQUIRING ${Math.round(box.acquiring * 100)}%`, pt[0], y0 + size + 14);
+        this.drawAcqBar(pt[0], y0 + size + 23, Math.min(76, size), box.acquiring, AMBER);
+      } else {
+        this.font(9, 600); g.globalAlpha = 0.75;
+        g.fillText(footer, pt[0], y0 + size + 13);
+      }
+      g.restore();
+      return;
+    }
+
+    const q = f.quat ?? Quat.fromEuler(f.ac.obs.heading, f.ac.obs.pitch, f.ac.obs.roll, this.qScratch);
+    const projectAngle = (az: number, el: number): [number, number] | null => {
+      const ce = Math.cos(el);
+      this.acmScratch.set(ce * Math.cos(az), ce * Math.sin(az), -Math.sin(el));
+      q.rotate(this.acmScratch, this.acmScratch);
+      return this.project(this.acmScratch, f.camera);
+    };
+    const drawCurve = (pts: ([number, number] | null)[]) => {
+      g.beginPath();
+      let open = false;
+      let prev: [number, number] | null = null;
+      for (const p of pts) {
+        if (!p || Math.abs(p[0]) > W * 4 || Math.abs(p[1]) > H * 4) { open = false; prev = null; continue; }
+        if (open && prev && Math.hypot(p[0] - prev[0], p[1] - prev[1]) > Math.max(W, H) * 1.5) open = false;
+        if (!open) { g.moveTo(p[0], p[1]); open = true; }
+        else g.lineTo(p[0], p[1]);
+        prev = p;
+      }
+      g.stroke();
+    };
+    const azSteps = box.kind === 'wide' ? 12 : 6;
+    const elSteps = box.kind === 'vertical' ? 18 : 8;
+    const sampleAz = (el: number) => Array.from({ length: azSteps + 1 }, (_, i) => projectAngle(-box.azHalf + (i / azSteps) * 2 * box.azHalf, el));
+    const sampleEl = (az: number) => Array.from({ length: elSteps + 1 }, (_, i) => projectAngle(az, box.elMin + (i / elSteps) * (box.elMax - box.elMin)));
+
+    // Perimeter (dashed when searching, solid when acquiring)
+    g.strokeStyle = col;
+    g.lineWidth = acquiring ? 2.1 : 1.4;
+    g.setLineDash(acquiring ? [] : [8, 5]);
+    drawCurve(sampleAz(box.elMax));
+    drawCurve(sampleAz(box.elMin));
+    drawCurve(sampleEl(-box.azHalf));
+    drawCurve(sampleEl(box.azHalf));
+    g.setLineDash([]);
+
+    // Solid L-shaped corner brackets aligned with the projected box edges
+    const dAz = Math.min(box.azHalf * 0.45, 2.5 * DEG);
+    const dEl = Math.min((box.elMax - box.elMin) * 0.25, 2.5 * DEG);
+    g.lineWidth = 2.4;
+    for (const [azC, elC, sAz, sEl] of [
+      [-box.azHalf, box.elMax, 1, -1],
+      [box.azHalf, box.elMax, -1, -1],
+      [-box.azHalf, box.elMin, 1, 1],
+      [box.azHalf, box.elMin, -1, 1],
+    ] as const) {
+      const c = projectAngle(azC, elC);
+      const h = projectAngle(azC + sAz * dAz, elC);
+      const v = projectAngle(azC, elC + sEl * dEl);
+      if (!c || c[0] < -40 || c[0] > W + 40 || c[1] < -40 || c[1] > H + 40) continue;
+      g.beginPath();
+      if (h) { g.moveTo(h[0], h[1]); g.lineTo(c[0], c[1]); }
+      if (v) { g.moveTo(c[0], c[1]); g.lineTo(v[0], v[1]); }
+      g.stroke();
+    }
+
+    // Animated radar scan bar sweeping inside the box
+    g.globalAlpha = 0.42;
+    g.lineWidth = 1.25;
+    if (box.kind === 'vertical') {
+      const elScan = box.elMin + pingPong * (box.elMax - box.elMin);
+      drawCurve(sampleAz(elScan));
+    } else {
+      const azScan = -box.azHalf + pingPong * 2 * box.azHalf;
+      drawCurve(sampleEl(azScan));
+    }
+    g.globalAlpha = 1;
+
+    // Header label anchored to the top visible centerline of the box
+    let topPt: [number, number] | null = null;
+    for (let i = elSteps; i >= 0; i--) {
+      const candidate = projectAngle(0, box.elMin + (i / elSteps) * (box.elMax - box.elMin));
+      if (candidate && candidate[0] > 40 && candidate[0] < W - 40 && candidate[1] > 66 && candidate[1] < H - 100) {
+        topPt = candidate;
+        break;
+      }
+    }
+    const botPt = projectAngle(0, box.elMin);
+    if (topPt) {
+      const lx = Math.max(90, Math.min(W - 90, topPt[0]));
+      const ly = Math.max(68, Math.min(H - 130, topPt[1] - 12));
+      this.font(10.5, 700); g.textAlign = 'center'; g.fillStyle = col;
+      g.fillText(header, lx, ly);
+      if (acquiring) {
+        g.fillText(`ACQUIRING ${Math.round(box.acquiring * 100)}%`, lx, ly + 15);
+        this.drawAcqBar(lx, ly + 24, 76, box.acquiring, AMBER);
+      }
+    }
+    if (!acquiring && botPt && botPt[0] > 60 && botPt[0] < W - 60 && botPt[1] > 80 && botPt[1] < H - 90) {
+      this.font(9, 600); g.textAlign = 'center'; g.fillStyle = col; g.globalAlpha = 0.75;
+      g.fillText(footer, Math.max(90, Math.min(W - 90, botPt[0])), botPt[1] + 13);
+    }
+    g.restore();
+  }
+
+  /**
+   * Narrow-beam high-dwell Spotlight search corridor projected in horizon-stabilised coordinates on the HUD.
+   */
+  private drawSpotlightBox(f: HudFrame, spot: SpotlightBoxSpec, W: number, H: number): void {
+    const g = this.g;
+    const hdg = Math.atan2(f.nose.y, f.nose.x);
+    const projectStab = (azOff: number, el: number): [number, number] | null => {
+      const brg = hdg + azOff;
+      const ce = Math.cos(el);
+      this.acmScratch.set(ce * Math.cos(brg), ce * Math.sin(brg), -Math.sin(el));
+      return this.project(this.acmScratch, f.camera);
+    };
+    const azLo = spot.cueAz - spot.azHalf;
+    const azHi = spot.cueAz + spot.azHalf;
+    const elLo = spot.elevation - spot.elHalf;
+    const elHi = spot.elevation + spot.elHalf;
+    const steps = 6;
+    const sampleAz = (el: number) => Array.from({ length: steps + 1 }, (_, i) => projectStab(azLo + (i / steps) * (azHi - azLo), el));
+    const sampleEl = (az: number) => Array.from({ length: steps + 1 }, (_, i) => projectStab(az, elLo + (i / steps) * (elHi - elLo)));
+    const drawCurve = (pts: ([number, number] | null)[]) => {
+      g.beginPath();
+      let open = false;
+      for (const p of pts) {
+        if (!p || Math.abs(p[0]) > W * 4 || Math.abs(p[1]) > H * 4) { open = false; continue; }
+        if (!open) { g.moveTo(p[0], p[1]); open = true; }
+        else g.lineTo(p[0], p[1]);
+      }
+      g.stroke();
+    };
+
+    const gainPct = Math.round((spot.rangeGain - 1) * 100);
+    const header = `SPOTLIGHT · ±${Math.round(spot.azHalf / DEG)}° · +${gainPct}% RNG`;
+    const footer = `${actionKey('radarScan')} WIDTH · ${actionKey('radarElevationReset')} CENTER`;
+    const pingPong = spot.scanPhase < 0.5 ? spot.scanPhase * 2 : 2 - spot.scanPhase * 2;
+
+    g.save();
+    g.strokeStyle = FRIEND;
+    g.fillStyle = FRIEND;
+    g.lineWidth = 1.4;
+    g.setLineDash([5, 4]);
+    drawCurve(sampleAz(elHi));
+    drawCurve(sampleAz(elLo));
+    drawCurve(sampleEl(azLo));
+    drawCurve(sampleEl(azHi));
+    g.setLineDash([]);
+
+    // Crisp L-shaped corner brackets
+    const dAz = spot.azHalf * 0.42;
+    const dEl = spot.elHalf * 0.42;
+    g.lineWidth = 2.2;
+    for (const [azC, elC, sAz, sEl] of [
+      [azLo, elHi, 1, -1],
+      [azHi, elHi, -1, -1],
+      [azLo, elLo, 1, 1],
+      [azHi, elLo, -1, 1],
+    ] as const) {
+      const c = projectStab(azC, elC);
+      const h = projectStab(azC + sAz * dAz, elC);
+      const v = projectStab(azC, elC + sEl * dEl);
+      if (!c || c[0] < -40 || c[0] > W + 40 || c[1] < -40 || c[1] > H + 40) continue;
+      g.beginPath();
+      if (h) { g.moveTo(h[0], h[1]); g.lineTo(c[0], c[1]); }
+      if (v) { g.moveTo(c[0], c[1]); g.lineTo(v[0], v[1]); }
+      g.stroke();
+    }
+
+    // Animated concentrated scan bar sweeping across the spotlight corridor
+    g.globalAlpha = 0.5;
+    g.lineWidth = 1.25;
+    drawCurve(sampleEl(azLo + pingPong * (azHi - azLo)));
+    g.globalAlpha = 1;
+
+    const topPt = projectStab(spot.cueAz, elHi);
+    const botPt = projectStab(spot.cueAz, elLo);
+    if (topPt && topPt[0] > 40 && topPt[0] < W - 40 && topPt[1] > 60 && topPt[1] < H - 100) {
+      this.font(10.5, 700); g.textAlign = 'center';
+      g.fillText(header, Math.max(96, Math.min(W - 96, topPt[0])), Math.max(66, topPt[1] - 11));
+    }
+    if (botPt && botPt[0] > 40 && botPt[0] < W - 40 && botPt[1] > 80 && botPt[1] < H - 90) {
+      this.font(9, 600); g.textAlign = 'center'; g.globalAlpha = 0.78;
+      g.fillText(footer, Math.max(96, Math.min(W - 96, botPt[0])), botPt[1] + 13);
+    }
+    g.restore();
+  }
+
+  private drawAcqBar(cx: number, y: number, width: number, progress: number, color: string): void {
+    const g = this.g;
+    const x = cx - width / 2;
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(x, y, width, 4);
+    g.fillStyle = color;
+    g.fillRect(x, y, width * Math.max(0, Math.min(1, progress)), 4);
+  }
 
   /**
    * Pitch ladder: a bar every 5° of pitch along the nose heading, drawn where that world direction projects,

@@ -6,7 +6,7 @@ import type { World } from '../World';
 import type { Aircraft } from '../Aircraft';
 import { Vec3 } from '../math/vec3';
 import { clamp, DEG } from '../units';
-import { BASIC_COMBAT_SYSTEMS, type DatalinkProtocol, type RadarMode } from '../data/combatSchema';
+import { BASIC_COMBAT_SYSTEMS, type DatalinkProtocol, type RadarMode, type RadarNctrConfig } from '../data/combatSchema';
 import type { AircraftEntity, Battlespace } from './Battlespace';
 import { irToward, rcsToward, type RadarBand } from './signature';
 import { GAME_OBSERVATION_DEFAULTS, measureBearing } from './observations';
@@ -22,6 +22,79 @@ export const VISUAL_RANGE = 6000;
 export type SensorSource = 'radar' | 'irst' | 'datalink' | 'emitter';
 export type ObservationSource = 'radar' | 'irst' | 'visual' | 'datalink';
 export type AgRadarMode = 'rbm' | 'gmti' | 'sea';
+export type NctrCategory = 'FIGHTER' | 'STEALTH' | 'AWACS' | 'TANKER' | 'LARGE';
+export type NctrBlockReason = 'RANGE' | 'ASPECT' | 'STT REQ' | 'JAMMED' | 'L-BAND';
+export type AcmBoxKind = 'bore' | 'wide' | 'vertical' | 'hmd';
+export type RadarScanPattern = 'wide' | 'narrow' | 'spotlight';
+
+/** Stabilised narrow-beam Spotlight search cone projected on HUD, FCR, and SA. */
+export interface SpotlightBoxSpec {
+  /** Horizon-relative centre azimuth off heading (rad) */
+  cueAz: number;
+  /** Horizon-relative centre elevation (rad) */
+  elevation: number;
+  /** Half-azimuth cone width (rad, 5°) */
+  azHalf: number;
+  /** Half-elevation cone height (rad) */
+  elHalf: number;
+  /** Detection range multiplier (e.g. 1.52 for AESA, 1.32 for MSA) */
+  rangeGain: number;
+  /** Animated scan phase 0..1 */
+  scanPhase: number;
+}
+
+/** Non-Cooperative Target Recognition (NCTR) JEM/HRR radar signature classification state. */
+export interface NctrClassification {
+  /** Integration progress 0..1 */
+  progress: number;
+  /** Coarse target class (resolved at >= 40%) */
+  category: NctrCategory | null;
+  /** Exact airframe designation code (resolved at 100%, e.g. 'SU-27SM3', 'F-22A', 'E-3A') */
+  typeCode: string | null;
+  /** Full airframe model name when fully resolved */
+  modelName: string | null;
+  /** Engine count inferred from JEM blade-passing harmonics when resolved */
+  engines: number | null;
+  /** Classification confidence 0..1 */
+  confidence: number;
+  /** Sensor clock time of last update */
+  updatedAt: number;
+  /** Active physical constraint preventing further NCTR resolution, if any */
+  blockedReason?: NctrBlockReason;
+}
+
+/** Active close-combat radar acquisition box parameters (projected on HUD and FCR). */
+export interface AcmBoxSpec {
+  kind: AcmBoxKind;
+  label: string;
+  /** Half-azimuth extent in aircraft body frame (rad) */
+  azHalf: number;
+  /** Lower elevation bound in aircraft body frame (rad) */
+  elMin: number;
+  /** Upper elevation bound in aircraft body frame (rad) */
+  elMax: number;
+  /** Maximum close-combat acquisition range (m) */
+  range_m: number;
+  /** Current animated scan phase 0..1 */
+  scanPhase: number;
+  /** Target lock dwell progress 0..1 (> 0 while acquiring) */
+  acquiring: number;
+  /** World NED look direction for HMD box centering */
+  centerDir?: Vec3;
+}
+
+/** Derive radar-observable airframe class, short designation and engine count from aircraft data. */
+export function classifyAirframe(target: AircraftEntity): { category: NctrCategory; typeCode: string; modelName: string; engines: number } {
+  const d = target.ac.data;
+  const engines = Math.max(1, d.propulsion?.engines?.length ?? 1);
+  const typeCode = (d.name.split(/\s+/)[0] || d.id).toUpperCase();
+  let category: NctrCategory = 'FIGHTER';
+  if (d.id.startsWith('awacs-') || /^(?:E-3|A-50|KJ-)/.test(typeCode)) category = 'AWACS';
+  else if (d.id.startsWith('tanker') || /^KC-/.test(typeCode)) category = 'TANKER';
+  else if ((d.signature?.rcs_m2.front ?? 1) <= 0.05) category = 'STEALTH';
+  else if ((d.geometry?.span_m ?? 12) >= 25) category = 'LARGE';
+  return { category, typeCode, modelName: d.name, engines };
+}
 export interface AgRadarReturn {
   id: number;
   name: string;
@@ -65,6 +138,8 @@ export interface Track {
   das?: boolean;
   /** True when detected solely by a low-frequency L-band / VHF anti-stealth array (coarse angular/range cue). */
   lBand?: boolean;
+  /** Non-Cooperative Target Recognition (NCTR) classification result when radar NCTR mode is active. */
+  nctr?: NctrClassification;
   quality: number; state: 'tracking' | 'coasting';
   range: number; az: number; el: number; closure: number;
 }
@@ -102,6 +177,8 @@ export interface DatalinkTrack {
   /** sensor clock of the donor's observation, on this suite's clock */
   time: number;
   quality: number; identity: ContactIdentity; receivedAt: number;
+  /** Shared NCTR classification from the donor when available. */
+  nctr?: { category: NctrCategory | null; typeCode: string | null; engines: number | null };
 }
 /** A teammate on the network: its own reported position (precise participant location) */
 export interface Teammate { entity: AircraftEntity; position: Vec3; velocity: Vec3; time: number }
@@ -168,11 +245,16 @@ export class SensorSuite {
   source: SensorSource = 'radar';
   selectedId: number | null = null;
   irstLockId: number | null = null;
-  narrow = false;
+  /** Search azimuth pattern: 'wide' (±60°), 'narrow' (±20°), or 'spotlight' (±5° high-dwell long-range pencil beam). */
+  scanPattern: RadarScanPattern = 'wide';
   bars: 1 | 3 | 5 = 3;
   elevation = 0;
   rangeScale = 160000;
   hmdOn = false;
+  /** Radar NCTR (Non-Cooperative Target Recognition / "开盒") interrogation mode. */
+  nctrOn = false;
+  /** Wide HUD close-combat acquisition box when in ACM mode (false = 16°×16° Bore, true = 36°×26° HUD Wide). */
+  acmWide = false;
   viewAvailable = true;
   readonly lookDirection = new Vec3(1, 0, 0);
   readonly tracks: Track[] = [];
@@ -194,6 +276,7 @@ export class SensorSuite {
   private readonly identities = new Map<number, ContactIdentity>();
   private readonly emittedAt = new Set<number>();
   private readonly linkSupport = new Map<number, DatalinkTrack>();
+  private readonly nctrCache = new Map<number, NctrClassification>();
   private sampleIndex = 0;
   private dropReason = '';
   private dropAt = -Infinity;
@@ -240,8 +323,94 @@ export class SensorSuite {
     if (this.config.radar.velocitySearch !== false && !modes.includes('vs')) modes.push('vs');
     return modes;
   }
-  get modeLabel(): string { return this.locked ? `STT ${this.mode === 'src' ? 'SRC' : 'PD'}` : { src: 'SRC', pd: 'SRC PD', tws: 'TWS', acm: 'ACM', vertical: 'ACM V', hmd: 'HMD ACQ', vs: 'VS' }[this.mode]; }
-  get scanWidth(): number { return Math.min(this.self.ac.data.sensors?.radar?.az_deg ?? 60, this.narrow ? 20 : 60) * DEG; }
+  get nctrConfig(): RadarNctrConfig | null {
+    if (!this.self.ac.data.sensors?.radar) return null;
+    const cfg = this.config.radar.nctr;
+    if (cfg) return cfg.tier === 'none' ? null : cfg;
+    return this.radarType === 'aesa'
+      ? { tier: 'full', range_km: 115, dwell_s: 0.75, aspect_deg: 90, twsCapable: true }
+      : { tier: 'basic', range_km: 65, dwell_s: 1.2, aspect_deg: 55, twsCapable: true };
+  }
+  get nctrAvailable(): boolean { return !!this.nctrConfig; }
+  get inAcmMode(): boolean { return this.mode === 'acm' || this.mode === 'vertical' || this.mode === 'hmd'; }
+  get acmBoxKind(): AcmBoxKind | null {
+    if (this.mode === 'acm') return this.acmWide ? 'wide' : 'bore';
+    if (this.mode === 'vertical') return 'vertical';
+    if (this.mode === 'hmd') return 'hmd';
+    return null;
+  }
+  get acmRange_m(): number {
+    if (this.mode === 'acm' && !this.acmWide) return 12000;
+    return 15000;
+  }
+  get acmBox(): AcmBoxSpec | null {
+    if (!this.radarOn || !this.radarOperable || !this.self.ac.data.sensors?.radar || this.locked || !this.inAcmMode) return null;
+    const acquiring = this.acquiringId !== null ? this.acquisition : 0;
+    const scanPhase = this.sweep % 1;
+    if (this.mode === 'hmd') {
+      if (!this.hmdAvailable || !this.viewAvailable) return null;
+      return { kind: 'hmd', label: 'HMD ACQ', azHalf: 6 * DEG, elMin: -6 * DEG, elMax: 6 * DEG, range_m: 15000, scanPhase, acquiring, centerDir: this.lookDirection.clone() };
+    }
+    if (this.mode === 'vertical') {
+      return { kind: 'vertical', label: 'ACM VERT', azHalf: 5 * DEG, elMin: -8 * DEG, elMax: 50 * DEG, range_m: 15000, scanPhase, acquiring };
+    }
+    if (this.acmWide) {
+      return { kind: 'wide', label: 'ACM HUD', azHalf: 18 * DEG, elMin: -8 * DEG, elMax: 18 * DEG, range_m: 15000, scanPhase, acquiring };
+    }
+    return { kind: 'bore', label: 'ACM BORE', azHalf: 8 * DEG, elMin: -8 * DEG, elMax: 8 * DEG, range_m: 12000, scanPhase, acquiring };
+  }
+  get acmNotice(): string {
+    if (!this.inAcmMode) return `ACM OFF · ${this.modeLabel}`;
+    if (this.mode === 'vertical') return 'ACM BOX · VERTICAL (15 km)';
+    if (this.mode === 'hmd') return 'ACM BOX · HMD (15 km)';
+    return this.acmWide ? 'ACM BOX · HUD WIDE (15 km)' : 'ACM BOX · BORE (12 km)';
+  }
+  get modeLabel(): string {
+    return this.locked
+      ? `STT ${this.mode === 'src' ? 'SRC' : 'PD'}`
+      : { src: 'SRC', pd: 'SRC PD', tws: 'TWS', acm: this.acmWide ? 'ACM HUD' : 'ACM BORE', vertical: 'ACM V', hmd: 'HMD ACQ', vs: 'VS' }[this.mode];
+  }
+  get narrow(): boolean { return this.scanPattern !== 'wide'; }
+  set narrow(v: boolean) { this.scanPattern = v ? 'narrow' : 'wide'; }
+  get spotlight(): boolean { return this.scanPattern === 'spotlight'; }
+  /** Detection range gain from scan-sector energy concentration (Spotlight > Narrow > Wide). */
+  get scanRangeGain(): number {
+    const aesa = this.radarType === 'aesa';
+    if (this.scanPattern === 'spotlight') return aesa ? 1.52 : 1.32;
+    if (this.scanPattern === 'narrow') return aesa ? 1.1 : 1.07;
+    return 1.0;
+  }
+  get effectiveBars(): 1 | 3 | 5 { return this.scanPattern === 'spotlight' ? 1 : this.bars; }
+  get spotlightBox(): SpotlightBoxSpec | null {
+    if (!this.radarOn || !this.radarOperable || !this.self.ac.data.sensors?.radar || this.locked || this.inAcmMode || !this.spotlight || this.source !== 'radar') {
+      return null;
+    }
+    const elHalf = Math.max(4 * DEG, this.config.radar.beam_deg * 0.65 * DEG);
+    return {
+      cueAz: this.cueAz,
+      elevation: this.elevation,
+      azHalf: this.scanWidth,
+      elHalf,
+      rangeGain: this.scanRangeGain,
+      scanPhase: this.sweep % 1,
+    };
+  }
+  get scanPatternNotice(): string {
+    if (this.scanPattern === 'spotlight') {
+      return `RADAR SPOTLIGHT · ±5° (+${Math.round((this.scanRangeGain - 1) * 100)}% RNG)`;
+    }
+    return this.scanPattern === 'narrow' ? 'RADAR SCAN · NARROW (±20°)' : 'RADAR SCAN · WIDE (±60°)';
+  }
+  cycleScanPattern(): RadarScanPattern {
+    const order: readonly RadarScanPattern[] = ['wide', 'narrow', 'spotlight'];
+    this.scanPattern = order[(order.indexOf(this.scanPattern) + 1) % order.length];
+    this.sweep = 0;
+    return this.scanPattern;
+  }
+  get scanWidth(): number {
+    const deg = this.scanPattern === 'spotlight' ? 5 : this.scanPattern === 'narrow' ? 20 : 60;
+    return Math.min(this.self.ac.data.sensors?.radar?.az_deg ?? 60, deg) * DEG;
+  }
   get selected(): Track | null { return this.tracks.find((t) => t.targetId === this.selectedId) ?? null; }
   /** Selectable cooperative observations, including contacts correlated with an own sensor for display. */
   get cooperativeTracks(): readonly DatalinkTrack[] { return [...this.linkSupport.values()].filter((t) => this.cooperativeEligible(t)); }
@@ -273,7 +442,9 @@ export class SensorSuite {
   identity(targetId: number): ContactIdentity { return this.identities.get(targetId) ?? { affiliation: 'unknown', source: 'none', time: this.clock }; }
   /** Shared by FCR altitude coverage and the sensor's scan. Elevation is horizon-relative. */
   get scanBounds() {
-    const half = this.config.radar.searchElevation_deg / 6 * DEG * this.bars + this.config.radar.beam_deg * DEG;
+    const half = this.spotlight
+      ? Math.max(4 * DEG, this.config.radar.beam_deg * 0.65 * DEG)
+      : this.config.radar.searchElevation_deg / 6 * DEG * this.bars + this.config.radar.beam_deg * DEG;
     return { azMin: this.scanLo, azMax: this.scanHi, elMin: this.elevation - half, elMax: this.elevation + half };
   }
   get lockStatus(): { state: 'idle' | 'searching' | 'acquiring' | 'locked' | 'lost'; targetId: number | null; progress: number; reason: string } {
@@ -324,10 +495,11 @@ export class SensorSuite {
   }
   reset(): void {
     this.lock = null; this.radarOn = true; this.mode = this.searchMode; this.agMode = 'rbm'; this.source = 'radar'; this.selectedId = this.irstLockId = null;
-    this.hmdOn = false; this.tracks.length = this.rwr.length = 0; this.clock = this.sweep = this.elevation = 0; this.rangeScale = 160000; this.narrow = false;
+    this.hmdOn = false; this.nctrOn = false; this.acmWide = false; this.scanPattern = 'wide';
+    this.tracks.length = this.rwr.length = 0; this.clock = this.sweep = this.elevation = 0; this.rangeScale = 160000;
     this.cueAz = 0; this.follow = true; this.bars = this.config.radar.scanBars?.includes(3) === false ? this.config.radar.scanBars[0] : 3; this.sampleIndex = 0;
     this.datalink.length = this.teammates.length = this.bearingContacts.length = this.ghostTracks.length = 0; this.datalinkTimer = 0; this.heard.clear();
-    this.rwrLast.clear(); this.rwrMemory.clear(); this.identities.clear(); this.emittedAt.clear(); this.linkSupport.clear(); this.missionHostiles.clear();
+    this.rwrLast.clear(); this.rwrMemory.clear(); this.identities.clear(); this.emittedAt.clear(); this.linkSupport.clear(); this.nctrCache.clear(); this.missionHostiles.clear();
     this.jammedIds.clear(); this.lastBurnThrough_m = null;
     this.dropAt = -Infinity; this.dropReason = ''; this.droppedId = null;
   }
@@ -338,16 +510,70 @@ export class SensorSuite {
   }
   setRadar(on: boolean): void {
     this.radarOn = on;
-    if (!on) { if (this.locked || this.lockPending) this.loseLock('RADAR OFF'); this.emittedAt.clear(); for (const t of this.tracks) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; } }
+    if (!on) {
+      if (this.locked || this.lockPending) this.loseLock('RADAR OFF');
+      this.emittedAt.clear();
+      this.nctrCache.clear();
+      for (const t of this.tracks) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; t.nctr = undefined; }
+    }
   }
-  cycleMode(): void { const modes = this.modes; this.mode = modes[(modes.indexOf(this.mode) + 1) % modes.length]; this.lock = null; this.sweep = 0; if (this.mode === 'hmd') this.hmdOn = true; }
+  /** Toggle Non-Cooperative Target Recognition (NCTR / radar "开盒") interrogation mode. */
+  toggleNctr(): { on: boolean; message: string } {
+    const cfg = this.nctrConfig;
+    if (!cfg) {
+      this.nctrOn = false;
+      return { on: false, message: 'RADAR NCTR · UNAVAILABLE' };
+    }
+    this.nctrOn = !this.nctrOn;
+    if (!this.nctrOn) {
+      this.nctrCache.clear();
+      for (const t of this.tracks) t.nctr = undefined;
+      return { on: false, message: 'RADAR NCTR · OFF' };
+    }
+    return { on: true, message: cfg.tier === 'full' ? 'RADAR NCTR · ON (AESA HRR)' : cfg.twsCapable ? 'RADAR NCTR · ON (JEM · TWS/STT)' : 'RADAR NCTR · ON (JEM · STT)' };
+  }
+  cycleMode(): void {
+    const modes = this.modes;
+    this.mode = modes[(modes.indexOf(this.mode) + 1) % modes.length];
+    if (this.mode !== 'acm') this.acmWide = false;
+    this.lock = null; this.sweep = 0;
+    if (this.mode === 'hmd') this.hmdOn = true;
+  }
   /** the ACM switch (as in War Thunder): straight into close-combat search, and back to the search mode it left */
   toggleAcm(): void {
     const modes = this.modes;
-    if (this.mode === 'acm' || this.mode === 'vertical') this.mode = modes.includes(this.beforeAcm) ? this.beforeAcm : modes[0];
-    else if (modes.includes('acm')) { if (this.mode !== 'hmd') this.beforeAcm = this.mode; this.mode = 'acm'; }
-    else return;
+    if (this.inAcmMode) {
+      this.mode = modes.includes(this.beforeAcm) ? this.beforeAcm : modes[0];
+      this.acmWide = false;
+    } else if (modes.includes('acm')) {
+      if (this.mode !== 'hmd') this.beforeAcm = this.mode;
+      this.mode = 'acm';
+      this.acmWide = false;
+    } else return;
     this.lock = null; this.sweep = 0;
+  }
+  /** Enter ACM or cycle close-combat acquisition box geometry: Bore (16°×16°) → HUD Wide (36°×26°) → Vertical (10°×58°) → HMD. */
+  cycleAcmBox(): AcmBoxKind | null {
+    const modes = this.modes;
+    const order: AcmBoxKind[] = [];
+    if (modes.includes('acm')) order.push('bore', 'wide');
+    if (modes.includes('vertical')) order.push('vertical');
+    if (modes.includes('hmd')) order.push('hmd');
+    if (!order.length) return null;
+    let next: AcmBoxKind;
+    if (!this.inAcmMode) {
+      this.beforeAcm = this.mode;
+      next = order[0];
+    } else {
+      const idx = this.acmBoxKind ? order.indexOf(this.acmBoxKind) : -1;
+      next = order[(idx + 1) % order.length];
+    }
+    if (next === 'bore') { this.mode = 'acm'; this.acmWide = false; }
+    else if (next === 'wide') { this.mode = 'acm'; this.acmWide = true; }
+    else if (next === 'vertical') { this.mode = 'vertical'; this.acmWide = false; }
+    else { this.mode = 'hmd'; this.acmWide = false; this.hmdOn = true; }
+    this.lock = null; this.sweep = 0;
+    return next;
   }
   private get effectiveIrst() {
     return this.self.ac.data.sensors?.irst ?? (this.self.ac.stores.hasIrstPod()
@@ -572,18 +798,23 @@ export class SensorSuite {
     const lo = Math.max(-this.cueAzLimit, centre - width), hi = Math.min(this.cueAzLimit, centre + width);
     this.scanLo = lo; this.scanHi = hi;
     const along = (u: number) => lo + u * (hi - lo);
-    const barElevation = (bar: number) => this.elevation + (bar % this.bars - (this.bars - 1) / 2) * cfg.searchElevation_deg / 3 * DEG;
-    // A bar takes the same time at every setting; more bars trade revisit time for vertical coverage. Avionics damage slows scan rate.
-    this.sweep += dt * 3 * (0.5 + 0.5 * rh) / (cfg.sweep_s * (this.narrow ? 0.45 : 1));
+    const activeBars = this.effectiveBars;
+    const barElevation = (bar: number) => this.elevation + (bar % activeBars - (activeBars - 1) / 2) * cfg.searchElevation_deg / 3 * DEG;
+    // A bar takes the same time at every setting; narrower sectors revisit faster. Spotlight dwells tightly on 1 bar.
+    const periodScale = this.scanPattern === 'spotlight' ? 0.22 : this.scanPattern === 'narrow' ? 0.45 : 1;
+    this.sweep += dt * 3 * (0.5 + 0.5 * rh) / (cfg.sweep_s * periodScale);
     const phase = this.sweep % 1, bar = Math.floor(this.sweep);
     this.scanAz = along(bar % 2 ? 1 - phase : phase); this.scanEl = barElevation(bar);
+    const spotActive = this.spotlight && !acmMode;
+    const sliceBeam = spotActive ? 1.5 * DEG : beam;
     const slices: { lo: number; hi: number; el: number }[] = [];
     for (let k = Math.floor(previous); k <= bar && slices.length < 64; k++) {
       const f0 = Math.max(previous, k) - k, f1 = Math.min(this.sweep, k + 1) - k;
       if (f1 <= f0) continue;
       const a0 = along(k % 2 ? 1 - f0 : f0), a1 = along(k % 2 ? 1 - f1 : f1);
-      slices.push({ lo: Math.min(a0, a1) - beam, hi: Math.max(a0, a1) + beam, el: barElevation(k) });
+      slices.push({ lo: Math.min(a0, a1) - sliceBeam, hi: Math.max(a0, a1) + sliceBeam, el: barElevation(k) });
     }
+    const elGate = spotActive ? Math.max(4 * DEG, cfg.beam_deg * 0.65 * DEG) : cfg.searchElevation_deg / 6 * DEG + beam;
     let bestAcquire: AircraftEntity | null = null, bestAngle = Infinity, lockObserved = false, lockFailure = 'CONTACT LOST';
     for (const target of airTargets) {
       if (target === me || !target.alive) continue;
@@ -593,46 +824,63 @@ export class SensorSuite {
       target.curr.quat.rotate(target.curr.vel, this.velocity);
       const had = this.track(target.id), bodyAngle = Math.acos(clamp(this.body.x, -1, 1)), cueAngle = this.los.dot(this.lookDirection);
       const inHmd = this.hmdAvailable && this.hmdOn && this.viewAvailable && bodyAngle < this.config.hmdLimit_deg * DEG && cueAngle > Math.cos(6 * DEG);
-      const inAcq = this.mode === 'hmd' ? inHmd : this.mode === 'vertical' ? Math.abs(az) < 5 * DEG && el > -8 * DEG && el < 50 * DEG : Math.hypot(az, el) < 8 * DEG;
+      const inAcq = this.mode === 'hmd'
+        ? inHmd
+        : this.mode === 'vertical'
+          ? Math.abs(az) <= 5 * DEG && el >= -8 * DEG && el <= 50 * DEG
+          : this.acmWide
+            ? Math.abs(az) <= 18 * DEG && el >= -8 * DEG && el <= 18 * DEG
+            : Math.abs(az) <= 8 * DEG && Math.abs(el) <= 8 * DEG;
       const st = this.stabilised(this.los, this.stab), saz = st.az, sel = st.el;
-      const scanHit = slices.some((s) => saz >= s.lo && saz <= s.hi && Math.abs(sel - s.el) <= cfg.searchElevation_deg / 6 * DEG + beam);
+      const scanHit = slices.some((s) => saz >= s.lo && saz <= s.hi && Math.abs(sel - s.el) <= elGate);
       const isLock = target === this.locked;
       const noseLimits = !!radar && Math.abs(az) <= radar.az_deg * DEG && Math.abs(el) <= radar.el_deg * DEG;
       // Su-57 N036B side-looking cheek AESA arrays extend azimuth coverage up to ±cheekAz_deg for wide-angle cranking
       const cheekLimits = !!radar?.cheekAz_deg && !noseLimits && Math.abs(az) <= radar.cheekAz_deg * DEG && Math.abs(el) <= radar.el_deg * DEG;
       const inLimits = noseLimits || cheekLimits;
       const cueAcquire = this.requestedId === target.id && Math.hypot(saz - this.cueAz, sel - this.elevation) < 12 * DEG;
-      const adaptiveTrack = isAesa && !acmMode && this.mode === 'tws' && !!had?.radar && (this.sampleIndex % 4 === 0);
-      const cheekScan = cheekLimits && !acmMode && (isLock || !!had?.radar || (this.sampleIndex % 6 === 0));
-      const interrogated = inLimits && (isLock || cheekScan || (!this.locked || interleaved) && (acmMode ? range <= 12000 && inAcq : scanHit || cueAcquire || adaptiveTrack || this.requestedId === -1 && inAcq));
+      const adaptiveTrack = isAesa && !acmMode && !spotActive && this.mode === 'tws' && !!had?.radar && (this.sampleIndex % 4 === 0);
+      const cheekScan = cheekLimits && !acmMode && !spotActive && (isLock || !!had?.radar || (this.sampleIndex % 6 === 0));
+      const interrogated = inLimits && (isLock || cheekScan || (!this.locked || interleaved) && (acmMode ? range <= this.acmRange_m && inAcq : scanHit || cueAcquire || adaptiveTrack || this.requestedId === -1 && inAcq));
       if (interrogated) this.emittedAt.add(target.id);
       if (isLock && !inLimits) lockFailure = 'OUTSIDE SCAN LIMIT';
       let onRadar = false;
       let viaLBand = false;
       let targetBurnThrough = Infinity;
+      let targetAspectBody: Vec3 | null = null;
+      let targetRcsVal = 1;
+      let targetJammed = false;
+      let targetDrfmActive = false;
       const visible = lineOfSight(me.ac, me.curr.pos, target.curr.pos);
       const withinHorizon = radarHorizon(me.curr.pos, target.curr.pos);
       if (radar && interrogated && range >= cfg.minRange_m) {
         const clutter = this.mode === 'src' ? this.los.z > 0.08 && target.ac.obs.agl < 1800 : this.los.z > Math.sin(2 * DEG) && Math.abs(this.velocity.dot(this.los)) < radar.notch_ms;
         const closure = -Vec3.sub(this.velocity, this.ownVelocity).dot(this.los);
-        const dwellScale = isLock ? 1.25 : had?.radar ? 1.15 : (this.locked && interleaved ? 0.92 : 1);
+        const patternGain = acmMode ? 1 : this.scanRangeGain;
+        const vsGain = this.mode === 'vs' && !isLock ? 1.2 : 1;
+        const baseDwell = isLock ? Math.max(1.25, patternGain) : had?.radar ? Math.max(1.15, patternGain) : (this.locked && interleaved ? 0.92 * patternGain : patternGain);
+        const dwellScale = baseDwell * vsGain;
         const effectiveOffBore = cheekLimits ? Math.abs(Math.abs(az) - 90 * DEG) : bodyAngle;
         const cheekScale = cheekLimits ? (radar.cheekRangeScale ?? 0.68) : 1;
         const unjammed = radarRange(me.ac, target, me.curr.pos, effectiveOffBore, closure, this.mode !== 'src') * cheekScale * dwellScale * (0.35 + 0.65 * rh);
         const aspectBody = target.curr.quat.rotateInverse(this.los.clone().scale(-1));
         const targetRcs = rcsToward(target.ac, aspectBody, radar.band ?? 'x');
+        targetAspectBody = aspectBody;
+        targetRcsVal = targetRcs;
         const jamCtx: JammingContext = {
-          radarRange_m: radar.range_km * 1000 * cheekScale,
+          radarRange_m: radar.range_km * 1000 * cheekScale * (spotActive ? patternGain : 1),
           eccm: radar.eccm ?? (isAesa ? 3.0 : 1.0),
           targetRcs_m2: targetRcs,
-          modeGain: isLock ? 1.45 : had?.radar ? 1.15 : 1.0,
+          modeGain: spotActive ? (isAesa ? 2.4 : 1.75) : isLock ? 1.45 : had?.radar ? 1.15 : this.scanPattern === 'narrow' ? 1.12 : 1.0,
           aspectBody,
         };
         const sojScale = sojFactorFor(me.curr.pos, target.curr.pos, target.id, radar.range_km * 1000, jamCtx.eccm, world, me.ac.world);
         const detectionRange = (target.defense ? target.defense.jammedRange(unjammed, jamCtx) : unjammed) * sojScale;
         const jammed = !!target.defense?.jammerActive && target.defense.jammerRadiatesToward(me.curr.pos) && detectionRange < unjammed * 0.96;
+        targetJammed = jammed;
         if (target.defense?.jammerActive && target.defense.jammerRadiatesToward(me.curr.pos)) {
           targetBurnThrough = target.defense.burnThroughRange(jamCtx);
+          targetDrfmActive = !!target.defense.drfmActive && range > targetBurnThrough * 0.65;
           if (jammed && (isLock || target.id === this.selectedId)) this.lastBurnThrough_m = targetBurnThrough;
         }
         const band = this.observationConfig.detectionUncertainty, ratio = range / Math.max(detectionRange, 1);
@@ -766,6 +1014,9 @@ export class SensorSuite {
         const angle = this.mode === 'hmd' ? 1 - cueAngle : Math.hypot(az, el);
         if (want && angle < bestAngle) { bestAcquire = target; bestAngle = angle; }
         if (this.source === 'datalink' && this.selectedId === target.id) this.source = 'radar';
+        if (this.nctrOn && targetAspectBody) {
+          this.updateNctrFor(t, target, range, targetRcsVal, targetAspectBody, isLock, viaLBand, targetJammed, targetDrfmActive, dt, isAesa, rh);
+        }
       }
       if (onIrst) {
         t.irstAt = this.clock;
@@ -800,12 +1051,23 @@ export class SensorSuite {
       t.position.copy(o.position); t.velocity.copy(o.velocity); t.lastSeen = o.time;
       const age = this.clock - o.time;
       t.quality = o.quality * clamp(1 - age / cfg.memory_s, 0, 1); t.state = age > 0.25 ? 'coasting' : 'tracking';
+      if (this.nctrOn && t.radar) {
+        const cached = this.nctrCache.get(t.targetId);
+        t.nctr = cached ? { ...cached } : undefined;
+      } else {
+        t.nctr = undefined;
+      }
       this.observationPosition(t, this.observed).sub(me.curr.pos); t.range = this.observed.length(); this.observed.scale(1 / Math.max(t.range, 1));
       me.curr.quat.rotateInverse(this.observed, this.body); t.az = Math.atan2(this.body.y, this.body.x); t.el = Math.atan2(-this.body.z, Math.hypot(this.body.x, this.body.y));
       t.closure = -Vec3.sub(t.velocity, this.ownVelocity).dot(this.observed);
     }
     const tracked = this.tracks.filter((t) => t.radar).sort((a, b) => a.target === this.locked ? -1 : b.target === this.locked ? 1 : a.range - b.range);
-    for (const t of tracked.slice(radar?.tracks ?? 0)) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; }
+    for (const t of tracked.slice(radar?.tracks ?? 0)) { t.radar = false; t.radarAt = -Infinity; t.radarObservation = null; t.nctr = undefined; }
+    for (const [id, cached] of this.nctrCache) {
+      if (!this.nctrOn || !radar || this.clock - cached.updatedAt > cfg.memory_s * 2.5 || !airTargets.some((a) => a.id === id && a.alive)) {
+        this.nctrCache.delete(id);
+      }
+    }
     for (let i = this.bearingContacts.length - 1; i >= 0; i--) {
       const c = this.bearingContacts[i], age = this.clock - c.time;
       if (age > (c.kind === 'jammer' ? this.observationConfig.rwrMemory_s : cfg.memory_s)) this.bearingContacts.splice(i, 1);
@@ -822,6 +1084,73 @@ export class SensorSuite {
     if (this.selectedId !== null && !selectedExists) this.selectedId = null;
     if (this.requestedId !== null && this.requestedId >= 0 && !this.track(this.requestedId) && !this.datalink.some((t) => t.targetId === this.requestedId) && !this.bearingContact(this.requestedId)) this.loseLock('CONTACT EXPIRED');
   }
+  private updateNctrFor(
+    t: Track,
+    target: AircraftEntity,
+    range: number,
+    targetRcs: number,
+    aspectBody: Vec3,
+    isLock: boolean,
+    viaLBand: boolean,
+    jammed: boolean,
+    drfmActive: boolean,
+    dt: number,
+    isAesa: boolean,
+    radarHealth: number,
+  ): void {
+    const ncfg = this.nctrConfig;
+    if (!ncfg) return;
+    const prev = this.nctrCache.get(target.id);
+    const entry: NctrClassification = prev
+      ? { ...prev, updatedAt: this.clock, blockedReason: undefined }
+      : { progress: 0, category: null, typeCode: null, modelName: null, engines: null, confidence: 0, updatedAt: this.clock };
+
+    const rcsScale = clamp(Math.pow(Math.max(targetRcs, 1e-4), 0.18), 0.45, 1.8);
+    const spotNctrGain = this.spotlight && !this.inAcmMode ? 1.35 : this.scanPattern === 'narrow' && !this.inAcmMode ? 1.1 : 1.0;
+    const maxRange = ncfg.range_km * 1000 * rcsScale * Math.max(isLock ? 1.25 : 1.0, spotNctrGain) * (0.5 + 0.5 * radarHealth);
+    const offAxisAspectDeg = Math.acos(clamp(Math.abs(aspectBody.x), 0, 1)) / DEG;
+    const revisitDt = isLock
+      ? dt * 1.6
+      : this.spotlight && !this.inAcmMode
+        ? Math.max(dt * 1.5, 0.55)
+        : isAesa && this.mode === 'tws'
+          ? Math.max(dt, 0.42)
+          : Math.max(dt, this.config.radar.sweep_s * (this.narrow ? 0.25 : 0.42));
+
+    if (viaLBand) {
+      entry.blockedReason = 'L-BAND';
+    } else if (jammed || (drfmActive && ncfg.tier !== 'full')) {
+      entry.blockedReason = 'JAMMED';
+    } else if (!isLock && !ncfg.twsCapable) {
+      entry.blockedReason = 'STT REQ';
+    } else if (range > maxRange) {
+      entry.blockedReason = 'RANGE';
+    } else if (offAxisAspectDeg > ncfg.aspect_deg) {
+      // MSA JEM needs intake/exhaust aspect for full model ID; close/medium tracks still resolve coarse class ("小开盒").
+      entry.blockedReason = 'ASPECT';
+      if (range <= maxRange * 0.85 && entry.progress < 0.55) {
+        entry.progress = clamp(entry.progress + (revisitDt * 0.85) / ncfg.dwell_s, 0, 0.55);
+      }
+    } else {
+      const aspectBonus = offAxisAspectDeg <= 35 ? 1.2 : 0.9;
+      const rangeFactor = clamp(1.15 - 0.45 * (range / Math.max(maxRange, 1)), 0.6, 1.15);
+      const drfmPenalty = drfmActive ? 0.5 : 1.0;
+      entry.progress = clamp(entry.progress + (revisitDt * aspectBonus * rangeFactor * drfmPenalty) / ncfg.dwell_s, 0, 1);
+    }
+
+    const info = classifyAirframe(target);
+    if (entry.progress >= 0.4) entry.category = info.category;
+    if (entry.progress >= 1) {
+      entry.typeCode = info.typeCode;
+      entry.modelName = info.modelName;
+      entry.engines = info.engines;
+      entry.blockedReason = undefined;
+    }
+    entry.confidence = clamp(entry.progress * (0.65 + 0.35 * t.quality), 0, 0.99);
+    this.nctrCache.set(target.id, entry);
+    t.nctr = { ...entry };
+  }
+
   private newTrack(target: AircraftEntity): Track {
     const t: Track = { target, targetId: target.id, position: new Vec3(), velocity: new Vec3(), radarObservation: null, irstObservation: null, visualObservation: null, identity: this.identity(target.id), lastSeen: this.clock,
       radarAt: -Infinity, irstAt: -Infinity, visualAt: -Infinity, radar: false, irst: false, visual: false, quality: 1, state: 'tracking', range: 0, az: 0, el: 0, closure: 0 };
@@ -908,7 +1237,13 @@ export class SensorSuite {
           : { affiliation: t.identity.affiliation, source: t.identity.affiliation === 'unknown' ? 'none' : 'datalink', time: this.clock };
         this.identities.set(t.targetId, identity);
         const local = this.track(t.targetId); if (local) local.identity = identity;
-        const entry: DatalinkTrack = { target: t.target, targetId: t.targetId, donor: mate, position: o.position.clone(), velocity: o.velocity.clone(), time, quality: o.quality, identity, receivedAt: this.clock };
+        const entry: DatalinkTrack = {
+          target: t.target, targetId: t.targetId, donor: mate, position: o.position.clone(), velocity: o.velocity.clone(),
+          time, quality: o.quality, identity, receivedAt: this.clock,
+          nctr: t.nctr && (t.nctr.typeCode || t.nctr.category)
+            ? { category: t.nctr.category, typeCode: t.nctr.typeCode, engines: t.nctr.engines }
+            : undefined,
+        };
         this.linkSupport.set(t.targetId, entry);
       }
     }
@@ -973,7 +1308,11 @@ export class SensorSuite {
       const locked = e.sensors.radarOn && e.sensors.lock === me;
       const lpi = radar?.lpiFactor ?? (radar?.lpi ? 0.3 : 1.0);
       const esm = rwrCfg.lpiIntercept ?? 1.0;
-      const rwrFactor = radar?.lpi ? (locked ? Math.max(1.2, lpi * 4.0) : Math.min(1.0, lpi * esm)) : 1.5;
+      const nctrEmit = e.sensors.nctrOn && !locked ? 1.15 : 1.0;
+      const spotEmit = e.sensors.spotlight && !e.sensors.inAcmMode ? 1.85 : e.sensors.scanPattern === 'narrow' && !e.sensors.inAcmMode ? 1.08 : 1.0;
+      const rwrFactor = radar?.lpi
+        ? (locked ? Math.max(1.2, lpi * 4.0) : e.sensors.spotlight && !e.sensors.inAcmMode ? Math.min(1.4, Math.max(0.9, lpi * esm * 2.4)) : Math.min(1.0, lpi * esm * nctrEmit * spotEmit))
+        : 1.5 * spotEmit;
       const withinHorizon = radarHorizon(me.curr.pos, e.curr.pos);
       const bandOk = allowedBands.includes(emitterBand);
       const heard = bandOk && withinHorizon && !!radar && e.sensors.illuminated(me.id) && range <= radar.range_km * 1000 * sensitivity * rwrFactor;
@@ -1173,8 +1512,8 @@ export class SensorSuite {
   }
 
   snapshot() {
-    return { radarOn: this.radarOn, mode: this.mode, source: this.source, lock: this.lock?.id ?? null, selectedId: this.selectedId, hmdOn: this.hmdOn, scanAz: this.scanAz, scanEl: this.scanEl, rangeScale: this.rangeScale, bars: this.bars, sampleIndex: this.sampleIndex, lockStatus: this.lockStatus,
+    return { radarOn: this.radarOn, mode: this.mode, nctrOn: this.nctrOn, acmWide: this.acmWide, scanPattern: this.scanPattern, source: this.source, lock: this.lock?.id ?? null, selectedId: this.selectedId, hmdOn: this.hmdOn, scanAz: this.scanAz, scanEl: this.scanEl, rangeScale: this.rangeScale, bars: this.effectiveBars, sampleIndex: this.sampleIndex, lockStatus: this.lockStatus,
       bearings: this.bearingContacts.map((c) => ({ targetId: c.targetId, kind: c.kind, direction: c.direction.toArray(), closure: c.closure, time: c.time, identity: c.identity })),
-      tracks: this.tracks.map((t) => ({ targetId: t.targetId, position: t.position.toArray(), velocity: t.velocity.toArray(), lastSeen: t.lastSeen, radar: t.radar, irst: t.irst, visual: t.visual, quality: t.quality, state: t.state, identity: t.identity, radarAt: Number.isFinite(t.radarAt) ? t.radarAt : null, irstAt: Number.isFinite(t.irstAt) ? t.irstAt : null, visualAt: Number.isFinite(t.visualAt) ? t.visualAt : null })) };
+      tracks: this.tracks.map((t) => ({ targetId: t.targetId, position: t.position.toArray(), velocity: t.velocity.toArray(), lastSeen: t.lastSeen, radar: t.radar, irst: t.irst, visual: t.visual, quality: t.quality, state: t.state, identity: t.identity, nctr: t.nctr ?? null, radarAt: Number.isFinite(t.radarAt) ? t.radarAt : null, irstAt: Number.isFinite(t.irstAt) ? t.irstAt : null, visualAt: Number.isFinite(t.visualAt) ? t.visualAt : null })) };
   }
 }

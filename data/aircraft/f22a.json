@@ -2720,7 +2720,8 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": { "tier": "full", "range_km": 125, "dwell_s": 0.65, "aspect_deg": 90, "twsCapable": true }
     },
     "observation": { "rwrError_deg": 1.5, "interferenceChance": 0.1 },
     "hmd": "optional",

@@ -317,6 +317,7 @@ export class App {
   private readonly aimDir = new Vec3();
   private readonly noseDir = new Vec3();
   private readonly velDir = new Vec3();
+  private readonly acQuat = new Quat();
   private time = 0;
   /** the clock of what the world draws (effects, the bots' effects, the sea): it stops while the flight is paused */
   private worldTime = 0;
@@ -755,6 +756,7 @@ export class App {
     e.service.configure({ fuelFraction, loadout: c.loadout, equipment: c.equipment }, this.weapons);
     e.service.configurePolicy({ structures: this.battle.ground.structures, neutral: teamsOf(session.settings.mode) ? 'none' : 'all', degradeFacilities: true });
     e.sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
+    if (COMBAT.player.radarNctr && e.sensors.nctrAvailable) e.sensors.nctrOn = true;
     if (COMBAT.player.helmetSight && e.sensors.hmdAvailable) e.sensors.hmdOn = true;
     session.attachPlayer(e, session.name);
     if (session.isHost) this.onlineWorld.ensureGround(session);
@@ -1070,6 +1072,7 @@ export class App {
     // the player's avionics as config/combat.json `player` sets them: the radar's search mode, the helmet sight on
     const sensors = this.playerEntity.sensors;
     sensors.setSearchMode(COMBAT.player.radarMode as RadarMode);
+    if (COMBAT.player.radarNctr && sensors.nctrAvailable) sensors.nctrOn = true;
     if (COMBAT.player.helmetSight && sensors.hmdAvailable) sensors.hmdOn = true;
     this.battle.scenario = new BattleScenario(c.scenario ?? 'free', c.opponents.seed ?? 1);
     setupGroundMission(this.battle, this.world.terrain, c.scenario ?? 'free', { n: start.n, e: start.e, hdg: start.hdg }, this.weapons, this.world);
@@ -1899,6 +1902,7 @@ export class App {
       visual.updateExteriorLights(playerLights && !inCockpit, this.worldTime);
       this.gMax = Math.max(this.gMax, ac.obs.nz);
       // HUD directions
+      this.acQuat.copy(s.quat);
       s.quat.rotate(this.noseDir.set(1, 0, 0), this.noseDir);
       s.quat.rotate(s.vel, this.velDir).normalize();
       s.quat.rotate(s.vel, this.acVelNed);
@@ -2100,6 +2104,7 @@ export class App {
             : undefined,
         lipY: rig.view === 'cockpit' ? window.innerHeight / 2 * (1 + Math.tan(13 * DEG + rig.cockpitPitch + Math.min(0, this.aim.lookPitch)) / Math.tan(this.camera.fov * DEG / 2)) : undefined,
         deck: this.deckDrift(ac),
+        quat: this.acQuat,
         nose: this.noseDir,
         velocity: this.velDir,
         aim: this.mode === 'mouseAim' ? this.aim.direction(this.aimDir) : null,

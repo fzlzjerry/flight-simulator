@@ -25,6 +25,7 @@ export interface EngagementAssignment { name: string; targetId: number | null; s
 export interface EngagementRow {
   id: number; affiliation: 'unknown' | 'friendly' | 'hostile'; range: number | null;
   source: SensorSource; bearing: boolean; quality: number; memory: boolean; selected: boolean; locked: boolean;
+  nctr?: string;
   missiles: string[]; wingmen: string[];
 }
 
@@ -32,9 +33,20 @@ export interface EngagementRow {
 export function engagementRows(picture: TacticalPicture, assignments: readonly EngagementAssignment[] = []): EngagementRow[] {
   const rows = new Map<number, EngagementRow>();
   for (const track of picture.tracks) {
+    const nctr = track.nctr
+      ? track.nctr.typeCode
+        ? `${track.nctr.typeCode}${track.nctr.category ? ` · ${track.nctr.category}` : ''}${track.nctr.engines ? ` · ${track.nctr.engines}×ENG` : ''}`
+        : track.nctr.category
+          ? `${track.nctr.category} (${Math.round(track.nctr.progress * 100)}%)`
+          : track.nctr.blockedReason
+            ? `NCTR ${track.nctr.blockedReason}`
+            : track.nctr.progress > 0
+              ? `NCTR ${Math.round(track.nctr.progress * 100)}%`
+              : undefined
+      : undefined;
     const row: EngagementRow = { id: track.id, affiliation: track.affiliation, range: track.range,
       source: track.datalink ? 'datalink' : track.radar ? 'radar' : 'irst', bearing: false,
-      quality: track.quality, memory: track.coasting, selected: track.selected, locked: track.locked, missiles: [], wingmen: [] };
+      quality: track.quality, memory: track.coasting, selected: track.selected, locked: track.locked, nctr, missiles: [], wingmen: [] };
     const old = rows.get(row.id);
     if (!old || row.selected && !old.selected || row.selected === old.selected && (old.memory && !row.memory || old.memory === row.memory && row.quality > old.quality)) { row.locked ||= old?.locked ?? false; rows.set(row.id, row); }
     else old.locked ||= row.locked;
@@ -131,7 +143,7 @@ export class EngagementPanel {
     const stamp = JSON.stringify([rows.map((r) => ({ ...r, range: r.range === null ? null : Math.round(r.range / 100), quality: Math.round(r.quality * 10) })), picture.missiles, picture.radar?.lockStatus, picture.radar?.channels]);
     if (stamp === this.lastStamp) return;
     this.lastStamp = stamp; this.rows = rows;
-    this.summary.textContent = `${rows.length} observed contacts · ${picture.missiles.length} own missiles in flight · ${picture.radar?.channels ?? 0} / ${picture.radar?.maxChannels ?? 0} radar support channels${picture.radar?.lockStatus.state === 'locked' ? `\nSTT HELD ON TN${picture.radar.lockStatus.targetId}` : ''}`;
+    this.summary.textContent = `${rows.length} observed contacts · ${picture.missiles.length} own missiles in flight · ${picture.radar?.channels ?? 0} / ${picture.radar?.maxChannels ?? 0} radar support channels${picture.radar?.nctrOn ? ' · NCTR ON' : ''}${picture.radar?.lockStatus.state === 'locked' ? `\nSTT HELD ON TN${picture.radar.lockStatus.targetId}` : ''}`;
     this.renderRows();
     const unassigned = picture.missiles.filter((m) => m.targetId === null || !rows.some((r) => r.id === m.targetId));
     this.flights.textContent = unassigned.length ? `OTHER OWN MISSILES\n${unassigned.map((m) => `${m.weapon} · ${m.state}${m.targetId !== null ? ` · TN${m.targetId}, no current contact` : ''}`).join('\n')}` : '';
@@ -145,7 +157,7 @@ export class EngagementPanel {
       const td = document.createElement('td'), button = document.createElement('button'); button.type = 'button';
       button.dataset.contact = String(row.id);
       if (button.dataset.contact === focusedId) focusTarget = button;
-      button.textContent = `TN${row.id}${row.locked ? ' · LOCKED' : ''}\n${row.affiliation.toUpperCase()}`; button.setAttribute('aria-pressed', String(row.selected));
+      button.textContent = `TN${row.id}${row.locked ? ' · LOCKED' : ''}\n${row.affiliation.toUpperCase()}${row.nctr ? `\n${row.nctr}` : ''}`; button.setAttribute('aria-pressed', String(row.selected));
       button.addEventListener('click', () => { this.onSelect(row); this.time = -Infinity; }); td.append(button); tr.append(td);
       for (const text of [`${row.source.toUpperCase()}${row.memory ? ' · MEMORY' : ''}\n${row.range === null ? 'RANGE UNKNOWN' : `≈${(row.range / 1000).toFixed(1)} km`} · Q ${Math.round(row.quality * 100)}%`, row.missiles.join('\n') || '—', row.wingmen.join('\n') || '—']) {
         const cell = document.createElement('td'); cell.textContent = text; tr.append(cell);

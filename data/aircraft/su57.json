@@ -3066,7 +3066,8 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": { "tier": "full", "range_km": 110, "dwell_s": 0.8, "aspect_deg": 90, "twsCapable": true }
     },
     "observation": { "rwrError_deg": 2.2, "interferenceChance": 0.15 },
     "hmd": "standard",

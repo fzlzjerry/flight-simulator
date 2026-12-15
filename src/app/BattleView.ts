@@ -9,6 +9,7 @@ import type { World } from '../sim/World';
 import { trimLevel } from '../sim/trim';
 import { copyBodyState, newBodyState, type BodyState } from '../sim/body/RigidBody6DOF';
 import type { AircraftEntity, Battlespace } from '../sim/combat/Battlespace';
+import type { NctrBlockReason, NctrCategory } from '../sim/combat/Sensors';
 import { AiPilot, type AiBehaviour, type AiSkill } from '../control/AiPilot';
 import { AircraftVisual } from '../render/aircraft/AircraftVisual';
 import { AircraftEffects } from '../render/effects/AircraftEffects';
@@ -52,10 +53,16 @@ export interface Contact {
   locked: boolean;
   /** closure rate (m/s, + closing) */
   closure: number;
-  /** which of the player's sensors hold it: R radar, I IRST, V eyes */
+  /** which of the player's sensors hold it: R radar, I IRST, V eyes, N NCTR */
   via: string;
   selected: boolean;
   coasting: boolean;
+  /** Non-Cooperative Target Recognition (NCTR) details when radar NCTR mode is active */
+  nctrType?: string;
+  nctrCategory?: NctrCategory;
+  nctrProgress?: number;
+  nctrEngines?: number | null;
+  nctrBlocked?: NctrBlockReason;
 }
 
 export class BattleView {
@@ -249,26 +256,45 @@ export class BattleView {
         const ownVel = player.curr.quat.rotate(player.curr.vel);
         this.contacts.push({
           dir: new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z).normalize(),
-          range, label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : dl ? 'DL' : e.name.replace(/^Wingman /, 'W'), hostile: dl?.identity.affiliation === 'hostile', affiliation: dl?.identity.affiliation ?? 'friendly', locked: false, selected: player.sensors.source === 'datalink' && player.sensors.selectedId === e.id, coasting: dl ? player.sensors.time - dl.time > 1.5 : false,
-          closure: -Vec3.sub(dl ? dl.velocity : mate!.velocity, ownVel).dot(rel) / Math.max(range, 1), via: 'D',
+          range,
+          label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}`
+            : dl ? (dl.nctr?.typeCode ? `DL ${dl.nctr.typeCode}` : 'DL')
+            : e.name.replace(/^Wingman /, 'W'),
+          hostile: dl?.identity.affiliation === 'hostile', affiliation: dl?.identity.affiliation ?? 'friendly', locked: false, selected: player.sensors.source === 'datalink' && player.sensors.selectedId === e.id, coasting: dl ? player.sensors.time - dl.time > 1.5 : false,
+          closure: -Vec3.sub(dl ? dl.velocity : mate!.velocity, ownVel).dot(rel) / Math.max(range, 1),
+          via: dl?.nctr?.typeCode ? 'DN' : 'D',
+          nctrType: dl?.nctr?.typeCode ?? undefined,
+          nctrCategory: dl?.nctr?.category ?? undefined,
+          nctrProgress: dl?.nctr ? (dl.nctr.typeCode ? 1 : 0.5) : undefined,
+          nctrEngines: dl?.nctr?.engines ?? undefined,
         });
         continue;
       }
       const p = player.sensors.observationPosition(t);
       const d = new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
+      const nctr = t.nctr;
+      const nctrTag = nctr?.typeCode ?? nctr?.category ?? null;
+      const nctrLabel = nctrTag
+        ? (t.identity.affiliation === 'unknown' ? `${nctrTag} ?` : nctrTag)
+        : null;
       this.contacts.push({
         dir: d.normalize(),
         range: t.range,
-        // another player: the callsign once the contact is identified (and the type once seen)
+        // another player: the callsign once the contact is identified (and the type once seen or NCTR-classified)
         label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}`
-          : e.human && (t.visual || t.identity.affiliation !== 'unknown') ? `${e.name}${t.visual ? ` · ${e.ac.data.id.toUpperCase()}` : ''}`
-          : t.visual ? e.ac.data.id.toUpperCase() : t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN',
+          : e.human && (t.visual || t.identity.affiliation !== 'unknown') ? `${e.name}${t.visual ? ` · ${e.ac.data.id.toUpperCase()}` : nctr?.typeCode ? ` · ${nctr.typeCode}` : ''}`
+          : t.visual ? e.ac.data.id.toUpperCase() : nctrLabel ?? (t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN'),
         hostile: t.identity.affiliation === 'hostile', affiliation: t.identity.affiliation,
         locked: player.sensors.lock === e || player.sensors.irstLockId === e.id,
         selected: player.sensors.selectedId === e.id,
         coasting: t.state === 'coasting',
         closure: t.closure,
-        via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}`,
+        via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}${nctr?.typeCode ? 'N' : ''}`,
+        nctrType: nctr?.typeCode ?? undefined,
+        nctrCategory: nctr?.category ?? undefined,
+        nctrProgress: nctr?.progress,
+        nctrEngines: nctr?.engines ?? undefined,
+        nctrBlocked: nctr?.blockedReason,
       });
     }
     if (!replay && player) {
@@ -281,17 +307,27 @@ export class BattleView {
         seen.add(e.id);
         const p = player.sensors.observationPosition(t);
         const d = new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
+        const nctr = t.nctr;
+        const nctrTag = nctr?.typeCode ?? nctr?.category ?? null;
+        const nctrLabel = nctrTag
+          ? (t.identity.affiliation === 'unknown' ? `${nctrTag} ?` : nctrTag)
+          : null;
         this.contacts.push({
           dir: d.normalize(),
           range: t.range,
           label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}`
-            : t.visual ? (e.ac.data.id || e.name).toUpperCase() : t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN',
+            : t.visual ? (e.ac.data.id || e.name).toUpperCase() : nctrLabel ?? (t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN'),
           hostile: t.identity.affiliation === 'hostile', affiliation: t.identity.affiliation,
           locked: player.sensors.lock === e || player.sensors.irstLockId === e.id,
           selected: player.sensors.selectedId === e.id,
           coasting: t.state === 'coasting',
           closure: t.closure,
-          via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}`,
+          via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}${nctr?.typeCode ? 'N' : ''}`,
+          nctrType: nctr?.typeCode ?? undefined,
+          nctrCategory: nctr?.category ?? undefined,
+          nctrProgress: nctr?.progress,
+          nctrEngines: nctr?.engines ?? undefined,
+          nctrBlocked: nctr?.blockedReason,
         });
       }
       for (const dl of player.sensors.datalink) {
@@ -302,11 +338,15 @@ export class BattleView {
         const rel = Vec3.sub(p, player.curr.pos), range = rel.length();
         this.contacts.push({
           dir: new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z).normalize(),
-          range, label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : 'DL',
+          range, label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : dl.nctr?.typeCode ? `DL ${dl.nctr.typeCode}` : 'DL',
           hostile: dl.identity.affiliation === 'hostile', affiliation: dl.identity.affiliation,
           locked: false, selected: player.sensors.source === 'datalink' && player.sensors.selectedId === e.id,
           coasting: player.sensors.time - dl.time > 1.5,
-          closure: -Vec3.sub(dl.velocity, ownVel).dot(rel) / Math.max(range, 1), via: 'D',
+          closure: -Vec3.sub(dl.velocity, ownVel).dot(rel) / Math.max(range, 1), via: dl.nctr?.typeCode ? 'DN' : 'D',
+          nctrType: dl.nctr?.typeCode ?? undefined,
+          nctrCategory: dl.nctr?.category ?? undefined,
+          nctrProgress: dl.nctr ? (dl.nctr.typeCode ? 1 : 0.5) : undefined,
+          nctrEngines: dl.nctr?.engines ?? undefined,
         });
       }
       for (const mate of player.sensors.teammates) {

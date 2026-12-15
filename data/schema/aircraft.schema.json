@@ -3390,6 +3390,42 @@
             },
             "interleavedSearch": {
               "type": "boolean"
+            },
+            "nctr": {
+              "type": "object",
+              "properties": {
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "full",
+                    "basic",
+                    "none"
+                  ]
+                },
+                "range_km": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "dwell_s": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "aspect_deg": {
+                  "type": "number",
+                  "minimum": 10,
+                  "maximum": 90
+                },
+                "twsCapable": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "tier",
+                "range_km",
+                "dwell_s",
+                "aspect_deg"
+              ]
             }
           },
           "required": [

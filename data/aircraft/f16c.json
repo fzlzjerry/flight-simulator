@@ -2147,7 +2147,8 @@
       "supportChannels": 2,
       "minRange_m": 150,
       "slewRate_degs": 75,
-      "interleavedSearch": false
+      "interleavedSearch": false,
+      "nctr": { "tier": "basic", "range_km": 68, "dwell_s": 1.2, "aspect_deg": 55, "twsCapable": true }
     },
     "observation": { "rwrError_deg": 3.5, "interferenceChance": 0.3 },
     "hmd": "standard",

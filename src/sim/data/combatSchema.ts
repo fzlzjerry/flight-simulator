@@ -5,6 +5,20 @@ export const DatalinkProtocolS = z.enum(['ifdl', 'madl', 'jids', 'link16', 'tks2
 export type DatalinkProtocol = z.infer<typeof DatalinkProtocolS>;
 export const RadarModeS = z.enum(['src', 'pd', 'tws', 'acm', 'vertical', 'hmd', 'vs']);
 export type RadarMode = z.infer<typeof RadarModeS>;
+export const RadarNctrS = z.object({
+  /** 'full': AESA HRR/ISAR + JEM (all-aspect, TWS & STT); 'basic': MSA JEM (narrow intake/exhaust aspect, STT); 'none': unavailable */
+  tier: z.enum(['full', 'basic', 'none']),
+  /** Nominal classification range (km) against a fighter-sized target */
+  range_km: z.number().positive(),
+  /** Integration dwell time (s) for full type recognition */
+  dwell_s: z.number().positive(),
+  /** Max aspect angle off target nose or tail (deg) for JEM blade modulation (90 = all-aspect HRR/ISAR) */
+  aspect_deg: z.number().min(10).max(90),
+  /** True when radar can run NCTR passively across TWS/search tracks without STT lock */
+  twsCapable: z.boolean().default(false),
+});
+export type RadarNctrConfig = z.infer<typeof RadarNctrS>;
+
 export const CombatSystemsS = z.object({
   radar: z.object({
     modes: z.array(RadarModeS).min(1),
@@ -19,6 +33,7 @@ export const CombatSystemsS = z.object({
     velocitySearch: z.boolean().optional(),
     slewRate_degs: z.number().positive().optional(),
     interleavedSearch: z.boolean().optional(),
+    nctr: RadarNctrS.optional(),
   }),
   /** Abstract observation difficulty, not measured equipment performance. Omitted values use game defaults. */
   observation: z.object({

@@ -364,6 +364,7 @@ export function buildTacticalPicture(
         datalink: !!link,
         das: t.das,
         lBand: t.lBand,
+        nctr: t.nctr ?? (link?.nctr ? { progress: link.nctr.typeCode ? 1 : 0.5, category: link.nctr.category, typeCode: link.nctr.typeCode, modelName: null, engines: link.nctr.engines, confidence: link.quality, updatedAt: link.time } : undefined),
         donor: link?.donor.name,
         locked: s.lock === t.target || s.irstLockId === t.targetId,
         selected: s.selectedId === t.targetId,
@@ -389,6 +390,7 @@ export function buildTacticalPicture(
       affiliation: d.identity.affiliation,
       quality: d.quality,
       coasting: age > 1.5,
+      nctr: d.nctr ? { progress: d.nctr.typeCode ? 1 : 0.5, category: d.nctr.category, typeCode: d.nctr.typeCode, modelName: null, engines: d.nctr.engines, confidence: d.quality, updatedAt: d.time } : undefined,
       donor: d.donor.name,
       tof: tofFor(d.targetId),
     });
@@ -432,7 +434,7 @@ export function buildTacticalPicture(
   let radar: TacticalPicture['radar'] = null;
   if (radarData) {
     const cfg = s.config.radar;
-    const sub = { src: 'SRC', pd: 'RWS', tws: 'TWS', acm: '20', vertical: 'VERT', hmd: 'ACQ', vs: 'VS' }[s.mode];
+    const sub = { src: 'SRC', pd: 'RWS', tws: 'TWS', acm: s.acmWide ? 'HUD' : 'BORE', vertical: 'VERT', hmd: 'ACQ', vs: 'VS' }[s.mode];
     const mode = s.lock ? 'STT' : s.mode === 'acm' || s.mode === 'vertical' ? 'ACM' : s.mode === 'hmd' ? 'HMD' : 'CRM';
     const half = s.rangeScale / 2;
     const bounds = s.scanBounds;
@@ -442,6 +444,11 @@ export function buildTacticalPicture(
       on: s.radarOn,
       lpi: !!radarData.lpi,
       radarType: s.radarType,
+      nctrOn: s.nctrOn,
+      nctrTier: s.nctrConfig?.tier ?? 'none',
+      acmBox: s.acmBox,
+      scanPattern: s.scanPattern,
+      spotlightBox: s.spotlightBox,
       burnThrough_m: s.lastBurnThrough_m,
       jammed: s.jammedIds.size > 0,
       mode,
@@ -450,7 +457,7 @@ export function buildTacticalPicture(
       scale: s.rangeScale,
       az: radarData.az_deg * DEG,
       scanWidth: s.scanWidth,
-      bars: s.bars,
+      bars: s.effectiveBars,
       scanAz: s.scanAz,
       scanEl: s.scanEl,
       elevation: s.elevation,

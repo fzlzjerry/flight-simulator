@@ -17,7 +17,14 @@
       "supportChannels": 2,
       "minRange_m": 150,
       "slewRate_degs": 75,
-      "interleavedSearch": false
+      "interleavedSearch": false,
+      "nctr": {
+        "tier": "basic",
+        "range_km": 68,
+        "dwell_s": 1.2,
+        "aspect_deg": 55,
+        "twsCapable": true
+      }
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -78,7 +85,14 @@
       "supportChannels": 1,
       "minRange_m": 150,
       "slewRate_degs": 65,
-      "interleavedSearch": false
+      "interleavedSearch": false,
+      "nctr": {
+        "tier": "basic",
+        "range_km": 55,
+        "dwell_s": 1.4,
+        "aspect_deg": 50,
+        "twsCapable": true
+      }
     },
     "hmd": "standard",
     "hmdLimit_deg": 70,
@@ -138,7 +152,14 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": {
+        "tier": "full",
+        "range_km": 125,
+        "dwell_s": 0.65,
+        "aspect_deg": 90,
+        "twsCapable": true
+      }
     },
     "hmd": "optional",
     "hmdLimit_deg": 85,
@@ -198,7 +219,14 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": {
+        "tier": "full",
+        "range_km": 115,
+        "dwell_s": 0.75,
+        "aspect_deg": 90,
+        "twsCapable": true
+      }
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -263,7 +291,14 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": {
+        "tier": "full",
+        "range_km": 115,
+        "dwell_s": 0.75,
+        "aspect_deg": 90,
+        "twsCapable": true
+      }
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -328,7 +363,14 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": {
+        "tier": "full",
+        "range_km": 110,
+        "dwell_s": 0.8,
+        "aspect_deg": 90,
+        "twsCapable": true
+      }
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,
@@ -393,7 +435,14 @@
       "supportChannels": 6,
       "minRange_m": 150,
       "slewRate_degs": 1800,
-      "interleavedSearch": true
+      "interleavedSearch": true,
+      "nctr": {
+        "tier": "full",
+        "range_km": 120,
+        "dwell_s": 0.7,
+        "aspect_deg": 90,
+        "twsCapable": true
+      }
     },
     "hmd": "standard",
     "hmdLimit_deg": 85,

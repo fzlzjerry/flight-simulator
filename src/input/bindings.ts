@@ -136,7 +136,7 @@ export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
   ] },
   { name: 'Sensors', actions: [
     ['lock', 'Radar lock / unlock'], ['targetNext', 'Next contact'], ['targetPrevious', 'Previous contact'], ['radar', 'Radar on / off'], ['radarRange', 'Radar range scale'],
-    ['radarMode', 'Radar mode'], ['agRadarMode', 'A/G radar mode (RBM / GMTI / SEA)'], ['radarAcm', 'ACM in / out'], ['radarScan', 'Wide / narrow scan'], ['radarBars', 'Scan bars'], ['sensorSource', 'Designation source'],
+    ['radarMode', 'Radar mode'], ['radarNctr', 'Radar NCTR target ID (on / off)'], ['agRadarMode', 'A/G radar mode (RBM / GMTI / SEA)'], ['radarAcm', 'ACM in / out'], ['radarAcmBox', 'ACM acquisition box (Bore / Wide / Vert / HMD)'], ['radarScan', 'Scan width (Wide / Narrow / Spotlight)'], ['radarBars', 'Scan bars'], ['sensorSource', 'Designation source'],
     ['hmd', 'Helmet sight on / off'], ['tgpPolarity', 'TGP / EOTS polarity (WHOT / BHOT)'], ['tgpZoom', 'TGP / EOTS zoom (WIDE / NARR / Z4)'], ['tgpLaser', 'TGP / EOTS laser designate on / off'],
     ['radarElevationUp', 'Radar scan up'], ['radarElevationDown', 'Radar scan down'], ['radarAzimuthLeft', 'Radar scan left'],
     ['radarAzimuthRight', 'Radar scan right'], ['radarElevationReset', 'Recentre radar scan'],

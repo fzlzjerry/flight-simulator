@@ -39,6 +39,10 @@ const KEY_PHRASES: Record<string, string> = {
   'AIR CONTACTS': '空中目标',
   'GROUND SERVICE': '地勤补给',
   'MODE': '模式',
+  'BOX': '格斗框',
+  'WIDTH': '扫描宽度',
+  'CENTER': '回中',
+  'EXIT': '退出',
   'CANCEL': '取消',
   'retry': '重试',
   'setup': '设置',
@@ -95,6 +99,8 @@ const PART = '(FUSELAGE|PILOT|LEFT WING|RIGHT WING|LEFT STABILIZER|RIGHT STABILI
 const LOCK_STATE: Record<string, string> = { SEARCHING: '搜索中', ACQUIRING: '截获中', LOST: '丢失' };
 const HIT_SIDE: Record<string, string> = { LEFT: '左侧', RIGHT: '右侧', FRONT: '前部', REAR: '后部', CENTRE: '中部' };
 const CONTACT_KIND: Record<string, string> = { HOSTILE: '敌方', FRIEND: '友军', UNKNOWN: '未知' };
+const NCTR_CAT: Record<string, string> = { FIGHTER: '战斗机', STEALTH: '隐身战机', AWACS: '预警机', TANKER: '加油机', LARGE: '大型机', AIR: '空中目标' };
+const NCTR_BLOCK: Record<string, string> = { 'STT REQ': '需STT锁定', ASPECT: '姿态角受限', RANGE: '超出距离', JAMMED: '遭干扰', 'L-BAND': 'L波段粗测' };
 const CONTACT_CUE: Record<string, string> = { MEM: '记忆', LOCK: '锁定', SELECT: '选定' };
 const VIEW: Record<string, string> = { CHASE: '追尾', COCKPIT: '座舱', FLYBY: '飞掠', MISSILE: '导弹' };
 const SENSOR: Record<string, string> = { RADAR: '雷达', IRST: 'IRST', DATALINK: '数据链', EMITTER: '辐射源' };
@@ -386,6 +392,32 @@ export const ZH_HUD: Dictionary = {
     'BELOW HORIZON': '地平线以下',
     'GPS (GNSS JAM · INS)': 'GPS（GNSS受扰 · 惯导）',
     'cue with helmet, radar, IRST or datalink': '使用头盔、雷达、IRST 或数据链指示',
+
+    // ---- radar NCTR ("开盒") and ACM acquisition boxes ----
+    'RADAR NCTR · ON (AESA HRR)': '雷达开盒 NCTR · 开启（AESA 全向识别）',
+    'RADAR NCTR · ON (JEM · TWS/STT)': '雷达开盒 NCTR · 开启（JEM · 支持 TWS/STT）',
+    'RADAR NCTR · ON (JEM · STT)': '雷达开盒 NCTR · 开启（JEM · 需 STT 锁定）',
+    'RADAR NCTR · OFF': '雷达开盒 NCTR · 关闭',
+    'RADAR NCTR · UNAVAILABLE': '雷达开盒 NCTR · 不可用',
+    'NCTR · AESA HRR': '雷达开盒 NCTR · AESA 全向',
+    'NCTR · JEM': '雷达开盒 NCTR · JEM',
+    'NCTR ON': '雷达开盒已开',
+    'ACM BOX · BORE (12 km)': 'ACM 格斗框 · 标准小盒（12 km）',
+    'ACM BOX · HUD WIDE (15 km)': 'ACM 格斗框 · HUD 宽盒（15 km）',
+    'ACM BOX · VERTICAL (15 km)': 'ACM 格斗框 · 竖扫长盒（15 km）',
+    'ACM BOX · HMD (15 km)': 'ACM 格斗框 · 头瞄盒（15 km）',
+    'ACM BORE': 'ACM 小盒',
+    'ACM HUD': 'ACM 宽盒',
+    'ACM VERT': 'ACM 竖盒',
+    'HMD ACQ': '头瞄截获',
+    'NCTR STT REQ': '开盒 需STT锁定',
+    'NCTR ASPECT': '开盒 姿态受限',
+    'NCTR RANGE': '开盒 超距',
+    'NCTR JAMMED': '开盒 遭干扰',
+    'NCTR L-BAND': '开盒 L波段粗测',
+    'RADAR SCAN · WIDE (±60°)': '雷达扫描 · 宽幅（±60°）',
+    'RADAR SCAN · NARROW (±20°)': '雷达扫描 · 窄幅（±20°）',
+    'SPOT': '聚束',
   },
   patterns: [
     // ---- a key and what it does ----
@@ -468,7 +500,8 @@ export const ZH_HUD: Dictionary = {
     [/^LAST CONTACT ×(\d+)$/, '最后接触 ×$1'],
 
     // ---- contacts on the HUD ----
-    [/^(HOSTILE|FRIEND|UNKNOWN) ([\d.]+)((?: [RIVD]+)?)$/, (m) => `${CONTACT_KIND[m[1]]} ${m[2]}${m[3]}`],
+    [/^(HOSTILE|FRIEND|UNKNOWN) ([\d.]+)((?: [RIVDN]+)?)$/, (m) => `${CONTACT_KIND[m[1]]} ${m[2]}${m[3]}`],
+    [/^(FIGHTER|STEALTH|AWACS|TANKER|LARGE)( \?)? ([\d.]+)((?: [RIVDN]+)?)$/, (m) => `${NCTR_CAT[m[1]]}${m[2] ?? ''} ${m[3]}${m[4]}`],
     [/^ESCORT (TN\d+) ([\d.]+)((?: [RIVD]+)?)$/, '护航 $1 $2$3'],
     [/^(MEM|LOCK|SELECT) {2}Vc (-?\d+)$/, (m) => `${CONTACT_CUE[m[1]]}  Vc ${m[2]}`],
     [/^(\d+) AVAILABLE$/, '$1 架可用'],
@@ -483,6 +516,22 @@ export const ZH_HUD: Dictionary = {
 
     // ---- radar / situation pages ----
     [/^(SEARCHING|ACQUIRING|LOST)((?: TN\d+)?)((?: \d+%)?)$/, (m) => `${LOCK_STATE[m[1]]}${m[2]}${m[3]}`],
+    [/^ACM OFF · (.+)$/, '退出 ACM · $1'],
+    [/^RADAR SPOTLIGHT · ±(\d+)° \(\+(\d+)% RNG\)$/, '雷达聚束凝视 · ±$1°（探测距离 +$2%）'],
+    [/^SPOTLIGHT · ±(\d+)° · \+(\d+)% RNG$/, '聚束凝视 · ±$1° · 距离 +$2%'],
+    [/^SPOTLIGHT · \+(\d+)% RNG$/, '雷达聚束 · 距离 +$1%'],
+    [/^SPOT · \+(\d+)% RNG$/, '聚束 · 距离 +$1%'],
+    [/^(ACM BORE|ACM HUD|ACM VERT|HMD ACQ) (\d+)$/, (m, tr) => `${tr(m[1])} ${m[2]}`],
+    [/^NCTR SCAN (\d+%)$/, '开盒识别中 $1'],
+    [/^NCTR · (FIGHTER|STEALTH|AWACS|TANKER|LARGE|AIR)(?: · (\d+)×ENG)?$/,
+      (m) => `NCTR · ${NCTR_CAT[m[1]]}${m[2] ? ` · ${m[2]}发` : ''}`],
+    [/^NCTR · (FIGHTER|STEALTH|AWACS|TANKER|LARGE) (\d+%)$/, (m) => `NCTR · ${NCTR_CAT[m[1]]} ${m[2]}`],
+    [/^NCTR · (STT REQ|ASPECT|RANGE|JAMMED|L-BAND)(?: \((FIGHTER|STEALTH|AWACS|TANKER|LARGE)\))?$/,
+      (m) => `NCTR · ${NCTR_BLOCK[m[1]]}${m[2] ? `（${NCTR_CAT[m[2]]}）` : ''}`],
+    [/^(FIGHTER|STEALTH|AWACS|TANKER|LARGE) (\d+%)$/, (m) => `${NCTR_CAT[m[1]]} ${m[2]}`],
+    [/^(FIGHTER|STEALTH|AWACS|TANKER|LARGE) \((\d+%)\)$/, (m) => `${NCTR_CAT[m[1]]}（${m[2]}）`],
+    [/^(\d+)×ENG$/, '$1发'],
+    [/^ID (\d+%)$/, '识别 $1'],
     [/^(\d+) MBR$/, '$1 成员'],
     [/^MSL WARN (\d+)$/, '导弹来袭 $1'],
     [/^\+(\d+) OTHER CONTACTS$/, '另有 $1 个目标'],
