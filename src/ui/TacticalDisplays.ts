@@ -15,8 +15,31 @@
  * Colours: green display furniture, red hostile, cyan friendly, white own missiles; RWR green/amber/red by level.
  */
 import type { HudUnits } from './Hud';
-import type { BearingContact, ContactIdentity, SensorSource } from '../sim/combat/Sensors';
+import type { AgRadarMap, BearingContact, ContactIdentity, SensorSource } from '../sim/combat/Sensors';
 import { actionKey } from '../input/bindings';
+
+export type AvionicsStyle = 'us' | 'f35' | 'ru-classic' | 'ru-modern' | 'cn';
+
+/** Map an aircraft id to its authentic HUD/RWR avionics school (or unified modern 'us' when requested). */
+export function resolveAvionicsStyle(aircraftId: string, unifiedHud = false): AvionicsStyle {
+  if (unifiedHud) return 'us';
+  if (aircraftId === 'f35a' || aircraftId === 'f35b') return 'f35';
+  if (aircraftId === 'su27') return 'ru-classic';
+  if (aircraftId === 'su57') return 'ru-modern';
+  if (aircraftId === 'j20') return 'cn';
+  return 'us';
+}
+
+export interface HtsEmitter {
+  id: number;
+  code: string;
+  az: number;
+  range: number;
+  dn: number;
+  de: number;
+  level: 'search' | 'track' | 'launch';
+  selected: boolean;
+}
 
 export interface TacTrack {
   id: number;
@@ -30,6 +53,7 @@ export interface TacTrack {
   /** aspect angle (rad, 0 = its tail toward us, π = head on) and which side of it we are */
   aspect: number; side: 'L' | 'R';
   radar: boolean; irst: boolean; datalink: boolean;
+  das?: boolean; lBand?: boolean;
   locked: boolean; selected: boolean; hostile: boolean;
   affiliation: ContactIdentity['affiliation'];
   quality: number; coasting: boolean;
@@ -60,7 +84,28 @@ export interface TacThreat {
 export interface TacFriend { id: number; name: string; az: number; range: number; dn: number; de: number; alt: number; course: number; speed: number; datalink: boolean }
 
 export interface TacticalPicture {
-  groundObservation?: { label: string | null; source: 'briefing' | 'visual' | 'eo'; affiliation?: 'friendly' | 'unknown' | 'hostile'; status?: string };
+  style?: AvionicsStyle;
+  groundObservation?: {
+    label: string | null;
+    source: 'briefing' | 'visual' | 'eo';
+    affiliation?: 'friendly' | 'unknown' | 'hostile';
+    status?: string;
+    tgpCanvas?: CanvasImageSource | null;
+    polarity?: 'whot' | 'bhot';
+    zoom?: 'wide' | 'narrow' | 'z4';
+    laserOn?: boolean;
+    buddyLase?: string | null;
+    masked?: boolean;
+    range_m?: number;
+    coords?: string;
+    bombMode?: 'ccip' | 'ccrp';
+    harmMode?: 'too' | 'pb' | 'sp';
+    lar?: { rMin_m: number; rMax_m: number; range_m: number; inLar: boolean } | null;
+  };
+  /** Active air-to-ground radar map (RBM / GMTI / SEA) when in A/G mode with radar emitting. */
+  agRadar?: AgRadarMap | null;
+  /** Passive SAM emitter triangulations from F-16C AN/ASQ-213 HTS pod (HARM Attack Display). */
+  htsEmitters?: HtsEmitter[];
   own: { heading: number; alt: number; speed: number; mach: number; pitch: number };
   radar: {
     name: string; on: boolean; lpi: boolean;
@@ -91,16 +136,23 @@ export interface TacticalPicture {
   dlz: { weapon: string; rMin: number; rNe: number; rMax: number; range: number; closure: number } | null;
   /** network datalink name (null = none fitted) and the teammates on it */
   datalink: { name: string | null; members: number };
+  /** False DRFM deception echoes (RGPO/VGPO ghost targets) visible on FCR & SA. */
+  ghosts?: { az: number; el: number; range: number; dn: number; de: number }[];
   /** Authored briefing coordinates, not radar detections. */
   landmarks?: { name: string; kind: 'base' | 'ground' | 'mission'; dn: number; de: number; destroyed: boolean; selected: boolean; radius?: number; heading?: number; boundary?: boolean }[];
 }
 
-export interface RwrEmitter { id: number; az: number; code: string; level: 'search' | 'track' | 'launch' | 'jammer'; isNew: boolean; stale?: boolean }
+export interface RwrEmitter { id: number; az: number; code: string; level: 'search' | 'track' | 'launch' | 'jammer'; isNew: boolean; stale?: boolean; estRange_m?: number; category?: 'air' | 'sam' | 'awacs' | 'ew' }
 export interface RwrPicture {
   name: string;
+  style?: AvionicsStyle;
   emitters: RwrEmitter[];
   /** missiles the receiver hears (an active radar seeker on us) and the MAWS sees (motor plume) */
   missiles: { id: number; az: number; kind: 'radar' | 'unknown'; stale: boolean; estimatedTime: number | null }[];
+  /** Active laser warning receiver alert (bearing rad + source label), if illuminated. */
+  lwr?: { az: number; source: string } | null;
+  /** True while Su-57M 101KS-O DIRCM laser dazzler is actively engaging an IR seeker. */
+  dircm?: boolean;
 }
 
 /** A bounded list must never place ordinary search returns ahead of a fresh approaching missile. */
@@ -124,6 +176,13 @@ const BG = 'rgba(2,14,6,0.62)';
 const FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
 const DEG = Math.PI / 180;
 
+/** Compact bottom-corner FCR/SA square size (S) and RWR radius (R) scaled cleanly to both viewport axes. */
+export function compactDisplaySizes(W: number, H: number): { S: number; R: number } {
+  const S = Math.round(Math.min(Math.max(Math.min(H * 0.3, W * 0.26), 180), 420));
+  const R = Math.round(Math.min(Math.max(Math.min(H * 0.115, W * 0.1), 72), 150));
+  return { S, R };
+}
+
 export class TacticalDisplays {
   page: 'fcr' | 'sa' | 'eo' = 'fcr';
   private hasGroundPage = false;
@@ -146,44 +205,50 @@ export class TacticalDisplays {
 
   draw(pic: TacticalPicture | null, rwr: RwrPicture | null, W: number, H: number, units: HudUnits, hideCompact = false): void {
     this.t = performance.now() / 1000;
-    const margin = 16;
-    let S = Math.round(Math.min(Math.max(H * 0.3, 220), 420));
-    // the situation page sits beside the radar page when both fit left of the speed tape (screen centre − 340 px)
-    const room = W / 2 - 340 - margin - 10;
-    const both = room >= 2 * 220;
-    if (both) S = Math.min(S, Math.floor(room / 2));
-    this.hasGroundPage = !!pic?.groundObservation;
-    if (this.page === 'eo' && !this.hasGroundPage) this.page = 'fcr';
-    if (pic) {
-      if (this.page === 'eo' && pic.groundObservation) {
-        this.groundPage(pic.groundObservation, margin, H - S - 14, S);
-      } else if (this.page === 'sa') {
-        // Tab must produce a visible change even when the compact FCR and SA already fit side by side.
-        const size = Math.max(180, Math.min(720, W - 48, H - 140));
-        const x = (W - size) / 2, y = (H - size) / 2;
-        this.g.fillStyle = 'rgba(2,10,6,0.94)';
-        this.g.fillRect(x - 12, y - 32, size + 24, size + 44);
-        this.font(12, 700); this.g.fillStyle = GREEN; this.g.textAlign = 'left';
-        this.g.fillText('SITUATION', x + 8, y - 12);
-        this.g.textAlign = 'right'; this.g.fillStyle = AMBER;
-        this.g.fillText(`${actionKey('tacticalPage')} · CLOSE`, x + size - 8, y - 12);
-        this.sa(pic, x, y, size, units);
-      } else if (!hideCompact) {
-        this.fcr(pic, margin, H - S - 14, S, units);
-        if (both && pic.groundObservation) this.groundPage(pic.groundObservation, margin + S + 10, H - S - 14, S);
-        else if (both) this.sa(pic, margin + S + 10, H - S - 14, S, units);
-        this.font(10); this.g.textAlign = 'left'; this.g.fillStyle = GREEN;
-        this.g.fillText(`${actionKey('tacticalPage')} · ${this.hasGroundPage ? 'GROUND EO' : 'EXPAND SA'}`, margin + 7, H - S - 20);
+    const g = this.g;
+    g.save();
+    g.textBaseline = 'alphabetic';
+    try {
+      const margin = 16;
+      const compact = compactDisplaySizes(W, H);
+      let S = compact.S;
+      const R = compact.R;
+      // the situation page sits beside the radar page when both fit left of the speed tape (screen centre − 340 px)
+      const room = W / 2 - 340 - margin - 10;
+      const both = room >= 2 * 220;
+      if (both) S = Math.min(S, Math.floor(room / 2));
+      this.hasGroundPage = !!pic?.groundObservation;
+      if (this.page === 'eo' && !this.hasGroundPage) this.page = 'fcr';
+      if (pic) {
+        if (this.page === 'eo' && pic.groundObservation) {
+          this.groundPage(pic.groundObservation, margin, H - S - 14, S);
+        } else if (this.page === 'sa') {
+          // Tab must produce a visible change even when the compact FCR and SA already fit side by side.
+          const size = Math.max(180, Math.min(720, W - 48, H - 140));
+          const x = (W - size) / 2, y = (H - size) / 2;
+          g.fillStyle = 'rgba(2,10,6,0.94)';
+          g.fillRect(x - 12, y - 32, size + 24, size + 44);
+          this.font(12, 700); g.fillStyle = GREEN; g.textAlign = 'left';
+          g.fillText('SITUATION', x + 8, y - 12);
+          g.textAlign = 'right'; g.fillStyle = AMBER;
+          g.fillText(`${actionKey('tacticalPage')} · CLOSE`, x + size - 8, y - 12);
+          this.sa(pic, x, y, size, units);
+        } else if (!hideCompact) {
+          this.fcr(pic, margin, H - S - 14, S, units);
+          if (both && pic.groundObservation) this.groundPage(pic.groundObservation, margin + S + 10, H - S - 14, S);
+          else if (both) this.sa(pic, margin + S + 10, H - S - 14, S, units);
+          this.font(10); g.textAlign = 'left'; g.fillStyle = GREEN;
+          g.fillText(`${actionKey('tacticalPage')} · ${this.hasGroundPage ? 'GROUND EO' : 'EXPAND SA'}`, margin + 7, H - S - 22);
+        }
       }
+      if (rwr) {
+        // the threat list goes left of the scope, or above it where the altitude tape's readouts leave no room
+        const cx = W - R - 28;
+        this.rwr(rwr, cx, H - R - 50, R, cx - R - 14 - 100 >= W / 2 + 380 ? 'left' : 'above');
+      }
+    } finally {
+      g.restore();
     }
-    if (rwr) {
-      const R = Math.round(Math.min(Math.max(H * 0.115, 80), 150));
-      // the threat list goes left of the scope, or above it where the altitude tape's readouts leave no room
-      const cx = W - R - 28;
-      this.rwr(rwr, cx, H - R - 50, R, cx - R - 14 - 100 >= W / 2 + 380 ? 'left' : 'above');
-    }
-    this.g.setLineDash([]);
-    this.g.globalAlpha = 1;
   }
 
   /**
@@ -193,15 +258,19 @@ export class TacticalDisplays {
   drawPage(kind: 'fcr' | 'sa' | 'rwr' | 'eo', pic: TacticalPicture | null, rwr: RwrPicture | null, S: number, units: HudUnits): void {
     this.t = performance.now() / 1000;
     const g = this.g;
-    g.setTransform(g.canvas.width / S, 0, 0, g.canvas.height / S, 0, 0);
-    g.fillStyle = '#010302';
-    g.fillRect(0, 0, S, S);
-    if (kind === 'rwr') { if (rwr) this.rwr(rwr, S / 2, S / 2 - 10, S * 0.34, 'none'); }
-    else if (kind === 'eo') this.groundPage(pic?.groundObservation, 0, 0, S);
-    else if (pic && kind === 'fcr') this.fcr(pic, 0, 0, S, units);
-    else if (pic) this.sa(pic, 0, 0, S, units);
-    g.setLineDash([]);
-    g.globalAlpha = 1;
+    g.save();
+    g.textBaseline = 'alphabetic';
+    try {
+      g.setTransform(g.canvas.width / S, 0, 0, g.canvas.height / S, 0, 0);
+      g.fillStyle = '#010302';
+      g.fillRect(0, 0, S, S);
+      if (kind === 'rwr') { if (rwr) this.rwr(rwr, S / 2, S / 2 - 10, S * 0.34, 'none'); }
+      else if (kind === 'eo') this.groundPage(pic?.groundObservation, 0, 0, S);
+      else if (pic && kind === 'fcr') this.fcr(pic, 0, 0, S, units);
+      else if (pic) this.sa(pic, 0, 0, S, units);
+    } finally {
+      g.restore();
+    }
   }
 
   private groundPage(obs: TacticalPicture['groundObservation'], x: number, y: number, size: number): void {
@@ -212,14 +281,122 @@ export class TacticalDisplays {
     g.fillText('EO / GROUND OBSERVATION', x + inset, y + 23, size - inset * 2);
     g.fillStyle = GREEN_DIM;
     g.fillRect(x + inset, y + 33, size - 2 * inset, 1);
-    const fields = [['OBJECT', obs?.label ?? 'No observation'], ['SOURCE', obs?.source.toUpperCase() ?? '—'],
-      ['IDENTITY', obs?.affiliation?.toUpperCase() ?? 'UNKNOWN'], ['STATUS', obs?.status ?? '—']];
-    fields.forEach(([label, value], i) => {
-      const top = y + 47 + i * (size - 75) / fields.length;
-      this.font(10); g.fillStyle = GREEN_DIM; g.fillText(label, x + inset, top);
-      this.font(13, 700); g.fillStyle = label === 'IDENTITY' && obs?.affiliation === 'friendly' ? FRIEND : WHITE;
-      g.fillText(value, x + inset, top + 16, size - inset * 2);
-    });
+
+    const hasLivePod = !!(obs && (obs.tgpCanvas || obs.polarity));
+    if (!hasLivePod) {
+      const fields = [['OBJECT', obs?.label ?? 'No observation'], ['SOURCE', obs?.source.toUpperCase() ?? '—'],
+        ['IDENTITY', obs?.affiliation?.toUpperCase() ?? 'UNKNOWN'], ['STATUS', obs?.status ?? '—']];
+      fields.forEach(([label, value], i) => {
+        const top = y + 47 + i * (size - 75) / fields.length;
+        this.font(10); g.fillStyle = GREEN_DIM; g.fillText(label, x + inset, top);
+        this.font(13, 700); g.fillStyle = label === 'IDENTITY' && obs?.affiliation === 'friendly' ? FRIEND : WHITE;
+        g.fillText(value, x + inset, top + 16, size - inset * 2);
+      });
+      g.restore();
+      return;
+    }
+
+    // Live FLIR / EOTS thermal viewport (upper half) + compact telemetry footer
+    const vx = x + inset, vy = y + 38, vw = size - inset * 2, vh = Math.max(76, Math.round(size * 0.48));
+    g.save();
+    g.beginPath();
+    g.rect(vx, vy, vw, vh);
+    g.clip();
+    g.fillStyle = obs.polarity === 'bhot' ? '#1e2420' : '#08100a';
+    g.fillRect(vx, vy, vw, vh);
+    if (obs.tgpCanvas && typeof g.drawImage === 'function') {
+      try { g.drawImage(obs.tgpCanvas, vx, vy, vw, vh); } catch { /* headless canvas mock */ }
+    } else {
+      // Subtle grid fallback when rendered without WebGL canvas
+      g.strokeStyle = 'rgba(134,255,106,0.14)';
+      g.beginPath();
+      for (let k = 1; k < 4; k++) {
+        g.moveTo(vx + (vw * k) / 4, vy); g.lineTo(vx + (vw * k) / 4, vy + vh);
+        g.moveTo(vx, vy + (vh * k) / 4); g.lineTo(vx + vw, vy + (vh * k) / 4);
+      }
+      g.stroke();
+    }
+    // FLIR crosshairs + tracking gate
+    const cx = vx + vw / 2, cy = vy + vh / 2;
+    const gate = obs.zoom === 'z4' ? 14 : obs.zoom === 'narrow' ? 11 : 8;
+    const ink = obs.polarity === 'bhot' ? '#101812' : GREEN;
+    g.strokeStyle = ink;
+    g.lineWidth = 1.25;
+    g.beginPath();
+    g.moveTo(cx - 26, cy); g.lineTo(cx - gate - 2, cy);
+    g.moveTo(cx + gate + 2, cy); g.lineTo(cx + 26, cy);
+    g.moveTo(cx, cy - 22); g.lineTo(cx, cy - gate - 2);
+    g.moveTo(cx, cy + gate + 2); g.lineTo(cx, cy + 22);
+    // Corner brackets of tracking gate
+    const b = 4;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      g.moveTo(cx + sx * gate, cy + sy * (gate - b));
+      g.lineTo(cx + sx * gate, cy + sy * gate);
+      g.lineTo(cx + sx * (gate - b), cy + sy * gate);
+    }
+    g.stroke();
+    // Polarity, Zoom, Laser, Mask badges inside FLIR frame
+    this.font(9.5, 700);
+    g.fillStyle = 'rgba(2,10,5,0.65)';
+    g.fillRect(vx + 3, vy + 3, 36, 13);
+    g.fillRect(vx + vw - 39, vy + 3, 36, 13);
+    g.fillStyle = GREEN; g.textAlign = 'left';
+    g.fillText((obs.polarity ?? 'whot').toUpperCase(), vx + 6, vy + 12.5);
+    g.textAlign = 'right';
+    g.fillText(obs.zoom === 'z4' ? 'Z4 8×' : obs.zoom === 'narrow' ? 'NARR' : 'WIDE', vx + vw - 6, vy + 12.5);
+    const lsrText = obs.masked ? 'MASKED' : obs.laserOn ? 'LSR ON' : obs.buddyLase ? `BUDDY: ${obs.buddyLase}` : 'LSR STBY';
+    const lsrCol = obs.masked ? RED : obs.laserOn ? (this.blink(2) ? AMBER : GREEN) : obs.buddyLase ? FRIEND : GREEN_DIM;
+    g.fillStyle = 'rgba(2,10,5,0.72)';
+    g.fillRect(vx + 3, vy + vh - 16, Math.min(vw - 24, 118), 13);
+    g.fillStyle = lsrCol; g.textAlign = 'left';
+    g.fillText(lsrText, vx + 6, vy + vh - 6, vw - 30);
+    if (obs.masked) {
+      g.fillStyle = 'rgba(20,4,4,0.78)';
+      g.fillRect(cx - 34, cy - 10, 68, 20);
+      g.strokeStyle = RED; g.strokeRect(cx - 34, cy - 10, 68, 20);
+      g.fillStyle = RED; g.textAlign = 'center'; this.font(11, 800);
+      g.fillText('MASKED', cx, cy + 4);
+    }
+    // Right-edge vertical LAR gauge inside FLIR viewport
+    if (obs.lar && obs.lar.rMax_m > 0) {
+      const lx = vx + vw - 10, ly0 = vy + 20, ly1 = vy + vh - 20, lh = Math.max(20, ly1 - ly0);
+      const scale = Math.max(obs.lar.rMax_m * 1.25, obs.lar.range_m * 1.05, 1000);
+      const Y = (r: number) => ly1 - Math.max(0, Math.min(1, r / scale)) * lh;
+      g.strokeStyle = GREEN_DIM; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(lx, ly0); g.lineTo(lx, ly1); g.stroke();
+      g.strokeStyle = obs.lar.inLar ? GREEN : AMBER; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(lx, Y(obs.lar.rMin_m)); g.lineTo(lx, Y(obs.lar.rMax_m)); g.stroke();
+      const ty = Y(obs.lar.range_m);
+      g.fillStyle = obs.lar.inLar ? GREEN : RED;
+      g.beginPath(); g.moveTo(lx - 2, ty); g.lineTo(lx - 7, ty - 3); g.lineTo(lx - 7, ty + 3); g.closePath(); g.fill();
+    }
+    g.restore();
+    g.strokeStyle = GREEN_DIM;
+    g.strokeRect(vx + 0.5, vy + 0.5, vw - 1, vh - 1);
+
+    // Compact metadata block below viewport (keeps exact labels testable)
+    const fy = vy + vh + 14;
+    const rowStep = Math.max(14, (y + size - fy - 6) / 3.4);
+    this.font(10.5, 700); g.textAlign = 'left';
+    g.fillStyle = WHITE;
+    g.fillText(obs.label ?? 'No observation', vx, fy, vw * 0.65);
+    g.textAlign = 'right'; g.fillStyle = obs.affiliation === 'friendly' ? FRIEND : AMBER;
+    g.fillText(obs.affiliation?.toUpperCase() ?? 'UNKNOWN', vx + vw, fy, vw * 0.35);
+
+    this.font(9.5, 600); g.textAlign = 'left'; g.fillStyle = GREEN;
+    const modeBits = [obs.source.toUpperCase(), obs.bombMode?.toUpperCase(), obs.harmMode ? `HARM ${obs.harmMode.toUpperCase()}` : ''].filter(Boolean).join(' · ');
+    g.fillText(modeBits, vx, fy + rowStep, vw * 0.62);
+    g.textAlign = 'right'; g.fillStyle = GREEN_DIM;
+    if (obs.range_m !== undefined && Number.isFinite(obs.range_m)) {
+      g.fillText(`${(obs.range_m / 1000).toFixed(1)} km`, vx + vw, fy + rowStep);
+    }
+
+    this.font(9.5, 600); g.textAlign = 'left'; g.fillStyle = WHITE;
+    g.fillText(obs.status ?? '—', vx, fy + rowStep * 2, vw);
+    if (obs.coords) {
+      this.font(8.5, 500); g.fillStyle = GREEN_DIM;
+      g.fillText(obs.coords, vx, fy + rowStep * 3, vw);
+    }
     g.restore();
   }
 
@@ -253,6 +430,7 @@ export class TacticalDisplays {
 
   private fcr(p: TacticalPicture, x: number, y: number, S: number, units: HudUnits): void {
     const g = this.g, r = p.radar;
+    if (r && r.on && p.agRadar) { this.agFcr(p, p.agRadar, x, y, S, units); return; }
     if (r?.submode === 'VS' && r.mode !== 'STT' && r.source === 'radar') { this.velocitySearch(p, x, y, S, units); return; }
     this.labels = [];
     this.panel(x, y, S, S);
@@ -347,10 +525,31 @@ export class TacticalDisplays {
       if (px < sx - 8 || px > sx + sw + 8) continue;
       this.trackSymbol(t, px, py, t.course - p.own.heading, tracksMode, units, true);
     }
+    // DRFM false-target ghost echoes (flickering amber bricks)
+    if (r.on && r.source === 'radar' && p.ghosts?.length) {
+      g.strokeStyle = AMBER;
+      g.globalAlpha = this.blink(4) ? 0.8 : 0.35;
+      for (const gh of p.ghosts) {
+        if (gh.range > r.scale * 1.02) continue;
+        const gx = X(gh.az), gy = Y(gh.range);
+        if (gx < sx - 8 || gx > sx + sw + 8) continue;
+        g.strokeRect(gx - 4, gy - 2.5, 8, 5);
+      }
+      g.globalAlpha = 1;
+    }
     // own missiles in flight
     for (const m of p.missiles) {
       if (!m.positionKnown || m.range > r.scale) continue;
       this.missileSymbol(X(m.az), Y(m.range));
+    }
+    // F-16C HTS / HAD passive SAM emitter triangulations on FCR
+    if (p.htsEmitters?.length) {
+      for (const hts of p.htsEmitters) {
+        if (hts.range > r.scale * 1.02) continue;
+        const hx = X(hts.az), hy = Y(hts.range);
+        if (hx < sx - 10 || hx > sx + sw + 10) continue;
+        this.htsSymbol(hts, hx, hy);
+      }
     }
     if (!r.on && r.source === 'radar') {
       g.textAlign = 'center';
@@ -423,6 +622,114 @@ export class TacticalDisplays {
     g.textAlign = 'right';
     g.fillStyle = p.datalink.name ? (p.datalink.members ? GREEN : GREEN_DIM) : GREEN_DIM;
     g.fillText(p.datalink.name ? `${p.datalink.name.replace('Link 16', 'L16')} ${p.datalink.members}` : 'NO DL', x + S - 8, y + S - 9);
+  }
+
+  /** Air-to-ground fire-control radar page: RBM terrain map, GMTI moving vehicles, or SEA maritime surface radar. */
+  private agFcr(p: TacticalPicture, ag: AgRadarMap, x: number, y: number, S: number, units: HudUnits): void {
+    const g = this.g, r = p.radar!;
+    this.labels = [];
+    this.panel(x, y, S, S);
+    const sx = x + 32, sy = y + 40, sw = S - 46, sh = S - 64;
+    g.textBaseline = 'alphabetic';
+    this.font(11, 700);
+    g.textAlign = 'left';
+    g.fillStyle = AMBER;
+    g.fillText('A/G', x + 8, y + 15);
+    g.fillStyle = GREEN;
+    g.fillText(`${ag.mode.toUpperCase()}  ${this.rangeNumber(ag.scale, units)}`, x + 38, y + 15);
+    g.textAlign = 'right';
+    g.fillStyle = p.htsEmitters ? AMBER : GREEN_DIM;
+    g.fillText(p.htsEmitters ? `HTS ${p.htsEmitters.length}` : r.radarType === 'aesa' ? 'AESA' : 'RDR', x + S - 8, y + 15);
+    this.font(9.5, 600); g.textAlign = 'left'; g.fillStyle = GREEN_DIM;
+    const subDesc = ag.mode === 'rbm' ? 'REAL BEAM TERRAIN MAP' : ag.mode === 'gmti' ? 'MOVING TARGET INDICATOR' : 'MARITIME SURFACE SEARCH';
+    g.fillText(`${subDesc} · ${ag.returns.length} RET`, x + 8, y + 30);
+
+    g.save();
+    g.beginPath();
+    g.rect(sx, sy, sw, sh);
+    g.clip();
+    g.fillStyle = 'rgba(0,10,4,0.55)';
+    g.fillRect(sx, sy, sw, sh);
+
+    // RBM terrain reflectivity phosphor grid
+    if (ag.mode === 'rbm' && ag.cells.length >= ag.cols * ag.rows) {
+      const cw = sw / ag.cols, ch = sh / ag.rows;
+      for (let row = 0; row < ag.rows; row++) {
+        for (let col = 0; col < ag.cols; col++) {
+          const v = ag.cells[row * ag.cols + col];
+          if (v <= 0.04) continue;
+          g.fillStyle = `rgba(92,235,108,${(v * 0.42).toFixed(3)})`;
+          g.fillRect(sx + col * cw, sy + row * ch, cw + 0.5, ch + 0.5);
+        }
+      }
+    }
+
+    const X = (az: number) => sx + sw / 2 + (az / r.az) * (sw / 2);
+    const Y = (range: number) => sy + sh - (range / ag.scale) * sh;
+    // Grid & radar sweep
+    g.strokeStyle = GREEN_FAINT;
+    g.setLineDash([3, 5]);
+    g.beginPath();
+    for (const a of [-30, 0, 30]) if (Math.abs(a * DEG) < r.az) { g.moveTo(X(a * DEG), sy); g.lineTo(X(a * DEG), sy + sh); }
+    for (const k of [0.25, 0.5, 0.75]) { g.moveTo(sx, sy + sh * k); g.lineTo(sx + sw, sy + sh * k); }
+    g.stroke();
+    g.setLineDash([]);
+    g.strokeStyle = 'rgba(134,255,106,0.32)';
+    g.beginPath(); g.moveTo(X(r.scanAz), sy); g.lineTo(X(r.scanAz), sy + sh); g.stroke();
+
+    // Ground / moving / maritime returns
+    for (const ret of ag.returns) {
+      const px = X(ret.az), py = Y(ret.range);
+      if (px < sx - 6 || px > sx + sw + 6 || py < sy - 6 || py > sy + sh + 6) continue;
+      g.strokeStyle = g.fillStyle = ret.selected ? AMBER : ret.kind === 'sea' ? FRIEND : ret.kind === 'moving' ? HOSTILE : GREEN;
+      g.lineWidth = ret.selected ? 2 : 1.25;
+      if (ret.kind === 'moving') {
+        g.beginPath(); g.moveTo(px, py - 4.5); g.lineTo(px + 4.5, py + 3.5); g.lineTo(px - 4.5, py + 3.5); g.closePath(); g.fill();
+        this.vector(px, py, ret.course - p.own.heading, ret.speed * 18, 4);
+      } else if (ret.kind === 'sea') {
+        g.beginPath(); g.moveTo(px, py - 5); g.lineTo(px + 5, py); g.lineTo(px, py + 5); g.lineTo(px - 5, py); g.closePath(); g.stroke();
+        if (ret.speed > 1) this.vector(px, py, ret.course - p.own.heading, ret.speed * 18, 5);
+      } else {
+        g.fillRect(px - 3, py - 3, 6, 6);
+      }
+      if (ret.selected) {
+        g.strokeStyle = AMBER;
+        g.strokeRect(px - 7, py - 7, 14, 14);
+      }
+    }
+    // HTS passive SAM emitter overlay on A/G FCR
+    for (const hts of p.htsEmitters ?? []) {
+      if (hts.range > ag.scale * 1.02) continue;
+      const hx = X(hts.az), hy = Y(hts.range);
+      if (hx < sx - 10 || hx > sx + sw + 10) continue;
+      this.htsSymbol(hts, hx, hy);
+    }
+    g.restore();
+    g.strokeStyle = GREEN_DIM;
+    g.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+
+    // Left range scale labels
+    this.font(10, 600); g.fillStyle = GREEN; g.textAlign = 'right';
+    g.fillText(this.rangeNumber(ag.scale, units), sx - 4, sy + 9);
+    g.fillText(this.rangeNumber(ag.scale / 2, units), sx - 4, sy + sh / 2 + 4);
+    g.textAlign = 'left';
+    g.fillText(`${actionKey('agRadarMode')} MODE · ${actionKey('bombMode')} CCIP/CCRP`, x + 8, y + S - 9, S - 16);
+  }
+
+  /** Passive SAM emitter symbol from the F-16C AN/ASQ-213 HTS pod (HARM Attack Display). */
+  private htsSymbol(hts: HtsEmitter, x: number, y: number): void {
+    const g = this.g;
+    const col = hts.level === 'launch' ? RED : AMBER;
+    g.save();
+    g.strokeStyle = g.fillStyle = col;
+    g.lineWidth = hts.selected ? 2 : 1.2;
+    g.setLineDash([2, 2]);
+    g.beginPath(); g.arc(x, y, 10, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke();
+    this.font(8.5, 800); g.textAlign = 'center';
+    g.fillText(hts.code, x, y - 12);
+    g.restore();
   }
 
   /** Launch zone: Rmin–Rmax line, the no-escape band thick, the target's range caret and closure. */
@@ -576,6 +883,11 @@ export class TacticalDisplays {
       const [px, py] = P(t.dn, t.de);
       this.trackSymbol(t, px, py, t.course - p.own.heading, true, units, false);
     }
+    // F-16C HTS / HAD passive SAM emitter triangulations on SA page
+    for (const hts of p.htsEmitters ?? []) {
+      const [hx, hy] = P(hts.dn, hts.de);
+      this.htsSymbol(hts, hx, hy);
+    }
     // ownship
     g.strokeStyle = GREEN;
     g.lineWidth = 1.5;
@@ -674,6 +986,10 @@ export class TacticalDisplays {
   // ------------------------------------------------------------------ radar warning receiver
 
   private rwr(w: RwrPicture, cx: number, cy: number, R: number, list: 'left' | 'above' | 'none'): void {
+    if (w.style === 'ru-classic') {
+      this.rwrSpo15(w, cx, cy, R, list);
+      return;
+    }
     const g = this.g;
     g.fillStyle = BG;
     g.beginPath(); g.arc(cx, cy, R + 6, 0, Math.PI * 2); g.fill();
@@ -748,6 +1064,30 @@ export class TacticalDisplays {
       if (i === 0 && e.level !== 'search') { g.beginPath(); g.moveTo(x, y - 17); g.lineTo(x + 17, y); g.lineTo(x, y + 17); g.lineTo(x - 17, y); g.closePath(); g.stroke(); }
       g.lineWidth = 1;
     });
+    // Laser Warning Receiver (LWR) strobe & DIRCM active badge (positioned cleanly below the SRCH/TRK/LNCH/MSL lamp bar)
+    const allRowsForBadge = warningRows(w);
+    const hasOverflow = list !== 'none' && allRowsForBadge.length > 6;
+    const badgeX = hasOverflow ? cx - R : cx;
+    const badgeAlign: CanvasTextAlign = hasOverflow ? 'left' : 'center';
+    if (w.lwr) {
+      g.strokeStyle = g.fillStyle = RED;
+      g.lineWidth = 1.5;
+      g.setLineDash([4, 2]);
+      g.beginPath();
+      g.moveTo(cx + Math.sin(w.lwr.az) * 10, cy - Math.cos(w.lwr.az) * 10);
+      g.lineTo(cx + Math.sin(w.lwr.az) * R, cy - Math.cos(w.lwr.az) * R);
+      g.stroke();
+      g.setLineDash([]);
+      this.font(9.5, 800);
+      g.textAlign = badgeAlign;
+      if (this.blink(4)) g.fillText('LWR', badgeX, cy + R + 41);
+      g.lineWidth = 1;
+    } else if (w.dircm) {
+      this.font(9.5, 800);
+      g.fillStyle = GREEN;
+      g.textAlign = badgeAlign;
+      g.fillText('DIRCM', badgeX, cy + R + 41);
+    }
     // missiles: an active radar seeker on us (M, inner ring, spread apart like the emitters), a MAWS plume detection
     // (chevron on the rim)
     const radarMissiles = w.missiles.filter((m) => m.kind === 'radar').sort((a, b) => a.az - b.az);
@@ -805,6 +1145,120 @@ export class TacticalDisplays {
       else g.fillText(text, cx + R, cy - R - 28 - (rows.length - 1 - i) * 14);
     });
     if (list !== 'none' && allRows.length > rows.length) { g.fillStyle = AMBER; g.fillText(`+${allRows.length - rows.length} OTHER CONTACTS`, cx + R, cy + R + 42); }
+  }
+
+  /**
+   * Soviet / Russian Su-27 SPO-15LM "Beryoza" RWR:
+   * semicircular azimuth sector lamps (±10°/±30°/±50°/±90°/rear), concentric signal-strength LED arc,
+   * emitter-type lamps (П/З/Х/Н/F/С), and lock (ЗАХВАТ) / launch (ПУСК) warning lamps.
+   */
+  private rwrSpo15(w: RwrPicture, cx: number, cy: number, R: number, list: 'left' | 'above' | 'none'): void {
+    const g = this.g;
+    g.save();
+    g.fillStyle = 'rgba(10,12,11,0.82)';
+    g.beginPath(); g.arc(cx, cy, R + 6, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,180,64,0.45)';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(cx, cy, R + 4, 0, Math.PI * 2); g.stroke();
+    this.font(9.5, 700); g.textAlign = 'center'; g.fillStyle = AMBER;
+    g.fillText('SPO-15 BERYOZA', cx, cy - R - 12);
+
+    const rank = { launch: 3, track: 2, jammer: 1, search: 0 } as const;
+    const emitters = [...w.emitters].filter((e) => !e.stale).sort((a, b) => rank[b.level] - rank[a.level]);
+    const primary = emitters[0] ?? null;
+
+    // Semicircular azimuth sector LEDs (10°, 30°, 50°, 90°, rear L/R)
+    const sectors: readonly [number, number][] = [
+      [-10, 0], [10, 0], [-30, 0], [30, 0], [-50, 0], [50, 0], [-90, 0], [90, 0], [-145, 1], [145, 1],
+    ];
+    for (const [deg, isRear] of sectors) {
+      const a = deg * DEG;
+      const litPrimary = !!primary && Math.abs(Math.atan2(Math.sin(primary.az - a), Math.cos(primary.az - a))) <= (isRear ? 38 : 14) * DEG;
+      const litAny = emitters.some((e) => Math.abs(Math.atan2(Math.sin(e.az - a), Math.cos(e.az - a))) <= (isRear ? 38 : 14) * DEG);
+      const sx = cx + Math.sin(a) * R * 0.78;
+      const sy = cy - Math.cos(a) * R * 0.78;
+      g.fillStyle = litPrimary ? (primary.level === 'launch' ? RED : AMBER) : litAny ? GREEN : 'rgba(90,110,92,0.22)';
+      g.beginPath(); g.arc(sx, sy, litPrimary ? 5.2 : 3.8, 0, Math.PI * 2); g.fill();
+    }
+
+    // Concentric signal-strength LED ring (12 bars, filled proportionally to primary threat power/range)
+    const strength = !primary
+      ? 0
+      : primary.level === 'launch'
+        ? 12
+        : primary.level === 'track'
+          ? Math.max(7, Math.min(11, Math.round(12 - (primary.estRange_m ?? 40000) / 14000)))
+          : Math.max(2, Math.min(8, Math.round(10 - (primary.estRange_m ?? 80000) / 20000)));
+    for (let i = 0; i < 12; i++) {
+      const a = (-115 + (i / 11) * 230) * DEG;
+      const lx = cx + Math.sin(a) * R * 0.48;
+      const ly = cy - Math.cos(a) * R * 0.48;
+      const lit = i < strength;
+      g.fillStyle = lit ? (i >= 9 ? RED : AMBER) : 'rgba(95,105,85,0.22)';
+      g.fillRect(lx - 2.2, ly - 2.2, 4.4, 4.4);
+    }
+
+    // Center ownship silhouette + Lock (ring) & Launch (red center) lamps
+    const locked = emitters.some((e) => e.level === 'track' || e.level === 'launch');
+    const launching = (emitters.some((e) => e.level === 'launch') || w.missiles.some((m) => !m.stale)) && this.blink(3);
+    g.strokeStyle = launching ? RED : locked ? AMBER : GREEN;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(cx, cy - 8); g.lineTo(cx, cy + 8);
+    g.moveTo(cx - 8, cy); g.lineTo(cx + 8, cy);
+    g.moveTo(cx - 3.5, cy + 6.5); g.lineTo(cx + 3.5, cy + 6.5);
+    g.stroke();
+    if (locked) {
+      g.strokeStyle = launching ? RED : AMBER;
+      g.beginPath(); g.arc(cx, cy, 13, 0, Math.PI * 2); g.stroke();
+    }
+
+    // Bottom threat-class lamps: П (Fighter/AI), З (Long SAM), Х (Med SAM), Н (Short SAM), F (AWACS), С (EW)
+    const primaryCode = primary?.code ?? '';
+    const cat = primary?.category;
+    const isSam = cat === 'sam';
+    const isAir = cat === 'air';
+    const isAwacs = cat === 'awacs';
+    const isEw = cat === 'ew';
+    const classes: [string, boolean][] = [
+      ['П', isAir || (!cat && /^(15|16|18|22|35|20|27|57|AI|AA)$/.test(primaryCode))],
+      ['З', (isSam && /^(10|20|21|P|PA|S4|S3|AE|55)$/.test(primaryCode)) || (!cat && /^(10|21|P|PA|S4|S3|AE|55)$/.test(primaryCode))],
+      ['Х', (isSam || !cat) && /^(11|17|6|3)$/.test(primaryCode)],
+      ['Н', (isSam && /^(15|22|SH|SA|9K)$/.test(primaryCode)) || (!cat && /^(SH|SA|9K)$/.test(primaryCode))],
+      ['F', isAwacs || /^(E-?3|KJ-?500|KJ|A-?50|A5|AW)$/.test(primaryCode)],
+      ['С', isEw || /^(EW|NB|VH)$/.test(primaryCode)],
+    ];
+    const lw = 19, gap = 3, total = classes.length * lw + (classes.length - 1) * gap;
+    let lx = cx - total / 2;
+    const ly = cy + R + 12;
+    this.font(9.5, 800); g.textAlign = 'center';
+    for (const [sym, lit] of classes) {
+      g.strokeStyle = lit ? AMBER : 'rgba(134,255,106,0.22)';
+      g.strokeRect(lx + 0.5, ly + 0.5, lw - 1, 15);
+      g.fillStyle = lit ? AMBER : 'rgba(134,255,106,0.28)';
+      g.fillText(sym, lx + lw / 2, ly + 11.5);
+      lx += lw + gap;
+    }
+    // Launch/Lock Russian status caption
+    if (launching || locked) {
+      this.font(9.5, 800);
+      g.fillStyle = launching ? RED : AMBER;
+      g.fillText(launching ? 'ПУСК · LAUNCH' : 'ЗАХВАТ · LOCK', cx, ly + 28);
+    }
+
+    // Keep standard threat list beside/above when requested so pilots still see exact codes/bearings
+    const allRows = warningRows(w), rows = allRows.slice(0, 6);
+    this.font(10.5, 700);
+    g.textAlign = 'right';
+    if (list !== 'none') rows.forEach((row, i) => {
+      const deg = Math.round(row.az / DEG);
+      g.fillStyle = row.color;
+      const text = `${row.code.padEnd(2)} ${row.level.padEnd(4)} ${deg >= 0 ? 'R' : 'L'}${String(Math.abs(deg)).padStart(3, '0')}`;
+      if (list === 'left') g.fillText(text, cx - R - 14, cy - R + 14 + i * 14);
+      else g.fillText(text, cx + R, cy - R - 28 - (rows.length - 1 - i) * 14);
+    });
+    if (list !== 'none' && allRows.length > rows.length) { g.fillStyle = AMBER; g.fillText(`+${allRows.length - rows.length} OTHER CONTACTS`, cx + R, cy + R + 42); }
+    g.restore();
   }
 
   /** Velocity search intentionally has no range axis, DLZ, target position or missile intercept timer. */

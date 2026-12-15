@@ -26,13 +26,13 @@ function fmt(v: J, ind: string, key: string | null, parent: { [k: string]: J } |
     if (v.every((x) => Array.isArray(x) && isNumArray(x)) && key === 'bp') {
       return '[\n' + (v as number[][]).map((r) => next + '[' + r.join(', ') + ']').join(',\n') + '\n' + ind + ']';
     }
-    if (isShort(v)) return JSON.stringify(v).replace(/,/g, ', ');
+    if (isShort(v)) return '[' + v.map((x) => fmt(x, next, null, null)).join(', ') + ']';
     return '[\n' + v.map((x) => next + fmt(x, next, null, null)).join(',\n') + '\n' + ind + ']';
   }
   const entries = Object.entries(v).filter(([, x]) => x !== undefined);
   if (entries.length === 0) return '{}';
   if (isShort(v) && !entries.some(([, x]) => typeof x === 'object' && x !== null && !Array.isArray(x) && Object.keys(x).length > 3))
-    return '{ ' + entries.map(([k, x]) => JSON.stringify(k) + ': ' + JSON.stringify(x).replace(/,/g, ', ')).join(', ') + ' }';
+    return '{ ' + entries.map(([k, x]) => JSON.stringify(k) + ': ' + fmt(x as J, next, k, v)).join(', ') + ' }';
   return '{\n' + entries.map(([k, x]) => next + JSON.stringify(k) + ': ' + fmt(x as J, next, k, v)).join(',\n') + '\n' + ind + '}';
 }
 

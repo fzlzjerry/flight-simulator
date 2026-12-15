@@ -53,6 +53,12 @@ export function rcsToward(ac: Aircraft, d: Vec3, band: RadarBand = 'x'): number 
     configAdded += 3.0 * ac.gearPos * gearWeight;
   }
 
+  // F-35B STOVL conversion opens dorsal lift-fan, auxiliary intake, and ventral nozzle doors (breaks VLO shaping)
+  if (ac.lift && ac.lift.conv > 0.01) {
+    const stovlWeight = clamp(0.35 + 0.55 * (tz + bz) + 0.4 * sy, 0.35, 1.15);
+    configAdded += 1.4 * ac.lift.conv * stovlWeight;
+  }
+
   // Large control-surface deflections (canards, speedbrakes, high-AoA stabilators) break stealth edge alignment
   if (r.front < 0.5 && ac.effPos && ac.data.effectors) {
     let disruption = 0;
@@ -72,18 +78,31 @@ export function rcsToward(ac: Aircraft, d: Vec3, band: RadarBand = 'x'): number 
 
 /** infrared intensity seen from direction `d` (body frame, aircraft → observer), relative to the reference source */
 export function irToward(ac: Aircraft, d: Vec3): number {
+  if (ac.crashed) return 0;
   const s = ac.data.signature?.ir ?? DEFAULT_IR;
   let I = 0;
+  // Normalize per-engine plume by engine count so signature.ir represents aircraft-total IR (preserving 50% drop on single-engine loss)
+  const engineShare = 1 / Math.max(1, ac.engines.length);
   for (const [i, e] of ac.engines.entries()) {
-    if (!e.running) continue;
+    const scale = ac.damage.engineScale(i);
+    if (scale <= 0) continue;
     const p = e.power;
-    I += (p <= 50 ? s.idle + (s.mil - s.idle) * (p / 50) : s.mil + (s.ab - s.mil) * e.abFraction) * ac.damage.engineScale(i);
+    // Continuous AB throttling + nozzle thermal inertia (hot metal lingers after throttling down from AB)
+    const plumeInst = e.running
+      ? p <= 50
+        ? s.idle + (s.mil - s.idle) * (p / 50)
+        : s.mil + (s.ab - s.mil) * e.abStage
+      : 0;
+    const thermalFloor = s.mil * (0.2 + 1.6 * Math.max(0, e.nozzleHeat - 0.35)) * (e.nozzleHeat > 0.05 ? 1 : 0);
+    I += Math.max(plumeInst, thermalFloor) * scale * engineShare;
   }
-  if (ac.crashed) return 0;
   const fx = Math.max(d.x, 0) ** 2,
     rx = Math.max(-d.x, 0) ** 2,
+    bz = Math.max(d.z, 0) ** 2,
     other = Math.max(1 - fx - rx, 0);
-  const plume = I * (rx + fx * s.front + other * s.side);
+  // STOVL downward 3BSM hot exhaust exposes rear-class IR energy toward lower hemisphere
+  const stovlVentral = ac.lift && ac.lift.conv > 0.01 ? 0.55 * ac.lift.conv * bz : 0;
+  const plume = I * Math.min(1.2, rx + fx * s.front + other * s.side + stovlVentral);
 
   // Supersonic aerodynamic stagnation heating of nose, leading edges and fuselage skin (M > 0.85)
   const mach = Number.isFinite(ac.obs?.mach) ? ac.obs.mach : 0;

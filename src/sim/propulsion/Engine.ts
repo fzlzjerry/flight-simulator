@@ -37,8 +37,10 @@ export class Engine {
   cutoff = false;
   /** seconds the engine has continuously been in the AB region */
   private abTimer = 0;
-  /** effective afterburner fraction 0..1 currently producing thrust */
+  /** effective afterburner light-off gate 0 or 1 currently producing thrust */
   abFraction = 0;
+  /** nozzle metal thermal soak 0..1 (heats quickly in MIL/AB, cools slowly after throttle chop) */
+  nozzleHeat = 0;
   private readonly tIdle?: Table;
   private readonly tMil?: Table;
   private readonly tMax?: Table;
@@ -138,6 +140,18 @@ export class Engine {
     this.running = false; this.starting = Number.NaN;
   }
 
+  /** Continuous afterburner stage 0..1 (scales linearly across power 50..100 once AB is lit). */
+  get abStage(): number {
+    return this.running && this.power > 50 ? Math.min(1, Math.max(0, (this.power - 50) * 0.02)) * this.abFraction : 0;
+  }
+
+  /** Instantaneous target nozzle thermal level 0..1 for current throttle/AB state. */
+  private targetNozzleHeat(): number {
+    if (!this.running || this.cutoff) return 0;
+    const dry = Math.min(this.power, 50) / 50;
+    return Math.min(1, 0.12 + 0.33 * dry + 0.55 * this.abStage);
+  }
+
   reset(power: number): void {
     this.rundownTime = Infinity;
     this.rundownThrust = this.rundownH = 0;
@@ -146,6 +160,7 @@ export class Engine {
     this.abTimer = this.power > 50 ? 1e3 : 0;
     this.abFraction = this.power > 50 ? 1 : 0;
     this.running = !this.cutoff;
+    this.nozzleHeat = this.targetNozzleHeat();
   }
 
   private static rtau(dp: number): number {
@@ -188,6 +203,7 @@ export class Engine {
       this.thrust = this.cutoff ? 0 : windmillDrag + (this.rundownThrust - windmillDrag) * f * f;
       this.fuelFlow = 0;
       this.abFraction = 0;
+      this.nozzleHeat *= Math.exp(-dt / 18);
       return;
     }
     const ts = this.data.spool.timeScale ?? 1;
@@ -224,6 +240,9 @@ export class Engine {
     else this.abTimer = 0;
     const delay = this.data.afterburner.lightOffDelay_s;
     this.abFraction = this.power > 50 && abCommanded && this.abTimer >= delay ? 1 : 0;
+    const targetHeat = this.targetNozzleHeat();
+    const tau = targetHeat > this.nozzleHeat ? 5 : 14;
+    this.nozzleHeat += (targetHeat - this.nozzleHeat) * (1 - Math.exp(-dt / tau));
 
     this.evaluate(atm, mach);
   }

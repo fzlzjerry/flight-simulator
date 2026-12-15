@@ -130,13 +130,15 @@ export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
     ['photoMode', 'Photo mode (pauses; orbit or free camera)'], ['screenshot', 'Save a picture'], ['replay3d', '3D replay of the last minutes'],
   ] },
   { name: 'Weapons', actions: [
+    ['masterArm', 'Master arm SAFE / ARM'], ['dogfightMode', 'Dogfight override (ACM + IR + gun)'],
     ['fireGun', 'Fire cannon (hold)'], ['fireMissile', 'Launch missile'], ['weapon', 'Select missile'], ['seeker', 'Prepare / cage seeker'], ['launchMode', 'Launch mode'],
-    ['bays', 'Weapon bays'], ['groundMode', 'Air / ground mode'], ['dropBomb', 'Release bomb'], ['jettison', 'Jettison external stores (press twice)'],
+    ['bays', 'Weapon bays'], ['groundMode', 'Air / ground mode'], ['bombMode', 'Bomb delivery mode (CCIP / CCRP)'], ['harmMode', 'HARM mode (TOO / PB / SP)'], ['dropBomb', 'Release bomb'], ['jettison', 'Jettison external stores (press twice)'], ['jettisonTanks', 'Jettison drop tanks'],
   ] },
   { name: 'Sensors', actions: [
     ['lock', 'Radar lock / unlock'], ['targetNext', 'Next contact'], ['targetPrevious', 'Previous contact'], ['radar', 'Radar on / off'], ['radarRange', 'Radar range scale'],
-    ['radarMode', 'Radar mode'], ['radarAcm', 'ACM in / out'], ['radarScan', 'Wide / narrow scan'], ['radarBars', 'Scan bars'], ['sensorSource', 'Designation source'],
-    ['hmd', 'Helmet sight on / off'], ['radarElevationUp', 'Radar scan up'], ['radarElevationDown', 'Radar scan down'], ['radarAzimuthLeft', 'Radar scan left'],
+    ['radarMode', 'Radar mode'], ['agRadarMode', 'A/G radar mode (RBM / GMTI / SEA)'], ['radarAcm', 'ACM in / out'], ['radarScan', 'Wide / narrow scan'], ['radarBars', 'Scan bars'], ['sensorSource', 'Designation source'],
+    ['hmd', 'Helmet sight on / off'], ['tgpPolarity', 'TGP / EOTS polarity (WHOT / BHOT)'], ['tgpZoom', 'TGP / EOTS zoom (WIDE / NARR / Z4)'], ['tgpLaser', 'TGP / EOTS laser designate on / off'],
+    ['radarElevationUp', 'Radar scan up'], ['radarElevationDown', 'Radar scan down'], ['radarAzimuthLeft', 'Radar scan left'],
     ['radarAzimuthRight', 'Radar scan right'], ['radarElevationReset', 'Recentre radar scan'],
   ] },
   { name: 'Defence', actions: [
@@ -146,7 +148,7 @@ export const ACTION_GROUPS: { name: string; actions: [Action, string][] }[] = [
   ] },
   { name: 'Panels & game', actions: [
     ['storesPage', 'Weapons & fuel inventory'], ['engagementPage', 'Air contacts'], ['wingmanMenu', 'Wingman commands'], ['tacticalPage', 'Situation map'],
-    ['panelPrevious', 'Panel: previous'], ['panelNext', 'Panel: next'], ['groundService', 'Ground service'], ['pause', 'Pause'], ['respawn', 'Respawn'],
+    ['panelPrevious', 'Panel: previous'], ['panelNext', 'Panel: next'], ['groundService', 'Ground service'], ['pause', 'Pause'], ['timeScale', 'Cruise time scale (1× / 2× / 4×)'], ['respawn', 'Respawn'],
     ['menu', 'Menu'], ['mute', 'Sound on / off'], ['hudUnits', 'HUD units'], ['debugPanel', 'Debug panel'],
   ] },
 ];

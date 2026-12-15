@@ -254,7 +254,11 @@ export function parseAc3d(text: string, fileName = '<ac3d>'): AcFile {
           const n = num(t[1], ctx());
           for (let i = 0; i < n; i++) {
             const ot = next();
-            if (!ot || ot[0] !== 'OBJECT') throw new Error(`${ctx()}: expected OBJECT (kid ${i + 1}/${n} of ${o.name})`);
+            if (!ot) {
+              warnings.push(`${ctx()}: unexpected EOF (kid ${i + 1}/${n} of ${o.name})`);
+              break;
+            }
+            if (ot[0] !== 'OBJECT') throw new Error(`${ctx()}: expected OBJECT (kid ${i + 1}/${n} of ${o.name})`);
             o.kids.push(parseObject(ot[1] ?? 'group'));
           }
           return o;

@@ -517,7 +517,9 @@ export class StripModel {
         const [a0, a1, e1] = st.vtBlanket;
         q *= 1 - (1 - e1) * smooth(a0 * DEG, a1 * DEG, Math.abs(fp.alpha));
       } else if (s.role === 'canard') {
-        q *= st.canardEff;
+        // Subsonically close-coupled canard downwash cancels part of wing lift (canardEff); supersonically
+        // Mach-cone isolation restores direct canard pitch/lift effectiveness.
+        q *= st.canardEff + (1 - st.canardEff) * smooth(0.95, 1.25, M);
       }
       // control deflections
       // LE devices act through the wing's stall schedule (lefDefl below), not as an incidence change

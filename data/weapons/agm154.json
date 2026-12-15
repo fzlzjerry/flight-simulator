@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "agm154",
+  "name": "AGM-154C JSOW",
+  "kind": "bomb",
+  "mass_kg": 485,
+  "length_m": 4.1,
+  "diameter_m": 0.33,
+  "colour": "#cfd2d4",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.0038,
+    "life_s": 320
+  },
+  "gameplay": {
+    "hitRadius_m": 24,
+    "damage": 150,
+    "charge_kg": 210,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.056,
+    "rcs_m2": 0.26
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 18,
+    "refSpeed_ms": 240,
+    "range_m": 115000,
+    "pn": 3.2,
+    "cep_m": 2,
+    "insDrift_ms": 0.25,
+    "glideRatio": 12.0
+  },
+  "source": "Public figures for AGM-154C JSOW (485 kg, 4.10 m, BROACH tandem penetrator, 110+ km standoff glide, fits F-35A internal bay)",
+  "estimated": true
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kab250lg",
+  "name": "KAB-250LG-E",
+  "kind": "bomb",
+  "mass_kg": 256,
+  "length_m": 3.2,
+  "diameter_m": 0.255,
+  "colour": "#757c76",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.009,
+    "life_s": 110
+  },
+  "gameplay": {
+    "hitRadius_m": 19,
+    "damage": 105,
+    "charge_kg": 105
+  },
+  "carriage": {
+    "dragArea_m2": 0.038,
+    "rcs_m2": 0.28
+  },
+  "guidance": {
+    "type": "laser",
+    "maxAccel_ms2": 24,
+    "refSpeed_ms": 250,
+    "seekerFov_deg": 35,
+    "range_m": 16000,
+    "pn": 3.3,
+    "cep_m": 2.5,
+    "glideRatio": 3.0
+  },
+  "source": "Public figures for Russian KAB-250LG-E 250 kg laser-guided bomb sized for Su-57 internal bays",
+  "estimated": true
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh31a",
+  "name": "Kh-31AD",
+  "kind": "bomb",
+  "mass_kg": 715,
+  "length_m": 5.34,
+  "diameter_m": 0.36,
+  "colour": "#d5d8d2",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 42000,
+    "duration_s": 22
+  },
+  "fall": {
+    "drag": 0.0048,
+    "life_s": 180
+  },
+  "gameplay": {
+    "hitRadius_m": 20,
+    "damage": 160,
+    "charge_kg": 110,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.088,
+    "rcs_m2": 0.72
+  },
+  "guidance": {
+    "type": "antiship",
+    "maxAccel_ms2": 120,
+    "refSpeed_ms": 820,
+    "seekerFov_deg": 45,
+    "range_m": 125000,
+    "pn": 3.8,
+    "cruiseAlt_m": 40
+  },
+  "source": "Public figures for Russian Kh-31AD Mach 3.1 ramjet sea-skimming anti-ship missile (715 kg, 110 kg warhead)",
+  "estimated": true
+}

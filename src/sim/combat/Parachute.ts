@@ -16,6 +16,8 @@ const CANOPY = { mass: 100, cdA: 45 };
 const SEAT_KICK_MS = 18;
 const OPEN_AFTER_S = 1.6;
 const OPEN_BELOW_M = 4500;
+/** Dynamic pressure limit (~645 KEAS) beyond which windblast/flail ejection becomes fatal. */
+const MAX_SAFE_QBAR_PA = 68000;
 
 export class Parachute {
   readonly pos: Vec3;
@@ -26,10 +28,28 @@ export class Parachute {
   landed = false;
   /** s since it landed */
   landedFor = 0;
+  /** Whether the pilot survived ejection inside the seat's safe recovery envelope. */
+  survived = true;
+  /** Human-readable ejection envelope outcome ('SAFE' or failure reason). */
+  outcome = 'SAFE';
 
   constructor(readonly ownerId: number, pos: Vec3, velNED: Vec3, jetUpNED: Vec3, private readonly world: World) {
     this.pos = pos.clone().addScaled(jetUpNED, 1.5);
     this.vel = velNED.clone().addScaled(jetUpNED, SEAT_KICK_MS);
+    const ground = Math.max(world.terrain.heightAt(pos.x, pos.y), 0);
+    const agl = Math.max(0, -pos.z - ground);
+    const speed = velNED.length();
+    const qbar = 0.5 * isa(Math.max(-pos.z, 0)).rho * speed * speed;
+    if (qbar > MAX_SAFE_QBAR_PA) {
+      this.survived = false;
+      this.outcome = 'OUT OF ENVELOPE · EXCESS SPEED';
+    } else if (agl < 60 && jetUpNED.z > 0.25) {
+      this.survived = false;
+      this.outcome = 'OUT OF ENVELOPE · LOW INVERTED';
+    } else if (agl < 60 && velNED.z > 30) {
+      this.survived = false;
+      this.outcome = 'OUT OF ENVELOPE · HIGH SINK';
+    }
   }
 
   step(dt: number): void {
@@ -37,7 +57,7 @@ export class Parachute {
     this.age += dt;
     if (this.landed) { this.landedFor += dt; return; }
     const alt = -this.pos.z;
-    if (this.open === 0 && this.age >= OPEN_AFTER_S && alt < OPEN_BELOW_M) this.open = 1e-3;
+    if (this.survived && this.open === 0 && this.age >= OPEN_AFTER_S && alt < OPEN_BELOW_M) this.open = 1e-3;
     if (this.open > 0) this.open = Math.min(1, this.open + dt / 1.2);
     const seat = this.open === 0, k = seat ? SEAT : CANOPY;
     const cdA = seat ? k.cdA : SEAT.cdA + (k.cdA - SEAT.cdA) * this.open;
@@ -47,6 +67,12 @@ export class Parachute {
     this.vel.x -= q * ax * dt; this.vel.y -= q * ay * dt; this.vel.z += (G0 - q * az) * dt;
     this.pos.addScaled(this.vel, dt);
     const ground = Math.max(world.terrain.heightAt(this.pos.x, this.pos.y), 0);
-    if (-this.pos.z <= ground) { this.pos.z = -ground; this.vel.set(0, 0, 0); this.landed = true; }
+    if (-this.pos.z <= ground) {
+      if (this.survived && this.open < 0.35 && this.vel.z > 18) {
+        this.survived = false;
+        this.outcome = 'GROUND IMPACT · NO CHUTE';
+      }
+      this.pos.z = -ground; this.vel.set(0, 0, 0); this.landed = true;
+    }
   }
 }

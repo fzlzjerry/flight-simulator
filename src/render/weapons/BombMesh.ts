@@ -37,8 +37,8 @@ export function bombMesh(data: BombData, pylon_m?: number, pose: 'carried' | 'fr
   const group = new THREE.Group(); group.name = `store:${data.id}`;
   if (data.shape === 'missile') addMissile(group, data, parts.paint);
   else addBomb(group, data, parts);
-  // the LS-6's wing kit: folded along the back on the station, spread once released
-  if (data.id === 'ls6') addGlideWings(group, data, pose === 'free');
+  // the LS-6 / SDB / JSOW glide-wing kits when procedural fallback is used
+  if (data.id === 'ls6' || data.id === 'gbu39' || data.id === 'gbu53' || data.id === 'agm154') addGlideWings(group, data, pose === 'free');
   if (pylon_m && pylon_m > 0) addPylon(group, length, radius, pylon_m);
   group.traverse((object) => { if (object instanceof THREE.Mesh) { object.castShadow = true; object.receiveShadow = true; } });
   return group;
@@ -83,12 +83,15 @@ const LAYOUTS: Record<string, MissileLayout> = {
   kh31p: { nose: 'ogive', noseLength: 0.62, surfaces: [{ at: 0.42, chord: 0.12, tip: 0.06, span: 0.91, thick: 0.012 }, { at: 0.86, chord: 0.11, tip: 0.05, span: 0.91, thick: 0.012 }], intakes: { from: 0.34, to: 0.84, r: 0.075 } },
   agm88: { nose: 'ogive', noseLength: 0.55, surfaces: [{ at: 0.33, chord: 0.2, tip: 0.04, span: 1.12, thick: 0.012 }, { at: 0.9, chord: 0.08, tip: 0.04, span: 0.64, thick: 0.01 }] },
 };
+const glideSaddleGeo = markShared(new THREE.BoxGeometry(0.7, 0.18, 0.08));
+const glideWingGeo = markShared(new THREE.BoxGeometry(0.24, 2.6 / 2, 0.025));
+
 /** a glide-bomb wing kit (LS-6): a saddle on the back, two long straight wings, 2.6 m spread */
 function addGlideWings(group: THREE.Group, data: BombData, deployed: boolean): void {
-  const r = data.diameter_m / 2, span = 2.6, chord = 0.24;
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.08), finMaterial); saddle.position.set(0.05, 0, -r - 0.04); group.add(saddle);
+  const r = data.diameter_m / 2, span = 2.6;
+  const saddle = new THREE.Mesh(glideSaddleGeo, finMaterial); saddle.position.set(0.05, 0, -r - 0.04); group.add(saddle);
   for (const side of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(chord, span / 2, 0.025), finMaterial); wing.name = 'glide-wing';
+    const wing = new THREE.Mesh(glideWingGeo, finMaterial); wing.name = 'glide-wing';
     if (deployed) { wing.position.set(0.05, side * (span / 4), -r - 0.1); wing.rotation.x = side * 0.04; }
     else { wing.rotation.z = Math.PI / 2; wing.position.set(0.05 - side * 0.02, side * 0.06, -r - 0.1 - (side > 0 ? 0.03 : 0)); }
     group.add(wing);

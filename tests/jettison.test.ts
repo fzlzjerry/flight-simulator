@@ -31,7 +31,10 @@ describe('emergency external missile jettison', () => {
     expect(own.ac.massModel.mass).toBeCloseTo(mass - result.mass_kg, 6);
     expect(own.ac.stores.drag.reduce((sum, d) => sum + d.area, 0)).toBeLessThan(drag);
     expect(own.ac.stores.stations.find((s) => s.id === 'midL')!.equipment?.id).toBe('ecm-pod');
-    expect(own.ac.stores.drag).toHaveLength(1); expect(own.ac.stores.gun!.rounds).toBe(rounds);
+    // Wingtip rail (tipL) adds no empty pylon drag; underwing station (outerR) retains its empty pylon residual drag,
+    // and midL retains the ECM pod (so total drag is strictly less than before, while empty pylon remains mounted).
+    expect(own.ac.stores.stations.find((s) => s.id === 'outerR')!.pylonMounted).toBe(true);
+    expect(own.ac.stores.drag).toHaveLength(2); expect(own.ac.stores.gun!.rounds).toBe(rounds);
     expect(own.ac.stores.version).toBe(version + 1);
     expect(own.weapons.station).toBeNull(); expect(own.weapons.selectedId).toBeNull(); expect(own.weapons.types).toEqual([]);
     expect(own.weapons.currentSolution).toMatchObject({ station: null, ready: false, reason: 'NO MISSILES' });

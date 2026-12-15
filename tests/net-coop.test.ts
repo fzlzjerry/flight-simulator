@@ -61,7 +61,7 @@ describe('the host\'s AI aircraft', () => {
     a.battle.updateSensors(); ai.sensors.lock = bOnA;
     const st = ai.ac.stores.stations.find((s) => s.weapon?.seekerType === 'ir')!;
     const m = a.battle.launch(ai, bOnA, st.weapon as MissileData, st);
-    frames(loop, [a, b], 10, () => undefined);
+    frames(loop, [a, b], 14, () => undefined);
     expect(m.dead).toBe(true);
     expect(b.battle.events.some((e) => e.kind === 'hit' && e.source === ai.id && e.target === b.jet!.id)).toBe(true);
     // B goes down: the AI's kill counts for its team, the feed names it

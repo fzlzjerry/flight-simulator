@@ -17,7 +17,21 @@
 import { Vec3 } from '../sim/math/vec3';
 import { DEG, clamp } from '../sim/units';
 
-export type BfmPhase = 'none' | 'pursuit' | 'lag' | 'high-yoyo' | 'low-yoyo' | 'break' | 'scissors' | 'lead-turn' | 'two-circle';
+export type BfmPhase =
+  | 'none'
+  | 'pursuit'
+  | 'lag'
+  | 'high-yoyo'
+  | 'low-yoyo'
+  | 'break'
+  | 'scissors'
+  | 'rolling-scissors'
+  | 'lead-turn'
+  | 'one-circle'
+  | 'two-circle'
+  | 'immelmann'
+  | 'split-s'
+  | 'tvc-snap';
 export interface BfmInput {
   time: number;
   position: Vec3; velocity: Vec3;
@@ -25,8 +39,25 @@ export interface BfmInput {
   target: { id: number; position: Vec3; velocity: Vec3 };
   /** 0 rookie … 2 ace */
   skill: number;
+  /** Aircraft has thrust-vectoring pitch/yaw nozzles (F-22, Su-57, Su-27SM3) enabling low-speed post-stall snapshots. */
+  hasTvc?: boolean;
+  /** Aircraft carries usable cannon ammunition (false for gunless F-35B / J-20A). */
+  hasGun?: boolean;
+  /** Current thrust-to-weight ratio (high T/W favours vertical & sustained two-circle fights). */
+  twr?: number;
+  /** Height above terrain (m) for safe vertical Split-S clearance. */
+  agl?: number;
 }
-export interface BfmAction { phase: BfmPhase; aim: Vec3; speed: number; throttle: 'idle' | 'max' | null; speedbrake: boolean; reason: string }
+export interface BfmAction {
+  phase: BfmPhase;
+  aim: Vec3;
+  speed: number;
+  throttle: 'idle' | 'max' | null;
+  speedbrake: boolean;
+  /** True during a brief low-speed TVC post-stall nose-pointing snapshot. */
+  alphaLimiterOff?: boolean;
+  reason: string;
+}
 
 export class Bfm {
   phase: BfmPhase = 'none';
@@ -64,15 +95,21 @@ export class Bfm {
     // which side of our flight path it is on (right +), in the horizontal
     const side = Math.sign(fwd.x * dir.y - fwd.y * dir.x) || 1;
     const act = this.action;
-    act.throttle = null; act.speedbrake = false;
+    act.throttle = null; act.speedbrake = false; act.alphaLimiterOff = false;
     const set = (phase: BfmPhase, aim: Vec3, wanted: number, reason: string): BfmAction => {
       this.phase = act.phase = phase; act.aim.copy(aim).normalize(); act.speed = wanted; act.reason = reason; return act;
     };
     const behindUs = ata > 100 * DEG && tAta < 50 * DEG;
-    const wasDefensive = (this.phase === 'break' || this.phase === 'scissors') && time < this.until;
+    const wasDefensive = (this.phase === 'break' || this.phase === 'scissors' || this.phase === 'rolling-scissors') && time < this.until;
     // ---- defensive ----
     if (behindUs) {
       this.until = time + 3;
+      // High-altitude slow defensive jet executes a Split-S to recover corner energy (ace skill, safe AGL)
+      if (input.skill >= 2 && (input.agl ?? 0) > 2500 && speed < 185 && range > 1200) {
+        const aim = fwd.clone().scale(-0.45).add(new Vec3(-fwd.y * side * 0.4, fwd.x * side * 0.4, 0.78));
+        act.throttle = 'max';
+        return set('split-s', aim, 270, 'SPLIT-S · DIVING TO RECOVER CORNER ENERGY');
+      }
       // the break: the lift vector on it — a horizontal turn toward its side, a little nose low to hold speed
       const turn = new Vec3(-fwd.y * side, fwd.x * side, 0).normalize();
       const aim = fwd.clone().scale(0.25).add(turn).addScaled(dir, 0.35);
@@ -80,13 +117,24 @@ export class Bfm {
       act.throttle = 'max';
       return set('break', aim, 300, 'BREAK · ATTACKER ON THE SIX');
     }
-    // it came forward of our 3–9 line close aboard (an overshoot) without our being behind it: reverse into it, and
-    // again at each crossing — the flat scissors, flown slow to drop behind its wing line
+    // Overshoot reversal: rolling scissors when vertical separation exists (ace), else flat scissors
     if (wasDefensive && range < 1500 && aspect > 60 * DEG && input.skill >= 1) {
       this.until = time + 3;
       act.throttle = 'idle'; act.speedbrake = speed > tSpeed - 10;
+      const vertSep = Math.abs(t.position.z - p.z);
+      if (input.skill >= 2 && vertSep > 180) {
+        const aim = dir.clone().addScaled(tFwd, -0.5);
+        aim.z -= Math.sin(time * 2.1) * 0.55;
+        return set('rolling-scissors', aim, Math.max(145, tSpeed - 25), 'ROLLING SCISSORS · 3D BARREL REVERSAL');
+      }
       const aim = dir.clone().addScaled(tFwd, -0.6);
       return set('scissors', aim, Math.max(140, tSpeed - 30), 'SCISSORS · REVERSING INTO THE OVERSHOOT');
+    }
+    // ---- low-speed TVC post-stall nose-pointing snapshot (F-22 / Su-57 / Su-27SM3) ----
+    if (input.hasTvc && input.skill >= 1 && speed < 195 && speed > 85 && range < 1100 && ata > 22 * DEG && ata < 78 * DEG && aspect < 155 * DEG && (input.agl ?? 3000) > 700) {
+      act.throttle = 'max';
+      act.alphaLimiterOff = true;
+      return set('tvc-snap', dir, 175, 'TVC SNAP · POST-STALL NOSE POINTING');
     }
     // ---- offensive ----
     if (ata < 70 * DEG && aspect < 70 * DEG) {
@@ -105,11 +153,19 @@ export class Bfm {
         act.throttle = 'max';
         return set('low-yoyo', aim, Math.max(speed, tSpeed + 40), 'LOW YO-YO · CUTTING ACROSS ITS TURN');
       }
-      // pursuit: lead to bring the gun to bear, lag when overtaking close behind it
-      const overtaking = range < 900 && closure > 40;
+      // pursuit: gunless aircraft (F-35B without gun pod, J-20A) hold standoff lag for missile separation instead of closing to gun range
+      const gunlessStandoff = input.hasGun === false && range < 1100;
+      const overtaking = gunlessStandoff || (range < 900 && closure > 40);
       const lead = overtaking ? -0.6 : clamp(range / Math.max(speed, 1), 0.3, 1.5);
       const aim = Vec3.sub(Vec3.add(t.position, Vec3.scale(t.velocity, lead)), p);
-      return set(overtaking ? 'lag' : 'pursuit', aim, Math.max(150, tSpeed + clamp(0.03 * (range - 500), -40, 60)), overtaking ? 'LAG PURSUIT · HOLDING POSITION' : 'LEAD PURSUIT');
+      return set(overtaking ? 'lag' : 'pursuit', aim, Math.max(150, tSpeed + clamp(0.03 * (range - 500), -40, 60)), gunlessStandoff ? 'STANDOFF LAG · NO CANNON' : overtaking ? 'LAG PURSUIT · HOLDING POSITION' : 'LEAD PURSUIT');
+    }
+    // ---- vertical Immelmann: high-TWR ace converting excess merge speed into altitude & nose-back ----
+    if (input.skill >= 2 && (input.twr ?? 0) >= 1.05 && speed > 280 && ata > 85 * DEG && range > 1100 && range < 2600 && (this.phase === 'immelmann' ? time < this.until : true)) {
+      if (this.phase !== 'immelmann') this.until = time + 3.5;
+      const aim = dir.clone().scale(0.45).add(new Vec3(0, 0, -0.88));
+      act.throttle = 'max';
+      return set('immelmann', aim, 230, 'IMMELMANN · VERTICAL ENERGY REVERSAL');
     }
     // ---- neutral: nose to nose before the pass — turn early toward its tail ----
     if (aspect > 120 * DEG && ata < 50 * DEG && range < 2500 && closure > 100 && input.skill >= 1) {
@@ -123,11 +179,18 @@ export class Bfm {
         return set('lead-turn', aim, Math.max(speed, 240), 'LEAD TURN · TAKING ANGLES AT THE MERGE');
       }
     }
-    // after the pass, faster than it: turn for its tail (two-circle); otherwise the caller's merge logic flies
-    if (ata > 90 * DEG && speed > tSpeed + 25 && input.skill >= 1) {
-      const aim = Vec3.sub(Vec3.sub(t.position, Vec3.scale(t.velocity, 1.5)), p);
-      act.throttle = 'max';
-      return set('two-circle', aim, speed, 'TWO-CIRCLE · TURNING FOR ITS TAIL');
+    // after the pass: TVC/slow-radius jets fight nose-to-nose one-circle; fast high-rate jets fight two-circle
+    if (ata > 90 * DEG && input.skill >= 1) {
+      if (input.hasTvc && speed < tSpeed + 20) {
+        const aim = dir.clone().addScaled(tFwd, 0.35);
+        act.throttle = 'max';
+        return set('one-circle', aim, Math.max(165, speed - 15), 'ONE-CIRCLE · MINIMUM RADIUS TURN');
+      }
+      if (speed > tSpeed + 25) {
+        const aim = Vec3.sub(Vec3.sub(t.position, Vec3.scale(t.velocity, 1.5)), p);
+        act.throttle = 'max';
+        return set('two-circle', aim, speed, 'TWO-CIRCLE · TURNING FOR ITS TAIL');
+      }
     }
     this.phase = 'none';
     return null;

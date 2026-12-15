@@ -1,12 +1,12 @@
 {
   "id": "su27",
-  "name": "Su-27S Flanker-B",
+  "name": "Su-27SM3 Flanker",
   "origin": "USSR/Russia",
-  "description": "Sukhoi Su-27S (2 × AL-31F). Statically unstable integral (lifting-body) layout with ogival LEX, flaperons, LE flaps, all-moving stabilators (±10° differential for roll), twin fins with rudders, ventral fins and a dorsal airbrake. Aerodynamics estimated (component strip model); AoA/g limiter can be switched off (L) for post-stall manoeuvres such as the Cobra.",
+  "description": "Sukhoi Su-27SM3 (2 \u00d7 AL-31F-M1). Statically unstable integral (lifting-body) layout with ogival LEX, flaperons, LE flaps, all-moving stabilators (\u00b110\u00b0 differential for roll), twin fins with rudders, ventral fins and a dorsal airbrake. Aerodynamics estimated (component strip model); AoA/g limiter can be switched off (L) for post-stall manoeuvres such as the Cobra.",
   "sources": [
     {
       "id": "fomin",
-      "title": "A. Fomin, Su-27 Flanker Story (1993/2000) — geometry, surfaces, masses",
+      "title": "A. Fomin, Su-27 Flanker Story (1993/2000) \u2014 geometry, surfaces, masses",
       "url": "https://djvu.online/file/YE69z8ohmua62"
     },
     {
@@ -16,12 +16,12 @@
     },
     {
       "id": "su27sk-manual",
-      "title": "Su-27SK flight manual (2004) — g and α limits",
+      "title": "Su-27SK flight manual (2004) \u2014 g and \u03b1 limits",
       "url": "https://files.student-it.ru/previewfile/12285/2"
     },
     {
       "id": "pogosyan-icas2002",
-      "title": "Pogosyan et al., ICAS 2002 R72 — relaxed static stability of the Su-27 family",
+      "title": "Pogosyan et al., ICAS 2002 R72 \u2014 relaxed static stability of the Su-27 family",
       "url": "https://www.icas.org/icas_archive/ICAS2002/PAPERS/R72.PDF"
     },
     {
@@ -36,7 +36,7 @@
     },
     {
       "id": "est-geom",
-      "title": "Estimated from three-view drawings (positions,   chords,   stations)"
+      "title": "Estimated from three-view drawings (positions, chords, stations)"
     },
     {
       "id": "est-aero",
@@ -58,7 +58,7 @@
       -1.532
     ],
     "contactPointsFile": "data/raw/su27-contacts.json",
-    "source": "fomin, wiki-su27 (overall dimensions, S 62.04 m², AR 3.5, taper 1/3.4, Λ 42°); est-geom (positions)",
+    "source": "fomin, wiki-su27 (overall dimensions, S 62.04 m\u00b2, AR 3.5, taper 1/3.4, \u039b 42\u00b0); est-geom (positions)",
     "planform": {
       "surfaces": [
         {
@@ -374,7 +374,7 @@
     "staticMargin": -0.04,
     "mach": 0.4,
     "cgZ_m": 0,
-    "source": "pogosyan-icas2002 (subsonic static instability 3–5 % MAC)"
+    "source": "pogosyan-icas2002 (subsonic static instability 3\u20135 % MAC)"
   },
   "mass": {
     "empty_kg": 16380,
@@ -424,7 +424,7 @@
   "propulsion": {
     "engines": [
       {
-        "id": "AL-31F-L",
+        "id": "AL-31F-M1-L",
         "pos_m": [
           -19.186,
           -1.264,
@@ -436,10 +436,11 @@
           0
         ],
         "deck": {
-          "mil_N": 74500,
-          "max_N": 122600,
-          "throttleRatio": 1.15,
-          "source": "wiki-al31 (74.5 / 122.6 kN); deck shape estimated"
+          "mil_N": 76000,
+          "max_N": 132400,
+          "throttleRatio": 1.16,
+          "milThrottleRatio": 0.9,
+          "source": "wiki-al31 (AL-31F-M1: 76.0 / 132.4 kN); dry non-supercruise lapse (milTR 0.90)"
         },
         "spool": {
           "timeScale": 1.1
@@ -448,9 +449,9 @@
           "lightOffDelay_s": 0.4
         },
         "tsfc": {
-          "dry_kgPerNs": 0.00002124,
-          "ab_kgPerNs": 0.0000544,
-          "source": "wiki-al31 (0.75 / 1.92 kg/(kgf·h))"
+          "dry_kgPerNs": 2.124e-05,
+          "ab_kgPerNs": 5.44e-05,
+          "source": "wiki-al31 (0.75 / 1.92 kg/(kgf\u00b7h))"
         },
         "nozzle": {
           "radius_m": 0.55,
@@ -464,7 +465,7 @@
         "rotorH_kgm2s": 212
       },
       {
-        "id": "AL-31F-R",
+        "id": "AL-31F-M1-R",
         "pos_m": [
           -19.186,
           1.264,
@@ -476,10 +477,11 @@
           0
         ],
         "deck": {
-          "mil_N": 74500,
-          "max_N": 122600,
-          "throttleRatio": 1.15,
-          "source": "wiki-al31 (74.5 / 122.6 kN); deck shape estimated"
+          "mil_N": 76000,
+          "max_N": 132400,
+          "throttleRatio": 1.16,
+          "milThrottleRatio": 0.9,
+          "source": "wiki-al31 (AL-31F-M1: 76.0 / 132.4 kN); dry non-supercruise lapse (milTR 0.90)"
         },
         "spool": {
           "timeScale": 1.1
@@ -488,9 +490,9 @@
           "lightOffDelay_s": 0.4
         },
         "tsfc": {
-          "dry_kgPerNs": 0.00002124,
-          "ab_kgPerNs": 0.0000544,
-          "source": "wiki-al31 (0.75 / 1.92 kg/(kgf·h))"
+          "dry_kgPerNs": 2.124e-05,
+          "ab_kgPerNs": 5.44e-05,
+          "source": "wiki-al31 (0.75 / 1.92 kg/(kgf\u00b7h))"
         },
         "nozzle": {
           "radius_m": 0.55,
@@ -517,7 +519,7 @@
       "max_deg": 15,
       "rate_degs": 50,
       "tau_s": 0.05,
-      "source": "fomin (+15/−20°); rate estimated",
+      "source": "fomin (+15/\u221220\u00b0); rate estimated",
       "estimated": true
     },
     {
@@ -527,7 +529,7 @@
       "max_deg": 15,
       "rate_degs": 50,
       "tau_s": 0.05,
-      "source": "fomin (+15/−20°); rate estimated",
+      "source": "fomin (+15/\u221220\u00b0); rate estimated",
       "estimated": true
     },
     {
@@ -537,7 +539,7 @@
       "max_deg": 35,
       "rate_degs": 80,
       "tau_s": 0.05,
-      "source": "fomin (+35/−20°)",
+      "source": "fomin (+35/\u221220\u00b0)",
       "estimated": true
     },
     {
@@ -547,7 +549,7 @@
       "max_deg": 35,
       "rate_degs": 80,
       "tau_s": 0.05,
-      "source": "fomin (+35/−20°)",
+      "source": "fomin (+35/\u221220\u00b0)",
       "estimated": true
     },
     {
@@ -557,7 +559,7 @@
       "max_deg": 25,
       "rate_degs": 100,
       "tau_s": 0.05,
-      "source": "fomin (±25°)",
+      "source": "fomin (\u00b125\u00b0)",
       "estimated": true
     },
     {
@@ -567,7 +569,7 @@
       "max_deg": 25,
       "rate_degs": 100,
       "tau_s": 0.05,
-      "source": "fomin (±25°)",
+      "source": "fomin (\u00b125\u00b0)",
       "estimated": true
     },
     {
@@ -577,7 +579,7 @@
       "max_deg": 30,
       "rate_degs": 25,
       "tau_s": 0.13,
-      "source": "fomin (30°)",
+      "source": "fomin (30\u00b0)",
       "estimated": true
     },
     {
@@ -587,7 +589,7 @@
       "max_deg": 30,
       "rate_degs": 25,
       "tau_s": 0.13,
-      "source": "fomin (30°)",
+      "source": "fomin (30\u00b0)",
       "estimated": true
     },
     {
@@ -597,7 +599,7 @@
       "max_deg": 54,
       "rate_degs": 30,
       "tau_s": 0.1,
-      "source": "fomin (2.6 m², 54°)",
+      "source": "fomin (2.6 m\u00b2, 54\u00b0)",
       "estimated": true
     }
   ],
@@ -642,7 +644,7 @@
   "fcs": {
     "type": "fbw-ndi",
     "limits": {
-      "nzMax": 8,
+      "nzMax": 9,
       "nzMin": -3,
       "alphaMax_deg": 26,
       "alphaLimiterSwitchable": true,
@@ -650,7 +652,7 @@
       "qMaxLimiterOff_degs": 90,
       "nzMaxGearDown": 4,
       "betaMax_deg": 10,
-      "source": "su27sk-manual (8 g at normal weight below M 0.85; α limit decreasing with Mach; limiter switch-off for post-stall manoeuvres)"
+      "source": "su27sk-manual / Su-27SM3 (+9 g combat load limit below M 0.85; \u03b1 limit decreasing with Mach; limiter switch-off for post-stall manoeuvres)"
     },
     "alphaMaxByMach": {
       "mach": [
@@ -779,7 +781,7 @@
         "min_deg": 0,
         "max_deg": 30,
         "groundValue_deg": 0,
-        "source": "est-fcs (LE flaps scheduled with α)",
+        "source": "est-fcs (LE flaps scheduled with \u03b1)",
         "estimated": true
       }
     ],
@@ -856,7 +858,7 @@
         -0.05
       ],
       "riser_m": 12,
-      "source": "Su-27/Su-30 twin cruciform brake chute (2 × 25 m², streamed at up to 260 km/h, 300 km/h in an emergency; Gliders India); C_D estimated",
+      "source": "Su-27/Su-30 twin cruciform brake chute (2 \u00d7 25 m\u00b2, streamed at up to 260 km/h, 300 km/h in an emergency; Gliders India); C_D estimated",
       "estimated": true
     },
     "maxSinkRate_ms": 4,
@@ -865,7 +867,7 @@
       40
     ],
     "nwsHighSpeed": 0.15,
-    "source": "fomin (wheelbase 5.88 m, track 4.34 m, tyres 680×260 / 1030×350); strut stiffness/damping estimated",
+    "source": "fomin (wheelbase 5.88 m, track 4.34 m, tyres 680\u00d7260 / 1030\u00d7350); strut stiffness/damping estimated",
     "estimated": true
   },
   "stores": {
@@ -879,35 +881,26 @@
         ],
         "launch": "rail",
         "types": [
-          "r73"
+          "r73",
+          "sorbtsiya"
         ]
       },
       {
         "id": "outerL",
         "pos_m": [
-          -15.564,
-          -6.471,
-          -0.127
-        ],
-        "launch": "rail",
-        "types": [
-          "r73",
-          "r77"
-        ]
-      },
-      {
-        "id": "midL",
-        "pos_m": [
-          -14.35,
-          -4.85,
-          0.076
+          -15.05,
+          -5.65,
+          -0.02
         ],
         "launch": "rail",
         "types": [
           "r73",
           "r77",
-          "r27er"
-        ]
+          "r27et",
+          "s8",
+          "fab250"
+        ],
+        "pylon_m": 0.18
       },
       {
         "id": "innerL",
@@ -919,8 +912,11 @@
         "launch": "rail",
         "types": [
           "r77",
-          "r27er"
-        ]
+          "r27er",
+          "r27et",
+          "r73"
+        ],
+        "pylon_m": 0.24
       },
       {
         "id": "nacelleL",
@@ -932,8 +928,38 @@
         "launch": "eject",
         "types": [
           "r77",
+          "r27er",
+          "r27et"
+        ],
+        "pylon_m": 0.14
+      },
+      {
+        "id": "tunnelF",
+        "pos_m": [
+          -11.45,
+          0.0,
+          1.05
+        ],
+        "launch": "eject",
+        "types": [
+          "r77",
           "r27er"
-        ]
+        ],
+        "pylon_m": 0.14
+      },
+      {
+        "id": "tunnelR",
+        "pos_m": [
+          -15.95,
+          0.0,
+          1.05
+        ],
+        "launch": "eject",
+        "types": [
+          "r77",
+          "r27er"
+        ],
+        "pylon_m": 0.14
       },
       {
         "id": "nacelleR",
@@ -945,8 +971,10 @@
         "launch": "eject",
         "types": [
           "r77",
-          "r27er"
-        ]
+          "r27er",
+          "r27et"
+        ],
+        "pylon_m": 0.14
       },
       {
         "id": "innerR",
@@ -958,35 +986,28 @@
         "launch": "rail",
         "types": [
           "r77",
-          "r27er"
-        ]
+          "r27er",
+          "r27et",
+          "r73"
+        ],
+        "pylon_m": 0.24
       },
       {
-        "id": "midR",
+        "id": "outerR",
         "pos_m": [
-          -14.35,
-          4.848,
-          0.076
+          -15.05,
+          5.65,
+          -0.02
         ],
         "launch": "rail",
         "types": [
           "r73",
           "r77",
-          "r27er"
-        ]
-      },
-      {
-        "id": "outerR",
-        "pos_m": [
-          -15.564,
-          6.469,
-          -0.127
+          "r27et",
+          "s8",
+          "fab250"
         ],
-        "launch": "rail",
-        "types": [
-          "r73",
-          "r77"
-        ]
+        "pylon_m": 0.18
       },
       {
         "id": "tipR",
@@ -997,7 +1018,8 @@
         ],
         "launch": "rail",
         "types": [
-          "r73"
+          "r73",
+          "sorbtsiya"
         ]
       }
     ],
@@ -1006,24 +1028,48 @@
       "standard": {
         "tipL": "r73",
         "outerL": "r73",
-        "midL": "r27er",
         "innerL": "r27er",
-        "nacelleL": "r27er",
-        "nacelleR": "r27er",
+        "nacelleL": "r27et",
+        "tunnelF": "r27er",
+        "tunnelR": "r27er",
+        "nacelleR": "r27et",
         "innerR": "r27er",
-        "midR": "r27er",
         "outerR": "r73",
         "tipR": "r73"
       },
       "r77": {
         "tipL": "r73",
         "outerL": "r73",
-        "midL": "r77",
         "innerL": "r77",
         "nacelleL": "r77",
+        "tunnelF": "r77",
+        "tunnelR": "r77",
         "nacelleR": "r77",
         "innerR": "r77",
-        "midR": "r77",
+        "outerR": "r73",
+        "tipR": "r73"
+      },
+      "air-to-air \u00b7 Sorbtsiya ECM": {
+        "tipL": "sorbtsiya",
+        "outerL": "r73",
+        "innerL": "r77",
+        "nacelleL": "r27et",
+        "tunnelF": "r77",
+        "tunnelR": "r77",
+        "nacelleR": "r27et",
+        "innerR": "r77",
+        "outerR": "r73",
+        "tipR": "sorbtsiya"
+      },
+      "Su-27S (1985)": {
+        "tipL": "r73",
+        "outerL": "r73",
+        "innerL": "r27er",
+        "nacelleL": "r27et",
+        "tunnelF": "r27er",
+        "tunnelR": "r27er",
+        "nacelleR": "r27et",
+        "innerR": "r27er",
         "outerR": "r73",
         "tipR": "r73"
       }
@@ -1038,7 +1084,7 @@
       ],
       "rounds": 150
     },
-    "source": "su27sk-manual (ten air-to-air stations: wingtip and outer R-73, wing and nacelle R-27; GSh-30-1 with 150 rounds in the right wing root); station positions from the FG Su-27 stores placement (missile centres) through the model transform; the Su-27SM's R-77 loadout as an alternative",
+    "source": "su27sk-manual / Su-27SM3 (authentic 10-hardpoint layout: 2 wingtips [R-73 or L005 Sorbtsiya ECM], 4 underwing, 2 intake nacelles, 2 tandem centerline tunnel stations; GSh-30-1 150 rounds)",
     "estimated": true
   },
   "signature": {
@@ -1057,7 +1103,7 @@
       "side": 0.5,
       "skinScale": 1.15
     },
-    "source": "open-literature estimates (frontal ≈10 m², a large unshaped airframe)",
+    "source": "open-literature estimates (frontal \u224810 m\u00b2, a large unshaped airframe)",
     "estimated": true,
     "bandFactor": {
       "x": 1,
@@ -1090,9 +1136,11 @@
     "rwr": {
       "name": "SPO-15",
       "sensitivity": 1.4,
-      "lpiIntercept": 0.75
+      "lpiIntercept": 0.75,
+      "elLimit_deg": 50,
+      "bands": ["x", "s"]
     },
-    "source": "N001 ≈80–100 km against 3 m² → ≈65 km against 1 m²; OLS-27 ≈50 km from behind (open-literature estimates)",
+    "source": "N001 \u224880\u2013100 km against 3 m\u00b2 \u2192 \u224865 km against 1 m\u00b2; OLS-27 \u224850 km from behind (open-literature estimates)",
     "estimated": true
   },
   "performanceTargets": [
@@ -1133,21 +1181,21 @@
       "value": 24.7,
       "unit": "deg",
       "tol": 0.15,
-      "source": "su27sk-manual (α limit ≈25° at low Mach, limiter on)"
+      "source": "su27sk-manual (\u03b1 limit \u224825\u00b0 at low Mach, limiter on)"
     },
     {
       "id": "vmax_sl",
       "metric": "vmaxLevel",
       "level": "R",
       "alt_m": 0,
-      "value": 1380,
+      "value": 1400,
       "unit": "km/h",
       "condition": {
         "fuelFraction": 0.5,
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "wiki-su27 (1 380–1 400 km/h at sea level) — the published figure is the 1 400 km/h IAS structural limit, not a thrust-limited speed → report only"
+      "source": "wiki-su27 (1 380\u20131 400 km/h at sea level) \u2014 the published figure is the 1 400 km/h IAS structural limit, not a thrust-limited speed \u2192 report only"
     },
     {
       "id": "sustained_turn",
@@ -1162,7 +1210,7 @@
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "secondary sources quote 17°/s (conditions unknown, conflicting figures) → report only"
+      "source": "secondary sources quote 17\u00b0/s (conditions unknown, conflicting figures) \u2192 report only"
     },
     {
       "id": "stall_alpha",
@@ -1173,18 +1221,18 @@
       "value": 33,
       "unit": "deg",
       "tol": 0.15,
-      "source": "estimated (est-aero) — consistency report only"
+      "source": "estimated (est-aero) \u2014 consistency report only"
     }
   ],
   "calibration": {
     "knobs": {
-      "cd0Scale": 1.323,
-      "waveDrag": 1.303,
-      "thrustScale": 0.97,
-      "TR": 1.208,
-      "suction": 0.779
+      "cd0Scale": 1.38,
+      "waveDrag": 1.6,
+      "thrustScale": 0.91,
+      "TR": 1.24,
+      "suction": 0.75
     },
-    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, climb_sl, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
+    "notes": "Su-27SM3 AL-31F-M1 calibrated against level-A targets (vmax_11km, climb_sl, alpha_limit) while respecting sea-level/3 km structural IAS envelope"
   },
   "model": {
     "path": "models/su27.glb",
@@ -1203,6 +1251,34 @@
         -0.112
       ]
     },
+    "paint": {
+      "albedoScale": 1,
+      "roughness": 0.5,
+      "source": "the Russian Knights display livery texture (white, blue, red) averages 0.33 \u2014 kept"
+    },
+    "canopy": {
+      "tint": [
+        0.86,
+        0.93,
+        0.95
+      ],
+      "source": "Su-27S: clear canopy"
+    },
     "nodesFile": "data/raw/su27-model-nodes.json"
+  },
+  "cockpit": {
+    "stick": "center",
+    "windscreenFrame": true,
+    "panel": [
+      0.06,
+      0.16,
+      0.15
+    ],
+    "helmet": [
+      0.62,
+      0.62,
+      0.6
+    ],
+    "source": "Su-27S: windscreen with a frame, centre stick, the turquoise-blue panels of Soviet cockpits; ZSh-7 helmet (white)"
   }
 }

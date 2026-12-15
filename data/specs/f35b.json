@@ -2,7 +2,7 @@
   "id": "f35b",
   "name": "F-35B Lightning II",
   "origin": "US",
-  "description": "Lockheed Martin F-35B (1 × F135-PW-600 with the Rolls-Royce LiftSystem): STOVL. Converted (K), a shaft-driven lift fan behind the cockpit, the three-bearing swivel nozzle turned down and two roll posts in the wings carry the jet in the hover; conventional, it flies like the F-35A with a 7 g limit. Airframe aerodynamics as the F-35A (estimated, component strip model).",
+  "description": "Lockheed Martin F-35B (1 \u00d7 F135-PW-600 with the Rolls-Royce LiftSystem): STOVL. Converted (K), a shaft-driven lift fan behind the cockpit, the three-bearing swivel nozzle turned down and two roll posts in the wings carry the jet in the hover; conventional, it flies like the F-35A with a 7 g limit. Airframe aerodynamics as the F-35A (estimated, component strip model).",
   "sources": [
     {
       "id": "f35-com",
@@ -11,7 +11,7 @@
     },
     {
       "id": "wiki-liftsystem",
-      "title": "Wikipedia: Rolls-Royce LiftSystem (LiftFan 20,000 lbf, 3BSM 18,000 lbf, roll posts 1,950 lbf each — 41,900 lbf total; nozzle 0–95° down, ±12.5° sideways)",
+      "title": "Wikipedia: Rolls-Royce LiftSystem (LiftFan 20,000 lbf, 3BSM 18,000 lbf, roll posts 1,950 lbf each \u2014 41,900 lbf total; nozzle 0\u201395\u00b0 down, \u00b112.5\u00b0 sideways)",
       "url": "https://en.wikipedia.org/wiki/Rolls-Royce_LiftSystem"
     },
     {
@@ -31,7 +31,7 @@
     },
     {
       "id": "est-geom",
-      "title": "Estimated from three-view drawings (wing LE 34° / TE −14°, positions, chords, stations)"
+      "title": "Estimated from three-view drawings (wing LE 34\u00b0 / TE \u221214\u00b0, positions, chords, stations)"
     },
     {
       "id": "est-aero",
@@ -53,7 +53,7 @@
       -0.905
     ],
     "contactPointsFile": "data/raw/f35a-contacts.json",
-    "source": "f35-com, wiki-f35 (dimensions, S 42.7 m²); est-geom",
+    "source": "f35-com, wiki-f35 (dimensions, S 42.7 m\u00b2); est-geom",
     "planform": {
       "surfaces": [
         {
@@ -375,7 +375,7 @@
       "Rz": 0.49,
       "IxzFrac": 0.02
     },
-    "source": "f35-com (empty 14 651 kg, internal fuel 6 123 kg); tank layout (the F-35A's, scaled) and gyration radii estimated; default fuel 35 % so the jet can hover (STOVL lift / weight ≈ 1.09 at sea level; 1.035 at 50 %)"
+    "source": "f35-com (empty 14 651 kg, internal fuel 6 123 kg); tank layout (the F-35A's, scaled) and gyration radii estimated; default fuel 35 % so the jet can hover (STOVL lift / weight \u2248 1.09 at sea level; 1.035 at 50 %)"
   },
   "propulsion": {
     "engines": [
@@ -395,7 +395,8 @@
           "mil_N": 120100,
           "max_N": 182400,
           "throttleRatio": 1.07,
-          "source": "f35-com (F135-PW-600: 27 000 / 41 000 lbf); deck shape estimated"
+          "milThrottleRatio": 0.92,
+          "source": "f35-com (F135-PW-600: 27 000 / 41 000 lbf); dry non-supercruise lapse (milTR 0.92)"
         },
         "spool": {
           "timeScale": 1.1
@@ -404,9 +405,9 @@
           "lightOffDelay_s": 0.4
         },
         "tsfc": {
-          "dry_kgPerNs": 0.0000198,
-          "ab_kgPerNs": 0.0000538,
-          "source": "estimated (0.70 / 1.9 lb/(lbf·h))"
+          "dry_kgPerNs": 1.98e-05,
+          "ab_kgPerNs": 5.38e-05,
+          "source": "estimated (0.70 / 1.9 lb/(lbf\u00b7h))"
         },
         "nozzle": {
           "radius_m": 0.5,
@@ -425,7 +426,7 @@
             0,
             0.245
           ],
-          "source": "wiki-liftsystem (3BSM 0–95° down, ±12.5° sideways); swivel pivot: the FG F-35B Engine.xml nozzle-group rotation centre (x 4.5 m model) through the model transform",
+          "source": "wiki-liftsystem (3BSM 0\u201395\u00b0 down, \u00b112.5\u00b0 sideways); swivel pivot: the FG F-35B Engine.xml nozzle-group rotation centre (x 4.5 m model) through the model transform",
           "estimated": true
         },
         "rotorH_kgm2s": 355
@@ -458,7 +459,7 @@
       "rollPostEffector": "rollPost",
       "conversion_s": 8,
       "convertMaxSpeed_ms": 128,
-      "source": "f35-com (STOVL lift 40 650 lbf = 180.8 kN, taken as the total); shares from wiki-liftsystem (20 000 / 18 000 / 2 × 1 950 of 41 900 lbf); positions from the FG F-35B model (fan spin centre x −2.967, roll-post doors x 1.74–2.35 / y ±3.0, model frame) through the model transform; split gain, conversion time and speed (≈ 250 kt) estimated",
+      "source": "f35-com (STOVL lift 40 650 lbf = 180.8 kN, taken as the total); shares from wiki-liftsystem (20 000 / 18 000 / 2 \u00d7 1 950 of 41 900 lbf); positions from the FG F-35B model (fan spin centre x \u22122.967, roll-post doors x 1.74\u20132.35 / y \u00b13.0, model frame) through the model transform; split gain, conversion time and speed (\u2248 250 kt) estimated",
       "estimated": true
     }
   },
@@ -550,7 +551,7 @@
       "max_deg": 95,
       "rate_degs": 40,
       "tau_s": 0.1,
-      "source": "wiki-liftsystem (0–95°); rate estimated",
+      "source": "wiki-liftsystem (0\u201395\u00b0); rate estimated",
       "estimated": true
     },
     {
@@ -560,7 +561,7 @@
       "max_deg": 12.5,
       "rate_degs": 45,
       "tau_s": 0.08,
-      "source": "wiki-liftsystem (±12.5°); rate estimated",
+      "source": "wiki-liftsystem (\u00b112.5\u00b0); rate estimated",
       "estimated": true
     },
     {
@@ -625,7 +626,7 @@
       "qMaxLimiterOff_degs": 90,
       "nzMaxGearDown": 4,
       "betaMax_deg": 10,
-      "source": "f35-com (F-35B 7.0 g), wiki-f35 (50° AoA); Mouse-Aim α cap 30° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real or the held pitch keys; limiter switch (L): game override — the real F-35 FCS cannot switch its AoA limiter off; pull-through values as the Su-27/Su-57/F-22 (120°, 90°/s), estimated",
+      "source": "f35-com (F-35B 7.0 g), wiki-f35 (50\u00b0 AoA); Mouse-Aim \u03b1 cap 30\u00b0 estimated from the lateral-directional tables (Cn\u03b2 / dynamic Cn\u03b2 and yaw authority still clearly positive) \u2014 post-stall manoeuvring is left to Full Real or the held pitch keys; limiter switch (L): game override \u2014 the real F-35 FCS cannot switch its AoA limiter off; pull-through values as the Su-27/Su-57/F-22 (120\u00b0, 90\u00b0/s), estimated",
       "mouseAimAlphaMax_deg": 30
     },
     "pitch": {
@@ -846,7 +847,7 @@
       40
     ],
     "nwsHighSpeed": 0.15,
-    "source": "estimated (positions from three-view; struts sized for ≈22 t)",
+    "source": "estimated (positions from three-view; struts sized for \u224822 t)",
     "estimated": true
   },
   "stores": {
@@ -861,7 +862,8 @@
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "left"
       },
@@ -875,7 +877,8 @@
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "left"
       },
@@ -889,7 +892,8 @@
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "right"
       },
@@ -903,9 +907,138 @@
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "right"
+      },
+      {
+        "id": "extTipL",
+        "pos_m": [
+          -9.85,
+          -4.55,
+          0.36
+        ],
+        "launch": "rail",
+        "pylon_m": 0.14,
+        "pylonRcs_m2": 0.1,
+        "types": [
+          "aim9x"
+        ]
+      },
+      {
+        "id": "extMidL",
+        "pos_m": [
+          -9.15,
+          -3.35,
+          0.44
+        ],
+        "launch": "eject",
+        "pylon_m": 0.24,
+        "pylonRcs_m2": 0.18,
+        "types": [
+          "aim120d",
+          "aim260",
+          "gbu12",
+          "gbu38",
+          "gbu54",
+          "agm88g",
+          "bru61:4xgbu53",
+          "ter:3xgbu12"
+        ]
+      },
+      {
+        "id": "extInnerL",
+        "pos_m": [
+          -8.65,
+          -2.25,
+          0.5
+        ],
+        "launch": "eject",
+        "pylon_m": 0.28,
+        "pylonRcs_m2": 0.22,
+        "types": [
+          "aim120d",
+          "aim260",
+          "gbu32",
+          "gbu31",
+          "agm154",
+          "agm158",
+          "agm88g",
+          "jsm",
+          "bru61:4xgbu53"
+        ]
+      },
+      {
+        "id": "centre",
+        "pos_m": [
+          -8.3,
+          0,
+          0.88
+        ],
+        "launch": "eject",
+        "pylon_m": 0.06,
+        "pylonRcs_m2": 0.08,
+        "types": [
+          "gpu9a"
+        ]
+      },
+      {
+        "id": "extInnerR",
+        "pos_m": [
+          -8.65,
+          2.25,
+          0.5
+        ],
+        "launch": "eject",
+        "pylon_m": 0.28,
+        "pylonRcs_m2": 0.22,
+        "types": [
+          "aim120d",
+          "aim260",
+          "gbu32",
+          "gbu31",
+          "agm154",
+          "agm158",
+          "agm88g",
+          "jsm",
+          "bru61:4xgbu53"
+        ]
+      },
+      {
+        "id": "extMidR",
+        "pos_m": [
+          -9.15,
+          3.35,
+          0.44
+        ],
+        "launch": "eject",
+        "pylon_m": 0.24,
+        "pylonRcs_m2": 0.18,
+        "types": [
+          "aim120d",
+          "aim260",
+          "gbu12",
+          "gbu38",
+          "gbu54",
+          "agm88g",
+          "bru61:4xgbu53",
+          "ter:3xgbu12"
+        ]
+      },
+      {
+        "id": "extTipR",
+        "pos_m": [
+          -9.85,
+          4.55,
+          0.36
+        ],
+        "launch": "rail",
+        "pylon_m": 0.14,
+        "pylonRcs_m2": 0.1,
+        "types": [
+          "aim9x"
+        ]
       }
     ],
     "bays": [
@@ -929,11 +1062,33 @@
         "bayRI": "aim120d",
         "bayRO": "aim120d"
       },
-      "air-to-air · C-7": {
+      "air-to-air \u00b7 C-7": {
         "bayLO": "aim120c",
         "bayLI": "aim120c",
         "bayRI": "aim120c",
         "bayRO": "aim120c"
+      },
+      "air-to-air \u00b7 gun pod": {
+        "bayLO": "aim260",
+        "bayLI": "aim260",
+        "bayRI": "aim260",
+        "bayRO": "aim260",
+        "centre": "gpu9a",
+        "extTipL": "aim9x",
+        "extTipR": "aim9x"
+      },
+      "beast mode": {
+        "bayLO": "aim260",
+        "bayLI": "aim260",
+        "bayRI": "aim260",
+        "bayRO": "aim260",
+        "centre": "gpu9a",
+        "extTipL": "aim9x",
+        "extMidL": "aim260",
+        "extInnerL": "aim260",
+        "extInnerR": "aim260",
+        "extMidR": "aim260",
+        "extTipR": "aim9x"
       }
     },
     "defaultLoadout": "air-to-air",
@@ -956,7 +1111,7 @@
       "side": 0.45,
       "skinScale": 0.8
     },
-    "source": "open-literature estimates (frontal ≈0.001 m²; as the F-35A)",
+    "source": "open-literature estimates (frontal \u22480.001 m\u00b2; as the F-35A)",
     "estimated": true,
     "lobes": [
       {
@@ -1001,7 +1156,9 @@
     "rwr": {
       "name": "AN/ASQ-239",
       "sensitivity": 2,
-      "lpiIntercept": 2.2
+      "lpiIntercept": 2.2,
+      "elLimit_deg": 80,
+      "bands": ["x", "s", "vhf"]
     },
     "source": "as the F-35A",
     "estimated": true
@@ -1034,7 +1191,7 @@
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "dote-fy2012: the F-35B sustained-turn KPP was relaxed from 5.0 g to 4.5 g → capability between 4.5 and 5.0 g; the midpoint 4.75 g at M 0.8 / 15 000 ft = 10.12°/s is taken (combat weight taken as 50 % fuel)"
+      "source": "dote-fy2012: the F-35B sustained-turn KPP was relaxed from 5.0 g to 4.5 g \u2192 capability between 4.5 and 5.0 g; the midpoint 4.75 g at M 0.8 / 15 000 ft = 10.12\u00b0/s is taken (combat weight taken as 50 % fuel)"
     },
     {
       "id": "alpha_limit",
@@ -1045,7 +1202,7 @@
       "value": 50,
       "unit": "deg",
       "tol": 0.15,
-      "source": "wiki-f35 (50° AoA limit)"
+      "source": "wiki-f35 (50\u00b0 AoA limit)"
     },
     {
       "id": "vmax_sl",
@@ -1059,7 +1216,7 @@
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "M 1.06 at sea level = the 700 KCAS airspeed limit, not a thrust-limited speed → report only"
+      "source": "M 1.06 at sea level = the 700 KCAS airspeed limit, not a thrust-limited speed \u2192 report only"
     },
     {
       "id": "climb_sl",
@@ -1073,7 +1230,7 @@
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "estimated — report only"
+      "source": "estimated \u2014 report only"
     },
     {
       "id": "stall_alpha",
@@ -1084,23 +1241,23 @@
       "value": 35,
       "unit": "deg",
       "tol": 0.15,
-      "source": "estimated (est-aero) — consistency report only"
+      "source": "estimated (est-aero) \u2014 consistency report only"
     }
   ],
   "calibration": {
     "knobs": {
-      "cd0Scale": 1.24,
-      "waveDrag": 1.128,
-      "thrustScale": 0.908,
-      "TR": 1.055,
-      "suction": 0.564
+      "cd0Scale": 1.283,
+      "waveDrag": 1.124,
+      "thrustScale": 0.902,
+      "TR": 1.062,
+      "suction": 0.362
     },
-    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, sustained_turn, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
+    "notes": "tools/calibrate.ts (2026-12-14): bounded Nelder\u2013Mead on the level-A targets (vmax_11km, sustained_turn, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
   },
   "model": {
     "path": "models/f35b.glb",
     "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown)",
-    "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
+    "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832\u2026794f)",
     "transform": {
       "axes": [
         "-x",
@@ -1113,6 +1270,19 @@
         0,
         0.245
       ]
+    },
+    "paint": {
+      "albedoScale": 0.7,
+      "roughness": 0.66,
+      "source": "as the F-35A"
+    },
+    "canopy": {
+      "tint": [
+        0.8,
+        0.62,
+        0.26
+      ],
+      "source": "F-35 gold-tinted (metallised) canopy"
     },
     "nodesFile": "data/raw/f35b-model-nodes.json",
     "nodes": {
@@ -1213,7 +1383,22 @@
         "NozzlePetal.023"
       ],
       "openDeg": 9,
-      "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
+      "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate \u224810\u00b0 with nozzle position; hinges derived from the petal geometry at load"
     }
+  },
+  "cockpit": {
+    "stick": "side",
+    "windscreenFrame": false,
+    "panel": [
+      0.035,
+      0.037,
+      0.04
+    ],
+    "helmet": [
+      0.025,
+      0.027,
+      0.03
+    ],
+    "source": "as the F-35A"
   }
 }

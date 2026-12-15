@@ -3,7 +3,7 @@ import type { MissileData } from '../data/weaponSchema';
 import type { Station } from '../stores/Stores';
 import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
-import { DEG } from '../units';
+import { clamp, DEG, G0 } from '../units';
 import type { AircraftEntity, Battlespace, GhostDriver } from './Battlespace';
 import type { BodyState } from '../body/RigidBody6DOF';
 import type { World } from '../World';
@@ -11,8 +11,9 @@ import type { GuidanceSupport } from './Sensors';
 import type { Decoy } from './Countermeasures';
 import { lineOfSight } from './Sensors';
 import { COMBAT, missileProfile, type MissileProfile } from './tuning';
+import { rcsToward } from './signature';
 import { insideIllumination, seekerCandidates, slewDirection, type SeekerCandidate, type SeekerIllumination } from './seeker';
-import { gameLoft, gameMotor, gameRouteScale, gameSpeedChange, gameTurnBudget, isDualPulse, type MissileFlightPhase } from './missileFlight';
+import { gameRouteScale, missileIsDualPulse, missileLoft, missileMaxLateralAccel, missileMotorState, missileSpeedChange, type MissileFlightPhase } from './missileFlight';
 import { seededSample } from './random';
 import type { LaunchMode } from './missileProfileSchema';
 export type { LaunchMode } from './missileProfileSchema';
@@ -45,7 +46,7 @@ export interface MissileOwner {
     guidanceSupport(targetId: number, allowDatalink?: boolean, allowIrst?: boolean): GuidanceSupport | null;
     readonly lock: { readonly id: number } | null;
     readonly radarOn: boolean;
-    readonly config: { readonly radar: { readonly beam_deg: number } };
+    readonly config: { readonly radar: { readonly beam_deg: number; readonly supportChannels?: number } };
   };
   readonly weapons: { readonly seekerDirection: Vec3; readonly currentSolution?: { readonly offAxis?: number } };
 }
@@ -121,6 +122,11 @@ export class Missile {
   private readonly forward = new Vec3();
   private readonly desired = new Vec3();
   private readonly accel = new Vec3();
+  private readonly tmpRel = new Vec3();
+  private readonly tmpVrel = new Vec3();
+  private readonly tmpOmega = new Vec3();
+  private readonly tmpAtPerp = new Vec3();
+  private readonly tmpGperp = new Vec3();
 
   constructor(readonly id: number, readonly owner: MissileOwner, target: AircraftEntity | null, readonly data: MissileData, station: Station, options: MissileLaunchOptions = {}) {
     this.profile = missileProfile(data);
@@ -133,8 +139,17 @@ export class Missile {
     s.quat.rotate(Vec3.sub(station.pos, owner.ac.massModel.cg), this.pos).add(s.pos);
     this.launchAltitude = -this.pos.z;
     s.quat.rotate(s.vel, this.vel);
-    this.ignitionDelay = station.launch === 'rail' ? 0 : COMBAT.launch.ejectDelay_s;
-    const kick = station.launch === 'rail' ? new Vec3(COMBAT.launch.railSpeed_ms, 0, 0) : new Vec3(0, 0, COMBAT.launch.ejectSpeed_ms);
+    // Launch mechanism kinematics:
+    //  - rail: immediate ignition + forward rail impulse;
+    //  - trapeze (side bay swing-out rail): brief 0.06 s rail-arm clearance + forward & slight outward lateral kick (no belly drop);
+    //  - eject (belly bay / drop pylon): downward pneumatic ejector kick + 0.30 s safe-separation delay before ignition.
+    this.ignitionDelay = station.launch === 'rail' ? 0 : station.launch === 'trapeze' ? 0.06 : COMBAT.launch.ejectDelay_s;
+    const sideSign = station.pos.y < 0 ? -1 : station.pos.y > 0 ? 1 : 0;
+    const kick = station.launch === 'rail'
+      ? new Vec3(COMBAT.launch.railSpeed_ms, 0, 0)
+      : station.launch === 'trapeze'
+        ? new Vec3(COMBAT.launch.railSpeed_ms * 0.85, sideSign * 2.5, 0)
+        : new Vec3(0, 0, COMBAT.launch.ejectSpeed_ms);
     this.vel.add(s.quat.rotate(kick));
     this.quat.copy(s.quat); this.prevQuat.copy(this.quat); this.prevPos.copy(this.pos);
     if (options.cueDirection) this.seekerDirection.copy(options.cueDirection).normalize();
@@ -156,8 +171,12 @@ export class Missile {
     this.metrics.maxSpeed_ms = this.vel.length();
   }
 
-  get motorAcceleration(): number { return gameMotor(this.profile, this.age - this.ignitionDelay, this.pulse2Start); }
-  get motorOn(): boolean { return this.motorAcceleration > 0; }
+  get motorAcceleration(): number { return missileMotorState(this.data, this.age - this.ignitionDelay, this.pulse2Start).accel_ms2; }
+  get motorOn(): boolean { return missileMotorState(this.data, this.age - this.ignitionDelay, this.pulse2Start).burning; }
+  /** Current live missile mass (kg), decreasing continuously as rocket propellant burns. */
+  get currentMass_kg(): number { return missileMotorState(this.data, this.age - this.ignitionDelay, this.pulse2Start).mass_kg; }
+  /** Current instantaneous lateral load factor pulled by the airframe (g). */
+  get currentG(): number { return this.steering.length() / G0; }
   get armed(): boolean { return this.age >= this.ignitionDelay + this.data.fuze.armTime_s; }
   get hasObservation(): boolean { return this.observedAt >= 0 && this.memoryAge <= COMBAT.guidance.update_s * 2 && !this.bearingOnly; }
   /** A reserved channel belongs to the initial designation, never to an accidentally captured object. */
@@ -246,9 +265,23 @@ export class Missile {
     const support = this.designatedId !== null && this.owner.alive && world.ownerPresent(this.owner)
       ? this.owner.sensors.guidanceSupport(this.designatedId, allowDatalink, irLoal) : null;
     const hasUplink = this.data.guidance.datalink || p.datalink !== 'none';
-    const arhMidcourse = type === 'arh' && !this.active && !this.linkReleased && !!support && hasUplink && ['normal', 'datalink'].includes(this.launchMode);
+    // Allow ARH datalink re-acquisition after temporary dropout:
+    //  - seamless while !linkReleased (< memory_s);
+    //  - after channel release, re-links on explicit STT lock or (for two-way datalink) when a channel is free.
+    let canRelink = !this.linkReleased;
+    if (this.linkReleased && type === 'arh' && !this.active && !!support && hasUplink && ['normal', 'datalink'].includes(this.launchMode)) {
+      const maxCh = this.owner.sensors.config.radar.supportChannels ?? 2;
+      const channels = new Set(world.missiles.filter((m) => m !== this && m.owner === this.owner && m.supporting).map((m) => m.designatedId));
+      if (support.kind === 'stt' || (p.datalink === 'two-way' && (channels.has(this.designatedId) || channels.size < maxCh))) {
+        this.linkReleased = false;
+        canRelink = true;
+      }
+    }
+    const arhMidcourse = type === 'arh' && !this.active && canRelink && !!support && hasUplink && ['normal', 'datalink'].includes(this.launchMode);
+    // R-27ER inertial + radio-command midcourse: guides via STT radio correction beyond direct SARH seeker capture range.
+    const sarhMidcourse = type === 'sarh' && hasUplink && support?.kind === 'stt';
     const irMidcourse = irLoal && !this.linkReleased && !!support && hasUplink && this.target === null;
-    const midcourse = arhMidcourse || irMidcourse;
+    const midcourse = arhMidcourse || sarhMidcourse || irMidcourse;
     const updatePosition = support ? support.position.clone().addScaled(support.velocity, support.age) : null;
     this.illumination = type === 'sarh' && support?.kind === 'stt' && updatePosition
       ? { origin: this.owner.curr.pos, direction: Vec3.sub(updatePosition, this.owner.curr.pos).normalize(), halfAngle_deg: this.owner.sensors.config.radar.beam_deg } : null;
@@ -256,7 +289,7 @@ export class Missile {
     if (type === 'arh' && !this.active && (this.launchMode === 'boresight' || this.hasEstimate && Vec3.sub(this.targetPos, this.pos).length() <= p.seekRange_m)) this.active = true;
     this.gnssJammed = p.navigation === 'gps-ins' && world.gnssJammedAt(this.pos);
     const sensorLive = type !== 'sarh' || support?.kind === 'stt';
-    const candidates = sensorLive ? seekerCandidates(this.data, p, this.owner, world.aircraft, this.pos, nose, this.seekerDirection, this.illumination) : [];
+    const candidates = sensorLive ? seekerCandidates(this.data, p, this.owner, world.airTargets(), this.pos, nose, this.seekerDirection, this.illumination) : [];
     const candidate = this.pickAircraft(candidates);
 
     if (this.decoy && this.decoy.alive) {
@@ -274,6 +307,12 @@ export class Missile {
     } else this.decoy = null;
 
     const imaging = type === 'ir' && p.imaging;
+    if (candidate && type === 'ir' && candidate.aircraft.defense?.dircmTryDazzle?.(
+      this.pos, this.id, imaging, (p.fpa?.spectralBands ?? 1) >= 2, world.seed, Math.floor(this.age * 10),
+    )) {
+      this.target = null; this.searchDirection();
+      this.transition(this.memoryAge <= p.memory_s ? 'memory' : 'lost', 'dircm-dazzled'); return;
+    }
     if (candidate && imaging && this.flareOnImage(world, candidate)) {
       this.target = null; this.searchDirection();
       this.transition(this.memoryAge <= p.memory_s ? 'memory' : 'lost', 'image-obscured'); return;
@@ -285,7 +324,29 @@ export class Missile {
       this.target = candidate.aircraft; this.lastTrackedId = candidate.aircraft.id;
       if (type === 'arh') this.active = true;
       slewDirection(this.seekerDirection, candidate.direction, p.trackRate_degs * DEG * COMBAT.guidance.update_s);
-      this.observe(candidate.aircraft.curr.pos, candidate.velocity, candidate.aircraft.id);
+      let obsPos = candidate.aircraft.curr.pos;
+      let obsVel = candidate.velocity;
+      // Active DRFM RGPO/VGPO deception against ARH seeker outside burn-through induces coherent range/velocity pull-off
+      if (type === 'arh' && candidate.aircraft.defense?.drfmActive && candidate.aircraft.defense.jammerRadiatesToward(this.pos)) {
+        const aspectBody = candidate.aircraft.curr.quat.rotateInverse(candidate.direction.clone().scale(-1));
+        const bt = candidate.aircraft.defense.burnThroughRange({
+          radarRange_m: p.seekRange_m,
+          eccm: 1 + p.rejection * 2.5,
+          targetRcs_m2: rcsToward(candidate.aircraft.ac, aspectBody, 'x'),
+          modeGain: 1.3,
+          aspectBody,
+        });
+        if (candidate.range > bt * 0.65) {
+          const cycle = (this.age * 1.1 + (candidate.aircraft.id % 5) * 0.4) % 1;
+          const rgpo = Math.sin(cycle * Math.PI) * clamp(candidate.range * 0.025, 25, 420);
+          const right = new Vec3(-candidate.direction.y, candidate.direction.x, 0);
+          if (right.lengthSq() > 1e-4) right.normalize(); else right.set(0, 1, 0);
+          const anglePull = Math.cos(cycle * Math.PI * 2) * clamp(candidate.range * 0.008, 8, 95);
+          obsPos = candidate.aircraft.curr.pos.clone().addScaled(candidate.direction, rgpo).addScaled(right, anglePull);
+          obsVel = candidate.velocity.clone().addScaled(candidate.direction, Math.sin(cycle * Math.PI) * 35);
+        }
+      }
+      this.observe(obsPos, obsVel, candidate.aircraft.id);
       this.transition(
         type === 'ir' ? 'infrared' : type === 'arh' ? 'active' : 'illuminated',
         wasHoj ? 'burn-through-handover' : changed ? 'capture-changed' : 'seeker-observation',
@@ -398,7 +459,8 @@ export class Missile {
       const v = Vec3.sub(d.pos, this.pos), distance = Math.max(v.length(), 1); v.scale(1 / distance);
       if (distance > p.seekRange_m * 1.25 || nose.dot(v) < Math.cos(p.gimbal_deg * DEG) || this.seekerDirection.dot(v) < Math.cos(p.fov_deg * DEG) || !lineOfSight(this.owner.ac, this.pos, d.pos)) continue;
       if (this.data.seekerType === 'sarh' && !insideIllumination(this.owner, d.pos, this.illumination)) continue;
-      const excess = candidate ? this.decoyExcess(d, candidate.signal, candidate.range, distance, v, candidate.velocity, true) / this.decoyThreshold(d) : d.signal / (1 + distance / p.seekRange_m);
+      const drfmBoost = kind === 'chaff' && candidate?.aircraft.defense?.drfmActive ? (COMBAT.defense.drfmDecoyBoost ?? 1.5) : 1;
+      const excess = candidate ? this.decoyExcess(d, candidate.signal, candidate.range, distance, v, candidate.velocity, true) * drfmBoost / this.decoyThreshold(d) : d.signal / (1 + distance / p.seekRange_m);
       if (excess > bestExcess) { bestExcess = excess; best = d; }
     }
     if (!best) { this.decoyDwell = 0; this.decoyCandidate = -1; return false; }
@@ -422,53 +484,90 @@ export class Missile {
     this.desired.set(0, 0, 0);
     if (this.age < this.ignitionDelay) this.transition('ejected', 'ejection');
     else {
-      const range = this.hasEstimate ? Vec3.sub(this.targetPos, this.pos, this.desired).length() : 0;
-      const loft = gameLoft(p, range, this.age - this.ignitionDelay, this.hasEstimate && !this.bearingOnly);
+      const poweredAge = this.age - this.ignitionDelay;
+      const range = this.hasEstimate ? Vec3.sub(this.targetPos, this.pos, this.tmpRel).length() : 0;
+      const loft = missileLoft(this.data, p, range, poweredAge, this.hasEstimate && !this.bearingOnly);
       this.flightPhase = loft.phase;
-      if (this.hasEstimate) {
-        const closing = (this.vel.dot(this.desired) - this.targetVel.dot(this.desired)) / Math.max(range, 1);
-        const lead = Math.min(p.flight.prediction_s, range / Math.max(closing, 150));
-        this.desired.addScaled(this.targetVel, lead).addScaled(this.targetAcc, 0.5 * lead * lead);
+      // Gravity component perpendicular to flight path (for 1G trim / gravity compensation in guidance).
+      this.tmpGperp.set(0, 0, G0).addScaled(this.forward, -G0 * this.forward.z);
+      if (this.hasEstimate && !this.bearingOnly) {
+        const invR = 1 / Math.max(range, 1);
+        const ur = this.tmpRel.scale(invR); // unit LOS from missile to target
+        this.tmpVrel.copy(this.targetVel).sub(this.vel);
+        const closing = -this.tmpVrel.dot(ur);
+        const offBoresight = Math.acos(clamp(this.forward.dot(ur), -1, 1));
         if (loft.offset > 0) {
-          // A nearby game waypoint creates an actual elevated route, rather than barely lifting a distant target.
+          // Elevated BVR loft route: steer smoothly toward loft apex waypoint above target line of sight.
+          const lead = Math.min(p.flight.prediction_s, range / Math.max(closing, 180));
+          this.desired.copy(this.targetPos).sub(this.pos).addScaled(this.targetVel, lead).addScaled(this.targetAcc, 0.5 * lead * lead);
           const horizontal = Math.hypot(this.desired.x, this.desired.y);
-          const ahead = Math.min(horizontal, gameRouteScale(p) * p.flight.routeLookAhead);
+          const ahead = Math.min(horizontal, Math.min(gameRouteScale(p) * p.flight.routeLookAhead, 9000));
           const routeAltitude = Math.max(this.launchAltitude, -this.targetPos.z) + loft.offset;
-          this.desired.x *= ahead / Math.max(horizontal, 1); this.desired.y *= ahead / Math.max(horizontal, 1);
-          this.desired.z = -routeAltitude - this.pos.z;
-          if (loft.offset >= p.loft_m * 0.95 && altitude < routeAltitude - p.loft_m * 0.2) this.flightPhase = 'climb';
+          const climbCap = Math.tan((this.data.guidance.loft_deg + 10) * DEG) * Math.max(ahead, 500);
+          const targetZ = Math.max(-routeAltitude, this.pos.z - climbCap);
+          this.desired.x *= ahead / Math.max(horizontal, 1);
+          this.desired.y *= ahead / Math.max(horizontal, 1);
+          this.desired.z = targetZ - this.pos.z;
+          if (loft.offset >= p.loft_m * 0.5 && altitude < routeAltitude - Math.max(300, p.loft_m * 0.18)) this.flightPhase = 'climb';
+          this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s).sub(this.tmpGperp);
+        } else if (offBoresight > 42 * DEG || closing < 80) {
+          // High off-boresight turn-around (e.g., HMD LOAL over-the-shoulder shot) before APN lock-in.
+          const lead = clamp(range / Math.max(speed, 220), 0, 2.5);
+          this.desired.copy(this.targetPos).sub(this.pos).addScaled(this.targetVel, lead);
+          this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s).sub(this.tmpGperp);
+        } else {
+          // True 3D Augmented Proportional Navigation (APN):
+          //   a_cmd = N * V_c * (Ω × forward) + 0.5 * N * a_t_perp − g_perp
+          const N = this.data.guidance.pn;
+          const rSq = Math.max(range * range, 25);
+          Vec3.cross(this.tmpRel.scale(range), this.tmpVrel, this.tmpOmega).scale(1 / rSq);
+          Vec3.cross(this.tmpOmega, this.forward, this.desired).scale(N * closing);
+          // Target acceleration normal to line of sight (augmented term).
+          this.tmpRel.scale(invR); // restore unit ur
+          this.tmpAtPerp.copy(this.targetAcc).addScaled(this.tmpRel, -this.targetAcc.dot(this.tmpRel));
+          this.desired.addScaled(this.tmpAtPerp, 0.5 * N);
+          this.desired.sub(this.tmpGperp);
         }
-      } else this.desired.copy(this.bearingOnly && this.emitterAge <= p.search.emitterMemory_s ? this.initialDirection : this.seekerDirection);
-      this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s);
+      } else {
+        this.desired.copy(this.bearingOnly && this.emitterAge <= p.search.emitterMemory_s ? this.initialDirection : this.seekerDirection);
+        this.desired.normalize().scale(speed).sub(this.vel).scale(1 / p.response_s).sub(this.tmpGperp);
+      }
+      // Project lateral command perpendicular to velocity vector and enforce strict physical & structural maxG cap.
       this.desired.addScaled(this.forward, -this.desired.dot(this.forward));
-      const limit = gameTurnBudget(p, speed, altitude, this.motorOn && this.data.aero.tvc_deg > 0), demand = this.desired.length();
-      if (demand > limit) this.desired.scale(limit / Math.max(demand, 1));
+      const limit = missileMaxLateralAccel(this.data, speed, altitude, poweredAge, this.pulse2Start);
+      const demand = this.desired.length();
+      if (demand > limit) this.desired.scale(limit / Math.max(demand, 1e-6));
       Vec3.lerp(this.steering, this.desired, 1 - Math.exp(-dt / p.response_s), this.steering);
       this.steering.addScaled(this.forward, -this.steering.dot(this.forward));
+      const actualLat = this.steering.length();
+      if (actualLat > limit) this.steering.scale(limit / Math.max(actualLat, 1e-6));
       this.accel.add(this.steering);
       if (speed >= 80) Quat.fromTo(new Vec3(1, 0, 0), this.forward, this.quat);
     }
     const poweredAge = this.age - this.ignitionDelay;
-    if (this.pulse2Start === undefined && isDualPulse(p) && poweredAge >= p.motor[0][0]) {
-      const estRange = this.hasEstimate ? Vec3.sub(this.targetPos, this.pos).length() : Infinity;
-      const maxCoastEnd = p.motor[0][0] + p.motor[1][0];
-      if (poweredAge >= maxCoastEnd || (poweredAge >= p.motor[0][0] + 2.0 && (estRange <= p.seekRange_m * 1.25 || speed < 520))) {
-        this.pulse2Start = poweredAge;
+    if (this.pulse2Start === undefined && missileIsDualPulse(this.data)) {
+      const ph0 = this.data.motor.phases[0], ph1 = this.data.motor.phases[1];
+      if (poweredAge >= ph0.duration_s) {
+        const estRange = this.hasEstimate ? Vec3.sub(this.targetPos, this.pos).length() : Infinity;
+        const maxCoastEnd = ph0.duration_s + (ph1.delay_s ?? 0);
+        if (poweredAge >= maxCoastEnd || (poweredAge >= ph0.duration_s + 2.5 && (estRange <= p.seekRange_m * 1.4 || speed < 560))) {
+          this.pulse2Start = poweredAge;
+        }
       }
     }
-    const turning = this.steering.length() / Math.max(speed, 1);
-    const motor = this.motorAcceleration;
+    const motor = missileMotorState(this.data, poweredAge, this.pulse2Start);
+    const axial = missileSpeedChange(this.data, speed, altitude, poweredAge, this.steering.length(), this.pulse2Start);
     const thrustDirection = speed < 80 ? this.quat.rotate(new Vec3(1, 0, 0)) : this.forward;
-    this.accel.addScaled(thrustDirection, motor).addScaled(this.forward, gameSpeedChange(p, speed, altitude, poweredAge, turning, this.pulse2Start) - motor);
+    this.accel.addScaled(thrustDirection, motor.accel_ms2).addScaled(this.forward, axial - motor.accel_ms2);
     this.vel.addScaled(this.accel, dt); this.pos.addScaled(this.vel, dt);
     this.metrics.maxSpeed_ms = Math.max(this.metrics.maxSpeed_ms, this.vel.length()); this.metrics.terminalSpeed_ms = this.vel.length();
     if (!this.hasObservation) this.metrics.timeWithoutObservation_s += dt;
     // Evaluation only: this metric is never read by guidance, the pilot, the UI or the AI.
-    const designated = this.designatedId === null ? undefined : world.aircraft.find((e) => e.id === this.designatedId);
+    const designated = this.designatedId === null ? undefined : world.airTargets().find((e) => e.id === this.designatedId);
     if (designated) this.metrics.minRangeToDesignated_m = Math.min(this.metrics.minRangeToDesignated_m ?? Infinity, Vec3.sub(designated.curr.pos, this.pos).length());
   }
 
-  /** Player-safe presentation. IR has no return channel, including after an accidental capture. */
+  /** Player-safe presentation. IR has no return channel; one-way ARH reports launcher estimates only (never onboard seeker state). */
   playerStatus(): MissilePlayerStatus {
     const common = { positionKnown: false, timeToActive: null as number | null, timeToImpact: null as number | null, estimated: true, targetId: this.designatedId, source: this.launchMode };
     if (this.data.seekerType === 'ir') return { ...common, status: 'AWAY', tracking: 'unknown' };
@@ -477,7 +576,27 @@ export class Missile {
     const telemetry = this.profile.telemetry === 'status' && this.owner.alive;
     if (!telemetry) return { ...common, status: 'AWAY', tracking: 'unknown' };
     common.positionKnown = true;
-    if (this.profile.datalink === 'two-way' && (this.guidance === 'active' || this.guidance === 'midcourse')) common.estimated = false;
+    const twoWay = this.profile.datalink === 'two-way';
+    if (!twoWay) {
+      // One-way uplink (AIM-120C / R-77): launcher only knows its own uplink status and kinematic TTA/TTI estimates,
+      // never whether the onboard terminal radar actually holds track, memory, or lost!
+      const status = this.active
+        ? 'ACTIVE (EST)'
+        : this.launchMode === 'hoj' ? 'EMITTER CUE'
+        : support && !this.linkReleased ? (this.launchMode === 'datalink' ? 'TEAM LINK' : 'MIDCOURSE')
+        : this.profile.navigation !== 'none' ? (this.gnssJammed ? 'INS (GNSS JAM)' : 'INS')
+        : 'LINK LOST';
+      if (this.hasEstimate) {
+        const rel = Vec3.sub(this.targetPos, this.pos), distance = rel.length();
+        const closing = Vec3.sub(this.vel, this.targetVel).dot(rel) / Math.max(distance, 1);
+        if (closing > 0) {
+          if (this.active) common.timeToImpact = distance / closing;
+          else common.timeToActive = Math.max(0, (distance - this.profile.seekRange_m) / closing);
+        }
+      }
+      return { ...common, status, tracking: 'unknown' };
+    }
+    if (this.guidance === 'active' || this.guidance === 'midcourse') common.estimated = false;
     const tracking = this.guidance === 'active' ? 'track' : this.guidance === 'memory' ? 'memory' : this.guidance === 'lost' ? 'lost' : 'search';
     const status = this.guidance === 'midcourse' ? this.launchMode === 'datalink' ? 'TEAM LINK' : 'MIDCOURSE'
       : this.guidance === 'hoj' ? (this.active ? 'AUTO HOJ' : 'EMITTER CUE')

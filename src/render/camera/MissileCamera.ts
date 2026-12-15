@@ -176,7 +176,8 @@ export class MissileCamera {
     const speed = finiteVector(missile.vel) ? missile.vel.length() : 0;
     const soundSpeed = isa(-this.focus.z, this.atmosphere).a;
     let targetRange: number | null = null;
-    const currentReport = missile.hasObservation && (playerStatus.tracking === 'track' || missile.guidance === 'midcourse');
+    const currentReport = missile.hasObservation && missile.guidance !== 'lost'
+      && (playerStatus.tracking === 'track' || missile.guidance === 'midcourse' || (playerStatus.estimated && missile.guidance === 'active'));
     if (playerStatus.positionKnown && currentReport && missile.decoy === null && finiteVector(missile.targetPos)) {
       targetRange = Vec3.sub(missile.targetPos, missile.pos, this.wantedFwd).length();
     }

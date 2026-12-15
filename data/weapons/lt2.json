@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "lt2",
+  "name": "LT-2 (LS-500J) LGB",
+  "kind": "bomb",
+  "mass_kg": 564,
+  "length_m": 3.55,
+  "diameter_m": 0.377,
+  "colour": "#6d746d",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.01,
+    "life_s": 110
+  },
+  "gameplay": {
+    "hitRadius_m": 24,
+    "damage": 135,
+    "charge_kg": 220
+  },
+  "carriage": {
+    "dragArea_m2": 0.058,
+    "rcs_m2": 0.45
+  },
+  "guidance": {
+    "type": "laser",
+    "maxAccel_ms2": 22,
+    "refSpeed_ms": 250,
+    "seekerFov_deg": 35,
+    "range_m": 18000,
+    "pn": 3.2,
+    "cep_m": 2,
+    "glideRatio": 2.8
+  },
+  "source": "Public figures for Chinese LT-2 / LS-500J 500 kg laser-guided bomb (compact fins for J-20 internal weapon bay)",
+  "estimated": true
+}

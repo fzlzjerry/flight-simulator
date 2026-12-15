@@ -161,17 +161,24 @@ describe('onboard capture is independent of a launch designation', () => {
     for (let i = 0; i < 0.15 / DT; i++) m.step(DT, b);
     expect(m.decoy).toBeNull(); expect(m.guidance).not.toBe('decoy');
   });
-  it('keeps IR onboard states private and suppresses non-closing impact estimates', () => {
+  it('keeps IR and one-way ARH onboard states private while two-way ARH reports live telemetry and suppresses non-closing TTI', () => {
     const ir = engagement('ir', 2500, 0);
     const silent = ir.b.launch(ir.shooter, ir.target, ir.weapon, ir.shooter.weapons.station!);
     silent.guidance = 'lost';
     expect(silent.playerStatus()).toMatchObject({ status: 'AWAY', positionKnown: false, tracking: 'unknown', timeToImpact: null, timeToActive: null });
-    const radar = engagement('arh', 3000, 0);
-    expect(prepare(radar.b, radar.shooter)).toBe(true); radar.shooter.weapons.request(radar.b); run(radar.b, 0.3);
-    const m = radar.b.missiles[0]; expect(m.guidance).toBe('active');
-    m.vel.set(100, 0, 0); m.targetVel.set(900, 0, 0); m.targetPos.copy(m.pos).add(new Vec3(1000, 0, 0));
-    expect(m.playerStatus().timeToImpact).toBeNull();
-    m.guidance = 'lost'; expect(m.active).toBe(true);
-    expect(m.playerStatus()).toMatchObject({ status: 'ACTIVE LOST', positionKnown: true, tracking: 'lost', timeToImpact: null });
+    // One-way datalink (AIM-120C): never leaks onboard seeker state after pitbull
+    const oneWay = engagement('arh', 3000, 0);
+    expect(prepare(oneWay.b, oneWay.shooter)).toBe(true); oneWay.shooter.weapons.request(oneWay.b); run(oneWay.b, 0.3);
+    const m1 = oneWay.b.missiles[0]; expect(m1.guidance).toBe('active');
+    m1.vel.set(100, 0, 0); m1.targetVel.set(900, 0, 0); m1.targetPos.copy(m1.pos).add(new Vec3(1000, 0, 0));
+    expect(m1.playerStatus().timeToImpact).toBeNull();
+    m1.guidance = 'lost'; expect(m1.active).toBe(true);
+    expect(m1.playerStatus()).toMatchObject({ status: 'ACTIVE (EST)', positionKnown: true, tracking: 'unknown', estimated: true, timeToImpact: null });
+    // Two-way datalink (AIM-120D): reports live onboard seeker track/lost status
+    const b2 = new Battlespace(), shooter2 = jet(b2, 'f22a', 0), tgt2 = jet(b2, 'f16c', 1, 3000, 0, 0);
+    b2.updateSensors(); shooter2.sensors.lock = tgt2;
+    const m2 = b2.launch(shooter2, tgt2, missile('aim120d'), shooter2.ac.stores.stations.find((s) => s.weapon?.id === 'aim120d')!);
+    m2.active = true; m2.guidance = 'lost';
+    expect(m2.playerStatus()).toMatchObject({ status: 'ACTIVE LOST', positionKnown: true, tracking: 'lost', timeToImpact: null });
   });
 });

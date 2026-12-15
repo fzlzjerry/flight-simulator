@@ -1,0 +1,43 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "cbu105",
+  "name": "CBU-105 SFW",
+  "kind": "bomb",
+  "mass_kg": 420,
+  "length_m": 2.34,
+  "diameter_m": 0.4,
+  "colour": "#6b705a",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.014,
+    "life_s": 100
+  },
+  "gameplay": {
+    "hitRadius_m": 110,
+    "damage": 140,
+    "charge_kg": 60,
+    "warhead": "shaped"
+  },
+  "cluster": {
+    "submunitions": 40,
+    "patternRadius_m": 110,
+    "subCharge_kg": 18,
+    "antiArmor": true
+  },
+  "carriage": {
+    "dragArea_m2": 0.064,
+    "rcs_m2": 0.48
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 14,
+    "refSpeed_ms": 240,
+    "range_m": 22000,
+    "pn": 2.8,
+    "cep_m": 8,
+    "insDrift_ms": 0.5,
+    "glideRatio": 2.0
+  },
+  "source": "Public figures for CBU-105 Wind-Corrected Sensor Fuzed Weapon (10 BLU-108 / 40 infrared+laser top-attack anti-armor skeets)",
+  "estimated": true
+}

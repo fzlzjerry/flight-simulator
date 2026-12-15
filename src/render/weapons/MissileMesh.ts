@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { EquipmentData, MissileData } from '../../sim/data/weaponSchema';
 import { markShared } from '../dispose';
+import { STORE_MODELS, privateModel } from '../privateModels';
 
 const equipmentGeometry = new Map<string, THREE.BufferGeometry>();
 const equipmentMaterial = markShared(new THREE.MeshStandardMaterial({ color: 0x959e9e, roughness: 0.6, metalness: 0.15 }));
@@ -16,7 +17,12 @@ const podGlass = markShared(new THREE.MeshStandardMaterial({ color: 0x1c2a30, ro
  * A targeting pod of the Sniper kind (2.4 m, Ø 0.3 m), centred: the body with its rounded tail, the seeker head at the
  * nose with its faceted window looking down and ahead, the adapter on top that hangs it from the station.
  */
-export function targetingPodMesh(): THREE.Object3D {
+export function targetingPodMesh(modelKey = 'tgp'): THREE.Object3D {
+  const real = STORE_MODELS[modelKey] ? privateModel(STORE_MODELS[modelKey]) : null;
+  if (real) {
+    const g = new THREE.Group(); g.name = `equipment:${modelKey}`; g.add(real);
+    return g;
+  }
   if (!podGeometry || !podWindow) {
     const lathe = (profile: [number, number][], segments: number) => {
       const g = new THREE.LatheGeometry(profile.map(([x, r]) => new THREE.Vector2(Math.max(r, 0.005), x)), segments);
@@ -36,8 +42,14 @@ export function targetingPodMesh(): THREE.Object3D {
 
 /** A pod (a capsule) or a drop tank (a lathe of pointed ogive nose and tail with tail fins), on its pylon. */
 export function equipmentMesh(data: EquipmentData, pylon_m?: number): THREE.Object3D {
-  let geometry = equipmentGeometry.get(data.id);
   const r = data.diameter_m / 2, L = data.length_m;
+  const real = STORE_MODELS[data.id] ? privateModel(STORE_MODELS[data.id]) : null;
+  if (real) {
+    const g = new THREE.Group(); g.name = `equipment:${data.id}`; g.add(real);
+    if (pylon_m && pylon_m > 0) addStorePylon(g, L * 0.45, r, pylon_m);
+    return g;
+  }
+  let geometry = equipmentGeometry.get(data.id);
   if (!geometry) {
     if (data.role === 'fuel') {
       // the profile along x: a long ogive nose (35 %), the parallel middle, a shorter tail cone to a small cap
@@ -59,10 +71,53 @@ export function equipmentMesh(data: EquipmentData, pylon_m?: number): THREE.Obje
   const mesh = new THREE.Mesh(geometry, equipmentMaterial); mesh.name = `equipment:${data.id}`; mesh.castShadow = true;
   if (!pylon_m || pylon_m <= 0) return mesh;
   const g = new THREE.Group(); g.add(mesh);
-  const key = `${L * 0.45}:${pylon_m}`;
+  addStorePylon(g, L * 0.45, r, pylon_m);
+  return g;
+}
+
+function addStorePylon(g: THREE.Group, length: number, radius: number, pylon_m: number): void {
+  const key = `${length.toFixed(3)}:${pylon_m.toFixed(3)}`;
   let pg = pylonGeometry.get(key);
-  if (!pg) pylonGeometry.set(key, (pg = markShared(new THREE.BoxGeometry(L * 0.45, 0.07, pylon_m))));
-  const py = new THREE.Mesh(pg, pylonMaterial); py.position.set(0.05 * L, 0, -(r + pylon_m / 2)); py.castShadow = true; g.add(py);
+  if (!pg) pylonGeometry.set(key, (pg = markShared(new THREE.BoxGeometry(length, 0.07, pylon_m))));
+  const py = new THREE.Mesh(pg, pylonMaterial); py.name = 'store-pylon';
+  py.position.set(0.05 * length, 0, -(radius + pylon_m / 2)); py.castShadow = true; g.add(py);
+}
+
+/** An empty mounted external pylon remaining on the wing after releasing its store. */
+export function emptyPylonMesh(pylon_m: number, length_m = 1.4): THREE.Object3D {
+  const g = new THREE.Group(); g.name = 'empty-pylon';
+  addStorePylon(g, Math.max(0.6, length_m), 0.06, Math.max(0.12, pylon_m));
+  return g;
+}
+
+/** A multi-store adapter rack (TER-9A, BRU-57, BRU-61, LAU-88, Sidekick, MBD3) with optional pylon above it. */
+export function rackMesh(rackId: string, pylon_m?: number): THREE.Object3D {
+  const g = new THREE.Group(); g.name = `rack:${rackId}`;
+  const modelKey = `rack:${rackId}`;
+  const real = STORE_MODELS[modelKey] ? privateModel(STORE_MODELS[modelKey]) : null;
+  if (real) {
+    g.add(real);
+  } else {
+    const key = `rack-body:${rackId}`;
+    let geo = equipmentGeometry.get(key);
+    if (!geo) {
+      const dims: Record<string, [number, number, number]> = {
+        ter: [1.85, 0.24, 0.16],
+        bru57: [1.25, 0.56, 0.14],
+        bru61: [2.15, 0.42, 0.14],
+        lau88: [2.10, 0.54, 0.16],
+        sidekick: [1.60, 0.28, 0.10],
+        mbd3: [1.80, 0.48, 0.16],
+      };
+      const [lx, ly, lz] = dims[rackId] ?? [1.5, 0.36, 0.14];
+      geo = markShared(new THREE.BoxGeometry(lx, ly, lz));
+      equipmentGeometry.set(key, geo);
+    }
+    const mesh = new THREE.Mesh(geo, pylonMaterial);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    g.add(mesh);
+  }
+  if (pylon_m && pylon_m > 0) addStorePylon(g, 1.35, 0.09, pylon_m);
   return g;
 }
 
@@ -260,6 +315,12 @@ function mergeColoured(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 /** A missile (with its pylon when the station draws one), centred on the station point. */
 export function missileMesh(w: MissileData, pylon_m?: number): THREE.Object3D {
+  const real = STORE_MODELS[w.id] ? privateModel(STORE_MODELS[w.id]) : null;
+  if (real) {
+    const g = new THREE.Group(); g.name = `store:${w.id}`; g.add(real);
+    if (pylon_m && pylon_m > 0) addStorePylon(g, Math.min(0.55 * w.length_m, 2.2), w.diameter_m / 2, pylon_m);
+    return g;
+  }
   const p = parts(w);
   const g = new THREE.Group();
   g.name = `store:${w.id}`;

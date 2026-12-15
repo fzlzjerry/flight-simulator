@@ -56,6 +56,9 @@
     "jettison": [
       "Alt+KeyJ"
     ],
+    "jettisonTanks": [
+      "Shift+Alt+KeyJ"
+    ],
     "groundMode": [
       "Alt+KeyG"
     ],
@@ -252,6 +255,33 @@
     ],
     "tacticalPage": [
       "Tab"
+    ],
+    "timeScale": [
+      "Alt+BracketRight"
+    ],
+    "masterArm": [
+      "Shift+KeyA"
+    ],
+    "dogfightMode": [
+      "Alt+KeyD"
+    ],
+    "agRadarMode": [
+      "Shift+KeyR"
+    ],
+    "bombMode": [
+      "Shift+KeyB"
+    ],
+    "harmMode": [
+      "Alt+KeyH"
+    ],
+    "tgpPolarity": [
+      "Shift+KeyI"
+    ],
+    "tgpZoom": [
+      "Shift+KeyZ"
+    ],
+    "tgpLaser": [
+      "Shift+KeyL"
     ]
   },
   "mouse": {

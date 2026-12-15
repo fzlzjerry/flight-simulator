@@ -119,12 +119,19 @@ export const GunS = z.object({
 
 export const EquipmentS = z.object({
   $schema: z.string().optional(), id: z.string(), name: z.string(), kind: z.literal('equipment'),
-  /** a jammer pod, or an external fuel tank (`fuel_kg` of fuel, fed before the internal tanks, jettisonable) */
-  role: z.enum(['jammer', 'fuel']), mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
+  /** jammer pod, external fuel tank, external gun pod (e.g. F-35B GPU-9/A), HTS sensor pod, IRST pod, or targeting pod */
+  role: z.enum(['jammer', 'fuel', 'gun-pod', 'hts', 'irst-pod', 'tgp']),
+  mass_kg: z.number().positive(), length_m: z.number().positive(), diameter_m: z.number().positive(),
   carriage: z.object({ dragArea_m2: z.number().nonnegative(), rcs_m2: z.number().nonnegative() }),
   fuel_kg: z.number().positive().optional(),
   /** the carriage load-factor limit it imposes on the aircraft (g) */
   limit_g: z.number().positive().optional(),
+  /** jettisoning this store drops its stealth pylon too, restoring clean RCS & drag (e.g. F-22A LDTP) */
+  jettisonWithPylon: z.boolean().optional(),
+  /** for role === 'gun-pod': weapon catalogue gun id and ammunition capacity mounted inside the pod */
+  gun: z.object({ type: z.string(), rounds: z.number().int().positive() }).optional(),
+  /** optional jammer pod capability metadata */
+  ecm: z.object({ power: z.number().positive().optional(), drfm: z.boolean().optional() }).optional(),
   source: z.string(), estimated: z.boolean().optional(),
 });
 
@@ -141,11 +148,11 @@ export const BombS = z.object({
   /** how it is drawn: a bomb body with tail fins, or a missile with mid-body wings */
   shape: z.enum(['bomb', 'missile']).default('bomb'),
   guidance: z.object({
-    type: z.enum(['gps', 'laser', 'arm', 'tv']),
+    type: z.enum(['gps', 'laser', 'arm', 'tv', 'tri-mode', 'antiship', 'cruise']),
     /** lateral acceleration it can pull (m/s²) at the reference speed; fins lose it with the square of speed */
     maxAccel_ms2: z.number().positive(),
     refSpeed_ms: z.number().positive(),
-    /** seeker field of view half-angle (deg): laser spot, emitter, TV picture */
+    /** seeker field of view half-angle (deg): laser spot, emitter, TV picture, MMW/radar */
     seekerFov_deg: z.number().positive().optional(),
     /** advisory release range (m) */
     range_m: z.number().positive(),
@@ -155,11 +162,28 @@ export const BombS = z.object({
     cep_m: z.number().nonnegative().optional(),
     /** pure-INS fallback drift rate (m/s of flight) when GNSS is denied or emitter goes silent */
     insDrift_ms: z.number().nonnegative().optional(),
-    /** aerodynamic lift-to-drag glide ratio for winged glide bombs (e.g. LS-6) */
+    /** aerodynamic lift-to-drag glide ratio for winged glide bombs (e.g. LS-6, GBU-39/53, AGM-154) */
     glideRatio: z.number().positive().optional(),
+    /** target cruise altitude AGL (m) for low-altitude standoff cruise / sea-skimming anti-ship missiles */
+    cruiseAlt_m: z.number().positive().optional(),
   }).optional(),
-  /** a rocket motor (air-to-ground missiles): thrust along the body for a burn time */
+  /** a rocket motor (air-to-ground missiles, cruise missiles, unguided rockets): thrust along the body for a burn time */
   motor: z.object({ thrust_N: z.number().positive(), duration_s: z.number().positive() }).optional(),
+  /** multi-round unguided rocket pod (e.g. LAU-131 Hydra-70, B-8M1 S-8, B-13L S-13) */
+  salvo: z.object({
+    rounds: z.number().int().positive(),
+    cooldown_s: z.number().positive().default(0.14),
+    spread_mrad: z.number().nonnegative().default(8),
+  }).optional(),
+  /** cluster dispenser / sensor-fuzed submunitions (e.g. CBU-105 SFW, RBK-500) */
+  cluster: z.object({
+    submunitions: z.number().int().positive(),
+    patternRadius_m: z.number().positive(),
+    subCharge_kg: z.number().positive(),
+    antiArmor: z.boolean().default(false),
+  }).optional(),
+  /** unguided forward-firing rocket (fires along aircraft boresight with rocket motor) */
+  rocket: z.boolean().optional(),
   /** Synthetic velocity damping per second and maximum simulated lifetime. */
   fall: z.object({ drag: z.number().nonnegative(), life_s: z.number().positive() }),
   /**

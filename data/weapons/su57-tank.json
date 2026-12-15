@@ -1,0 +1,18 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "su57-tank",
+  "name": "PTB-2000 Drop Tank",
+  "kind": "equipment",
+  "role": "fuel",
+  "mass_kg": 180,
+  "length_m": 5.4,
+  "diameter_m": 0.66,
+  "carriage": {
+    "dragArea_m2": 0.072,
+    "rcs_m2": 0.9
+  },
+  "fuel_kg": 1600,
+  "limit_g": 6.5,
+  "source": "Estimated public figures for Russian PTB-2000 2000 L external drop tank for Su-57 ferry/long-range missions",
+  "estimated": true
+}

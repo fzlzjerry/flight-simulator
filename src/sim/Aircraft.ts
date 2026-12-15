@@ -231,6 +231,13 @@ export class Aircraft implements FcsPlant {
   canopy = 0;
   canopyOpen = false;
   canopyJettisoned = false;
+  /** Instantaneous average cannon recoil force (N, positive = aft along -x at gun mount). */
+  gunRecoil_N = 0;
+  /** Extra aft drag area (m²) from a deployed towed decoy. */
+  towedDragArea = 0;
+  /** Sustained extreme structural overload and external-store over-G timers (s). */
+  private structuralOverloadS = 0;
+  private storeOverloadS = 0;
   /** air-relative velocity in body axes for a state (scratch) */
   private readonly airVel = new Vec3();
   private readonly windN = new Vec3();
@@ -404,12 +411,18 @@ export class Aircraft implements FcsPlant {
     this.wingIce.apply(Fa, vel, qS, Vh);
     const Ma = this.t2.set(qS * ref.b * c.Cl, qS * ref.cbar * c.Cm, qS * ref.b * c.Cn);
     if (this.systems.wear > 0) Fa.addScaled(vel, -qS * 0.008 * this.systems.wear / Vh);
-    if (this.damage.dragArea > 0) {
-      Ma.x += qS * c.CL * ref.b * 0.125 * (this.damage.leftWing - this.damage.rightWing);
-      Fa.z *= this.damage.liftScale;
-      // Damaged skin adds drag along the airflow; unequal wing health creates a rolling moment.
-      const drag = qbar * this.damage.dragArea;
-      Fa.addScaled(vel, -drag / Vh);
+    if (this.damage.hasDamage) {
+      const pStab = this.damage.pitchStabilityScale;
+      const yStab = this.damage.yawStabilityScale;
+      if (pStab < 1) Ma.y *= pStab;
+      if (yStab < 1) Ma.z *= yStab;
+      if (this.damage.dragArea > 0) {
+        Ma.x += qS * c.CL * ref.b * 0.125 * (this.damage.leftWing - this.damage.rightWing);
+        Fa.z *= this.damage.liftScale;
+        // Non-wing damaged skin adds drag at aero reference; wing damage drag acts at each wing's lateral arm below.
+        const bodyDrag = qbar * this.damage.bodyDragArea;
+        if (bodyDrag > 0) Fa.addScaled(vel, -bodyDrag / Vh);
+      }
     }
     const rRef = this.t3.copy(this.aeroRef).sub(cg);
     // M_cg = M_ref + r × F
@@ -428,14 +441,38 @@ export class Aircraft implements FcsPlant {
       record.thrustF.set(0, 0, 0);
       record.thrustM.set(0, 0, 0);
     }
-    // stores: external weapons and open bay doors add drag where they are (so they also pitch and yaw the jet)
+    // Asymmetric wing damage drag applied at each wing module's position (yaws nose toward the damaged/broken wing).
+    if (this.damage.hasDamage && V > 1e-3) {
+      const k = -qbar / V;
+      for (const side of ['left', 'right'] as const) {
+        const area = this.damage.wingDragArea(side);
+        if (area <= 0) continue;
+        const mPos = this.damage.module(side === 'left' ? 'leftWing' : 'rightWing').pos;
+        const fx = k * area * u, fy = k * area * vv, fz = k * area * w;
+        const rx = mPos.x - cg.x, ry = mPos.y - cg.y, rz = mPos.z - cg.z;
+        const mx = ry * fz - rz * fy, my = rz * fx - rx * fz, mz = rx * fy - ry * fx;
+        Fx += fx; Fy += fy; Fz += fz;
+        MX += mx; MY += my; MZ += mz;
+        if (record) {
+          record.aeroF.x += fx; record.aeroF.y += fy; record.aeroF.z += fz;
+          record.aeroM.x += mx; record.aeroM.y += my; record.aeroM.z += mz;
+        }
+      }
+    }
+    // stores: external weapons, empty mounted pylons and open bay doors add drag where they are (so they also pitch and yaw the jet).
+    // External stores/pylons suffer transonic/supersonic wave-drag rise above M 0.85 (peaking ~2.1× near M 1.12).
     const sd = this.stores.drag;
     if (sd.length > 0 && V > 1e-3) {
+      const mach = V / atm.a;
+      const machFactor = mach <= 0.85 ? 1
+        : mach <= 1.12 ? 1 + 1.1 * ((mach - 0.85) / 0.27) ** 1.4
+        : 1.55 + 0.55 * Math.exp(-3.2 * (mach - 1.12));
       const k = -qbar / V;
       for (const it of sd) {
-        const fx = k * it.area * u,
-          fy = k * it.area * vv,
-          fz = k * it.area * w;
+        const effArea = it.external ? it.area * machFactor : it.area;
+        const fx = k * effArea * u,
+          fy = k * effArea * vv,
+          fz = k * effArea * w;
         const rx = it.pos.x - cg.x,
           ry = it.pos.y - cg.y,
           rz = it.pos.z - cg.z;
@@ -471,6 +508,22 @@ export class Aircraft implements FcsPlant {
         record.aeroF.x += fx; record.aeroF.y += fy; record.aeroF.z += fz;
         record.aeroM.x += mx; record.aeroM.y += my; record.aeroM.z += mz;
       }
+    }
+    // Towed RF decoy drag along airflow at aft tail mount
+    if (this.towedDragArea > 0 && V > 1e-3) {
+      const k = (-qbar / V) * this.towedDragArea;
+      const fx = k * u, fy = k * vv, fz = k * w;
+      Fx += fx; Fy += fy; Fz += fz;
+      if (record) { record.aeroF.x += fx; record.aeroF.y += fy; record.aeroF.z += fz; }
+    }
+    // Cannon firing recoil force (-x body axis) and off-axis torque at gun muzzle mount
+    if (this.gunRecoil_N > 0 && this.stores.gun) {
+      const fx = -this.gunRecoil_N;
+      const gp = this.stores.gun.pos;
+      const ry = gp.y - cg.y, rz = gp.z - cg.z;
+      const my = rz * fx, mz = -ry * fx;
+      Fx += fx; MY += my; MZ += mz;
+      if (record) { record.thrustF.x += fx; record.thrustM.y += my; record.thrustM.z += mz; }
     }
     // thrust (a STOVL engine: its main-nozzle share of the lift while converted, swivelled about its pivot; the
     // nozzle's yaw vectoring is live only while converted)
@@ -742,6 +795,7 @@ export class Aircraft implements FcsPlant {
   spawn(ic: SpawnConditions): void {
     this.epoch++;
     this.damage.reset();
+    this.structuralOverloadS = this.storeOverloadS = 0;
     this.massModel.setDetachedWings(null, null);
     this.canopy = 0; this.canopyOpen = this.canopyJettisoned = false;
     this.turbulence.reset();
@@ -845,13 +899,54 @@ export class Aircraft implements FcsPlant {
     this.lastDt = dt;
     this.cmd = c;
     this.systems.step(dt, this.obs, c.throttle);
+    // Extreme sustained structural over-G (>1.38× limit) or extreme overspeed (>1.30× max Mach/q) snaps a wing.
+    // Guarded by FBW limiter during normal flight; only reachable on direct/limiter-off extremes or terminal dives.
+    if (!this.obs.onGround && (this.systems.loadRatio > 1.38 || this.systems.speedRatio > 1.3)) {
+      this.structuralOverloadS += dt;
+      if (this.structuralOverloadS >= 1.2) {
+        this.structuralOverloadS = 0;
+        const leftDead = this.damage.module('leftWing').detached;
+        const rightDead = this.damage.module('rightWing').detached;
+        if (!leftDead || !rightDead) {
+          const wingId = !leftDead && (this.obs.p >= 0 || rightDead) ? 'leftWing' : 'rightWing';
+          this.damage.hitModule(wingId, 1);
+          this.landingEvents.push(this.systems.speedRatio > 1.3 ? 'WING FAILURE · OVERSPEED' : 'WING FAILURE · OVER-G');
+        }
+      }
+    } else {
+      this.structuralOverloadS = Math.max(0, this.structuralOverloadS - dt * 2);
+    }
+    // External store shear under sustained load well beyond carriage G-limit.
+    const storeLim = this.stores.limitG;
+    if (!this.obs.onGround && Number.isFinite(storeLim) && Math.abs(this.obs.nz) > storeLim * 1.25) {
+      this.storeOverloadS += dt;
+      if (this.storeOverloadS >= 0.8) {
+        this.storeOverloadS = 0;
+        let sheared = false;
+        for (const s of this.stores.stations) {
+          if (s.bay === null && s.equipment?.limit_g && Math.abs(this.obs.nz) > s.equipment.limit_g * 1.25) {
+            this.stores.drop(s.id);
+            sheared = true;
+          }
+        }
+        if (sheared) {
+          this.massModel.setStores(this.stores.masses);
+          this.landingEvents.push('EXTERNAL STORES SHEARED · OVER-G');
+        }
+      }
+    } else {
+      this.storeOverloadS = Math.max(0, this.storeOverloadS - dt * 2);
+    }
     this.damage.step(dt, this.massModel.fuelMass, c.throttle, this.obs.V);
     this.syncWingMass();
     if (this.damage.hasDamage) for (const s of this.stores.stations) {
       if (s.store && Math.abs(s.pos.y) > this.data.geometry.span_m * 0.22 && this.damage.module(s.pos.y < 0 ? 'leftWing' : 'rightWing').detached) { this.stores.drop(s.id); this.massModel.setStores(this.stores.masses); }
     }
-    // 1. FCS on observables from the end of the previous step; damaged controls narrow its envelope
+    // 1. FCS on observables from the end of the previous step; damaged controls and F-16 CAT III heavy stores narrow its envelope
     const d = this.damage;
+    const hasHeavyExternalBombs = this.stores.stations.some((s) => s.bay === null && s.bomb && s.bomb.mass_kg >= 400);
+    this.fcs.cat3 = this.data.id === 'f16c' && (Number.isFinite(storeLim) || hasHeavyExternalBombs);
+    this.fcs.storesLimitG = Math.min(storeLim, hasHeavyExternalBombs ? 5.5 : Infinity);
     this.fcs.rollAuthority = d.hasDamage ? 0.3 + 0.7 * d.controls * (0.5 + 0.5 * Math.min(d.leftWing, d.rightWing)) : 1;
     this.fcs.pitchAuthority = d.hasDamage ? 0.3 + 0.7 * d.controls * (0.5 + 0.5 * (d.health('leftTail') + d.health('rightTail')) / 2) : 1;
     const authority = this.systems.controlAuthority;

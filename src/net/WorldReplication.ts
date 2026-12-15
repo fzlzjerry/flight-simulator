@@ -201,7 +201,7 @@ export class WorldReplication {
     const b = this.battle, g = b.ground;
     if (m.generation !== this.receivedGeneration) {
       this.receivedGeneration = m.generation;
-      g.reset(); b.sams.length = 0; b.tankers.length = 0; this.frames.length = 0; this.bombFrames.clear();
+      g.reset(); b.sams.length = 0; b.tankers.length = 0; b.awacs.length = 0; b.iads.reset(); this.frames.length = 0; this.bombFrames.clear();
     } else {
       // Keep object identity: seekers can be holding these targets while another target is added.
       for (let i = g.targets.length - 1; i >= 0; i--) if (!m.targets.some((t) => t.id === g.targets[i].id)) g.targets.splice(i, 1);
@@ -216,7 +216,7 @@ export class WorldReplication {
       const system = SAM_SYSTEMS[s.system], missile = this.catalog[system.missile];
       if (missile?.kind === 'missile') b.sams.push(new SamSite(s.id, s.team, system, missile, s.north, s.east, s.heading, g, this.world, s.parts));
     }
-    for (const t of m.tankers) if (!b.tankers.some((x) => x.id === t.id)) b.tankers.push(new Tanker(t.id, t.team, t.north, t.east, t.altitude, t.heading, t.speed, t.leg));
+    for (const t of m.tankers) if (!b.tankers.some((x) => x.id === t.id)) b.tankers.push(new Tanker(t.id, t.team, t.north, t.east, t.altitude, t.heading, t.speed, t.leg, this.world));
     this.addFrame(m.frame); this.place();
   }
 

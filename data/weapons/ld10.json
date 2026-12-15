@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "ld10",
+  "name": "LD-10 (CM-102)",
+  "kind": "bomb",
+  "mass_kg": 200,
+  "length_m": 3.99,
+  "diameter_m": 0.203,
+  "colour": "#e2e4e6",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 22000,
+    "duration_s": 9
+  },
+  "fall": {
+    "drag": 0.0052,
+    "life_s": 160
+  },
+  "gameplay": {
+    "hitRadius_m": 12,
+    "damage": 80,
+    "charge_kg": 25
+  },
+  "carriage": {
+    "dragArea_m2": 0.036,
+    "rcs_m2": 0.42
+  },
+  "guidance": {
+    "type": "arm",
+    "maxAccel_ms2": 180,
+    "refSpeed_ms": 720,
+    "seekerFov_deg": 60,
+    "range_m": 85000,
+    "pn": 4.0,
+    "cep_m": 4,
+    "insDrift_ms": 0.35
+  },
+  "source": "Public figures for Chinese LD-10 / CM-102 compact anti-radiation missile (PL-12 airframe, fits J-20 internal bay)",
+  "estimated": true
+}

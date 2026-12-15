@@ -164,7 +164,7 @@
           { "x_m": -15.4, "width_m": 1.3, "height_m": 1.2, "zc_m": -0.2, "n": 2 }
         ]
       },
-      "nozzles": [{"pos_m":[-13.896, 0, 0.026], "radius_m":0.5, "length_m":1.4}],
+      "nozzles": [{ "pos_m": [-13.896, 0, 0.026], "radius_m": 0.5, "length_m": 1.4 }],
       "intakes": [
         { "pos_m": [-5.2, -1.25, 0.05], "width_m": 0.75, "height_m": 1, "length_m": 5 },
         { "pos_m": [-5.2, 1.25, 0.05], "width_m": 0.75, "height_m": 1, "length_m": 5 }
@@ -177,7 +177,7 @@
     "empty_kg": 13290,
     "cgEmpty_m": [-8.8305, 0, -0.0334],
     "inertiaEmpty_kgm2": { "Ixx": 25783.6707, "Iyy": 103974.7072, "Izz": 131295.3681, "Ixz": 4026.2579 },
-    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[-3.042, 0, -0.455]}],
+    "fixed": [{ "id": "pilot", "mass_kg": 100, "pos_m": [-3.042, 0, -0.455] }],
     "fuelTanks": [
       { "id": "fwd", "capacity_kg": 2500, "pos_m": [-7.2535, 0, 0], "inertiaPerKg_m2": [1.9349, 8.4039, 10.435] },
       { "id": "centre-wing", "capacity_kg": 4000, "pos_m": [-8.7535, 0, 0.2], "inertiaPerKg_m2": [1.9349, 8.4039, 10.435] },
@@ -199,7 +199,7 @@
           "idle": "T_idle",
           "mil": "T_mil",
           "max": "T_max",
-          "source": "wiki-f135 (125 / 191 kN); deck shape estimated",
+          "source": "wiki-f135 (125 / 191 kN); dry non-supercruise lapse (milTR 0.92)",
           "estimated": true
         },
         "spool": { "model": "stevens-lewis", "timeScale": 1.1, "milLever": 1 },
@@ -212,10 +212,10 @@
           "source": "estimated (0.70 / 1.9 lb/(lbf·h))",
           "estimated": true
         },
-        "nozzle": { "radius_m": 0.5, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "nozzle": { "radius_m": 0.5, "areaRatio": { "idle": 0.85, "mil": 0.6, "maxAB": 1 } },
         "tvc": null,
         "rotorH_kgm2s": 355,
-        "source": "wiki-f135 (125 / 191 kN); deck shape estimated"
+        "source": "wiki-f135 (125 / 191 kN); dry non-supercruise lapse (milTR 0.92)"
       }
     ],
     "throttle": { "abDetent": 1, "max": 1.1 },
@@ -237,7 +237,7 @@
           7054.61, 6447.77, 5784.02, 5158.21, 4172.08, 2654.96, 1137.84, -379.28, -1896.4, -3413.52, -4930.64, -6447.77, -8723.45
         ],
         "units": "N",
-        "source": "wiki-f135 (125 / 191 kN); deck shape estimated",
+        "source": "wiki-f135 (125 / 191 kN); dry non-supercruise lapse (milTR 0.92)",
         "estimated": true,
         "notes": "generic afterburning-turbofan deck: TP-1538 F100 installed-thrust shape scaled to MIL 125.0 kN / MAX 191.0 kN; M>1 Mattingly lapse TR 1.055; >50 kft ∝ δ"
       },
@@ -248,19 +248,19 @@
           [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5]
         ],
         "data": [
-          125000, 125000, 124310, 124606, 122141, 115142, 85250.9, 28643, 0, 0, 0, 0, 0,
-          90201.1, 90201.1, 91798.1, 96993.3, 100315, 97082, 85653.7, 60642.4, 13044.8, 0, 0, 0, 0,
-          61119.9, 62233.8, 65161.7, 69893.5, 76399.8, 79357.3, 82171.6, 71868.1, 48774.7, 4833.58, 0, 0, 0,
-          38939.3, 39826.5, 42291, 45938.5, 52444.8, 60134.1, 77035.7, 83615.4, 72811.9, 48128.8, 1233.96, 0, 0,
-          24152.2, 24349.4, 25630.9, 27996.8, 32038.6, 37460.6, 47989.4, 62976.3, 61109.5, 49517.5, 25125.3, 0, 0,
-          13801.3, 13801.3, 15378.5, 16364.4, 19026, 22772.1, 29172.5, 38283, 37148.1, 30101.4, 15273.5, 0, 0,
-          8556.15, 8556.15, 9534, 10145.2, 11795.3, 14117.6, 18085.6, 23733.7, 23030.1, 18661.5, 9468.89, 0, 0,
-          5309.92, 5309.92, 5916.77, 6296.05, 7320.11, 8761.37, 11223.9, 14729.1, 14292.4, 11581.3, 5876.36, 0, 0
+          125000, 125000, 124310, 124606, 122141, 115142, 12682.6, 0, 0, 0, 0, 0, 0,
+          90201.1, 90201.1, 91798.1, 96993.3, 100315, 97082, 41293.5, 2020.38, 0, 0, 0, 0, 0,
+          61119.9, 62233.8, 65161.7, 69893.5, 76399.8, 79357.3, 43355.5, 17902.7, 0, 0, 0, 0, 0,
+          38939.3, 39826.5, 42291, 45938.5, 52444.8, 60134.1, 37750.4, 20653.7, 8400.61, 0, 0, 0, 0,
+          24152.2, 24349.4, 25630.9, 27996.8, 32038.6, 37460.6, 29649.7, 17624.2, 8971.19, 2730.87, 0, 0, 0,
+          13801.3, 13801.3, 15378.5, 16364.4, 19026, 22772.1, 18023.9, 10713.7, 5453.54, 1660.08, 0, 0, 0,
+          8556.15, 8556.15, 9534, 10145.2, 11795.3, 14117.6, 11174, 6641.99, 3380.94, 1029.17, 0, 0, 0,
+          5309.92, 5309.92, 5916.77, 6296.05, 7320.11, 8761.37, 6934.56, 4122, 2098.2, 638.702, 0, 0, 0
         ],
         "units": "N",
-        "source": "wiki-f135 (125 / 191 kN); deck shape estimated",
+        "source": "wiki-f135 (125 / 191 kN); dry non-supercruise lapse (milTR 0.92)",
         "estimated": true,
-        "notes": "generic afterburning-turbofan deck: TP-1538 F100 installed-thrust shape scaled to MIL 125.0 kN / MAX 191.0 kN; M>1 Mattingly lapse TR 1.055; >50 kft ∝ δ"
+        "notes": "generic afterburning-turbofan deck: TP-1538 F100 installed-thrust shape scaled to MIL 125.0 kN / MAX 191.0 kN; M>1 Mattingly lapse TR 0.92; >50 kft ∝ δ"
       },
       "T_max": {
         "args": ["alt_m", "mach"],
@@ -279,7 +279,7 @@
           9185.71, 9553.14, 10416.6, 11812.8, 14513.4, 18580.9, 23803.3, 31237, 31211.8, 27074.9, 17542, 0, 0
         ],
         "units": "N",
-        "source": "wiki-f135 (125 / 191 kN); deck shape estimated",
+        "source": "wiki-f135 (125 / 191 kN); dry non-supercruise lapse (milTR 0.92)",
         "estimated": true,
         "notes": "generic afterburning-turbofan deck: TP-1538 F100 installed-thrust shape scaled to MIL 125.0 kN / MAX 191.0 kN; M>1 Mattingly lapse TR 1.055; >50 kft ∝ δ"
       }
@@ -386,7 +386,7 @@
         { "table": "dCX_stab", "estimated": true }
       ],
       "CY": [
-        { "table": "CY_beta", "mul": [{"table":"beta_shape"}], "estimated": true },
+        { "table": "CY_beta", "mul": [{ "table": "beta_shape" }], "estimated": true },
         { "table": "dCY_flaperon_d", "mul": ["flaperon_d_deg"], "estimated": true },
         { "table": "dCY_stab_d", "mul": ["stab_d_deg"], "estimated": true },
         { "table": "dCY_rudder_s", "mul": ["rudder_s_deg"], "estimated": true },
@@ -402,7 +402,7 @@
         { "table": "CZad", "mul": ["adot_hat"], "estimated": true }
       ],
       "Cl": [
-        { "table": "Cl_beta", "mul": [{"table":"beta_shape"}], "estimated": true },
+        { "table": "Cl_beta", "mul": [{ "table": "beta_shape" }], "estimated": true },
         { "table": "dCl_flaperon_d", "mul": ["flaperon_d_deg"], "estimated": true },
         { "table": "dCl_stab_d", "mul": ["stab_d_deg"], "estimated": true },
         { "table": "dCl_rudder_s", "mul": ["rudder_s_deg"], "estimated": true },
@@ -426,7 +426,7 @@
         }
       ],
       "Cn": [
-        { "table": "Cn_beta", "mul": [{"table":"beta_shape"}], "estimated": true },
+        { "table": "Cn_beta", "mul": [{ "table": "beta_shape" }], "estimated": true },
         { "table": "dCn_flaperon_d", "mul": ["flaperon_d_deg"], "estimated": true },
         { "table": "dCn_stab_d", "mul": ["stab_d_deg"], "estimated": true },
         { "table": "dCn_rudder_s", "mul": ["rudder_s_deg"], "estimated": true },
@@ -2021,12 +2021,6 @@
     "license": "GPL-3.0 (FlightGear F-35B by Petar Jedvaj, Detlef Faber, F-GTUX, Stuart Cassie and Gary Brown; B-model geometry used for the A)",
     "source": "FlightGear Aircraft-2020 F-35B.zip (sha256 55457832…794f)",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [-7.742, 0, 0.245] },
-    "paint": {
-      "albedoScale": 0.7,
-      "roughness": 0.66,
-      "source": "texture averages 0.187; FS 36170 ≈ 0.13; radar-absorbent coating, matte"
-    },
-    "canopy": { "tint": [0.8, 0.62, 0.26], "source": "F-35 gold-tinted (metallised) canopy" },
     "nodes": {
       "stab_L": { "node": ["elevators_L"], "hinge": [[6.18, 0.32, 0.87], [6.18, 0.32, -0.87]], "drive": "stab_L", "gain": 1 },
       "stab_R": { "node": ["elevators_R"], "hinge": [[6.18, 0.32, 0.87], [6.18, 0.32, -0.87]], "drive": "stab_R", "gain": 1 },
@@ -2218,7 +2212,13 @@
       ],
       "openDeg": 9,
       "source": "FG F-35B Engine.xml petal animation (disabled there): the 12 petals rotate ≈10° with nozzle position; hinges derived from the petal geometry at load"
-    }
+    },
+    "paint": {
+      "albedoScale": 0.7,
+      "roughness": 0.66,
+      "source": "texture averages 0.187; FS 36170 ≈ 0.13; radar-absorbent coating, matte"
+    },
+    "canopy": { "tint": [0.8, 0.62, 0.26], "source": "F-35 gold-tinted (metallised) canopy" }
   },
   "cockpit": {
     "stick": "side",
@@ -2236,17 +2236,83 @@
         "pos_m": [-7.9, -1.05, 0.66],
         "bay": "left",
         "launch": "eject",
-        "types": ["aim120d", "aim120c", "gbu32", "gbu12", "gbu31"]
+        "types": [
+          "aim120d",
+          "aim120c",
+          "aim260",
+          "sidekick:2xaim120d",
+          "sidekick:2xaim260",
+          "gbu32",
+          "gbu12",
+          "gbu31",
+          "gbu38",
+          "gbu54",
+          "bru61:4xgbu53",
+          "bru61:4xgbu39",
+          "agm154",
+          "agm88g",
+          "jsm"
+        ]
       },
-      { "id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "bay": "left", "launch": "eject", "types": ["aim120d", "aim120c"] },
-      { "id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "bay": "right", "launch": "eject", "types": ["aim120d", "aim120c"] },
+      { "id": "bayLI", "pos_m": [-7.85, -0.55, 0.68], "bay": "left", "launch": "eject", "types": ["aim120d", "aim120c", "aim260"] },
+      { "id": "bayRI", "pos_m": [-7.85, 0.55, 0.68], "bay": "right", "launch": "eject", "types": ["aim120d", "aim120c", "aim260"] },
       {
         "id": "bayRO",
         "pos_m": [-7.9, 1.05, 0.66],
         "bay": "right",
         "launch": "eject",
-        "types": ["aim120d", "aim120c", "gbu32", "gbu12", "gbu31"]
-      }
+        "types": [
+          "aim120d",
+          "aim120c",
+          "aim260",
+          "sidekick:2xaim120d",
+          "sidekick:2xaim260",
+          "gbu32",
+          "gbu12",
+          "gbu31",
+          "gbu38",
+          "gbu54",
+          "bru61:4xgbu53",
+          "bru61:4xgbu39",
+          "agm154",
+          "agm88g",
+          "jsm"
+        ]
+      },
+      { "id": "extTipL", "pos_m": [-9.85, -4.55, 0.36], "launch": "rail", "types": ["aim9x"], "pylon_m": 0.14, "pylonRcs_m2": 0.1 },
+      {
+        "id": "extMidL",
+        "pos_m": [-9.15, -3.35, 0.44],
+        "launch": "eject",
+        "types": ["aim120d", "aim260", "gbu12", "gbu38", "gbu54", "agm88g", "agm154", "bru61:4xgbu53", "bru57:2xgbu54", "ter:3xgbu12"],
+        "pylon_m": 0.24,
+        "pylonRcs_m2": 0.18
+      },
+      {
+        "id": "extInnerL",
+        "pos_m": [-8.65, -2.25, 0.5],
+        "launch": "eject",
+        "types": ["aim120d", "aim260", "gbu31", "gbu32", "mk84", "agm158", "agm88g", "jsm", "bru61:4xgbu53", "bru57:2xcbu105"],
+        "pylon_m": 0.28,
+        "pylonRcs_m2": 0.22
+      },
+      {
+        "id": "extInnerR",
+        "pos_m": [-8.65, 2.25, 0.5],
+        "launch": "eject",
+        "types": ["aim120d", "aim260", "gbu31", "gbu32", "mk84", "agm158", "agm88g", "jsm", "bru61:4xgbu53", "bru57:2xcbu105"],
+        "pylon_m": 0.28,
+        "pylonRcs_m2": 0.22
+      },
+      {
+        "id": "extMidR",
+        "pos_m": [-9.15, 3.35, 0.44],
+        "launch": "eject",
+        "types": ["aim120d", "aim260", "gbu12", "gbu38", "gbu54", "agm88g", "agm154", "bru61:4xgbu53", "bru57:2xgbu54", "ter:3xgbu12"],
+        "pylon_m": 0.24,
+        "pylonRcs_m2": 0.18
+      },
+      { "id": "extTipR", "pos_m": [-9.85, 4.55, 0.36], "launch": "rail", "types": ["aim9x"], "pylon_m": 0.14, "pylonRcs_m2": 0.1 }
     ],
     "bays": [
       { "id": "left", "open_s": 0.8, "dragArea_m2": 0.25, "rcsOpen_m2": 1 },
@@ -2254,9 +2320,37 @@
     ],
     "loadouts": {
       "air-to-air": { "bayLO": "aim120d", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "aim120d" },
+      "air-to-air · C-7": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" },
+      "Sidekick 6× BVR": { "bayLO": "sidekick:2xaim260", "bayLI": "aim260", "bayRI": "aim260", "bayRO": "sidekick:2xaim260" },
+      "beast mode · A2A": {
+        "bayLO": "sidekick:2xaim260",
+        "bayLI": "aim260",
+        "bayRI": "aim260",
+        "bayRO": "sidekick:2xaim260",
+        "extTipL": "aim9x",
+        "extMidL": "aim260",
+        "extInnerL": "aim260",
+        "extInnerR": "aim260",
+        "extMidR": "aim260",
+        "extTipR": "aim9x"
+      },
       "JDAM strike": { "bayLO": "gbu32", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "gbu32" },
       "laser strike": { "bayLO": "gbu12", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "gbu12" },
-      "air-to-air · C-7": { "bayLO": "aim120c", "bayLI": "aim120c", "bayRI": "aim120c", "bayRO": "aim120c" }
+      "SDB II stealth": { "bayLO": "bru61:4xgbu53", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "bru61:4xgbu53" },
+      "SEAD · AARGM-ER": { "bayLO": "agm88g", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "agm88g" },
+      "anti-ship · JSM": { "bayLO": "jsm", "bayLI": "aim120d", "bayRI": "aim120d", "bayRO": "jsm" },
+      "beast mode · strike": {
+        "bayLO": "bru61:4xgbu53",
+        "bayLI": "aim120d",
+        "bayRI": "aim120d",
+        "bayRO": "bru61:4xgbu53",
+        "extTipL": "aim9x",
+        "extMidL": "ter:3xgbu12",
+        "extInnerL": "gbu31",
+        "extInnerR": "gbu31",
+        "extMidR": "ter:3xgbu12",
+        "extTipR": "aim9x"
+      }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "gau22", "pos_m": [-6.4, -0.75, -0.6], "rounds": 181 },
@@ -2265,7 +2359,7 @@
   },
   "signature": {
     "rcs_m2": { "front": 0.001, "side": 0.05, "rear": 0.02, "top": 0.1, "bottom": 0.1 },
-    "lobes": [{"az_deg":54, "width_deg":5, "gain_dB":11}, {"az_deg":90, "width_deg":5.5, "gain_dB":9}],
+    "lobes": [{ "az_deg": 54, "width_deg": 5, "gain_dB": 11 }, { "az_deg": 90, "width_deg": 5.5, "gain_dB": 9 }],
     "bandFactor": { "x": 1, "s": 6.5, "vhf": 25 },
     "ir": { "mil": 0.85, "idle": 0.2, "ab": 6, "front": 0.12, "side": 0.45, "skinScale": 0.8 },
     "source": "open-literature estimates (frontal ≈0.001 m²)",
@@ -2287,8 +2381,37 @@
       "eccm": 3.4
     },
     "irst": { "name": "AN/AAQ-40 EOTS", "range_km": 60, "az_deg": 75, "el_deg": 60, "laserRange_km": 15 },
-    "rwr": { "name": "AN/ASQ-239", "sensitivity": 2, "lpiIntercept": 2.2 },
+    "rwr": { "name": "AN/ASQ-239", "sensitivity": 2, "lpiIntercept": 2.2, "elLimit_deg": 80, "bands": ["x", "s", "vhf"] },
     "source": "AN/APG-81 AESA ≈150 km against 1 m², EOTS IRST mode, ASQ-239 (open-literature estimates)",
+    "estimated": true
+  },
+  "avionics": {
+    "radar": {
+      "modes": ["pd", "tws", "acm", "vertical", "hmd"],
+      "sweep_s": 1.2,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 6,
+      "minRange_m": 150,
+      "slewRate_degs": 1800,
+      "interleavedSearch": true
+    },
+    "observation": { "rwrError_deg": 1.5, "interferenceChance": 0.1 },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
+    "jammer": "standard",
+    "jammerProfile": { "erp": 1.8, "technique": "drfm", "coverage": "omni" },
+    "towed": true,
+    "targetingPod": "internal",
+    "refuelling": { "type": "boom", "pos_m": [-5.6, 0, -0.85] },
+    "datalink": { "name": "MADL", "range_km": 320, "protocol": "madl", "lpi": true },
+    "das": { "name": "AN/AAQ-37 DAS", "range_km": 38, "trackAir": true },
+    "lwr": true,
+    "countermeasures": { "flares": 48, "chaff": 48 },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true
   },
   "performanceTargets": [
@@ -2370,32 +2493,5 @@
     "knobs": { "cd0Scale": 1.24, "waveDrag": 1.128, "thrustScale": 0.908, "TR": 1.055, "suction": 0.564 },
     "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, sustained_turn, alpha_limit); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]",
     "tool": "tools/calibrate.ts"
-  },
-  "avionics": {
-    "radar": {
-      "modes": ["pd", "tws", "acm", "vertical", "hmd"],
-      "sweep_s": 1.2,
-      "beam_deg": 8,
-      "searchElevation_deg": 24,
-      "memory_s": 3,
-      "acquire_s": 0.3,
-      "supportChannels": 6,
-      "minRange_m": 150,
-      "slewRate_degs": 1800,
-      "interleavedSearch": true
-    },
-    "observation": { "rwrError_deg": 1.5, "interferenceChance": 0.1 },
-    "hmd": "standard",
-    "hmdLimit_deg": 85,
-    "maws": { "range_m": 6500, "coverage_deg": 180, "dwell_s": 0.3 },
-    "jammer": "standard",
-    "jammerProfile": { "erp": 1.8, "technique": "drfm", "coverage": "omni" },
-    "towed": true,
-    "targetingPod": "internal",
-    "refuelling": { "type": "boom", "pos_m": [-5.6, 0, -0.85] },
-    "datalink": { "name": "MADL", "range_km": 300 },
-    "countermeasures": { "flares": 48, "chaff": 48 },
-    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
   }
 }

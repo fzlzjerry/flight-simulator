@@ -40,6 +40,8 @@ describe('shared cloud optical visibility', () => {
   });
   it('switches fitted sources without preserving unfinished acquisition or dropping established locks', () => {
     const b = new Battlespace(), own = jet(b, 'su27', 0), target = jet(b, 'f16c', 1, 3000);
+    // Strip datalink to test rejecting an unfitted source cleanly
+    own.ac.data.avionics = { ...own.sensors.config, datalink: undefined };
     own.sensors.lock = target; own.sensors.irstLockId = target.id;
     own.sensors.acquiringId = 99; own.sensors.acquisition = 0.8;
     expect(own.sensors.setSource('irst')).toBe(true);

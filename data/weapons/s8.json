@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "s8",
+  "name": "B-8M1 S-8KOM",
+  "kind": "bomb",
+  "mass_kg": 360,
+  "length_m": 2.76,
+  "diameter_m": 0.52,
+  "colour": "#7d827e",
+  "shape": "missile",
+  "rocket": true,
+  "salvo": {
+    "rounds": 10,
+    "cooldown_s": 0.14,
+    "spread_mrad": 10
+  },
+  "motor": {
+    "thrust_N": 9200,
+    "duration_s": 0.9
+  },
+  "fall": {
+    "drag": 0.032,
+    "life_s": 28
+  },
+  "gameplay": {
+    "hitRadius_m": 11,
+    "damage": 55,
+    "charge_kg": 7.5,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.072,
+    "rcs_m2": 0.55
+  },
+  "source": "Public figures for Russian B-8M1 20-tube 80 mm S-8KOM rocket pod (fires 10 paired salvos of shaped-charge HE rockets)",
+  "estimated": true
+}

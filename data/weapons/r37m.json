@@ -1,0 +1,125 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r37m",
+  "name": "R-37M (RVV-BD)",
+  "seekerType": "arh",
+  "mass_kg": 510,
+  "length_m": 4.2,
+  "diameter_m": 0.38,
+  "fins": {
+    "mid": {
+      "span_m": 0.26,
+      "rootChord_m": 1.1,
+      "tipChord_m": 0.35,
+      "x_m": 1.85,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.24,
+      "rootChord_m": 0.42,
+      "tipChord_m": 0.22,
+      "x_m": 3.72,
+      "count": 4
+    }
+  },
+  "colour": "#e6e8e4",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 64000,
+        "duration_s": 4.4,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 22000,
+        "duration_s": 10.0,
+        "delay_s": 36
+      }
+    ],
+    "propellant_kg": 225,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0,
+        0.28
+      ],
+      [
+        0.8,
+        0.28
+      ],
+      [
+        1,
+        0.46
+      ],
+      [
+        1.15,
+        0.52
+      ],
+      [
+        1.5,
+        0.46
+      ],
+      [
+        2,
+        0.4
+      ],
+      [
+        3,
+        0.33
+      ],
+      [
+        4,
+        0.28
+      ],
+      [
+        6,
+        0.25
+      ]
+    ],
+    "cnAlpha_perRad": 15.0,
+    "xcp_m": 2.35,
+    "cnDelta_perRad": 6.8,
+    "xFin_m": 3.92,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -68
+  },
+  "maxG": 24,
+  "life_s": 240,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 8,
+    "range_m": 30000,
+    "trackRate_degs": 28,
+    "ccm": 0.8
+  },
+  "guidance": {
+    "pn": 4.2,
+    "loft_deg": 30,
+    "loftRange_m": 45000,
+    "datalink": true,
+    "datalinkMode": "two-way",
+    "navigation": "gps-ins"
+  },
+  "fuze": {
+    "proximity_m": 16,
+    "armTime_s": 1.4
+  },
+  "warhead": {
+    "mass_kg": 60,
+    "lethalRadius_m": 16
+  },
+  "carriage": {
+    "dragArea_m2": 0.085,
+    "rcs_m2": 1.1
+  },
+  "envelope": {
+    "rMin_m": 3000,
+    "rMax_m": 280000
+  },
+  "source": "Estimated public figures for Vympel R-37M / RVV-BD (510 kg, 4.20 m, 60 kg warhead, Mach 5-6 boost-glide, 260-300 km envelope)",
+  "estimated": true
+}

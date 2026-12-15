@@ -20,6 +20,7 @@ import type { AircraftData } from '../../sim/data/schema';
 import type { Aircraft } from '../../sim/Aircraft';
 import type { NavigationStatus } from '../../world/navigation';
 import { TacticalDisplays, type RwrPicture, type TacticalPicture } from '../../ui/TacticalDisplays';
+import { localizeCanvas } from '../../i18n';
 import type { HudUnits } from '../../ui/Hud';
 import { FlightInstruments, panelAction, type FlightPage, type PanelAction } from './FlightInstruments';
 import { buildGrip, buildInstrumentFrame, buildPedal, buildTubTrim, canvasTexture } from './CockpitHardware';
@@ -45,7 +46,7 @@ const PANELS: Record<CockpitPanelStyle, PanelLayout> = {
   panoramic: { page: 0.178, gap: 0.002, drop: 0.383, scope: 0.09, panoramic: true },
 };
 const DEFAULT_STYLE: Record<string, CockpitPanelStyle> = {
-  f22a: 'wide', f35a: 'panoramic', f35b: 'panoramic', j20: 'wide', su57: 'wide',
+  f22a: 'wide', f35a: 'panoramic', f35b: 'panoramic', j20: 'panoramic', su57: 'wide',
 };
 
 export function canopySurface(node: string, material: string, opacity: number, blended = opacity < 1): 'glass' | 'paint' | undefined {
@@ -108,7 +109,9 @@ export class CockpitShell {
   /** display brightness multiplier: 0.85 drawn straight to the screen, more when the output pass tone-maps them */
   static displayGain = 0.85;
   readonly group = new THREE.Group();
-  private readonly combiner: THREE.Mesh;
+  /** False on HMDS-only fighters (F-35A / F-35B) that omit physical HUD projector & combiner glass. */
+  readonly hasPhysicalHud: boolean;
+  private readonly combiner: THREE.Mesh | null;
   private readonly corner = new THREE.Vector3();
   private readonly fcr: { t: THREE.CanvasTexture; d: TacticalDisplays; mesh: THREE.Mesh };
   private readonly sa: { t: THREE.CanvasTexture; d: TacticalDisplays; mesh: THREE.Mesh; g: CanvasRenderingContext2D };
@@ -211,24 +214,29 @@ export class CockpitShell {
       hood.translate(lipX, -0.37, lipZ);
       add(hood, coaming, g, true);
     }
-    // ---- HUD: body in the coaming, frame posts, two combiner glasses
-    const hx = ex + 0.6;
-    rbox(0.16, 0.17, 0.05, hx + 0.08, 0, ez + 0.11, black, 0, 0.012, g, true);
-    for (const y of [-0.075, 0.075]) rbox(0.008, 0.007, 0.15, hx - 0.01, y, ez + 0.02, frame, 0.32, 0.003, g, true);
-    rbox(0.008, 0.155, 0.007, hx - 0.035, 0, ez - 0.05, frame, 0, 0.003, g, true);
-    const combiner = new THREE.MeshStandardMaterial({ color: 0x86b896, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.12, depthWrite: false, envMapIntensity: 0.8 });
-    const addCombiner = (dx: number) => {
-      const c = add(new THREE.PlaneGeometry(0.145, 0.13).applyMatrix4(facePilot), combiner);
-      c.position.set(hx - 0.02 + dx, 0, ez + 0.015);
-      c.rotation.y = 0.32;
-      c.renderOrder = 3;
-      return c;
-    };
-    this.combiner = addCombiner(0);
-    this.combiner.name = 'hud:aperture';
-    addCombiner(0.025);
+    // ---- HUD: body in the coaming, frame posts, two combiner glasses (omitted on F-35A/B HMDS-only cockpits)
+    this.hasPhysicalHud = data.id !== 'f35a' && data.id !== 'f35b';
+    if (this.hasPhysicalHud) {
+      const hx = ex + 0.6;
+      rbox(0.16, 0.17, 0.05, hx + 0.08, 0, ez + 0.11, black, 0, 0.012, g, true);
+      for (const y of [-0.075, 0.075]) rbox(0.008, 0.007, 0.15, hx - 0.01, y, ez + 0.02, frame, 0.32, 0.003, g, true);
+      rbox(0.008, 0.155, 0.007, hx - 0.035, 0, ez - 0.05, frame, 0, 0.003, g, true);
+      const combiner = new THREE.MeshStandardMaterial({ color: 0x86b896, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.12, depthWrite: false, envMapIntensity: 0.8 });
+      const addCombiner = (dx: number) => {
+        const c = add(new THREE.PlaneGeometry(0.145, 0.13).applyMatrix4(facePilot), combiner);
+        c.position.set(hx - 0.02 + dx, 0, ez + 0.015);
+        c.rotation.y = 0.32;
+        c.renderOrder = 3;
+        return c;
+      };
+      this.combiner = addCombiner(0);
+      this.combiner.name = 'hud:aperture';
+      addCombiner(0.025);
+    } else {
+      this.combiner = null;
+    }
     // ---- up-front controls under the HUD: data entry display and keypad
-    this.ded = (() => { const { texture, g: cg } = canvasTexture(512, 256, () => {}); return { t: texture, g: cg }; })();
+    this.ded = (() => { const { texture, g: cg } = canvasTexture(512, 256, () => {}); localizeCanvas(cg); return { t: texture, g: cg }; })();
     this.drawDed(null);
     screen(0.17, 0.085, faceX(ez + 0.235), 0, ez + 0.235, LEAN, this.ded.t, true);
     // ---- MFDs (bezel + live screen), the RWR scope and the standby attitude indicator between them
@@ -241,6 +249,7 @@ export class CockpitShell {
     const mfd = (y: number, name: string) => {
       if (!layout.panoramic) screen(1.25 * layout.page, 1.25 * layout.page, faceX(zPage) + 0.002, y, zPage, LEAN, bezel, true).name = 'mfd:bezel';
       const { texture, g: cg } = canvasTexture(512, 512, () => {});
+      localizeCanvas(cg);
       const mesh = screen(layout.page, layout.page, faceX(zPage) - 0.002, y, zPage, LEAN, texture);
       mesh.name = name;
       return { t: texture, d: new TacticalDisplays(cg), mesh, g: cg };
@@ -254,6 +263,7 @@ export class CockpitShell {
     this.rwrScope = (() => {
       const z = ez + (layout.panoramic ? layout.drop : 0.338);
       const { texture, g: cg } = canvasTexture(256, 256, () => {});
+      localizeCanvas(cg);
       screen(layout.scope, layout.scope, faceX(z) - 0.002, layout.panoramic ? -0.293 : 0, z, LEAN, texture).name = 'mfd:rwr';
       return { t: texture, d: new TacticalDisplays(cg) };
     })();
@@ -316,7 +326,7 @@ export class CockpitShell {
 
   /** Canvas CSS pixels, in the physical glass's top-left, top-right, bottom-right, bottom-left order. */
   projectHudAperture(camera: THREE.PerspectiveCamera, width: number, height: number): HudAperture | null {
-    if (width <= 0 || height <= 0) return null;
+    if (!this.combiner || width <= 0 || height <= 0) return null;
     camera.updateWorldMatrix(true, false);
     this.combiner.updateWorldMatrix(true, false);
     const vertices = this.combiner.geometry.getAttribute('position');
@@ -384,7 +394,7 @@ export class CockpitShell {
     if (this.flightTest) this.auxiliary.draw(this.page === 'engine' ? 'flight' : 'engine', ac, this.navigation, units);
     else this.fcr.d.drawPage('fcr', pic, rwr, PAGE, units);
     this.fcr.t.needsUpdate = true;
-    if (this.page === 'sa') this.sa.d.drawPage('sa', pic, rwr, PAGE, units);
+    if (this.page === 'sa') this.sa.d.drawPage(pic?.groundObservation ? 'eo' : 'sa', pic, rwr, PAGE, units);
     else this.instruments.draw(this.page, ac, this.navigation, units);
     this.sa.t.needsUpdate = true;
     this.rwrScope.d.drawPage('rwr', pic, rwr, 200, units); this.rwrScope.t.needsUpdate = true;

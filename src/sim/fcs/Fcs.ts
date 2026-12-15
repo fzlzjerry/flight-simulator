@@ -165,6 +165,12 @@ export class Fcs {
    */
   rollAuthority = 1;
   pitchAuthority = 1;
+  /** External store carriage G-limit (updated by Aircraft from stores.limitG; Infinity when clean). */
+  storesLimitG = Infinity;
+  /** Heavy-stores CAT III FLCS schedule active (F-16C carrying drop tanks / heavy A2G external stores). */
+  cat3 = false;
+  /** Whether non-historical ("game-only") AoA limiter overrides (F-16/F-35 120° Cobra) are allowed. */
+  allowGameOnlyLimiterOverride = true;
   private readonly tmp = new Vec3();
   private readonly tmp2 = new Vec3();
   mode: 'fbw' | 'direct' = 'fbw';
@@ -246,7 +252,8 @@ export class Fcs {
     this.alloc = [row(al.roll, 'roll'), row(al.pitch, 'pitch'), row(al.yaw, 'yaw')];
     this.sbAlloc = row(al.speedbrake, 'speedbrake');
     this.flapAlloc = row(al.flap, 'flap');
-    this.speedbrakeReadback = this.sbAlloc.map((gain, i) => this.flapAlloc[i] ? 0 : gain);
+    const pureSb = this.sbAlloc.map((gain, i) => (this.flapAlloc[i] || this.alloc[1][i]) ? 0 : gain);
+    this.speedbrakeReadback = pureSb.some((g) => g !== 0) ? pureSb : this.sbAlloc.map((gain, i) => (this.flapAlloc[i] ? 0 : gain));
     const norm = DEG * this.speedbrakeReadback.reduce((sum, gain) => sum + gain * gain, 0);
     if (norm > 0) for (let i = 0; i < this.nEff; i++) this.speedbrakeReadback[i] /= norm;
     const lim = this.data.channelLimits;
@@ -299,11 +306,18 @@ export class Fcs {
     }
   }
 
+  /** True when this aircraft is allowed to switch off its AoA limiter in the current mode. */
+  get canSwitchLimiterOff(): boolean {
+    const L = this.data.limits;
+    return !!L.alphaLimiterSwitchable && (!L.alphaLimiterSwitchGameOnly || this.allowGameOnlyLimiterOverride);
+  }
+
   /** α limit (rad) at the given Mach and limiter state. */
   alphaLimit(mach: number, limiterOn: boolean): number {
-    if (!limiterOn && this.data.limits.alphaLimiterSwitchable) return this.data.limits.alphaMaxLimiterOff_deg * DEG;
+    if (!limiterOn && this.canSwitchLimiterOff) return this.data.limits.alphaMaxLimiterOff_deg * DEG;
     const a = this.alphaMaxTable ? this.alphaMaxTable.lookup1(mach) : this.data.limits.alphaMax_deg;
-    return a * DEG;
+    const cat3Cap = this.cat3 ? Math.min(a, 18) : a;
+    return cat3Cap * DEG;
   }
 
   /** Nz limit as a function of α (F-16 style g-reduction), g. */
@@ -375,10 +389,11 @@ export class Fcs {
     return w * comp + (1 - w) * plain;
   }
 
-  /** Positive load-factor limit: structural limit blended to the gear-down limit with gear position. */
+  /** Positive load-factor limit: structural limit blended to gear-down and CAT III / external-store carriage limits. */
   nzMaxNow(o: FcsObservables): number {
     const L = this.data.limits;
-    const n = L.nzMax + ((L.nzMaxGearDown ?? L.nzMax) - L.nzMax) * clamp(o.gear, 0, 1);
+    let n = L.nzMax + ((L.nzMaxGearDown ?? L.nzMax) - L.nzMax) * clamp(o.gear, 0, 1);
+    if (this.cat3 && Number.isFinite(this.storesLimitG)) n = Math.min(n, this.storesLimitG);
     return 1 + (n - 1) * this.pitchAuthority;
   }
 
@@ -594,7 +609,7 @@ export class Fcs {
     const qss = (n: number) => (G0 / Veff) * (n - o.gRatio * o.gzb);
 
     // ---------------- pitch ----------------
-    const limiterOn = c.alphaLimiter || !L.alphaLimiterSwitchable;
+    const limiterOn = c.alphaLimiter || !this.canSwitchLimiterOff;
     // limiter switched off: the aft half of the pilot's stick travel "pulls through" the limiter — the α limit
     // opens up toward the limiter-off value (post-stall manoeuvres such as the Cobra; the G limiter stays
     // active); centred or forward stick restores the normal α limit, so releasing the stick recovers the

@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "jsm",
+  "name": "JSM (Joint Strike Missile)",
+  "kind": "bomb",
+  "mass_kg": 416,
+  "length_m": 4.0,
+  "diameter_m": 0.42,
+  "colour": "#596066",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 3100,
+    "duration_s": 280
+  },
+  "fall": {
+    "drag": 0.004,
+    "life_s": 340
+  },
+  "gameplay": {
+    "hitRadius_m": 22,
+    "damage": 155,
+    "charge_kg": 150,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.062,
+    "rcs_m2": 0.22
+  },
+  "guidance": {
+    "type": "antiship",
+    "maxAccel_ms2": 38,
+    "refSpeed_ms": 270,
+    "seekerFov_deg": 50,
+    "range_m": 220000,
+    "pn": 3.5,
+    "cruiseAlt_m": 35
+  },
+  "source": "Public figures for Kongsberg JSM stealth anti-ship/land-attack missile designed for F-35A internal bays (416 kg, IIR/GPS/INS)",
+  "estimated": true
+}

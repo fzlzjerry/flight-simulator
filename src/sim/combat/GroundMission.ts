@@ -29,6 +29,8 @@ export interface MissionStart { n: number; e: number; hdg: number }
 
 export function setupGroundMission(world: Battlespace, terrain: Terrain, scenario: ScenarioId, start?: MissionStart, catalog?: WeaponCatalog, env?: World): void {
   if (scenario === 'sead' || scenario === 'convoy-strike') { if (start && catalog && env) setupSam(world, scenario, start, catalog, env); return; }
+  if (scenario === 'iads-sead') { if (start && catalog && env) setupIadsSead(world, start, catalog, env); return; }
+  if (scenario === 'naval-strike') { if (start && catalog && env) setupNavalStrike(world, start, catalog, env); return; }
   if (scenario === 'cas') { if (start && catalog && env) setupCas(world, start, catalog, env); return; }
   if (scenario !== 'ground-training' && scenario !== 'ground-strike') return;
   const { north, east } = GROUND_RANGE;
@@ -71,6 +73,66 @@ function setupSam(world: Battlespace, scenario: 'sead' | 'convoy-strike', s: Mis
   }
   const [n15, e15] = at(s, 31500, 0);
   world.addSam('sa15', 1, n15, e15, s.hdg + Math.PI, sa15, env);
+}
+
+/**
+ * Full layered IADS: a long-range 55Zh6 Nebo-M VHF anti-stealth early-warning radar behind the sector cues
+ * an S-400 strategic SAM battery in pop-up ambush EMCON, guarded by a 96K6 Pantsir-S1 (57E6M + 30 mm) and
+ * a passive IR Igla-S MANPADS ambush team forward.
+ */
+function setupIadsSead(world: Battlespace, s: MissionStart, catalog: WeaponCatalog, env: World): void {
+  const m48n6 = catalog['48n6'] as MissileData | undefined;
+  const m57e6 = catalog['57e6'] as MissileData | undefined;
+  const m9m342 = catalog['9m342'] as MissileData | undefined;
+  const back = s.hdg + Math.PI;
+  const [nEw, eEw] = at(s, 78000, -4500);
+  world.addSam('nebo', 1, nEw, eEw, back, null, env);
+  if (m48n6) {
+    const [n400, e400] = at(s, 70000, 2500);
+    world.addSam('s400', 1, n400, e400, back, m48n6, env);
+  }
+  if (m57e6) {
+    const [nPan, ePan] = at(s, 64000, -1500);
+    world.addSam('pantsir', 1, nPan, ePan, back, m57e6, env);
+  }
+  if (m9m342) {
+    const [nMan, eMan] = at(s, 58000, 1200);
+    world.addSam('manpads', 1, nMan, eMan, back, m9m342, env);
+  }
+  const [nb, eb] = at(s, 74000, 0);
+  world.ground.addTarget({ kind: 'bunker', name: 'IADS Command Post', team: 1, north: nb, east: eb, heading: back }, env.terrain);
+}
+
+/**
+ * Naval Strike / Carrier Strike Group battle over open water:
+ *  - Hostile Surface Action Group (~65 km ahead): Type 055 Renhai DDG flagship + 2× Admiral Gorshkov FFG escorts
+ *    steaming in diamond screen with active phased-array SAMs and point-defense CIWS.
+ *  - Friendly Aegis escort: Arleigh Burke Flight III DDG steaming ahead-starboard of HMS Queen Elizabeth.
+ */
+function setupNavalStrike(world: Battlespace, s: MissionStart, catalog: WeaponCatalog, env: World): void {
+  const m48n6 = catalog['48n6'] as MissileData | undefined;
+  const m9m317 = catalog['9m317'] as MissileData | undefined;
+  const mim104 = catalog['mim104'] as MissileData | undefined;
+  const back = s.hdg + Math.PI;
+  const [nFlag, eFlag] = at(s, 65000, 0);
+  const [nFlagEnd, eFlagEnd] = at(s, 5000, 0);
+  const flag = world.addSam('ddg_055', 1, nFlag, eFlag, back, m48n6 ?? null, env);
+  flag.parts[0]?.target.setRoute([[nFlagEnd, eFlagEnd]], 11);
+
+  const [nEscL, eEscL] = at(s, 63200, -2400);
+  const [nEscLEnd, eEscLEnd] = at(s, 3200, -2400);
+  const escL = world.addSam('ffg_gorshkov', 1, nEscL, eEscL, back, m9m317 ?? null, env);
+  escL.parts[0]?.target.setRoute([[nEscLEnd, eEscLEnd]], 11);
+
+  const [nEscR, eEscR] = at(s, 63200, 2400);
+  const [nEscREnd, eEscREnd] = at(s, 3200, 2400);
+  const escR = world.addSam('ffg_gorshkov', 1, nEscR, eEscR, back, m9m317 ?? null, env);
+  escR.parts[0]?.target.setRoute([[nEscREnd, eEscREnd]], 11);
+
+  const [nAegis, eAegis] = at(s, -800, 1400);
+  const [nAegisEnd, eAegisEnd] = at(s, 95000, 1400);
+  const aegis = world.addSam('ddg_burke', 0, nAegis, eAegis, s.hdg, mim104 ?? null, env);
+  aegis.parts[0]?.target.setRoute([[nAegisEnd, eAegisEnd]], 12);
 }
 
 /**

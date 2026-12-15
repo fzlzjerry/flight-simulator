@@ -1,6 +1,6 @@
 /** Player intent only. Orders contain identities, never hidden entity positions or sensor data. */
-export type WingmanOrderKind = 'engage' | 'attack' | 'cover' | 'rejoin' | 'holdFire';
-export type WingmanOrderStatus = 'READY' | 'FOLLOWING' | 'ATTACKING' | 'COVERING' | 'HOLDING FIRE' | 'WAITING' | 'SUPPORTING' | 'DEFENDING' | 'RETURNING' | 'UNAVAILABLE';
+export type WingmanOrderKind = 'engage' | 'attack' | 'cover' | 'rejoin' | 'holdFire' | 'attackGround' | 'sead' | 'buddyLase';
+export type WingmanOrderStatus = 'READY' | 'FOLLOWING' | 'ATTACKING' | 'COVERING' | 'HOLDING FIRE' | 'WAITING' | 'SUPPORTING' | 'DEFENDING' | 'RETURNING' | 'STRIKING' | 'SEAD' | 'LASING' | 'REFUELLING' | 'UNAVAILABLE';
 export interface WingmanOrderSnapshot {
   kind: WingmanOrderKind; leaderId: number | null; targetId: number | null; issuedAt: number;
   status: WingmanOrderStatus; reason: string;
@@ -21,7 +21,14 @@ export class WingmanRecipients {
 }
 
 const ORDER_LABELS: Record<WingmanOrderKind, string> = {
-  engage: 'FREE ENGAGEMENT', attack: 'ATTACK DESIGNATED CONTACT', cover: 'COVER LEADER', rejoin: 'REJOIN LEADER', holdFire: 'HOLD FIRE',
+  engage: 'FREE ENGAGEMENT',
+  attack: 'ATTACK DESIGNATED CONTACT',
+  cover: 'COVER LEADER',
+  rejoin: 'REJOIN LEADER',
+  holdFire: 'HOLD FIRE',
+  attackGround: 'ATTACK GROUND / SHIP TARGET',
+  sead: 'SUPPRESS ENEMY AIR DEFENCES',
+  buddyLase: 'BUDDY-LASE GROUND TARGET',
 };
 
 export class WingmanOrders {
@@ -30,12 +37,13 @@ export class WingmanOrders {
   get leaderId(): number | null { return this.current.leaderId; }
   get targetId(): number | null { return this.current.targetId; }
   get hasLeader(): boolean { return this.current.leaderId !== null; }
-  get permitsNewAttack(): boolean { return this.kind !== 'rejoin' && this.kind !== 'holdFire'; }
+  get permitsNewAttack(): boolean { return this.kind !== 'rejoin' && this.kind !== 'holdFire' && this.kind !== 'buddyLase'; }
 
   issue(leaderId: number, kind: WingmanOrderKind, targetId: number | null, issuedAt: number): WingmanOrderReply {
     if (!Number.isInteger(leaderId) || leaderId < 1 || !Object.hasOwn(ORDER_LABELS, kind)) return { accepted: false, message: 'INVALID WINGMAN ORDER' };
     if (kind === 'attack' && (!Number.isInteger(targetId) || targetId === null || targetId < 1)) return { accepted: false, message: 'SELECT AN IDENTIFIED HOSTILE CONTACT' };
-    this.current = { kind, leaderId, targetId: kind === 'attack' ? targetId : null, issuedAt: Number.isFinite(issuedAt) ? issuedAt : 0,
+    const keepTarget = kind === 'attack' || kind === 'attackGround' || kind === 'sead' || kind === 'buddyLase';
+    this.current = { kind, leaderId, targetId: keepTarget ? targetId : null, issuedAt: Number.isFinite(issuedAt) ? issuedAt : 0,
       status: 'READY', reason: ORDER_LABELS[kind] };
     return { accepted: true, message: ORDER_LABELS[kind] };
   }

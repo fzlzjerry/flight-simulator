@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "s13",
+  "name": "B-13L S-13OF",
+  "kind": "bomb",
+  "mass_kg": 510,
+  "length_m": 3.56,
+  "diameter_m": 0.56,
+  "colour": "#757b76",
+  "shape": "missile",
+  "rocket": true,
+  "salvo": {
+    "rounds": 5,
+    "cooldown_s": 0.18,
+    "spread_mrad": 8
+  },
+  "motor": {
+    "thrust_N": 22000,
+    "duration_s": 1.4
+  },
+  "fall": {
+    "drag": 0.025,
+    "life_s": 34
+  },
+  "gameplay": {
+    "hitRadius_m": 16,
+    "damage": 90,
+    "charge_kg": 22
+  },
+  "carriage": {
+    "dragArea_m2": 0.082,
+    "rcs_m2": 0.64
+  },
+  "source": "Public figures for Russian B-13L 5-tube 122 mm S-13OF heavy rocket pod",
+  "estimated": true
+}

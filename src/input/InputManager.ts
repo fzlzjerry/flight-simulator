@@ -8,7 +8,7 @@ import { bindingMatches, CONTROLS, isModifierCode, parseBinding, type Action, ty
 
 type Mods = Record<Modifier, boolean>;
 export type InputContext = 'flight' | 'menu' | 'panel' | 'chat';
-const PANEL_ACTIONS = new Set<Action>(['menu', 'panelPrevious', 'panelNext', 'storesPage', 'engagementPage', 'tacticalPage', 'wingmanMenu', 'groundService', 'radarRange', 'radarMode', 'radarAcm', 'radarScan', 'targetNext', 'sensorSource', 'countermeasureType']);
+const PANEL_ACTIONS = new Set<Action>(['menu', 'panelPrevious', 'panelNext', 'storesPage', 'engagementPage', 'tacticalPage', 'wingmanMenu', 'groundService', 'radarRange', 'radarMode', 'radarAcm', 'radarScan', 'targetNext', 'sensorSource', 'countermeasureType', 'hmd', 'jammer', 'towedDecoy']);
 const MOD_CODES: Record<Modifier, string[]> = { Meta: ['MetaLeft', 'MetaRight'], Alt: ['AltLeft', 'AltRight'], Control: ['ControlLeft', 'ControlRight'], Shift: ['ShiftLeft', 'ShiftRight'] };
 
 export class InputManager {

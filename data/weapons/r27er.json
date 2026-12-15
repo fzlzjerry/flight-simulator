@@ -44,39 +44,39 @@
     "cd0": [
       [
         0,
-        0.45
+        0.4275
       ],
       [
         0.8,
-        0.45
+        0.4275
       ],
       [
         1,
-        0.72
+        0.684
       ],
       [
         1.15,
-        0.8
+        0.76
       ],
       [
         1.5,
-        0.725
+        0.6887
       ],
       [
         2,
-        0.65
+        0.6175
       ],
       [
         3,
-        0.55
+        0.5225
       ],
       [
         4,
-        0.48
+        0.456
       ],
       [
         5,
-        0.456
+        0.4332
       ]
     ],
     "cnAlpha_perRad": 22,
@@ -88,7 +88,7 @@
     "cmq": -80
   },
   "maxG": 30,
-  "life_s": 100,
+  "life_s": 110,
   "seeker": {
     "gimbal_deg": 50,
     "fov_deg": 8,
@@ -100,9 +100,9 @@
     "pn": 3.5,
     "loft_deg": 10,
     "loftRange_m": 30000,
-    "datalink": false,
-    "datalinkMode": "none",
-    "navigation": "none"
+    "datalink": true,
+    "datalinkMode": "one-way",
+    "navigation": "ins"
   },
   "fuze": {
     "proximity_m": 11,

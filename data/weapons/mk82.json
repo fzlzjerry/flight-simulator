@@ -1,0 +1,26 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "mk82",
+  "name": "Mk-82 500 lb",
+  "kind": "bomb",
+  "mass_kg": 227,
+  "length_m": 2.22,
+  "diameter_m": 0.273,
+  "colour": "#5d684a",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.012,
+    "life_s": 95
+  },
+  "gameplay": {
+    "hitRadius_m": 18,
+    "damage": 100,
+    "charge_kg": 100
+  },
+  "carriage": {
+    "dragArea_m2": 0.04,
+    "rcs_m2": 0.3
+  },
+  "source": "Public figures for Mk-82 500 lb low-drag general-purpose bomb (227 kg, 89 kg Tritonal/H6 explosive)",
+  "estimated": true
+}

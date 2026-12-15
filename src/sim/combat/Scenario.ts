@@ -2,22 +2,25 @@ import type { AircraftEntity, Battlespace, CombatEvent } from './Battlespace';
 import { NORTHFIELD, RUNWAY } from '../../world/runway';
 import { buildingKey, layoutOf } from '../../world/airfieldLayout';
 import { AirMission, isAirMissionId, type AirMissionSnapshot } from './AirMission';
-import { isRadar } from './GroundCombat';
+import { isRadar, isShip } from './GroundCombat';
 
-export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'sead' | 'convoy-strike' | 'cas' | 'refuel-training' | 'carrier-ops' | 'airfield-strike';
+export type ScenarioId = 'free' | 'dogfight' | 'intercept' | 'awacs-bvr' | 'custom' | 'radar-training' | 'hmd-training' | 'missile-training' | 'gun-training' | 'defense-training' | 'datalink-training' | 'launch-modes-training' | 'awareness-training' | 'ground-training' | 'ground-strike' | 'wingman-combat' | 'escort' | 'airspace-defense' | 'border-intercept' | 'sead' | 'iads-sead' | 'naval-strike' | 'convoy-strike' | 'cas' | 'refuel-training' | 'carrier-ops' | 'airfield-strike';
 /** `goal` names keys as `{action}` placeholders; the UI writes them with the keys actually bound. */
 export interface ScenarioDefinition { id: ScenarioId; name: string; goal: string; distance: number; altitude: number; bearing: number; aspect: 'headon' | 'tail' | 'crossing'; count: number; training: boolean; }
 export const SCENARIOS: readonly ScenarioDefinition[] = [
   { id: 'free', name: 'Free flight', goal: 'Fly freely. Add opponents to practise.', distance: 10000, altitude: 3000, bearing: 0, aspect: 'headon', count: 0, training: false },
   { id: 'dogfight', name: 'Dogfight', goal: 'Defeat the opposing aircraft.', distance: 6000, altitude: 3000, bearing: 0, aspect: 'headon', count: 1, training: false },
-  { id: 'intercept', name: 'Beyond visual range', goal: 'Find, intercept and defeat the opposing aircraft.', distance: 36000, altitude: 6000, bearing: 0, aspect: 'headon', count: 1, training: false },
+  { id: 'intercept', name: 'Beyond visual range', goal: 'Find, intercept and defeat the opposing aircraft.', distance: 115000, altitude: 10000, bearing: 0, aspect: 'headon', count: 1, training: false },
+  { id: 'awacs-bvr', name: 'AWACS · High-value BVR', goal: 'Your AWACS provides 400 km surveillance and cross-protocol datalink relay. Hunt the opposing AWACS and its fighter escort before they shoot down yours.', distance: 110000, altitude: 10500, bearing: 0, aspect: 'headon', count: 2, training: false },
   { id: 'custom', name: 'Custom encounter', goal: 'Defeat the opposing aircraft with your chosen fit.', distance: 16000, altitude: 5000, bearing: 0, aspect: 'headon', count: 1, training: false },
-  { id: 'wingman-combat', name: 'Wingman combat', goal: 'Defeat the opposing flight together. {wingmanMenu} opens wingman orders; select an identified air contact before ordering an attack.', distance: 24000, altitude: 6000, bearing: 0, aspect: 'headon', count: 2, training: false },
+  { id: 'wingman-combat', name: 'Wingman combat', goal: 'Defeat the opposing flight together. {wingmanMenu} opens wingman orders; select an identified air contact before ordering an attack.', distance: 75000, altitude: 9000, bearing: 0, aspect: 'headon', count: 2, training: false },
   { id: 'escort', name: 'Escort · protect the mission aircraft', goal: 'Keep the unarmed mission aircraft alive until it passes the marked exit. Expect a reinforcement wave. Finish within 200 seconds.', distance: 15000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'airspace-defense', name: 'Airspace defense · two waves', goal: 'Repel both scheduled attack waves within 180 seconds. Stay in the marked defense area; leaving it for 12 seconds fails the mission.', distance: 16000, altitude: 5000, bearing: 0, aspect: 'headon', count: 2, training: false },
   { id: 'border-intercept', name: 'Border intercept · stop the raiders', goal: 'Stop both incoming mission aircraft before either crosses the marked boundary. A second group arrives later; the overall limit is 120 seconds.', distance: 17000, altitude: 4000, bearing: 0, aspect: 'headon', count: 1, training: false },
   { id: 'ground-training', name: 'Training · ground attack', goal: 'A/G mode: put the impact circle on a marked target, then {dropBomb} releases one bomb. {fireGun} fires the cannon. Destroy both targets.', distance: 3500, altitude: 1000, bearing: 0, aspect: 'tail', count: 0, training: true },
   { id: 'sead', name: 'SEAD · open the corridor', goal: 'An SA-11 battery and an SA-15 guard the corridor about 50 km ahead. {groundMode} A/G mode, {weapon} picks the store, {targetNext} the target: an anti-radiation missile at a transmitting radar, or guided bombs. Destroy every SAM radar within 400 seconds and survive.', distance: 50000, altitude: 7000, bearing: 0, aspect: 'headon', count: 0, training: false },
+  { id: 'iads-sead', name: 'IADS · Integrated air defense', goal: 'A networked 55Zh6 Nebo-M VHF anti-stealth radar cues an S-400 strategic battery, Pantsir-S1 point defense and silent Igla-S MANPADS 70 km ahead. Suppress the VHF radar and SAM fire-control radars within 500 seconds.', distance: 70000, altitude: 8500, bearing: 0, aspect: 'headon', count: 0, training: false },
+  { id: 'naval-strike', name: 'Naval strike · anti-ship & carrier', goal: 'A hostile surface action group (Type 055 DDG + 2× Admiral Gorshkov FFG) steams south 65 km ahead under CAP cover, defended by phased-array SAMs and CIWS. Your carrier group (HMS Queen Elizabeth + Arleigh Burke Aegis DDG) and a KC-135R tanker operate astern. Switch A/G SEA radar, coordinate your wingman ({wingmanMenu}), and sink all hostile warships.', distance: 65000, altitude: 4500, bearing: 0, aspect: 'headon', count: 2, training: false },
   { id: 'convoy-strike', name: 'Strike · stop the convoy', goal: 'Four vehicles drive across your front under an SA-15. {groundMode} A/G mode, {weapon} picks the store: Mavericks, laser or GPS bombs, or the cannon. Destroy three before the convoy gets through.', distance: 30000, altitude: 4500, bearing: 0, aspect: 'headon', count: 0, training: false },
   { id: 'cas', name: 'Close air support · stop the breakthrough', goal: 'A mechanised battalion pushes toward the front about 35 km ahead — tanks, BMPs and BTRs with a Shilka in the column — while a battery of 2S19 howitzers and Grad launchers fires from behind it under ZU-23 gun pits and an SA-15. {groundMode} A/G mode, {weapon} picks the store, {targetNext} the target. A tank needs a direct hit or a Maverick; a near miss only stops a soft truck. The battery is shelling the friendly line the column is driving at. Destroy eight armoured vehicles and four of the guns before the column breaks through or the line is destroyed.', distance: 35000, altitude: 5000, bearing: 0, aspect: 'headon', count: 0, training: false },
   { id: 'ground-strike', name: 'Ground strike · return to base', goal: 'Destroy the marked ground targets, then land and stop on the base runway. {groundMode} switches air/ground weapons; {groundService} requests ground service.', distance: 20000, altitude: 1200, bearing: 30, aspect: 'crossing', count: 1, training: false },
@@ -109,12 +112,34 @@ export class BattleScenario {
       }
       return;
     }
-    if (this.id === 'sead') {
+    if (this.id === 'sead' || this.id === 'iads-sead') {
+      const limit = this.id === 'iads-sead' ? 500 : 400;
       const elapsed = this.coop ? this.elapsed : world.time;
       const radars = world.ground.targets.filter((t) => t.team !== player.team && isRadar(t)), down = radars.filter((t) => t.destroyed).length;
-      this.progress = `SAM RADARS ${down} / ${radars.length} · ${Math.max(0, 400 - elapsed).toFixed(0)} s`;
-      if (radars.length && down === radars.length) { this.state = 'complete'; this.progress = 'CORRIDOR OPEN · SAM RADARS DESTROYED'; }
-      else if (elapsed > 400) { this.state = 'failed'; this.progress = 'TIME UP · THE CORRIDOR IS STILL DEFENDED'; }
+      this.progress = `${this.id === 'iads-sead' ? 'IADS' : 'SAM'} RADARS ${down} / ${radars.length} · ${Math.max(0, limit - elapsed).toFixed(0)} s`;
+      if (radars.length && down === radars.length) { this.state = 'complete'; this.progress = 'CORRIDOR OPEN · IADS SUPPRESSED'; }
+      else if (elapsed > limit) { this.state = 'failed'; this.progress = 'TIME UP · THE CORRIDOR IS STILL DEFENDED'; }
+      return;
+    }
+    if (this.id === 'naval-strike') {
+      const ships = world.ground.targets.filter((t) => t.team !== player.team && isShip(t));
+      const sunk = ships.filter((t) => t.destroyed).length;
+      this.progress = `HOSTILE WARSHIPS ${sunk} / ${ships.length} SUNK`;
+      if (ships.length && sunk === ships.length) { this.state = 'complete'; this.progress = 'ENEMY SURFACE GROUP SUNK'; }
+      return;
+    }
+    if (this.id === 'awacs-bvr') {
+      const friendlyAwacs = world.awacs.filter((a) => a.team === player.team);
+      const hostileAwacs = world.awacs.filter((a) => a.team !== player.team);
+      const hostileFighters = world.aircraft.filter((e) => e.team !== player.team && e.alive).length;
+      const enemyAwacsAlive = hostileAwacs.filter((a) => a.alive).length;
+      if (friendlyAwacs.length && !friendlyAwacs.some((a) => a.alive)) {
+        this.state = 'failed'; this.progress = 'FRIENDLY AWACS LOST'; return;
+      }
+      this.progress = `HOSTILE AWACS ${enemyAwacsAlive} · ESCORTS ${hostileFighters}`;
+      if (enemyAwacsAlive === 0 && hostileFighters === 0) {
+        this.state = 'complete'; this.progress = 'HOSTILE AWACS & ESCORTS DEFEATED';
+      }
       return;
     }
     if (this.id === 'convoy-strike') {

@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "hts-pod",
+  "name": "AN/ASQ-213 HTS Pod",
+  "kind": "equipment",
+  "role": "hts",
+  "mass_kg": 57,
+  "length_m": 1.51,
+  "diameter_m": 0.22,
+  "carriage": {
+    "dragArea_m2": 0.018,
+    "rcs_m2": 0.14
+  },
+  "source": "Public figures for F-16CJ AN/ASQ-213 HARM Targeting System chin pod (57 kg, station 5L passive emitter geolocation)",
+  "estimated": true
+}

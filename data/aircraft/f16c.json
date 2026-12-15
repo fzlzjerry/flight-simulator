@@ -139,7 +139,7 @@
           "dihedral_deg": 0,
           "thickness": 0.05,
           "mirrored": false,
-          "controls": [{"effector":"rudder", "side":"R", "span":[0.1, 0.9], "chord":0.3, "edge":"te"}]
+          "controls": [{ "effector": "rudder", "side": "R", "span": [0.1, 0.9], "chord": 0.3, "edge": "te" }]
         },
         {
           "id": "ventral",
@@ -170,8 +170,8 @@
           { "x_m": -7.2, "width_m": 0.95, "height_m": 0.95, "zc_m": 0, "n": 2 }
         ]
       },
-      "nozzles": [{"pos_m":[-7.2, 0, 0], "radius_m":0.5, "length_m":1}],
-      "intakes": [{"pos_m":[3, 0, 0.85], "width_m":0.95, "height_m":0.75, "length_m":4.5}],
+      "nozzles": [{ "pos_m": [-7.2, 0, 0], "radius_m": 0.5, "length_m": 1 }],
+      "intakes": [{ "pos_m": [3, 0, 0.85], "width_m": 0.95, "height_m": 0.75, "length_m": 4.5 }],
       "canopy": { "pos_m": [4.4, 0, -0.75], "length_m": 3.2, "width_m": 0.8, "height_m": 0.55 }
     },
     "source": "fg-f16 (reference points), wiki-f16 (dimensions)"
@@ -180,8 +180,8 @@
     "empty_kg": 8572.9,
     "cgEmpty_m": [-0.121, 0, 0.2473],
     "inertiaEmpty_kgm2": { "Ixx": 11895.6, "Iyy": 68815.6, "Izz": 78142.1, "Ixz": 1702 },
-    "fixed": [{"id":"pilot", "mass_kg":100, "pos_m":[3.967, 0, -0.35]}],
-    "fuelTanks": [{"id":"internal", "capacity_kg":3175.1, "pos_m":[-0.1, 0, 0], "inertiaPerKg_m2":[1.3846, 8.1381, 9.2005]}],
+    "fixed": [{ "id": "pilot", "mass_kg": 100, "pos_m": [3.967, 0, -0.35] }],
+    "fuelTanks": [{ "id": "internal", "capacity_kg": 3175.1, "pos_m": [-0.1, 0, 0], "inertiaPerKg_m2": [1.3846, 8.1381, 9.2005] }],
     "defaultFuelFraction": 0.5,
     "source": "nasa-tp1538 (inertia at 20 500 lb, scaled ×m), wiki-f16 (empty mass), usaf-f16 (fuel)",
     "estimated": true,
@@ -211,7 +211,7 @@
           "source": "wiki-f110 (0.64 / 1.9 lb/(lbf·h)); Mach/θ correction from Mattingly",
           "estimated": true
         },
-        "nozzle": { "radius_m": 0.55, "areaRatio": {"idle":0.85, "mil":0.6, "maxAB":1} },
+        "nozzle": { "radius_m": 0.55, "areaRatio": { "idle": 0.85, "mil": 0.6, "maxAB": 1 } },
         "tvc": null,
         "rotorH_kgm2s": 216.93,
         "source": "nasa-tp1538 (rotor momentum 160 slug·ft²/s)"
@@ -247,19 +247,19 @@
           [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5]
         ],
         "data": [
-          65957.817733, 65957.817733, 65593.697288, 65749.748908, 64449.318747, 60756.097092, 47206.492049, 21002.559641, 0, 0, 0, 0, 0,
-          47595.743869, 47595.743869, 48438.422613, 51179.729391, 52932.709247, 51226.544877, 46166.316917, 34568.653105, 12018.398494, 0, 0, 0, 0,
-          32250.667977, 32838.462409, 34383.37344, 36880.199348, 40313.334971, 41873.851164, 46110.885302, 41263.735723, 29845.663444, 7646.81919, 0, 0, 0,
-          20546.796534, 21014.951391, 22315.381552, 24240.018189, 27673.153812, 31730.495913, 40648.827132, 46871.648529, 41802.777485, 29591.159735, 5881.845503, 0, 0,
-          12744.215572, 12848.249984, 13524.473668, 14772.886622, 16905.592085, 19766.538437, 25322.22018, 33230.248087, 34470.580228, 28888.635321, 16698.886163, 0, 0,
-          7282.408898, 7282.408898, 8114.684201, 8634.856265, 10039.320838, 12015.974682, 15393.244373, 20200.492916, 20954.484297, 17561.249366, 10151.16501, 0, 0,
-          4514.760353, 4514.760353, 5030.732965, 5353.215847, 6223.919629, 7449.354582, 9543.107284, 12523.381453, 12990.821614, 10887.171195, 6293.257899, 0, 0,
-          2801.848115, 2801.848115, 3122.059328, 3322.191336, 3862.547759, 4623.04939, 5922.426677, 7771.976799, 8062.068905, 6756.54912, 3905.578902, 0, 0
+          65957.817733, 65957.817733, 65593.697288, 65749.748908, 64449.318747, 60756.097092, 5983.046014, 0, 0, 0, 0, 0, 0,
+          47595.743869, 47595.743869, 48438.422613, 51179.729391, 52932.709247, 51226.544877, 19480.38352, 852.131127, 0, 0, 0, 0, 0,
+          32250.667977, 32838.462409, 34383.37344, 36880.199348, 40313.334971, 41873.851164, 20453.105828, 7550.781116, 0, 0, 0, 0, 0,
+          20546.796534, 21014.951391, 22315.381552, 24240.018189, 27673.153812, 31730.495913, 17808.889652, 8711.075391, 3167.700462, 0, 0, 0, 0,
+          12744.215572, 12848.249984, 13524.473668, 14772.886622, 16905.592085, 19766.538437, 13987.371522, 7433.345049, 3382.853262, 920.646444, 0, 0, 0,
+          7282.408898, 7282.408898, 8114.684201, 8634.856265, 10039.320838, 12015.974682, 8502.84953, 4518.691332, 2056.418693, 559.656128, 0, 0, 0,
+          4514.760353, 4514.760353, 5030.732965, 5353.215847, 6223.919629, 7449.354582, 5271.377711, 2801.3819, 1274.885511, 346.961196, 0, 0, 0,
+          2801.848115, 2801.848115, 3122.059328, 3322.191336, 3862.547759, 4623.04939, 3271.402809, 1738.530062, 791.190514, 215.323183, 0, 0, 0
         ],
         "units": "N",
         "source": "nasa-tp1538-engine",
         "estimated": true,
-        "notes": "TP-1538 MIL table shape scaled ×1.1694 (F110-GE-129/F100-PW-200 ratings). M>1: Mattingly mixed-flow turbofan lapse (θ-break TR=1.07); >50 kft ∝ δ."
+        "notes": "TP-1538 MIL table shape scaled ×1.1694 (F110-GE-129/F100-PW-200 ratings). M>1: Mattingly dry-MIL lapse (θ-break TR=0.9); >50 kft ∝ δ."
       },
       "T_max": {
         "args": ["alt_m", "mach"],
@@ -356,31 +356,31 @@
     "build": {
       "CX": [
         { "table": "CX_basic", "mul": [] },
-        { "table": "dCX_lef", "mul": [{"var":"dlef_deg", "scale":-0.04, "offset":1}] },
+        { "table": "dCX_lef", "mul": [{ "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
         { "table": "CXq", "mul": ["qhat"] },
-        { "table": "dCXq_lef", "mul": ["qhat", {"var":"dlef_deg", "scale":-0.04, "offset":1}] }
+        { "table": "dCXq_lef", "mul": ["qhat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }] }
       ],
       "CZ": [
-        { "table": "CZ_basic", "mul": [{"table":"kCL_mach"}] },
-        { "table": "dCZ_lef", "mul": [{"var":"dlef_deg", "scale":-0.04, "offset":1}, {"table":"kCL_mach"}] },
+        { "table": "CZ_basic", "mul": [{ "table": "kCL_mach" }] },
+        { "table": "dCZ_lef", "mul": [{ "var": "dlef_deg", "scale": -0.04, "offset": 1 }, { "table": "kCL_mach" }] },
         { "table": "CZq", "mul": ["qhat"] },
-        { "table": "dCZq_lef", "mul": ["qhat", {"var":"dlef_deg", "scale":-0.04, "offset":1}] }
+        { "table": "dCZq_lef", "mul": ["qhat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }] }
       ],
       "Cm": [
-        { "table": "Cm_dh0", "mul": [{"table":"eta_dh"}] },
-        { "table": "dCm_dh", "mul": [{"table":"eta_dh"}, {"table":"eta_stab_mach"}] },
-        { "table": "dCm_lef", "mul": [{"var":"dlef_deg", "scale":-0.04, "offset":1}] },
-        { "table": "Cmq", "mul": ["qhat", {"table":"k_damp_mach"}] },
-        { "table": "dCmq_lef", "mul": ["qhat", {"var":"dlef_deg", "scale":-0.04, "offset":1}, {"table":"k_damp_mach"}] },
+        { "table": "Cm_dh0", "mul": [{ "table": "eta_dh" }] },
+        { "table": "dCm_dh", "mul": [{ "table": "eta_dh" }, { "table": "eta_stab_mach" }] },
+        { "table": "dCm_lef", "mul": [{ "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
+        { "table": "Cmq", "mul": ["qhat", { "table": "k_damp_mach" }] },
+        { "table": "dCmq_lef", "mul": ["qhat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }, { "table": "k_damp_mach" }] },
         { "table": "dCm_alpha", "mul": [] },
         { "table": "dXac_mach", "mul": ["CZ"], "estimated": true, "notes": "supersonic AC aft shift ΔCm = Δx(M)·CZ" },
-        { "table": "dCm_sb", "mul": [{"var":"dsb_deg", "scale":0.016666666666666666, "offset":0}], "estimated": true },
+        { "table": "dCm_sb", "mul": [{ "var": "dsb_deg", "scale": 0.016666666666666666, "offset": 0 }], "estimated": true },
         { "table": "dCm_tef", "mul": ["dtef_deg"], "estimated": true }
       ],
       "CY": [
-        { "table": "CY_basic", "mul": [{"table":"k_vt_mach"}] },
-        { "table": "dCY_lef", "mul": [{"var":"dlef_deg", "scale":-0.04, "offset":1}] },
-        { "table": "dCY_a20", "mul": [{"var":"da_deg", "scale":0.05, "offset":0}, {"table":"eta_ail_mach"}] },
+        { "table": "CY_basic", "mul": [{ "table": "k_vt_mach" }] },
+        { "table": "dCY_lef", "mul": [{ "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
+        { "table": "dCY_a20", "mul": [{ "var": "da_deg", "scale": 0.05, "offset": 0 }, { "table": "eta_ail_mach" }] },
         {
           "table": "dCY_a20_lef",
           "mul": [
@@ -389,16 +389,16 @@
             { "table": "eta_ail_mach" }
           ]
         },
-        { "table": "dCY_r30", "mul": [{"var":"dr_deg", "scale":0.03333333333333333, "offset":0}, {"table":"eta_rud_mach"}] },
+        { "table": "dCY_r30", "mul": [{ "var": "dr_deg", "scale": 0.03333333333333333, "offset": 0 }, { "table": "eta_rud_mach" }] },
         { "table": "CYr", "mul": ["rhat"] },
-        { "table": "dCYr_lef", "mul": ["rhat", {"var":"dlef_deg", "scale":-0.04, "offset":1}] },
+        { "table": "dCYr_lef", "mul": ["rhat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
         { "table": "CYp", "mul": ["phat"] },
-        { "table": "dCYp_lef", "mul": ["phat", {"var":"dlef_deg", "scale":-0.04, "offset":1}] }
+        { "table": "dCYp_lef", "mul": ["phat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }] }
       ],
       "Cn": [
-        { "table": "Cn_basic", "mul": [{"table":"k_vt_mach"}] },
-        { "table": "dCn_lef", "mul": [{"var":"dlef_deg", "scale":-0.04, "offset":1}] },
-        { "table": "dCn_a20", "mul": [{"var":"da_deg", "scale":0.05, "offset":0}, {"table":"eta_ail_mach"}] },
+        { "table": "Cn_basic", "mul": [{ "table": "k_vt_mach" }] },
+        { "table": "dCn_lef", "mul": [{ "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
+        { "table": "dCn_a20", "mul": [{ "var": "da_deg", "scale": 0.05, "offset": 0 }, { "table": "eta_ail_mach" }] },
         {
           "table": "dCn_a20_lef",
           "mul": [
@@ -407,17 +407,17 @@
             { "table": "eta_ail_mach" }
           ]
         },
-        { "table": "dCn_r30", "mul": [{"var":"dr_deg", "scale":0.03333333333333333, "offset":0}, {"table":"eta_rud_mach"}] },
-        { "table": "Cnr", "mul": ["rhat", {"table":"k_damp_mach"}] },
-        { "table": "dCnr_lef", "mul": ["rhat", {"var":"dlef_deg", "scale":-0.04, "offset":1}, {"table":"k_damp_mach"}] },
+        { "table": "dCn_r30", "mul": [{ "var": "dr_deg", "scale": 0.03333333333333333, "offset": 0 }, { "table": "eta_rud_mach" }] },
+        { "table": "Cnr", "mul": ["rhat", { "table": "k_damp_mach" }] },
+        { "table": "dCnr_lef", "mul": ["rhat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }, { "table": "k_damp_mach" }] },
         { "table": "Cnp", "mul": ["phat"] },
-        { "table": "dCnp_lef", "mul": ["phat", {"var":"dlef_deg", "scale":-0.04, "offset":1}] },
+        { "table": "dCnp_lef", "mul": ["phat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
         { "table": "dCnbeta", "mul": ["beta_deg"] }
       ],
       "Cl": [
         { "table": "Cl_basic", "mul": [] },
-        { "table": "dCl_lef", "mul": [{"var":"dlef_deg", "scale":-0.04, "offset":1}] },
-        { "table": "dCl_a20", "mul": [{"var":"da_deg", "scale":0.05, "offset":0}, {"table":"eta_ail_mach"}] },
+        { "table": "dCl_lef", "mul": [{ "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
+        { "table": "dCl_a20", "mul": [{ "var": "da_deg", "scale": 0.05, "offset": 0 }, { "table": "eta_ail_mach" }] },
         {
           "table": "dCl_a20_lef",
           "mul": [
@@ -426,16 +426,16 @@
             { "table": "eta_ail_mach" }
           ]
         },
-        { "table": "dCl_r30", "mul": [{"var":"dr_deg", "scale":0.03333333333333333, "offset":0}, {"table":"eta_rud_mach"}] },
+        { "table": "dCl_r30", "mul": [{ "var": "dr_deg", "scale": 0.03333333333333333, "offset": 0 }, { "table": "eta_rud_mach" }] },
         { "table": "Clr", "mul": ["rhat"] },
-        { "table": "dClr_lef", "mul": ["rhat", {"var":"dlef_deg", "scale":-0.04, "offset":1}] },
-        { "table": "Clp", "mul": ["phat", {"table":"k_damp_mach"}] },
-        { "table": "dClp_lef", "mul": ["phat", {"var":"dlef_deg", "scale":-0.04, "offset":1}, {"table":"k_damp_mach"}] },
+        { "table": "dClr_lef", "mul": ["rhat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }] },
+        { "table": "Clp", "mul": ["phat", { "table": "k_damp_mach" }] },
+        { "table": "dClp_lef", "mul": ["phat", { "var": "dlef_deg", "scale": -0.04, "offset": 1 }, { "table": "k_damp_mach" }] },
         { "table": "dClbeta", "mul": ["beta_deg"] }
       ],
       "CD": [
         { "table": "dCD_wave", "mul": ["knob:waveDrag"], "estimated": true },
-        { "table": "dCD_sb", "mul": [{"var":"dsb_deg", "scale":0.016666666666666666, "offset":0}], "estimated": true },
+        { "table": "dCD_sb", "mul": [{ "var": "dsb_deg", "scale": 0.016666666666666666, "offset": 0 }], "estimated": true },
         { "table": "dCD_tef", "mul": ["dtef_deg"], "estimated": true },
         {
           "id": "gear",
@@ -446,7 +446,7 @@
           "notes": "landing gear ΔCD≈0.025 (0.7 m² flat-plate area, Raymer Table 12.6)"
         }
       ],
-      "CL": [{"table":"dCL_tef", "mul":["dtef_deg"], "estimated":true}]
+      "CL": [{ "table": "dCL_tef", "mul": ["dtef_deg"], "estimated": true }]
     },
     "tables": {
       "CX_basic": {
@@ -1438,7 +1438,7 @@
       "nzMax": 9,
       "nzMin": -3,
       "alphaMax_deg": 25.5,
-      "alphaGReduction": [{"alpha_deg":15, "slope_g_per_deg":0.322}, {"alpha_deg":20.4, "slope_g_per_deg":1}],
+      "alphaGReduction": [{ "alpha_deg": 15, "slope_g_per_deg": 0.322 }, { "alpha_deg": 20.4, "slope_g_per_deg": 1 }],
       "alphaLimiterSwitchable": true,
       "alphaLimiterSwitchGameOnly": true,
       "alphaMaxLimiterOff_deg": 120,
@@ -1533,12 +1533,6 @@
     "license": "GPL-2.0-or-later (FlightGear F-16, Erik Hofman et al.)",
     "source": "https://github.com/NikolaiVChr/f16",
     "transform": { "axes": ["-x", "-z", "-y"], "scale": 1, "offset_m": [0, 0, 0] },
-    "paint": {
-      "albedoScale": 0.39,
-      "roughness": 0.55,
-      "source": "the texture averages linear reflectance 0.645 (near white); the F-16 greys FS 36118 / 36270 / 36375 are about 0.09 / 0.24 / 0.38 — 0.25 overall"
-    },
-    "canopy": { "tint": [0.82, 0.64, 0.32], "source": "F-16C Block 40/50: gold-tinted (indium-tin-oxide coated) canopy" },
     "nodes": {
       "stab_L": {
         "node": ["LeftUpperHorizonTail", "LeftLowerHorizonTail"],
@@ -1808,7 +1802,13 @@
         "drive": "nozzleArea",
         "gain": -10
       }
-    }
+    },
+    "paint": {
+      "albedoScale": 0.39,
+      "roughness": 0.55,
+      "source": "the texture averages linear reflectance 0.645 (near white); the F-16 greys FS 36118 / 36270 / 36375 are about 0.09 / 0.24 / 0.38 — 0.25 overall"
+    },
+    "canopy": { "tint": [0.82, 0.64, 0.32], "source": "F-16C Block 40/50: gold-tinted (indium-tin-oxide coated) canopy" }
   },
   "cockpit": {
     "stick": "side",
@@ -1826,31 +1826,151 @@
         "id": "outerL",
         "pos_m": [-1, -3.8, 0.55],
         "launch": "rail",
-        "types": ["aim9x", "aim120c", "aim120d", "agm88", "agm65"],
+        "types": ["aim9x", "aim120c", "aim120d", "agm88", "agm88g", "agm65", "hydra70", "mk82"],
         "pylon_m": 0.16
       },
       {
         "id": "midL",
         "pos_m": [-0.6, -2.9, 0.7],
         "launch": "rail",
-        "types": ["aim120c", "aim120d", "aim9x", "ecm-pod", "game-bomb-250", "gbu12", "gbu31", "agm88", "agm65"],
+        "types": [
+          "aim120c",
+          "aim120d",
+          "aim9x",
+          "ecm-pod",
+          "game-bomb-250",
+          "gbu12",
+          "gbu31",
+          "gbu32",
+          "gbu38",
+          "gbu54",
+          "mk82",
+          "mk84",
+          "cbu105",
+          "hydra70",
+          "agm88",
+          "agm88g",
+          "agm65",
+          "agm154",
+          "agm84",
+          "ter:3xmk82",
+          "ter:3xgbu12",
+          "bru57:2xgbu38",
+          "bru57:2xgbu54",
+          "bru57:2xcbu105",
+          "bru61:4xgbu39",
+          "bru61:4xgbu53",
+          "lau88:3xagm65"
+        ],
         "pylon_m": 0.28
       },
-      { "id": "innerL", "pos_m": [-0.3, -2, 1.03], "launch": "eject", "types": ["tank370"], "pylon_m": 0.25 },
+      {
+        "id": "innerL",
+        "pos_m": [-0.3, -2, 1.03],
+        "launch": "eject",
+        "types": [
+          "tank370",
+          "gbu31",
+          "gbu32",
+          "gbu38",
+          "gbu54",
+          "gbu12",
+          "mk82",
+          "mk84",
+          "cbu105",
+          "agm154",
+          "agm158",
+          "agm84",
+          "agm65",
+          "agm88",
+          "agm88g",
+          "hydra70",
+          "ter:3xmk82",
+          "ter:3xgbu12",
+          "bru57:2xgbu38",
+          "bru57:2xgbu54",
+          "bru57:2xcbu105",
+          "bru61:4xgbu39",
+          "bru61:4xgbu53",
+          "lau88:3xagm65"
+        ],
+        "pylon_m": 0.25
+      },
+      { "id": "chinL", "pos_m": [1.35, -0.52, 1.05], "launch": "eject", "types": ["hts-pod"], "pylon_m": 0.1, "pylonRcs_m2": 0.08 },
       { "id": "centre", "pos_m": [-0.2, 0, 1.2], "launch": "eject", "types": ["tank300", "ecm-pod"], "pylon_m": 0.15 },
-      { "id": "innerR", "pos_m": [-0.3, 2, 1.03], "launch": "eject", "types": ["tank370"], "pylon_m": 0.25 },
+      { "id": "chinR", "pos_m": [1.35, 0.52, 1.05], "launch": "eject", "types": ["tgp"], "pylon_m": 0.1, "pylonRcs_m2": 0.08 },
+      {
+        "id": "innerR",
+        "pos_m": [-0.3, 2, 1.03],
+        "launch": "eject",
+        "types": [
+          "tank370",
+          "gbu31",
+          "gbu32",
+          "gbu38",
+          "gbu54",
+          "gbu12",
+          "mk82",
+          "mk84",
+          "cbu105",
+          "agm154",
+          "agm158",
+          "agm84",
+          "agm65",
+          "agm88",
+          "agm88g",
+          "hydra70",
+          "ter:3xmk82",
+          "ter:3xgbu12",
+          "bru57:2xgbu38",
+          "bru57:2xgbu54",
+          "bru57:2xcbu105",
+          "bru61:4xgbu39",
+          "bru61:4xgbu53",
+          "lau88:3xagm65"
+        ],
+        "pylon_m": 0.25
+      },
       {
         "id": "midR",
         "pos_m": [-0.6, 2.9, 0.7],
         "launch": "rail",
-        "types": ["aim120c", "aim120d", "aim9x", "ecm-pod", "game-bomb-250", "gbu12", "gbu31", "agm88", "agm65"],
+        "types": [
+          "aim120c",
+          "aim120d",
+          "aim9x",
+          "ecm-pod",
+          "game-bomb-250",
+          "gbu12",
+          "gbu31",
+          "gbu32",
+          "gbu38",
+          "gbu54",
+          "mk82",
+          "mk84",
+          "cbu105",
+          "hydra70",
+          "agm88",
+          "agm88g",
+          "agm65",
+          "agm154",
+          "agm84",
+          "ter:3xmk82",
+          "ter:3xgbu12",
+          "bru57:2xgbu38",
+          "bru57:2xgbu54",
+          "bru57:2xcbu105",
+          "bru61:4xgbu39",
+          "bru61:4xgbu53",
+          "lau88:3xagm65"
+        ],
         "pylon_m": 0.28
       },
       {
         "id": "outerR",
         "pos_m": [-1, 3.8, 0.55],
         "launch": "rail",
-        "types": ["aim9x", "aim120c", "aim120d", "agm88", "agm65"],
+        "types": ["aim9x", "aim120c", "aim120d", "agm88", "agm88g", "agm65", "hydra70", "mk82"],
         "pylon_m": 0.16
       },
       { "id": "tipR", "pos_m": [-1.2, 4.95, 0.05], "launch": "rail", "types": ["aim120c", "aim120d", "aim9x"] }
@@ -1858,6 +1978,7 @@
     "bays": [],
     "loadouts": {
       "air-to-air": { "tipL": "aim120c", "outerL": "aim9x", "midL": "aim120c", "midR": "aim120c", "outerR": "aim9x", "tipR": "aim120c" },
+      "air-to-air · 120D": { "tipL": "aim120d", "outerL": "aim9x", "midL": "aim120d", "midR": "aim120d", "outerR": "aim9x", "tipR": "aim120d" },
       "ground-attack": {
         "tipL": "aim120c",
         "outerL": "aim9x",
@@ -1871,6 +1992,7 @@
         "outerL": "aim9x",
         "midL": "agm88",
         "innerL": "tank370",
+        "chinL": "hts-pod",
         "centre": "ecm-pod",
         "innerR": "tank370",
         "midR": "agm88",
@@ -1899,16 +2021,76 @@
         "outerR": "aim9x",
         "tipR": "aim120c"
       },
+      "SDB strike": {
+        "tipL": "aim120d",
+        "outerL": "aim9x",
+        "midL": "bru61:4xgbu39",
+        "innerL": "tank370",
+        "centre": "ecm-pod",
+        "chinR": "tgp",
+        "innerR": "tank370",
+        "midR": "bru61:4xgbu39",
+        "outerR": "aim9x",
+        "tipR": "aim120d"
+      },
       "Maverick": {
         "tipL": "aim120c",
         "outerL": "agm65",
         "midL": "agm65",
         "innerL": "tank370",
         "centre": "ecm-pod",
+        "chinR": "tgp",
         "innerR": "tank370",
         "midR": "agm65",
         "outerR": "agm65",
         "tipR": "aim120c"
+      },
+      "CAS · multi-rack": {
+        "tipL": "aim120c",
+        "outerL": "hydra70",
+        "midL": "lau88:3xagm65",
+        "innerL": "ter:3xmk82",
+        "centre": "ecm-pod",
+        "chinR": "tgp",
+        "innerR": "ter:3xmk82",
+        "midR": "lau88:3xagm65",
+        "outerR": "hydra70",
+        "tipR": "aim120c"
+      },
+      "cluster · CBU-105": {
+        "tipL": "aim120c",
+        "outerL": "aim9x",
+        "midL": "bru57:2xcbu105",
+        "innerL": "tank370",
+        "centre": "ecm-pod",
+        "chinR": "tgp",
+        "innerR": "tank370",
+        "midR": "bru57:2xcbu105",
+        "outerR": "aim9x",
+        "tipR": "aim120c"
+      },
+      "JASSM standoff": {
+        "tipL": "aim120d",
+        "outerL": "aim9x",
+        "midL": "aim120d",
+        "innerL": "agm158",
+        "centre": "tank300",
+        "chinR": "tgp",
+        "innerR": "agm158",
+        "midR": "aim120d",
+        "outerR": "aim9x",
+        "tipR": "aim120d"
+      },
+      "anti-ship · Harpoon": {
+        "tipL": "aim120d",
+        "outerL": "aim9x",
+        "midL": "agm84",
+        "innerL": "tank370",
+        "centre": "ecm-pod",
+        "innerR": "tank370",
+        "midR": "agm84",
+        "outerR": "aim9x",
+        "tipR": "aim120d"
       },
       "air-to-air · tanks": {
         "tipL": "aim120c",
@@ -1921,8 +2103,7 @@
         "outerR": "aim9x",
         "tipR": "aim120c"
       },
-      "ferry": { "tipL": "aim9x", "innerL": "tank370", "centre": "tank300", "innerR": "tank370", "tipR": "aim9x" },
-      "air-to-air · 120D": { "tipL": "aim120d", "outerL": "aim9x", "midL": "aim120d", "midR": "aim120d", "outerR": "aim9x", "tipR": "aim120d" }
+      "ferry": { "tipL": "aim9x", "innerL": "tank370", "centre": "tank300", "innerR": "tank370", "tipR": "aim9x" }
     },
     "defaultLoadout": "air-to-air",
     "gun": { "type": "m61a1", "pos_m": [3.2, -0.85, -0.25], "rounds": 511 },
@@ -1951,8 +2132,36 @@
       "lpiFactor": 1,
       "eccm": 1.25
     },
-    "rwr": { "name": "AN/ALR-56M", "sensitivity": 1.5, "lpiIntercept": 1 },
+    "rwr": { "name": "AN/ALR-56M", "sensitivity": 1.5, "lpiIntercept": 1, "elLimit_deg": 55, "bands": ["x", "s"] },
     "source": "mechanically scanned pulse-Doppler radar, ≈72 km against 1 m² (open-literature estimate); no IRST",
+    "estimated": true
+  },
+  "avionics": {
+    "radar": {
+      "modes": ["src", "pd", "tws", "acm", "vertical", "hmd"],
+      "sweep_s": 2.4,
+      "beam_deg": 8,
+      "searchElevation_deg": 24,
+      "memory_s": 3,
+      "acquire_s": 0.3,
+      "supportChannels": 2,
+      "minRange_m": 150,
+      "slewRate_degs": 75,
+      "interleavedSearch": false
+    },
+    "observation": { "rwrError_deg": 3.5, "interferenceChance": 0.3 },
+    "hmd": "standard",
+    "hmdLimit_deg": 85,
+    "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
+    "jammer": "pod",
+    "jammerProfile": { "erp": 1, "technique": "noise", "coverage": "fore-aft" },
+    "towed": true,
+    "targetingPod": "pod",
+    "refuelling": { "type": "boom", "pos_m": [2.2, 0, -0.72] },
+    "datalink": { "name": "Link 16", "range_km": 500, "protocol": "link16", "lpi": false },
+    "lwr": false,
+    "countermeasures": { "flares": 60, "chaff": 60 },
+    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true
   },
   "performanceTargets": [
@@ -2047,32 +2256,5 @@
     "knobs": { "thrustScale": 1, "waveDrag": 1 },
     "notes": "F-16 low-speed NASA data is not calibrated; only estimated parts (wave drag, M>1 thrust lapse TR) may be tuned.",
     "tool": "tools/calibrate.ts"
-  },
-  "avionics": {
-    "radar": {
-      "modes": ["src", "pd", "tws", "acm", "vertical", "hmd"],
-      "sweep_s": 2.4,
-      "beam_deg": 8,
-      "searchElevation_deg": 24,
-      "memory_s": 3,
-      "acquire_s": 0.3,
-      "supportChannels": 2,
-      "minRange_m": 150,
-      "slewRate_degs": 75,
-      "interleavedSearch": false
-    },
-    "observation": { "rwrError_deg": 3.5, "interferenceChance": 0.3 },
-    "hmd": "standard",
-    "hmdLimit_deg": 85,
-    "maws": { "range_m": 0, "coverage_deg": 0, "dwell_s": 0.3 },
-    "jammer": "pod",
-    "jammerProfile": { "erp": 1, "technique": "noise", "coverage": "fore-aft" },
-    "towed": true,
-    "targetingPod": "pod",
-    "refuelling": { "type": "boom", "pos_m": [2.2, 0, -0.72] },
-    "datalink": { "name": "Link 16", "range_km": 500 },
-    "countermeasures": { "flares": 36, "chaff": 36 },
-    "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
-    "estimated": true
   }
 }

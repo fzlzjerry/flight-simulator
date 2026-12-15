@@ -33,6 +33,9 @@ export class FlightSystems implements FlightSystemsSnapshot {
   hydraulic = 1;
   overG = false;
   overspeed = false;
+  /** Instantaneous structural load ratio (|nz| / limit) and speed ratio (max(M/Mmax, sqrt(q/qMax))). */
+  loadRatio = 0;
+  speedRatio = 0;
 
   private readonly maxMach: number;
   private readonly maxQ: number;
@@ -65,6 +68,7 @@ export class FlightSystems implements FlightSystemsSnapshot {
   reset(): void {
     this.stress = this.wear = this.heat = 0;
     this.overG = this.overspeed = false;
+    this.loadRatio = this.speedRatio = 0;
     for (const core of this.cores) { core.heat = core.exposure = 0; core.stalled = false; }
     this.electrical = this.hydraulic = this.engines.some(e => e.running && !e.cutoff) ? 1 : 0;
   }
@@ -95,6 +99,8 @@ export class FlightSystems implements FlightSystemsSnapshot {
     const limits = this.data.fcs.limits;
     const load = o.onGround ? 0 : o.nz / (o.nz < 0 ? limits.nzMin : limits.nzMax);
     const speed = o.onGround ? 0 : Math.max(o.mach / this.maxMach, Math.sqrt(o.qbar / this.maxQ));
+    this.loadRatio = load;
+    this.speedRatio = speed;
     this.overG = load > 1.05;
     this.overspeed = speed > 1;
     const excess = clamp(Math.max((load - 1.05) / 0.35, (speed - 1) / 0.2), 0, 1);
@@ -104,7 +110,11 @@ export class FlightSystems implements FlightSystemsSnapshot {
 
   private stepEngines(dt: number, o: FlightSample, throttle: number): number {
     const limits = this.data.fcs.limits;
-    const alpha = (limits.alphaMax_deg + 5) * DEG, beta = limits.betaMax_deg * DEG;
+    // Real super-maneuverable Cobra-capable airframes (Su-27/Su-57/F-22) feature high-alpha intake louvers/ramps
+    // that sustain airflow well past their normal limiter alpha; non-Cobra jets surge past normal alphaMax + 5°.
+    const cobraCapable = !!limits.alphaLimiterSwitchable && !limits.alphaLimiterSwitchGameOnly;
+    const alpha = (cobraCapable ? Math.max(limits.alphaMax_deg + 5, 75) : limits.alphaMax_deg + 5) * DEG;
+    const beta = limits.betaMax_deg * DEG;
     const distortion = o.onGround ? 0 : smoothstep(30, 90, o.V) * Math.max(
       smoothstep(alpha, alpha + 20 * DEG, Math.abs(o.alpha)), smoothstep(1.5 * beta, 3 * beta, Math.abs(o.beta)),
     );

@@ -1,0 +1,20 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "sorbtsiya",
+  "name": "L005 Sorbtsiya ECM Pod",
+  "kind": "equipment",
+  "role": "jammer",
+  "mass_kg": 190,
+  "length_m": 4.05,
+  "diameter_m": 0.3,
+  "carriage": {
+    "dragArea_m2": 0.038,
+    "rcs_m2": 0.38
+  },
+  "ecm": {
+    "power": 1.25,
+    "drfm": true
+  },
+  "source": "Public figures for Russian L005 Sorbtsiya-S wingtip active ECM jamming pod (Su-27 wingtip stations 1/10)",
+  "estimated": true
+}

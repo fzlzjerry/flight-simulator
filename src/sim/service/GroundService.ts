@@ -6,6 +6,7 @@
  */
 import type { AircraftEntity } from '../combat/Battlespace';
 import type { AirfieldStructures, FieldIntegrity } from '../combat/AirfieldStructures';
+import { CarrierTerrain, type Carrier } from '../Carrier';
 import type { WeaponCatalog } from '../data/weaponSchema';
 import type { EquipmentFit } from '../stores/Stores';
 import { resolveFuelSelection } from '../FuelStatus';
@@ -25,6 +26,9 @@ export interface GroundServicePolicy {
   structures?: AirfieldStructures;
   neutral?: 'team-zero' | 'all' | 'none';
   degradeFacilities?: boolean;
+  /** Friendly STOVL carrier (HMS Queen Elizabeth) enabling shipboard deck refuel/rearm/repair. */
+  carrier?: Carrier | null;
+  carrierTeam?: number;
 }
 export interface GroundServiceSnapshot {
   state: 'idle' | 'servicing' | 'complete' | 'cancelled';
@@ -37,7 +41,10 @@ interface ServicePlan {
   fuelFraction: number; loadout: Record<string, string>; equipment: EquipmentFit; catalog: WeaponCatalog;
 }
 interface Session {
-  origin: Vec3; fuel: { id: string; initial: number; target: number }[];
+  origin: Vec3;
+  /** When servicing on a steaming carrier deck, stores ship-frame [x, y] so deck drift is measured relative to the hull. */
+  shipOrigin?: [number, number];
+  fuel: { id: string; initial: number; target: number }[];
   cutoff: boolean[]; automatic: 'off' | 'auto'; selectedWeapon: string | null;
   damageVersion: number; lastDamage: AircraftEntity['lastDamage'];
 }
@@ -83,6 +90,12 @@ export class GroundService {
     this.state = 'idle'; this.message = ''; this.elapsed = 0; this.durationFactor = 1;
   }
 
+  private activeCarrier(): Carrier | null {
+    if (this.policy.carrier !== undefined) return this.policy.carrier;
+    const t = this.self.ac.world.terrain;
+    return t instanceof CarrierTerrain ? t.carrier : null;
+  }
+
   eligibility(): GroundServiceAvailability {
     const ac = this.self.ac;
     const no = (reason: string): GroundServiceAvailability => ({ ready: false, reason });
@@ -90,16 +103,27 @@ export class GroundService {
     if (!this.self.alive || ac.damage.health('cockpit') <= 0) return no('AIRCRAFT LOST — SERVICE UNAVAILABLE');
     if (ac.damage.modules.some((m) => m.detached)) return no('DETACHED STRUCTURE — CANNOT SERVICE THIS AIRCRAFT');
     const field = airfieldAt(this.self.curr.pos.x, this.self.curr.pos.y);
-    if (!field) return no('LAND ON BASE RUNWAY');
-    const team = this.policy.teams?.get(field.id) ?? this.policy.structures?.teams.get(field.id);
-    if (team !== undefined && team !== this.self.team) return no('ENEMY BASE — SERVICE UNAVAILABLE');
-    const neutral = this.policy.neutral ?? 'team-zero';
-    if (team === undefined && (neutral === 'none' || neutral === 'team-zero' && this.self.team !== 0)) return no('FRIENDLY BASE SERVICE ONLY');
-    if (ac.wow <= 0 || ac.gearPos < 0.99) return no('WHEELS MUST BE ON THE RUNWAY');
-    if (!Number.isFinite(ac.obs.vn) || !Number.isFinite(ac.obs.ve) || Math.hypot(ac.obs.vn, ac.obs.ve) > GroundService.MAX_GROUND_SPEED) return no('STOP THE AIRCRAFT');
+    const carrier = this.activeCarrier();
+    const onCarrier = !field && !!carrier && carrier.onDeck(this.self.curr.pos.x, this.self.curr.pos.y);
+    if (!field && !onCarrier) return no('LAND ON BASE RUNWAY');
+    if (onCarrier) {
+      const cTeam = this.policy.carrierTeam ?? 0;
+      if (cTeam !== this.self.team) return no('ENEMY CARRIER — SERVICE UNAVAILABLE');
+    } else if (field) {
+      const team = this.policy.teams?.get(field.id) ?? this.policy.structures?.teams.get(field.id);
+      if (team !== undefined && team !== this.self.team) return no('ENEMY BASE — SERVICE UNAVAILABLE');
+      const neutral = this.policy.neutral ?? 'team-zero';
+      if (team === undefined && (neutral === 'none' || neutral === 'team-zero' && this.self.team !== 0)) return no('FRIENDLY BASE SERVICE ONLY');
+    }
+    if (ac.wow <= 0 || ac.gearPos < 0.99) return no(onCarrier ? 'WHEELS MUST BE ON THE DECK' : 'WHEELS MUST BE ON THE RUNWAY');
+    const relSpeed = onCarrier
+      ? Math.hypot(ac.obs.vn - carrier!.velocity[0], ac.obs.ve - carrier!.velocity[1])
+      : Math.hypot(ac.obs.vn, ac.obs.ve);
+    const maxSpeed = onCarrier && carrier!.seaState > 0 ? 0.8 : GroundService.MAX_GROUND_SPEED;
+    if (!Number.isFinite(ac.obs.vn) || !Number.isFinite(ac.obs.ve) || relSpeed > maxSpeed) return no('STOP THE AIRCRAFT');
     if (!Number.isFinite(ac.cmd.throttle) || ac.cmd.throttle > GroundService.IDLE_LEVER) return no('THROTTLE TO IDLE');
     if (this.self.gun.trigger || this.self.gun.firing || this.self.weapons.pending) return no('RELEASE WEAPON CONTROLS');
-    return { ready: true, reason: 'ON BASE RUNWAY · IDLE · STOPPED' };
+    return { ready: true, reason: onCarrier ? 'ON CARRIER DECK · IDLE · STOPPED' : 'ON BASE RUNWAY · IDLE · STOPPED' };
   }
 
   request(): boolean {
@@ -115,8 +139,12 @@ export class GroundService {
     const fill = current < capacity ? Math.max(0, capacity * this.plan.fuelFraction - current) / (capacity - current) : 0;
     const integrity = this.fieldIntegrity();
     this.durationFactor = this.policy.degradeFacilities && (integrity?.fuelDegraded || integrity?.repairDegraded) ? 2 : 1;
+    const carrier = this.activeCarrier();
+    const onCarrier = !airfieldAt(this.self.curr.pos.x, this.self.curr.pos.y) && !!carrier?.onDeck(this.self.curr.pos.x, this.self.curr.pos.y);
     this.session = {
-      origin: this.self.curr.pos.clone(), fuel: tanks.map((t) => ({
+      origin: this.self.curr.pos.clone(),
+      shipOrigin: onCarrier && carrier ? carrier.toShip(this.self.curr.pos.x, this.self.curr.pos.y) : undefined,
+      fuel: tanks.map((t) => ({
         id: t.id, initial: t.mass, target: t.external ? t.capacity : t.mass + fill * (t.capacity - t.mass),
       })),
       cutoff: ac.engines.map((e) => e.cutoff), automatic: this.self.defense.automatic,
@@ -139,7 +167,16 @@ export class GroundService {
     }
     const available = this.eligibility();
     if (!available.ready) { this.cancel(`SERVICE CANCELLED — ${available.reason}`); return; }
-    if (Math.hypot(this.self.curr.pos.x - session.origin.x, this.self.curr.pos.y - session.origin.y) > GroundService.MAX_DRIFT) {
+    let drift: number;
+    const carrier = this.activeCarrier();
+    if (session.shipOrigin && carrier) {
+      const [sx, sy] = carrier.toShip(this.self.curr.pos.x, this.self.curr.pos.y);
+      drift = Math.hypot(sx - session.shipOrigin[0], sy - session.shipOrigin[1]);
+    } else {
+      drift = Math.hypot(this.self.curr.pos.x - session.origin.x, this.self.curr.pos.y - session.origin.y);
+    }
+    const maxDrift = session.shipOrigin && carrier && carrier.seaState > 0 ? 1.5 : GroundService.MAX_DRIFT;
+    if (drift > maxDrift) {
       this.cancel('SERVICE CANCELLED — AIRCRAFT MOVED'); return;
     }
     this.stopEngines(); this.self.defense.automatic = 'off'; this.self.defense.jammerRequested = false;

@@ -18,7 +18,12 @@
 import { Quat } from '../math/quat';
 import { Vec3 } from '../math/vec3';
 import { DEG, clamp } from '../units';
+import { copyBodyState, newBodyState, type BodyState } from '../body/RigidBody6DOF';
+import { defaultWorld, type World } from '../World';
+import type { AircraftData } from '../data/schema';
+import { DamageState } from './Damage';
 import type { AircraftEntity, Battlespace } from './Battlespace';
+import type { MissileOwner } from './Missile';
 
 export type RefuelPoint = 'boom' | 'left' | 'right';
 export type RefuelState = 'approach' | 'contact' | 'busy' | 'disconnect' | 'full';
@@ -42,6 +47,56 @@ export interface RefuelLink {
 
 const BOOM_RATE = 1400 / 60, DROGUE_RATE = 900 / 60;
 
+/** Minimal AircraftData skeleton for DamageState + radar/IR signature queries on the KC-135R tanker. */
+function makeTankerData(): AircraftData {
+  return {
+    id: 'kc135r',
+    name: 'KC-135R Stratotanker',
+    origin: 'USA',
+    sources: [],
+    geometry: {
+      length_m: 41.5,
+      span_m: 39.9,
+      height_m: 12.7,
+      wingArea_m2: 226,
+      mac_m: 6.2,
+      aeroRefPoint_m: [0, 0, 0],
+      pilotEye_m: [17, 0, -1.2],
+      contactPoints_m: [],
+    },
+    mass: {
+      empty_kg: 44600,
+      cgEmpty_m: [0, 0, 0],
+      inertiaEmpty_kgm2: { Ixx: 4e6, Iyy: 6e6, Izz: 9e6, Ixz: 0 },
+      fixed: [],
+      fuelTanks: [{ id: 'wing', capacity_kg: 90000, pos_m: [0, 0, 0] }],
+      defaultFuelFraction: 0.75,
+    },
+    propulsion: {
+      engines: [
+        { id: 'e0', pos_m: [-3, -14, 1.4], axis: [1, 0, 0], thrust: { model: 'lapse', sls: { idle_N: 5000, mil_N: 96000, max_N: 96000 }, throttleRatio: 1, installFactor: 1 }, spool: { model: 'stevens-lewis', timeScale: 1, milLever: 1 }, afterburner: { lightOffDelay_s: 0, minStage: 0 }, tsfc: { dry_kgPerNs: 1e-5, ab_kgPerNs: 1e-5, machSlope: 0, thetaExp: 0.5 }, nozzle: { radius_m: 0.6, areaRatio: { idle: 1, mil: 1, maxAB: 1 } }, tvc: null, rotorH_kgm2s: 0 },
+        { id: 'e1', pos_m: [-1, -8.5, 1.5], axis: [1, 0, 0], thrust: { model: 'lapse', sls: { idle_N: 5000, mil_N: 96000, max_N: 96000 }, throttleRatio: 1, installFactor: 1 }, spool: { model: 'stevens-lewis', timeScale: 1, milLever: 1 }, afterburner: { lightOffDelay_s: 0, minStage: 0 }, tsfc: { dry_kgPerNs: 1e-5, ab_kgPerNs: 1e-5, machSlope: 0, thetaExp: 0.5 }, nozzle: { radius_m: 0.6, areaRatio: { idle: 1, mil: 1, maxAB: 1 } }, tvc: null, rotorH_kgm2s: 0 },
+        { id: 'e2', pos_m: [-1, 8.5, 1.5], axis: [1, 0, 0], thrust: { model: 'lapse', sls: { idle_N: 5000, mil_N: 96000, max_N: 96000 }, throttleRatio: 1, installFactor: 1 }, spool: { model: 'stevens-lewis', timeScale: 1, milLever: 1 }, afterburner: { lightOffDelay_s: 0, minStage: 0 }, tsfc: { dry_kgPerNs: 1e-5, ab_kgPerNs: 1e-5, machSlope: 0, thetaExp: 0.5 }, nozzle: { radius_m: 0.6, areaRatio: { idle: 1, mil: 1, maxAB: 1 } }, tvc: null, rotorH_kgm2s: 0 },
+        { id: 'e3', pos_m: [-3, 14, 1.4], axis: [1, 0, 0], thrust: { model: 'lapse', sls: { idle_N: 5000, mil_N: 96000, max_N: 96000 }, throttleRatio: 1, installFactor: 1 }, spool: { model: 'stevens-lewis', timeScale: 1, milLever: 1 }, afterburner: { lightOffDelay_s: 0, minStage: 0 }, tsfc: { dry_kgPerNs: 1e-5, ab_kgPerNs: 1e-5, machSlope: 0, thetaExp: 0.5 }, nozzle: { radius_m: 0.6, areaRatio: { idle: 1, mil: 1, maxAB: 1 } }, tvc: null, rotorH_kgm2s: 0 },
+      ],
+      throttle: { abDetent: 1, max: 1 },
+    },
+    effectors: [],
+    aero: { tables: {} } as unknown as AircraftData['aero'],
+    fcs: {} as unknown as AircraftData['fcs'],
+    gear: {} as unknown as AircraftData['gear'],
+    signature: {
+      rcs_m2: { front: 75, side: 130, rear: 85, top: 140, bottom: 140 },
+      bandFactor: { x: 1, s: 1.1, vhf: 1.2 },
+      ir: { mil: 3.0, idle: 1.0, ab: 3.0, front: 0.45, side: 0.85, skinScale: 1 },
+      source: 'KC-135R 4-engine tanker airframe signature estimate',
+      estimated: true,
+    },
+    sensors: { source: 'None', estimated: true },
+    performanceTargets: [],
+  };
+}
+
 export class Tanker {
   readonly pos = new Vec3();
   readonly vel = new Vec3();
@@ -49,8 +104,21 @@ export class Tanker {
   /** the state before the last step, for drawing between steps */
   readonly prevPos = new Vec3();
   readonly prevQuat = new Quat();
+  readonly curr: BodyState = newBodyState();
+  readonly prev: BodyState = newBodyState();
+  readonly damage: DamageState;
+  readonly world: World;
   heading: number;
   bank = 0;
+  pitch = 3 * DEG;
+  crashed = false;
+  crashedFor = NaN;
+  killRecorded = false;
+  lastDamage: { owner: MissileOwner; weapon: string; time: number } | null = null;
+  lastGroundDamage: { source: number; team: number; weapon: string; time: number } | null = null;
+  damageRank = 0;
+  /** Combat-targetable AircraftEntity-compatible facade so sensors, seekers, missiles and guns engage the tanker natively. */
+  readonly asTarget: AircraftEntity;
   /** the boom as drawn: elevation below the tanker, azimuth, telescoped length (m) */
   readonly boom = { elevation: 30 * DEG, azimuth: 0, length: 11, occupiedBy: null as number | null };
   /** drogue centres (world NED) and whether a probe is in each */
@@ -60,8 +128,10 @@ export class Tanker {
   private legLeft: number;
   private turnLeft = 0;
   private time = 0;
+  private sinkSpeed = 0;
   private readonly tmp = new Vec3();
   private readonly tmp2 = new Vec3();
+  private readonly engines = Array.from({ length: 4 }, () => ({ running: true, power: 50, abStage: 0, nozzleHeat: 0.42 }));
 
   /** the KC-135R's layout (measured from the model drawn; body frame, origin on the fuselage axis at mid-length): the
    *  boom's hinge under the aft fuselage, the refuelling pods under the wings outboard of the outer engines */
@@ -80,14 +150,104 @@ export class Tanker {
   static readonly ENVELOPE = { elMin: 22 * DEG, elMax: 38 * DEG, az: 12 * DEG, lenMin: 9.5, lenMax: 15.5 };
 
   constructor(readonly id: number, readonly team: number, north: number, east: number, readonly altitude: number, heading: number,
-    readonly speed = 200, readonly leg_m = 40000) {
+    readonly speed = 200, readonly leg_m = 40000, world: World = defaultWorld()) {
+    this.world = world;
     this.heading = heading;
     this.legLeft = leg_m;
+    const data = makeTankerData();
+    this.damage = new DamageState(data);
+    this.damage.module('fuselage').resistance = 2.4;
+    this.damage.module('cockpit').resistance = 1.2;
     this.pos.set(north, east, -altitude);
     this.orient();
+    this.syncBodyState();
+    copyBodyState(this.curr, this.prev);
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
     // the drogues trailing from the start (drawn before the first step when the game starts paused)
     for (const side of ['left', 'right'] as const) this.toWorld(Vec3.add(Tanker.PODS[side], Tanker.TRAIL), this.drogues[side].pos);
+
+    const acFacade = Object.defineProperties(
+      {
+        data,
+        world: this.world,
+        massModel: { cg: new Vec3() },
+        damage: this.damage,
+        engines: this.engines,
+        stores: { rcsAddedToward: () => 0 },
+        gearPos: 0,
+        obs: Object.defineProperties({}, {
+          agl: { get: () => Math.max(0, -this.pos.z - this.world.terrain.heightAt(this.pos.x, this.pos.y)), enumerable: true },
+          mach: { get: () => this.vel.length() / 300, enumerable: true },
+          V: { get: () => this.vel.length(), enumerable: true },
+        }),
+      },
+      { crashed: { get: () => this.crashed, enumerable: true } },
+    );
+    const defenseFacade = {
+      jammerActive: false,
+      drfmActive: false,
+      jammerRadiatesToward: () => false,
+      jammedRange: (r: number) => r,
+      burnThroughRange: () => Infinity,
+      dircmActiveAgainst: () => false,
+    };
+    const sensorsFacade = { lock: null, radarOn: false, illuminated: () => false, config: { datalink: undefined, radar: { beam_deg: 3 } } };
+    this.asTarget = Object.defineProperties(
+      {
+        kind: 'aircraft' as const,
+        id: this.id,
+        team: this.team,
+        ac: acFacade,
+        controller: null,
+        driver: null,
+        human: false,
+        kills: 0,
+        ejected: false,
+        severeFor: 0,
+        prev: this.prev,
+        curr: this.curr,
+        sensors: sensorsFacade,
+        defense: defenseFacade,
+      },
+      {
+        name: { get: () => this.name, enumerable: true },
+        alive: { get: () => this.alive, enumerable: true },
+        crashedFor: { get: () => this.crashedFor, set: (v: number) => { this.crashedFor = v; }, enumerable: true },
+        killRecorded: { get: () => this.killRecorded, set: (v: boolean) => { this.killRecorded = v; }, enumerable: true },
+        lastDamage: { get: () => this.lastDamage, set: (v: Tanker['lastDamage']) => { this.lastDamage = v; }, enumerable: true },
+        lastGroundDamage: { get: () => this.lastGroundDamage, set: (v: Tanker['lastGroundDamage']) => { this.lastGroundDamage = v; }, enumerable: true },
+        damageRank: { get: () => this.damageRank, set: (v: number) => { this.damageRank = v; }, enumerable: true },
+      },
+    ) as unknown as AircraftEntity;
+  }
+
+  get alive(): boolean {
+    return !this.crashed && !this.damage.destroyed;
+  }
+
+  /** Aerodynamic wake turbulence velocity (NED, m/s) felt by trailing aircraft behind the KC-135R wings/engines. */
+  wakeAt(worldPos: Vec3, out = new Vec3()): Vec3 {
+    out.set(0, 0, 0);
+    if (!this.alive) return out;
+    const local = this.toLocal(worldPos, this.tmp);
+    // Wake trails from 15 m to 220 m aft of the tanker, ±26 m laterally, ±14 m vertically
+    const aft = -local.x;
+    if (aft < 15 || aft > 220 || Math.abs(local.y) > 26 || Math.abs(local.z) > 14) return out;
+    const decay = clamp(1 - (aft - 15) / 205, 0, 1);
+    const latEnvelope = Math.exp(-((Math.abs(local.y) - 10) ** 2) / 140);
+    const vertEnvelope = Math.exp(-((local.z - 2.5) ** 2) / 36);
+    const strength = decay * vertEnvelope;
+    // Downwash (+z in NED body) + counter-rotating wingtip vortex roll swirl
+    const downwash = 2.6 * strength * Math.exp(-(local.y * local.y) / 260);
+    const swirl = 1.9 * strength * latEnvelope * Math.sin(this.time * 4.5 + aft * 0.08);
+    return this.quat.rotate(this.tmp2.set(0, swirl * Math.sign(local.y || 1), downwash), out);
+  }
+
+  private syncBodyState(): void {
+    this.curr.pos.copy(this.pos);
+    this.curr.quat.copy(this.quat);
+    this.quat.rotateInverse(this.vel, this.curr.vel);
+    this.curr.omega.set(0, 0, 0);
   }
 
   /** the ideal contact point for a receiver's refuelling point, tanker frame */
@@ -103,6 +263,27 @@ export class Tanker {
   step(dt: number, world: Battlespace): void {
     this.time += dt;
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
+    copyBodyState(this.curr, this.prev);
+    if (!this.alive) {
+      this.links.clear();
+      this.boom.occupiedBy = this.drogues.left.occupiedBy = this.drogues.right.occupiedBy = null;
+      this.drogues.left.connected = this.drogues.right.connected = false;
+      if (!this.crashed) {
+        this.bank = clamp(this.bank + 12 * DEG * dt, -48 * DEG, 48 * DEG);
+        this.pitch = clamp(this.pitch - 8 * DEG * dt, -35 * DEG, 5 * DEG);
+        this.sinkSpeed = Math.min(65, this.sinkSpeed + 9.81 * 0.45 * dt);
+        this.heading += (9.81 * Math.tan(this.bank)) / Math.max(this.speed * 0.7, 80) * dt;
+        this.vel.set(Math.cos(this.heading) * this.speed * 0.72, Math.sin(this.heading) * this.speed * 0.72, this.sinkSpeed);
+        this.pos.addScaled(this.vel, dt);
+        if (-this.pos.z <= this.world.terrain.heightAt(this.pos.x, this.pos.y)) {
+          this.pos.z = -this.world.terrain.heightAt(this.pos.x, this.pos.y);
+          this.crashed = true;
+        }
+        this.orient();
+        this.syncBodyState();
+      }
+      return;
+    }
     // the racetrack: a leg, a 180° right turn, a leg, a turn …
     const bankWanted = this.legLeft > 0 ? 0 : 25 * DEG;
     this.bank += clamp(bankWanted - this.bank, -5 * DEG * dt, 5 * DEG * dt);
@@ -119,10 +300,16 @@ export class Tanker {
     this.pos.addScaled(this.vel, dt);
     this.pos.z = -this.altitude;
     this.orient();
+    this.syncBodyState();
     this.refuel(dt, world);
   }
   /** The host places the tanker; each receiver still owns its fuel and collision damage. */
-  stepReplica(dt: number, world: Battlespace): void { this.time += dt; this.refuel(dt, world, true); }
+  stepReplica(dt: number, world: Battlespace): void {
+    this.time += dt;
+    copyBodyState(this.curr, this.prev);
+    this.syncBodyState();
+    if (this.alive) this.refuel(dt, world, true);
+  }
 
   occupancySnapshot(): TankerOccupancy {
     return { boom: this.boom.occupiedBy, left: this.drogues.left.occupiedBy, right: this.drogues.right.occupiedBy };
@@ -135,8 +322,7 @@ export class Tanker {
   }
 
   private orient(): void {
-    // nose up by the cruise α (~3°)
-    Quat.fromEuler(this.heading, 3 * DEG, this.bank, this.quat);
+    Quat.fromEuler(this.heading, this.pitch, this.bank, this.quat);
   }
 
   private refuel(dt: number, world: Battlespace, replica = false): void {

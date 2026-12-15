@@ -22,6 +22,7 @@ export function wakeDimensions(speed: number) {
 
 export class CarrierView {
   private readonly root = new THREE.Group();
+  private readonly wakeRoot = new THREE.Group();
   private readonly procedural = new THREE.Group();
   private model: THREE.Object3D | null = null;
   private built = false;
@@ -29,19 +30,25 @@ export class CarrierView {
 
   constructor(scene: THREE.Scene, _sky: Sky) {
     this.root.name = 'carrier'; this.root.visible = false; scene.add(this.root);
+    this.wakeRoot.name = 'carrier-wake'; this.wakeRoot.visible = false; scene.add(this.wakeRoot);
   }
 
   update(carrier: Carrier | null, origin: FloatingOrigin): void {
     this.root.visible = !!carrier;
+    this.wakeRoot.visible = !!carrier;
     if (!carrier) return;
     if (!this.built) { this.build(); this.built = true; }
     if (!this.model && !privateModelMissing('queen-elizabeth')) {
       const m = privateModel('queen-elizabeth');
       if (m) { this.model = m; this.root.add(m); this.procedural.visible = false; }
     }
-    origin.place(carrier.north, carrier.east, 0, this.root.position);
+    origin.place(carrier.north, carrier.east, -carrier.heave, this.root.position);
     this.root.position.y -= visualCurvatureDrop(this.root.position.x, this.root.position.z);
-    this.root.rotation.y = -carrier.heading;
+    this.root.rotation.order = 'YXZ';
+    this.root.rotation.set(carrier.pitch, -carrier.heading, carrier.roll);
+    origin.place(carrier.north, carrier.east, 0, this.wakeRoot.position);
+    this.wakeRoot.position.y -= visualCurvatureDrop(this.wakeRoot.position.x, this.wakeRoot.position.z);
+    this.wakeRoot.rotation.set(0, -carrier.heading, 0);
     const wake = wakeDimensions(carrier.speed);
     this.wake.visible = wake.opacity > 0;
     this.wake.scale.set(wake.width, 1, wake.length);
@@ -85,7 +92,7 @@ export class CarrierView {
     // the wake: foam spreading astern from the stern
     const wake = new THREE.PlaneGeometry(1, 1); wake.rotateX(-Math.PI / 2);
     this.wake = new THREE.Mesh(wake, new THREE.MeshBasicMaterial({ map: this.wakeTexture(), transparent: true, depthWrite: false }));
-    this.root.add(this.wake);
+    this.wakeRoot.add(this.wake);
   }
 
   private wakeTexture(): THREE.CanvasTexture {

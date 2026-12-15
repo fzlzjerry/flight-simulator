@@ -1,18 +1,21 @@
 import * as THREE from 'three';
-import type { GroundCombat, GroundTarget, GameBomb } from '../../sim/combat/GroundCombat';
+import { isShip, type GroundCombat, type GroundTarget, type GameBomb, type JettisonDebris, type GroundTargetKind } from '../../sim/combat/GroundCombat';
 import { Vec3 } from '../../sim/math/vec3';
 import { Quat } from '../../sim/math/quat';
 import { bodyQuatToThree } from '../frames';
 import type { FloatingOrigin } from '../FloatingOrigin';
 import { bombMesh } from './BombMesh';
+import { equipmentMesh, missileMesh, rackMesh } from './MissileMesh';
 import { disposeObject } from '../dispose';
 import { GROUND_FIRE } from '../../sim/combat/GroundFire';
 import { node, ownMaterials, privateModel, privateModelMissing } from '../privateModels';
-import type { GroundTargetKind } from '../../sim/combat/GroundCombat';
 
 /** the personal-use model drawn for each kind (absent: the procedural stand-in below); a tank by its variant */
 const GROUND_MODELS: Partial<Record<GroundTargetKind, string>> = {
   'sam-radar': 'sam-buk-radar', 'sam-telar': 'sam-buk-telar', 'sam-launcher': 'sam-buk-telar', 'sam-tor': 'sam-tor',
+  'sam-s400-tel': 'sam-s400-tel', 'sam-s400-radar': 'sam-s400-radar', 'sam-s300-tel': 'sam-s300-tel',
+  'sam-patriot-tel': 'sam-patriot-tel', 'sam-nebo': 'sam-nebo-vhf', 'sam-pantsir': 'sam-pantsir', 'sam-manpads': 'sam-manpads',
+  'ship-ddg-us': 'ship-arleigh-burke', 'ship-ddg-cn': 'ship-type055', 'ship-ffg-ru': 'ship-gorshkov',
   aaa: 'aaa-shilka', vehicle: 'truck-ural', warehouse: 'warehouse', tank: 'tank-t72b3', ifv: 'ifv-bmp2', apc: 'apc-btr82a',
   spg: 'spg-2s19', mlrs: 'mlrs-bm21', 'aaa-gun': 'aaa-zu23', 'truck-armoured': 'truck-typhoon',
 };
@@ -59,6 +62,7 @@ function fortifications(kind: GroundTargetKind): [string, number, number, number
 export class GroundCombatView {
   private readonly targets = new Map<GroundTarget, TargetView>();
   private readonly bombs = new Map<GameBomb, THREE.Object3D>();
+  private readonly debris = new Map<JettisonDebris, THREE.Object3D>();
   private readonly position = new Vec3();
   private readonly direction = new Vec3();
   private readonly attitude = new Quat();
@@ -87,13 +91,22 @@ export class GroundCombatView {
     for (const target of world.targets) {
       let view = this.targets.get(target);
       if (!view) { view = this.createTarget(target); this.targets.set(target, view); this.scene.add(view.root); }
-      origin.place(target.pos.x, target.pos.y, target.pos.z, view.root.position);
+      const ship = isShip(target);
+      origin.place(target.pos.x, target.pos.y, ship ? target.pos.z + target.half.z : target.pos.z, view.root.position);
       const destroyed = target.destroyed;
       if (!view.model) this.useModel(target, view);
       if (view.model) {
-        // a burnt-out hulk a little down at one corner; a building's roof fallen in
+        // a burnt-out hulk a little down at one corner; a building's roof fallen in; a sunk warship lists & settles
+        view.root.rotation.order = 'YXZ';
         view.root.rotation.set(0, -target.heading, 0);
-        if (destroyed) {
+        if (ship) {
+          const wavePitch = Math.sin(world.time * 0.55 + target.id) * 0.012;
+          const waveRoll = Math.sin(world.time * 0.42 + target.id * 1.7) * 0.022;
+          view.root.rotation.x = wavePitch + (destroyed ? target.sinking * 0.14 : 0);
+          view.root.rotation.z = waveRoll + (destroyed ? target.sinking * 0.38 : 0);
+          if (destroyed) view.root.position.y -= target.sinking * 18;
+          view.root.scale.y = 1;
+        } else if (destroyed) {
           if (target.kind === 'warehouse') view.root.scale.y = 0.35; else { view.root.rotation.z = 0.06; view.root.position.y -= 0.35; }
         } else view.root.scale.y = 1;
         if (destroyed !== view.wrecked) {
@@ -101,10 +114,17 @@ export class GroundCombatView {
           for (const m of view.modelMaterials ?? []) m.color.setHex(m.userData.baseColor as number).multiplyScalar(destroyed ? 0.16 : 1);
         }
       } else {
-        view.root.scale.y = destroyed ? 0.2 : 1;
-        // Collapse toward the terrain instead of leaving the ruins floating at the former centre height.
-        if (destroyed) view.root.position.y -= target.half.z * 0.8;
-        view.material.color.setHex(destroyed ? 0x282b29 : target.armour !== 'structure' && target.armour !== 'hardened' ? 0x59614b : 0x828078);
+        if (ship) {
+          view.root.rotation.order = 'YXZ';
+          view.root.rotation.set(destroyed ? target.sinking * 0.14 : 0, -target.heading, destroyed ? target.sinking * 0.38 : 0);
+          if (destroyed) view.root.position.y -= target.sinking * 18;
+          view.material.color.setHex(destroyed ? 0x26292c : 0x6f7780);
+        } else {
+          view.root.scale.y = destroyed ? 0.2 : 1;
+          // Collapse toward the terrain instead of leaving the ruins floating at the former centre height.
+          if (destroyed) view.root.position.y -= target.half.z * 0.8;
+          view.material.color.setHex(destroyed ? 0x282b29 : target.armour !== 'structure' && target.armour !== 'hardened' ? 0x59614b : 0x828078);
+        }
       }
       // SAM vehicles: the turret on the track, the search antenna turning, the rounds still on the rails
       if (view.turret) view.turret.rotation.y = -(target.aim - target.heading);
@@ -127,6 +147,23 @@ export class GroundCombatView {
       Quat.fromTo(new Vec3(1, 0, 0), this.direction, this.attitude);
       bodyQuatToThree(this.attitude, mesh.quaternion);
     }
+    for (const [d, mesh] of this.debris) if (!world.debris.includes(d)) {
+      mesh.removeFromParent(); disposeObject(mesh); this.debris.delete(d);
+    }
+    for (const d of world.debris) {
+      let mesh = this.debris.get(d);
+      if (!mesh) {
+        mesh = d.store?.kind === 'missile' ? missileMesh(d.store)
+          : d.store?.kind === 'bomb' ? bombMesh(d.store)
+          : d.store?.kind === 'equipment' ? equipmentMesh(d.store)
+          : rackMesh(d.rackId ?? 'ter');
+        this.debris.set(d, mesh); this.scene.add(mesh);
+      }
+      Vec3.lerp(d.prevPos, d.pos, alpha, this.position);
+      origin.place(this.position.x, this.position.y, this.position.z, mesh.position);
+      Quat.slerp(d.prevQuat, d.quat, alpha, this.attitude);
+      bodyQuatToThree(this.attitude, mesh.quaternion);
+    }
     const attribute = this.tracers.geometry.getAttribute('position') as THREE.BufferAttribute;
     const count = Math.min(world.projectiles.length, GROUND_FIRE.maxProjectiles);
     for (let i = 0; i < count; i++) {
@@ -144,7 +181,8 @@ export class GroundCombatView {
   clear(): void {
     for (const view of this.targets.values()) { view.root.removeFromParent(); disposeObject(view.root); view.decor?.removeFromParent(); }
     for (const mesh of this.bombs.values()) { mesh.removeFromParent(); disposeObject(mesh); }
-    this.targets.clear(); this.bombs.clear();
+    for (const mesh of this.debris.values()) { mesh.removeFromParent(); disposeObject(mesh); }
+    this.targets.clear(); this.bombs.clear(); this.debris.clear();
     this.tracers.geometry.setDrawRange(0, 0); this.flashes.clear(); this.lastEvent = 0;
   }
 
@@ -177,8 +215,8 @@ export class GroundCombatView {
     const model = privateModel(name);
     if (!model) return;
     for (const c of [...view.root.children]) if (c !== view.flash) { view.root.remove(c); disposeObject(c); }
-    // the model stands on y = 0; the target's origin is its box centre
-    model.position.y = -target.half.z;
+    // Ships have y = 0 at their waterline; land models stand on y = 0 while target.pos is box centre
+    model.position.y = isShip(target) ? 0 : -target.half.z;
     view.root.add(model); view.root.scale.set(1, 1, 1);
     view.model = model; view.modelMaterials = ownMaterials(model); view.wrecked = false;
     view.turret = node(model, 'turret') ?? undefined;

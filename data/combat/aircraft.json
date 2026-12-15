@@ -39,11 +39,14 @@
     },
     "datalink": {
       "name": "Link 16",
-      "range_km": 500
+      "range_km": 500,
+      "protocol": "link16",
+      "lpi": false
     },
+    "lwr": false,
     "countermeasures": {
-      "flares": 36,
-      "chaff": 36
+      "flares": 60,
+      "chaff": 60
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true,
@@ -95,9 +98,16 @@
         0
       ]
     },
+    "datalink": {
+      "name": "TKS-2",
+      "range_km": 250,
+      "protocol": "tks2",
+      "lpi": false
+    },
+    "lwr": false,
     "countermeasures": {
-      "flares": 36,
-      "chaff": 36
+      "flares": 48,
+      "chaff": 48
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true,
@@ -150,11 +160,14 @@
     },
     "datalink": {
       "name": "IFDL",
-      "range_km": 300
+      "range_km": 300,
+      "protocol": "ifdl",
+      "lpi": true
     },
+    "lwr": true,
     "countermeasures": {
-      "flares": 48,
-      "chaff": 48
+      "flares": 150,
+      "chaff": 150
     },
     "source": "Game equipment profile: capabilities and values estimated for play; optional fits are game modifications, not claims about a real production block.",
     "estimated": true,
@@ -207,8 +220,16 @@
     },
     "datalink": {
       "name": "MADL",
-      "range_km": 300
+      "range_km": 320,
+      "protocol": "madl",
+      "lpi": true
     },
+    "das": {
+      "name": "AN/AAQ-37 DAS",
+      "range_km": 38,
+      "trackAir": true
+    },
+    "lwr": true,
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -264,8 +285,16 @@
     },
     "datalink": {
       "name": "MADL",
-      "range_km": 300
+      "range_km": 320,
+      "protocol": "madl",
+      "lpi": true
     },
+    "das": {
+      "name": "AN/AAQ-37 DAS",
+      "range_km": 38,
+      "trackAir": true
+    },
+    "lwr": true,
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -320,9 +349,17 @@
       ]
     },
     "datalink": {
-      "name": "Datalink",
-      "range_km": 300
+      "name": "S-111 / TKS-2",
+      "range_km": 320,
+      "protocol": "tks2",
+      "lpi": false
     },
+    "dircm": {
+      "name": "101KS-O DIRCM",
+      "range_m": 6500,
+      "jamRate": 0.58
+    },
+    "lwr": true,
     "countermeasures": {
       "flares": 48,
       "chaff": 48
@@ -378,8 +415,16 @@
     },
     "datalink": {
       "name": "JIDS",
-      "range_km": 300
+      "range_km": 350,
+      "protocol": "jids",
+      "lpi": true
     },
+    "das": {
+      "name": "EODAS",
+      "range_km": 36,
+      "trackAir": true
+    },
+    "lwr": true,
     "countermeasures": {
       "flares": 48,
       "chaff": 48

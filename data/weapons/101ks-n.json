@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "101ks-n",
+  "name": "101KS-N Targeting Pod",
+  "kind": "equipment",
+  "role": "tgp",
+  "mass_kg": 190,
+  "length_m": 2.4,
+  "diameter_m": 0.35,
+  "carriage": {
+    "dragArea_m2": 0.036,
+    "rcs_m2": 0.25
+  },
+  "source": "Public figures for Su-57 101KS-N external electro-optical/laser targeting pod",
+  "estimated": true
+}

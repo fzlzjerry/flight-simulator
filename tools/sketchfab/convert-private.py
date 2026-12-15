@@ -29,8 +29,13 @@ TO_THREE = Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 # To the body frame (x forward, y right, z down) from a source whose nose is along glTF +X (bombs): after the import
 # the nose is Blender +X and up +Z, so right is −Y: body (x, y, z) = (bx, −by, −bz).
 BOMB_TO_BODY = Matrix(((1, 0, 0, 0), (0, -1, 0, 0), (0, 0, -1, 0), (0, 0, 0, 1)))
+# nose along Blender −X, up +Z: body (x, y, z) = (−bx, by, −bz)
+NOSE_NEG_X_TO_BODY = Matrix(((-1, 0, 0, 0), (0, 1, 0, 0), (0, 0, -1, 0), (0, 0, 0, 1)))
+# nose along Blender +Y (glTF −Z), up +Z: body (x, y, z) = (by, bx, −bz)
+NOSE_POS_Y_TO_BODY = Matrix(((0, 1, 0, 0), (1, 0, 0, 0), (0, 0, -1, 0), (0, 0, 0, 1)))
 # a source with its nose along glTF +Z (Blender −Y), up glTF +Y (Blender +Z): body x = −by, y = −bx, z = −bz
 NOSE_Z_TO_BODY = Matrix(((0, -1, 0, 0), (-1, 0, 0, 0), (0, 0, -1, 0), (0, 0, 0, 1)))
+STORE_AXES = {'x': BOMB_TO_BODY, '+x': BOMB_TO_BODY, '-x': NOSE_NEG_X_TO_BODY, '+y': NOSE_POS_Y_TO_BODY, 'z': NOSE_Z_TO_BODY, '-y': NOSE_Z_TO_BODY}
 
 SPECS = {
     'sam-buk-telar': dict(src='buk-telar-kojf', sha='766b76fcf58b0768dad08d114aa6c352b563cdeef3a19210013ed48579a213dc',
@@ -91,6 +96,76 @@ SPECS = {
     'kab-500l': dict(src='kab-500l-kojf', sha='44cf2657298d5713d8d0c093c2e3ddfbc37782b9c1d3ac00556d1cae2d4bdf47', frame='store', axis='x', length=3.05, tex=512),
     'kab-500kr': dict(src='kab-500kr-kojf', sha='916d1b8ddd1ce52acf96a2a5edae3abf141e93543d328010d1a09c1c2e6f8e04', frame='store', axis='x', length=3.05, tex=512),
     'agm-88': dict(src='agm-88-kojf', sha='921acf9041fccb49d89a4a3fb994b8efcaff328a6530e5928e01f0c18c501db3', frame='store', axis='z', length=4.17, tex=512),
+    # Phase 2 weapon, pod and tank models (Sketchfab CC BY 4.0 / personal-use)
+    'aim-260': dict(src='aim-260-xfortunax', sha='1a0cd09e2651222a32a47a292eadc0269d3e3d97cc6739f7441d35e9fbf14345', frame='store', axis='+y', length=3.66, tex=512),
+    'pl-15': dict(src='pl-15-xfortunax', sha='ba4b1a4f9ed5eac01f37cc4e88baacffecd6729828e446e84dda339694130848', frame='store', axis='+y', length=4.00, tex=512),
+    'pl-17': dict(src='pl-17-xfortunax', sha='53718ed37c22960711aac2ae1b25f61bae0e5b210a64e83694d5b6e7b6218a67', frame='store', axis='+y', length=5.70, tex=512, tris=8000),
+    'pl-10': dict(src='pl-10-xfortunax', sha='997a4ef88469de968439a709251ee52e04fc935a02c9792455ebb5aae6e8a8a7', frame='store', axis='+y', length=3.00, tex=512),
+    'ld-10': dict(src='cm-102-xfortunax', sha='fbee25b6d6787a6c612bbc9855af9fcc7dad890977c6cd75fa4367a6932e490e', frame='store', axis='+y', length=3.99, tex=512),
+    'r-37m': dict(src='r-33s-xfortunax', sha='92b353f76c2c83d700eac9b9f0aed98668ec6881d8de21b77ad3ca705e7279ce', frame='store', axis='+y', length=4.20, tex=512),
+    'r-27et': dict(src='r-27et-kojf', sha='1856778f0b1a19a91105d2cc7fd2bd2d15b5b93a871e40ec1a9f3538d074f764', frame='store', axis='+x', length=4.50, tex=512, tris=8000),
+    'r-77': dict(src='r-77-mustafa', sha='30adfc38a42d1259313ee566e55b42dc8bb7bc00e5d1701d1e5ddeee65841597', frame='store', axis='+x', length=3.60, tex=512),
+    'aim-120': dict(src='aim-120c-jeyhun', sha='f447eb61cd3d869f9ea4e7436726e9b1f3c1fede1dd63445d0afe4a91bc090eb', frame='store', axis='-y', length=3.66, tex=512),
+    'aim-9x': dict(src='aim-9x-mmf', sha='07adfa79f389b94dc4be641c3bede207baced52bb38896f7ac15f1c4f1e953d9', frame='store', axis='-y', length=3.02, tex=512, tris=7000),
+    'gbu-39': dict(src='gbu-39-jloiacono', sha='4c7bc91815e19e60cba9e540405b668ca5f5b7b585a4108bf72ed9f4c1829b08', frame='store', axis='-y', length=1.80, tex=512),
+    'gbu-53': dict(src='gbu-53-xfortunax', sha='0623f9551de995bd732f7aa40651d73d84151d7d5391704c1b414db2d750f8a6', frame='store', axis='+y', length=1.76, tex=512),
+    'gbu-38': dict(src='gbu-38-kojf', sha='a5c792462cc30dc423b6aa544a9731a3c1c7a6a8d75c781ea3b8621d29da123e', frame='store', axis='+x', length=2.35, tex=512, tris=8000),
+    'agm-88g': dict(src='aargm-er-xfortunax', sha='6a5a4f270ed5c6913ca19690708d6f9e6ec190a162b88c01891f5459ffa40a7c', frame='store', axis='+y', length=4.17, tex=512, tris=8000),
+    'kh-69': dict(src='kh-59mk2-xfortunax', sha='7583b2665bd1be5e8bd6b33341e391ae1052c2b5adca3b67155e07112c910b3c', frame='store', axis='+y', length=4.20, tex=512, tris=8000),
+    'kh-58ushk': dict(src='kh-58u-narni', sha='62f971d029f5e7516f699a885e8da2f7c5b95884bf2ab47bc841f6322ad6f5f8', frame='store', axis='+y', length=4.19, tex=512, merge=True, tris=8000),
+    'kh-31p': dict(src='kh-31p-xfortunax', sha='1b85744a29e45b366343103d4988b3fe334dcc6e3d7af7ff1a844ddfedbb726c', frame='store', axis='+y', length=4.70, tex=512),
+    'kh-29t': dict(src='kh-29t-xfortunax', sha='c8929c7f9e24787d16dcb73bfa3744c75b645fa36833b2190e18b1a62f3c3916', frame='store', axis='+y', length=3.88, tex=512),
+    'agm-65': dict(src='agm-65b-xfortunax', sha='7750e44a621dbfcef3bf6b53011419f1416430cfbce36e96ca8f5e6b8552bf33', frame='store', axis='+y', length=2.49, tex=512),
+    'agm-84': dict(src='agm-84-ferisecat', sha='0b92cef36a84a64eaa0b437add3b06ea912988f86621ea8aabf022fad5091c02', frame='store', axis='+x', length=3.85, tex=512, tris=8000),
+    'agm-154': dict(src='agm-154-rickslash', sha='c9a54f6848947bad12001b0eb09dad53c43fc3f88209e71fcc6ddac6e30a76c4', frame='store', axis='-y', length=4.10, tex=512),
+    'jsm': dict(src='jsm-planetrix', sha='bd66cbe343b93c77c9fb9c3f547ffb1ace1ca775d2725e7acc3ad27f015b75d9', frame='store', axis='-x', length=4.00, tex=512,
+        keep=['defaultMaterial', 'defaultMaterial.001', 'defaultMaterial.002']),
+    'fab-500': dict(src='fab-500-xfortunax', sha='dff534d751f5a5468573b8fde45e8ebcd18ca132750c03743d47048999ef8f52', frame='store', axis='+y', length=2.47, tex=512),
+    'fab-250': dict(src='fab-250-jeyhun', sha='fd92ad4a406ba36b2b355b1213f9b1cf66cb8b615c7fc58fba7222f01114fee4', frame='store', axis='+x', length=1.92, tex=512),
+    'b-8m1': dict(src='b8m1-xfortunax', sha='5f09028201bad2d860effcc3839f01d5e2363a89122ffe35c98730c2dac83f7f', frame='store', axis='+y', length=2.76, tex=512),
+    'sorbtsiya': dict(src='sorbtsiya-xfortunax', sha='b28b91563dea452436e84aac422105ea527be0610298b18fddad20f8c0371aea', frame='store', axis='+y', length=4.05, tex=512),
+    'pod-101ks-n': dict(src='t220-xfortunax', sha='cdb3995dc849a3807073d873a33c4e038436eb79ba7ef8ebf6406d5f8a50ea22', frame='store', axis='+y', length=2.40, tex=512, tris=7000),
+    'ecm-pod': dict(src='alq131-xfortunax', sha='4907be80403ee1fa69e2bff01e71338540166cda854459783721a2334a07d7fe', frame='store', axis='+y', length=2.84, tex=512),
+    'pod-litening': dict(src='litening-xfortunax', sha='c59f0b495226f7cf14a66f5be4b02ca7672ff5a124d829d14156aa17aac15a2e', frame='store', axis='+y', length=2.20, tex=512, tris=7000),
+    'gpu-9a': dict(src='gunpod-rran81', sha='077d909ffbec29a49c872370c235116cfa0e8ae67837f2d0ea9f67acb2a28dc8', frame='store', axis='+x', length=3.10, tex=512, keep=['Object_19']),
+    'tank-jf17': dict(src='jf17-tank-deyencea', sha='cae2d0d178399f3845c9156683f11fdb82f97b5f46640afa32768952e172c9cb', frame='store', axis='-x', length=5.20, tex=512),
+    # Phase 3 AWACS & IADS models (Sketchfab CC BY 4.0 / personal-use)
+    'awacs-e3': dict(src='e3-sentry-mirzaarrafi', sha='36477ccf3b3492a2e4a814485b3cc1e22499642e66e6c77298630ded8c1a3289',
+        frame='aircraft', yaw=90, length=46.6, tris=28000, tex=1024, fuselage='Object_11',
+        drop=['Object_7', 'Object_8', 'Object_9'],
+        antenna=dict(above=4.2, radius=7.5, cz=7.2, max_height=5.0)),
+    'awacs-kj2000': dict(src='kj2000-hrd4588', sha='2bc307fa23dd8148d671bfb8ac8c8c4a7b5b6f14daba074f95a90f8513636ee9',
+        frame='aircraft', length=46.6, tris=30000, tex=1024,
+        drop_below_y=0.032,
+        antenna=dict(objects=['Object_617'])),
+    'sam-s400-tel': dict(src='s400-tel-xfortunax', sha='5e673904fe37b777a8fdbf52470510a6e9cf0f212ac8e8911d5dc08be71ab52d',
+        frame='vehicle', yaw=180, length=13.2, tris=28000, tex=1024, merge=True,
+        drop_outside_x=2.2, drop_origin_y=0.15),
+    'sam-s400-radar': dict(src='s400-radar-rran81', sha='acd0d7f3e621e45e797904551bd39a4eaf914fc58c151c9ec4d0eb143b2dbba5',
+        frame='vehicle', yaw=-90, length=12.5, tris=26000, tex=1024,
+        antenna=dict(objects=['Object_8'])),
+    'sam-s300-tel': dict(src='s300-tel-xfortunax', sha='168a37a5d42f35659ed535261d86796b3a44eba45c0c6d43ee8cb75216bb05a5',
+        frame='vehicle', yaw=180, length=13.0, tris=28000, tex=1024, merge=True,
+        drop_outside_x=2.2, drop_origin_y=0.15),
+    'sam-patriot-tel': dict(src='patriot-tel-xfortunax', sha='95dca4a7d94e23479655f223a64fe6dbb3afa73ac44f8a33cdae9e99746f7cb8',
+        frame='vehicle', yaw=180, length=11.5, tris=28000, tex=1024, merge=True,
+        drop_outside_x=2.2),
+    'sam-nebo-vhf': dict(src='nebo-vhf-kojf', sha='aa23f02b7474d3759a6836f64d3096687b6b13b835c157aa5bc847c737d83df9',
+        frame='vehicle', length=22.0, tris=12000, tex=1024,
+        antenna=dict(objects=['Object_4', 'Object_5'])),
+    'sam-pantsir': dict(src='pantsir-42manako', sha='64312ccb3b175e7403559d3db89de053920fbbf4cca2547116f4dd6f3f9940e0',
+        frame='vehicle', length=11.5, tris=28000, tex=1024,
+        turret=dict(objects=['[Imported] $weapon0_Material.001_0', '[Imported] $weapon0_0_Material.001_0', '[Imported] Missile_Material.001_0']),
+        antenna=dict(objects=['[Imported] $weapon0_1_Material.001_0'], on='turret')),
+    'sam-manpads': dict(src='manpads-igla-xfortunax', sha='d876e83813d91f0fc149dac931ccddaf3a9f0112eeddafb3acf465820207c9df',
+        frame='vehicle', length=1.85, tris=8000, tex=512, merge=True),
+    # Phase 5 surface warship models (Sketchfab CC BY 4.0)
+    'ship-arleigh-burke': dict(src='ddg51-hrd4588', sha='7d9dbce70dbc7120cc1dc9f6d14e009f509cd19d8a4e41353e0c04349c75cd4c',
+        frame='ship', yaw=90, length=155.3, draft=6.2, tris=30000, tex=1024, merge=True),
+    'ship-type055': dict(src='type055-hrd4588', sha='6b2a75dec397997901c1a5378ced7abe8c53d7a51186102c2b1c10a489c286e3',
+        frame='ship', length=180.0, draft=6.6, tris=30000, tex=1024, merge=True),
+    'ship-gorshkov': dict(src='gorshkov-42manako', sha='28ea89baf259ce093eab8476c9b6a251516095b3343daa37f311cbea54ec8293',
+        frame='ship', length=135.0, draft=4.5, tris=12000, tex=1024, merge=True),
 }
 
 
@@ -100,7 +175,9 @@ def log(*a):
 
 def load(spec):
     folder = os.path.join(VENDOR, spec['src'])
-    path = next(os.path.join(folder, f) for f in os.listdir(folder) if f.endswith('.glb'))
+    files = os.listdir(folder)
+    fname = next((f for f in files if f.endswith('.glb')), None) or next(f for f in files if f.endswith('.gltf'))
+    path = os.path.join(folder, fname)
     digest = hashlib.sha256(open(path, 'rb').read()).hexdigest()
     if digest != spec['sha']:
         sys.exit(f'{path}: SHA-256 {digest[:12]}… is not the file the thresholds were fitted to ({spec["sha"][:12]}…)')
@@ -238,6 +315,19 @@ def convert(name, spec):
         if gone: report['cutVertices'] = report.get('cutVertices', 0) + len(gone.data.vertices); bpy.data.objects.remove(gone)
     if frame in ('vehicle', 'ship', 'aircraft'):
         transform_all(meshes, TO_THREE)
+        # Optional pre-rotation cleanup of detached display props or extended landing gear meshes (in TO_THREE source units)
+        if 'drop_outside_x' in spec or 'drop_origin_y' in spec or 'drop_below_y' in spec:
+            removed_objs = 0
+            for o in list(meshes):
+                if not len(o.data.vertices): continue
+                olo, ohi = bounds([o]); oc = (olo + ohi) * 0.5
+                kill = False
+                if 'drop_outside_x' in spec and abs(oc.x) > spec['drop_outside_x']: kill = True
+                if 'drop_origin_y' in spec and oc.y < spec['drop_origin_y']: kill = True
+                if 'drop_below_y' in spec and ohi.y < spec['drop_below_y']: kill = True
+                if kill:
+                    meshes.remove(o); bpy.data.objects.remove(o); removed_objs += 1
+            if removed_objs: report['droppedObjects'] = removed_objs
         # a source modelled bow along glTF −Z: turned about the vertical
         if spec.get('flip'): transform_all(meshes, Matrix.Rotation(math.pi, 4, 'Y'))
         if spec.get('yaw'): transform_all(meshes, Matrix.Rotation(math.radians(spec['yaw']), 4, 'Y'))
@@ -249,10 +339,11 @@ def convert(name, spec):
         if frame == 'vehicle':
             c = Vector(((lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2))
         elif frame == 'ship':
-            c = Vector(((lo.x + hi.x) / 2, 0.0, (lo.z + hi.z) / 2))  # the source's y = 0 is its waterline
+            waterline_y = lo.y + spec['draft'] if 'draft' in spec else 0.0
+            c = Vector(((lo.x + hi.x) / 2, waterline_y, (lo.z + hi.z) / 2))
         else:
-            fus = next(o for o in meshes if o.name == spec['fuselage'])
-            flo, fhi = bounds([fus])
+            fus = next((o for o in meshes if o.name == spec.get('fuselage')), None)
+            flo, fhi = bounds([fus]) if fus else (lo, hi)
             c = (flo + fhi) / 2
         transform_all(meshes, Matrix.Translation(-c))
         report['scale'] = s
@@ -281,7 +372,7 @@ def convert(name, spec):
                 if gone: removed += len(gone.data.vertices); bpy.data.objects.remove(gone)
             report['gearVerticesRemoved'] = removed
     else:
-        m = BOMB_TO_BODY if spec['axis'] == 'x' else NOSE_Z_TO_BODY
+        m = STORE_AXES[spec['axis']]
         transform_all(meshes, m)
         lo, hi = bounds(meshes)
         s = spec['length'] / (hi.x - lo.x)
@@ -307,6 +398,7 @@ def convert(name, spec):
     if t:
         if 'objects' in t:
             parts = [by_name[n] for n in t['objects'] if n in by_name and n not in (spec.get('missiles') or {}).get('objects', [])]
+            guns = []
         else:
             parts, guns = [], []
             for o in list(hull):
@@ -373,7 +465,7 @@ def convert(name, spec):
             # the components above `above` within `radius` of the vertical through `center_object`, none taller than
             # `max_height` (a whip mast beside the antenna stays on the hull)
             co = by_name.get(a.get('center_object', ''))
-            axis = (lambda l, h: (l + h) / 2)(*bounds([co])) if co else Vector((0, 0, 0))
+            axis = (lambda l, h: (l + h) / 2)(*bounds([co])) if co else Vector((0, 0, a.get('cz', 0)))
             parts = []
             for o in [x for x in bpy.context.scene.objects if x.type == 'MESH' and x.parent is None]:
                 sep = split_components(o, lambda c, sz: c.y > a['above'] and math.hypot(c.x - axis.x, c.z - axis.z) < a.get('radius', 99) and sz.y < a.get('max_height', 99))

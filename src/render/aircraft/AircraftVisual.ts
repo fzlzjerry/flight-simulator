@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { equipmentMesh, missileMesh, targetingPodMesh } from '../weapons/MissileMesh';
+import { emptyPylonMesh, equipmentMesh, missileMesh, rackMesh, targetingPodMesh } from '../weapons/MissileMesh';
 import { bombMesh } from '../weapons/BombMesh';
 import { privateModelsVersion } from '../privateModels';
 import type { AircraftData } from '../../sim/data/schema';
@@ -408,14 +408,39 @@ export class AircraftVisual {
     this.internalStores.length = 0;
     const st = ac.data.stores?.stations ?? [];
     for (const s of ac.stores.stations) {
-      if (!s.store) continue;
       const pylon = st.find((x) => x.id === s.id)?.pylon_m;
+      if (s.rack) {
+        const g = new THREE.Group(); g.name = `station:${s.id}`;
+        g.add(rackMesh(s.rack.id, s.bay ? undefined : pylon));
+        if (s.store) {
+          const n = Math.min(s.count, s.rack.slots.length);
+          for (let i = 0; i < n; i++) {
+            const sub = s.weapon ? missileMesh(s.weapon) : s.bomb ? bombMesh(s.bomb, undefined, 'carried') : equipmentMesh(s.equipment!);
+            const [ox, oy, oz] = s.rack.slots[i];
+            sub.position.set(ox, oy, oz);
+            g.add(sub);
+          }
+        }
+        g.position.set(s.pos.x, s.pos.y, s.pos.z);
+        this.storesGroup.add(g);
+        if (s.bay) this.internalStores.push({ obj: g, bay: s.bay });
+        continue;
+      }
+      if (!s.store) {
+        // Empty external pylon stays visually mounted on the wing until jettisoned with pylon or cleared
+        if (!s.bay && s.pylonMounted && pylon && pylon > 0) {
+          const py = emptyPylonMesh(pylon);
+          py.position.set(s.pos.x, s.pos.y, s.pos.z);
+          this.storesGroup.add(py);
+        }
+        continue;
+      }
       const m = s.weapon ? missileMesh(s.weapon, pylon) : s.bomb ? bombMesh(s.bomb, pylon, 'carried') : equipmentMesh(s.equipment!, pylon);
       m.position.set(s.pos.x, s.pos.y, s.pos.z);
       this.storesGroup.add(m);
       if (s.bay) this.internalStores.push({ obj: m, bay: s.bay });
     }
-    if (ac.stores.upgrades.tgp) {
+    if (ac.stores.upgrades.tgp && !ac.stores.stations.some((s) => s.equipment?.role === 'tgp')) {
       const pod = targetingPodMesh(), p = ac.stores.podPos;
       pod.position.set(p.x, p.y, p.z);
       this.storesGroup.add(pod);

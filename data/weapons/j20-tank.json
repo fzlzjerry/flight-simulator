@@ -1,0 +1,18 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "j20-tank",
+  "name": "J-20 2000L Ferry Tank",
+  "kind": "equipment",
+  "role": "fuel",
+  "mass_kg": 175,
+  "length_m": 5.2,
+  "diameter_m": 0.64,
+  "carriage": {
+    "dragArea_m2": 0.068,
+    "rcs_m2": 0.85
+  },
+  "fuel_kg": 1600,
+  "limit_g": 6.5,
+  "source": "Estimated public figures for J-20 external 2000 L ferry drop tank (up to 4 on wing pylons)",
+  "estimated": true
+}

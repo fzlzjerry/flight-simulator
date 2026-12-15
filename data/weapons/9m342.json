@@ -1,0 +1,54 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "9m342",
+  "name": "9M342 (Igla-S MANPADS)",
+  "seekerType": "ir",
+  "mass_kg": 11.7,
+  "length_m": 1.635,
+  "diameter_m": 0.072,
+  "colour": "#5e6a4f",
+  "motor": {
+    "phases": [
+      { "thrust_N": 3800, "duration_s": 1.8, "delay_s": 0 },
+      { "thrust_N": 950, "duration_s": 4.2, "delay_s": 0 }
+    ],
+    "propellant_kg": 4.5,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [[0, 0.44], [0.8, 0.44], [1, 0.72], [1.15, 0.78], [1.5, 0.68], [2, 0.58], [3, 0.5]],
+    "cnAlpha_perRad": 20,
+    "xcp_m": 0.85,
+    "cnDelta_perRad": 10,
+    "xFin_m": 0.28,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -75
+  },
+  "maxG": 18,
+  "life_s": 16,
+  "seeker": {
+    "gimbal_deg": 40,
+    "fov_deg": 5,
+    "range_m": 6000,
+    "trackRate_degs": 32,
+    "ccm": 0.55
+  },
+  "guidance": {
+    "pn": 3.8,
+    "loft_deg": 0,
+    "loftRange_m": 999999,
+    "datalink": false
+  },
+  "fuze": { "proximity_m": 3.5, "armTime_s": 0.4 },
+  "warhead": { "mass_kg": 2.5, "lethalRadius_m": 4.5 },
+  "carriage": { "dragArea_m2": 0.015, "rcs_m2": 0.1 },
+  "envelope": { "rMin_m": 500, "rMax_m": 6000 },
+  "source": "game estimate after public figures for 9K338 Igla-S 9M342 dual-band IR MANPADS (11.7 kg, Mach 2, 6 km reach, passive IR homing with zero RWR warning)",
+  "estimated": true,
+  "fins": {
+    "canard": { "span_m": 0.09, "rootChord_m": 0.1, "tipChord_m": 0.05, "x_m": 0.25, "count": 2 },
+    "tail": { "span_m": 0.14, "rootChord_m": 0.16, "tipChord_m": 0.08, "x_m": 1.48, "count": 4 }
+  }
+}

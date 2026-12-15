@@ -1,0 +1,26 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "fab500",
+  "name": "FAB-500M-62",
+  "kind": "bomb",
+  "mass_kg": 500,
+  "length_m": 2.47,
+  "diameter_m": 0.4,
+  "colour": "#5a6359",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.011,
+    "life_s": 100
+  },
+  "gameplay": {
+    "hitRadius_m": 26,
+    "damage": 150,
+    "charge_kg": 260
+  },
+  "carriage": {
+    "dragArea_m2": 0.062,
+    "rcs_m2": 0.52
+  },
+  "source": "Public figures for Soviet/Russian FAB-500M-62 500 kg general-purpose bomb (~300 kg TNT equivalent)",
+  "estimated": true
+}

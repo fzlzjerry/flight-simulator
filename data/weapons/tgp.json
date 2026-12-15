@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "tgp",
+  "name": "AN/AAQ-33 Sniper ATP",
+  "kind": "equipment",
+  "role": "tgp",
+  "mass_kg": 200,
+  "length_m": 2.51,
+  "diameter_m": 0.3,
+  "carriage": {
+    "dragArea_m2": 0.036,
+    "rcs_m2": 0.32
+  },
+  "source": "Public figures for Lockheed Martin AN/AAQ-33 Sniper Advanced Targeting Pod (200 kg, FLIR/TV/laser designator, F-16 chin 5R)",
+  "estimated": true
+}

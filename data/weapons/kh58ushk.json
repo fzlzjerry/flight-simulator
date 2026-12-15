@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh58ushk",
+  "name": "Kh-58UShK(E)",
+  "kind": "bomb",
+  "mass_kg": 650,
+  "length_m": 4.19,
+  "diameter_m": 0.38,
+  "colour": "#dcdfd8",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 48000,
+    "duration_s": 14
+  },
+  "fall": {
+    "drag": 0.0046,
+    "life_s": 240
+  },
+  "gameplay": {
+    "hitRadius_m": 18,
+    "damage": 120,
+    "charge_kg": 75
+  },
+  "carriage": {
+    "dragArea_m2": 0.072,
+    "rcs_m2": 0.58
+  },
+  "guidance": {
+    "type": "arm",
+    "maxAccel_ms2": 185,
+    "refSpeed_ms": 850,
+    "seekerFov_deg": 60,
+    "range_m": 220000,
+    "pn": 4.0,
+    "cep_m": 5,
+    "insDrift_ms": 0.3
+  },
+  "source": "Public figures for Russian Kh-58UShK(E) folding-fin internal-bay Mach 3.6 anti-radiation missile (Su-57 main bay)",
+  "estimated": true
+}

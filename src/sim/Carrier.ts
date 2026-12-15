@@ -19,6 +19,13 @@ export class Carrier {
   east: number;
   readonly speed: number;
   readonly heading: number;
+  /** Sea state (0 = glassy calm, 1..4 = light to rough swell) driving deck heave, pitch and roll. */
+  seaState: number;
+  /** Current deck vertical heave (m, + up), pitch (rad, + bow up), and roll (rad, + starboard up). */
+  heave = 0;
+  pitch = 0;
+  roll = 0;
+  private seaTime = 0;
   static readonly LENGTH = 284;
   /** the flight deck's height above the waterline (m) */
   static readonly DECK = 22.34;
@@ -43,12 +50,26 @@ export class Carrier {
   private readonly cos: number;
   private readonly sin: number;
 
-  constructor(north: number, east: number, heading: number, speed = 12) {
+  constructor(north: number, east: number, heading: number, speed = 12, seaState = 0) {
     this.north = north; this.east = east; this.heading = heading; this.speed = speed;
+    this.seaState = seaState;
     this.cos = Math.cos(heading); this.sin = Math.sin(heading);
   }
 
-  step(dt: number): void { this.north += this.cos * this.speed * dt; this.east += this.sin * this.speed * dt; }
+  step(dt: number): void {
+    this.north += this.cos * this.speed * dt;
+    this.east += this.sin * this.speed * dt;
+    if (this.seaState > 0) {
+      this.seaTime += dt;
+      const amp = Math.min(4, Math.max(0, this.seaState)) / 3;
+      // Realistic carrier natural periods (~11 s pitch, ~14 s roll, ~9 s heave)
+      this.heave = amp * (0.65 * Math.sin(this.seaTime * 0.68) + 0.25 * Math.sin(this.seaTime * 1.15 + 1.1));
+      this.pitch = amp * (0.016 * Math.sin(this.seaTime * 0.56 + 0.4) + 0.006 * Math.sin(this.seaTime * 0.92));
+      this.roll = amp * (0.032 * Math.sin(this.seaTime * 0.44 + 0.9) + 0.011 * Math.sin(this.seaTime * 0.78 + 2.1));
+    } else {
+      this.heave = this.pitch = this.roll = 0;
+    }
+  }
 
   get velocity(): [number, number] { return [this.cos * this.speed, this.sin * this.speed]; }
 
@@ -90,12 +111,13 @@ export class Carrier {
     return !!ed && y >= ed[0] && y <= ed[1];
   }
 
-  /** the surface height of the ship at (n, e) — deck, ramp or island top — or null off the ship */
+  /** the surface height of the ship at (n, e) — deck, ramp or island top, with sea-state heave/pitch/roll — or null off the ship */
   heightAt(n: number, e: number): number | null {
     const [x, y] = this.toShip(n, e), ed = Carrier.edges(x);
     if (!ed || y < ed[0] || y > ed[1]) return null;
-    for (const i of Carrier.ISLANDS) if (x >= i.x0 && x <= i.x1 && y >= i.y0 && y <= i.y1) return Carrier.DECK + i.h;
-    return Carrier.DECK + Carrier.rise(x);
+    const motion = this.heave + x * Math.sin(this.pitch) + y * Math.sin(this.roll);
+    for (const i of Carrier.ISLANDS) if (x >= i.x0 && x <= i.x1 && y >= i.y0 && y <= i.y1) return Carrier.DECK + i.h + motion;
+    return Carrier.DECK + Carrier.rise(x) + motion;
   }
 
   /** where a jet starts on the deck: `fromBow` metres aft of the ramp's lip, `across` to starboard, facing the bow */
@@ -107,16 +129,23 @@ export class Carrier {
 
 /** the world's height field with a carrier on it (when there is one) */
 export class CarrierTerrain implements Terrain {
-  carrier: Carrier | null = null;
   readonly maxHeight: number;
-  constructor(private readonly base: Terrain) { this.maxHeight = Math.max(base.maxHeight ?? 4000, Carrier.DECK + Math.max(...Carrier.ISLANDS.map((i) => i.h))); }
+  constructor(private readonly base: Terrain, public carrier: Carrier | null = null) {
+    this.maxHeight = Math.max(base.maxHeight ?? 4000, Carrier.DECK + Math.max(...Carrier.ISLANDS.map((i) => i.h)));
+  }
   heightAt(n: number, e: number): number { return this.carrier?.heightAt(n, e) ?? this.base.heightAt(n, e); }
   normalAt(n: number, e: number): Vec3 {
     const c = this.carrier;
     if (!c?.onDeck(n, e)) return this.base.normalAt?.(n, e) ?? SURFACE_UP;
-    const [x, y] = c.toShip(n, e), slope = Carrier.rampSlope(x);
-    if (!slope || Carrier.ISLANDS.some(i => x >= i.x0 && x <= i.x1 && y >= i.y0 && y <= i.y1)) return SURFACE_UP;
-    return new Vec3(-slope * Math.cos(c.heading), -slope * Math.sin(c.heading), -1).normalize();
+    const [x, y] = c.toShip(n, e);
+    const onIsland = Carrier.ISLANDS.some(i => x >= i.x0 && x <= i.x1 && y >= i.y0 && y <= i.y1);
+    const dhdx = (onIsland ? 0 : Carrier.rampSlope(x)) + Math.sin(c.pitch);
+    const dhdy = Math.sin(c.roll);
+    if (Math.abs(dhdx) < 1e-9 && Math.abs(dhdy) < 1e-9) return SURFACE_UP;
+    const cos = Math.cos(c.heading), sin = Math.sin(c.heading);
+    const dhDn = dhdx * cos - dhdy * sin;
+    const dhDe = dhdx * sin + dhdy * cos;
+    return new Vec3(-dhDn, -dhDe, -1).normalize();
   }
   surfaceAt(n: number, e: number): TerrainSurface {
     return this.carrier?.onDeck(n, e) ? 'runway' : this.base.surfaceAt?.(n, e) ?? 'ground';

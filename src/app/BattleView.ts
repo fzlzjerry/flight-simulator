@@ -271,6 +271,58 @@ export class BattleView {
         via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}`,
       });
     }
+    if (!replay && player) {
+      const seen = new Set<number>([player.id]);
+      for (const e of this.views.keys()) seen.add(e.id);
+      const ownVel = player.curr.quat.rotate(player.curr.vel);
+      for (const t of player.sensors.tracks) {
+        const e = t.target;
+        if (seen.has(e.id) || !e.alive) continue;
+        seen.add(e.id);
+        const p = player.sensors.observationPosition(t);
+        const d = new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
+        this.contacts.push({
+          dir: d.normalize(),
+          range: t.range,
+          label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}`
+            : t.visual ? (e.ac.data.id || e.name).toUpperCase() : t.identity.affiliation === 'friendly' ? 'FRIEND' : t.identity.affiliation === 'hostile' ? 'HOSTILE' : 'UNKNOWN',
+          hostile: t.identity.affiliation === 'hostile', affiliation: t.identity.affiliation,
+          locked: player.sensors.lock === e || player.sensors.irstLockId === e.id,
+          selected: player.sensors.selectedId === e.id,
+          coasting: t.state === 'coasting',
+          closure: t.closure,
+          via: `${t.radar ? 'R' : ''}${t.irst ? 'I' : ''}${t.visual && !t.radar && !t.irst ? 'V' : ''}`,
+        });
+      }
+      for (const dl of player.sensors.datalink) {
+        const e = dl.target;
+        if (seen.has(e.id) || !e.alive) continue;
+        seen.add(e.id);
+        const p = player.sensors.datalinkPosition(dl);
+        const rel = Vec3.sub(p, player.curr.pos), range = rel.length();
+        this.contacts.push({
+          dir: new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z).normalize(),
+          range, label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : 'DL',
+          hostile: dl.identity.affiliation === 'hostile', affiliation: dl.identity.affiliation,
+          locked: false, selected: player.sensors.source === 'datalink' && player.sensors.selectedId === e.id,
+          coasting: player.sensors.time - dl.time > 1.5,
+          closure: -Vec3.sub(dl.velocity, ownVel).dot(rel) / Math.max(range, 1), via: 'D',
+        });
+      }
+      for (const mate of player.sensors.teammates) {
+        const e = mate.entity;
+        if (seen.has(e.id) || !e.alive) continue;
+        seen.add(e.id);
+        const p = mate.position.clone().addScaled(mate.velocity, player.sensors.time - mate.time);
+        const rel = Vec3.sub(p, player.curr.pos), range = rel.length();
+        this.contacts.push({
+          dir: new Vec3(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z).normalize(),
+          range, label: e.id === this.protectedMissionId ? `ESCORT TN${e.id}` : e.name.toUpperCase(),
+          hostile: false, affiliation: 'friendly', locked: false, selected: false, coasting: false,
+          closure: -Vec3.sub(mate.velocity, ownVel).dot(rel) / Math.max(range, 1), via: 'D',
+        });
+      }
+    }
   }
 
   /** drop the bots' world-space trails (contrails, vortices): the 3D replay draws a different moment */

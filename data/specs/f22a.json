@@ -2,7 +2,7 @@
   "id": "f22a",
   "name": "F-22A Raptor",
   "origin": "US",
-  "description": "Lockheed Martin F-22A (2 × F119-PW-100) with 2-D pitch thrust vectoring (±20°), supercruise, chined forebody, ailerons + flaperons + LE flaps, all-moving stabilators and twin 28°-canted fins. Aerodynamics estimated (component strip model); no speedbrake — ailerons up, flaperons down and split rudders.",
+  "description": "Lockheed Martin F-22A (2 \u00d7 F119-PW-100) with 2-D pitch thrust vectoring (\u00b120\u00b0), supercruise, chined forebody, ailerons + flaperons + LE flaps, all-moving stabilators and twin 28\u00b0-canted fins. Aerodynamics estimated (component strip model); no speedbrake \u2014 ailerons up, flaperons down and split rudders.",
   "sources": [
     {
       "id": "usaf-f22",
@@ -21,12 +21,12 @@
     },
     {
       "id": "codeone-2000",
-      "title": "Code One (2000): F-22 high-α testing, 60° AoA",
+      "title": "Code One (2000): F-22 high-\u03b1 testing, 60\u00b0 AoA",
       "url": "https://texashistory.unt.edu/ark:/67531/metapth1023854/m1/18/"
     },
     {
       "id": "est-geom",
-      "title": "Estimated from three-view drawings (wing LE 42° / TE −17°, positions, chords, stations)"
+      "title": "Estimated from three-view drawings (wing LE 42\u00b0 / TE \u221217\u00b0, positions, chords, stations)"
     },
     {
       "id": "est-aero",
@@ -48,7 +48,7 @@
       -1.195
     ],
     "contactPointsFile": "data/raw/f22a-contacts.json",
-    "source": "usaf-f22, wiki-f22 (dimensions, S 78.04 m²); est-geom",
+    "source": "usaf-f22, wiki-f22 (dimensions, S 78.04 m\u00b2); est-geom",
     "planform": {
       "surfaces": [
         {
@@ -419,7 +419,8 @@
           "mil_N": 116000,
           "max_N": 156000,
           "throttleRatio": 1.15,
-          "source": "pw-f119 (≈26 000 / 35 000 lbf); deck shape estimated, high throttle ratio for supercruise"
+          "milThrottleRatio": 1.09,
+          "source": "pw-f119 (\u224826 000 / 35 000 lbf); deck shape estimated, high dry throttle ratio for supercruise"
         },
         "spool": {
           "timeScale": 1
@@ -428,9 +429,9 @@
           "lightOffDelay_s": 0.35
         },
         "tsfc": {
-          "dry_kgPerNs": 0.00001728,
-          "ab_kgPerNs": 0.000051,
-          "source": "estimated (0.61 / 1.8 lb/(lbf·h))"
+          "dry_kgPerNs": 1.728e-05,
+          "ab_kgPerNs": 5.1e-05,
+          "source": "estimated (0.61 / 1.8 lb/(lbf\u00b7h))"
         },
         "nozzle": {
           "radius_m": 0.45,
@@ -444,7 +445,7 @@
           "pitchEffector": "tvc_L",
           "yawEffector": null,
           "planeCant_deg": 0,
-          "source": "pw-f119 (2-D pitch vectoring ±20°)"
+          "source": "pw-f119 (2-D pitch vectoring \u00b120\u00b0)"
         },
         "rotorH_kgm2s": 330
       },
@@ -464,7 +465,8 @@
           "mil_N": 116000,
           "max_N": 156000,
           "throttleRatio": 1.15,
-          "source": "pw-f119 (≈26 000 / 35 000 lbf); deck shape estimated, high throttle ratio for supercruise"
+          "milThrottleRatio": 1.09,
+          "source": "pw-f119 (\u224826 000 / 35 000 lbf); deck shape estimated, high dry throttle ratio for supercruise"
         },
         "spool": {
           "timeScale": 1
@@ -473,9 +475,9 @@
           "lightOffDelay_s": 0.35
         },
         "tsfc": {
-          "dry_kgPerNs": 0.00001728,
-          "ab_kgPerNs": 0.000051,
-          "source": "estimated (0.61 / 1.8 lb/(lbf·h))"
+          "dry_kgPerNs": 1.728e-05,
+          "ab_kgPerNs": 5.1e-05,
+          "source": "estimated (0.61 / 1.8 lb/(lbf\u00b7h))"
         },
         "nozzle": {
           "radius_m": 0.45,
@@ -489,7 +491,7 @@
           "pitchEffector": "tvc_R",
           "yawEffector": null,
           "planeCant_deg": 0,
-          "source": "pw-f119 (2-D pitch vectoring ±20°)"
+          "source": "pw-f119 (2-D pitch vectoring \u00b120\u00b0)"
         },
         "rotorH_kgm2s": 330
       }
@@ -607,7 +609,7 @@
       "max_deg": 20,
       "rate_degs": 45,
       "tau_s": 0.1,
-      "source": "pw-f119 (±20°); rate estimated",
+      "source": "pw-f119 (\u00b120\u00b0); rate estimated",
       "estimated": true
     },
     {
@@ -617,7 +619,7 @@
       "max_deg": 20,
       "rate_degs": 45,
       "tau_s": 0.1,
-      "source": "pw-f119 (±20°); rate estimated",
+      "source": "pw-f119 (\u00b120\u00b0); rate estimated",
       "estimated": true
     }
   ],
@@ -661,7 +663,7 @@
       "qMaxLimiterOff_degs": 90,
       "nzMaxGearDown": 4,
       "betaMax_deg": 10,
-      "source": "usaf-f22 (+9 g); codeone-2000 (controlled flight to 60° AoA with thrust vectoring); post-stall mode (L): the thrust-vectoring FCS is built for post-stall manoeuvring (demonstrated 60° AoA, J-turn, tail slide) — the same pull-through as the Su-27/Su-57 (120°, 90°/s), estimated; Mouse-Aim α cap 30° estimated from the lateral-directional tables (Cnβ / dynamic Cnβ and yaw authority still clearly positive) — post-stall manoeuvring is left to Full Real or the held pitch keys",
+      "source": "usaf-f22 (+9 g); codeone-2000 (controlled flight to 60\u00b0 AoA with thrust vectoring); post-stall mode (L): the thrust-vectoring FCS is built for post-stall manoeuvring (demonstrated 60\u00b0 AoA, J-turn, tail slide) \u2014 the same pull-through as the Su-27/Su-57 (120\u00b0, 90\u00b0/s), estimated; Mouse-Aim \u03b1 cap 30\u00b0 estimated from the lateral-directional tables (Cn\u03b2 / dynamic Cn\u03b2 and yaw authority still clearly positive) \u2014 post-stall manoeuvring is left to Full Real or the held pitch keys",
       "mouseAimAlphaMax_deg": 30
     },
     "pitch": {
@@ -794,8 +796,8 @@
       {
         "id": "nose",
         "attach_m": [
-          -5.975,
-          0.002,
+          -5.653,
+          0,
           0.764
         ],
         "stroke_m": 0.3,
@@ -812,8 +814,8 @@
       {
         "id": "left",
         "attach_m": [
-          -11.747,
-          -1.68,
+          -11.89,
+          -1.526,
           0.757
         ],
         "stroke_m": 0.35,
@@ -830,8 +832,8 @@
       {
         "id": "right",
         "attach_m": [
-          -11.746,
-          1.68,
+          -11.89,
+          1.526,
           0.757
         ],
         "stroke_m": 0.35,
@@ -854,7 +856,7 @@
       40
     ],
     "nwsHighSpeed": 0.15,
-    "source": "estimated (positions from three-view; struts sized for ≈30 t)",
+    "source": "estimated (positions from three-view; struts sized for \u224830 t); wheel x/y at the 3-D model's wheels",
     "estimated": true
   },
   "stores": {
@@ -862,93 +864,99 @@
       {
         "id": "mainL3",
         "pos_m": [
-          -8.95,
-          -0.86,
-          0.62
+          -7.65,
+          -0.75,
+          0.3
         ],
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "main"
       },
       {
         "id": "mainL2",
         "pos_m": [
-          -9.25,
-          -0.52,
-          0.74
+          -7.65,
+          -0.45,
+          0.42
         ],
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "main"
       },
       {
         "id": "mainL1",
         "pos_m": [
-          -8.95,
-          -0.18,
-          0.62
+          -7.65,
+          -0.15,
+          0.3
         ],
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "main"
       },
       {
         "id": "mainR1",
         "pos_m": [
-          -8.95,
-          0.18,
-          0.62
+          -7.65,
+          0.15,
+          0.3
         ],
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "main"
       },
       {
         "id": "mainR2",
         "pos_m": [
-          -9.25,
-          0.52,
-          0.74
+          -7.65,
+          0.45,
+          0.42
         ],
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "main"
       },
       {
         "id": "mainR3",
         "pos_m": [
-          -8.95,
-          0.86,
-          0.62
+          -7.65,
+          0.75,
+          0.3
         ],
         "launch": "eject",
         "types": [
           "aim120d",
-          "aim120c"
+          "aim120c",
+          "aim260"
         ],
         "bay": "main"
       },
       {
         "id": "sideL",
         "pos_m": [
-          -8.8,
-          -1.62,
-          0.4
+          -8.78,
+          -1.504,
+          0.341
         ],
         "launch": "trapeze",
         "types": [
@@ -959,15 +967,87 @@
       {
         "id": "sideR",
         "pos_m": [
-          -8.8,
-          1.62,
-          0.4
+          -8.78,
+          1.504,
+          0.341
         ],
         "launch": "trapeze",
         "types": [
           "aim9x"
         ],
         "bay": "sideR"
+      },
+      {
+        "id": "extOuterL",
+        "pos_m": [
+          -9.8,
+          -3.55,
+          0.42
+        ],
+        "launch": "eject",
+        "pylon_m": 0.24,
+        "pylonRcs_m2": 0.16,
+        "types": [
+          "f22-irst-pod",
+          "aim260",
+          "aim120d",
+          "aim120c",
+          "bru61:4xgbu39"
+        ]
+      },
+      {
+        "id": "extInnerL",
+        "pos_m": [
+          -9.2,
+          -2.35,
+          0.48
+        ],
+        "launch": "eject",
+        "pylon_m": 0.28,
+        "pylonRcs_m2": 0.18,
+        "types": [
+          "f22-ldtp",
+          "aim260",
+          "aim120d",
+          "gbu32",
+          "bru61:4xgbu39"
+        ]
+      },
+      {
+        "id": "extInnerR",
+        "pos_m": [
+          -9.2,
+          2.35,
+          0.48
+        ],
+        "launch": "eject",
+        "pylon_m": 0.28,
+        "pylonRcs_m2": 0.18,
+        "types": [
+          "f22-ldtp",
+          "aim260",
+          "aim120d",
+          "gbu32",
+          "bru61:4xgbu39"
+        ]
+      },
+      {
+        "id": "extOuterR",
+        "pos_m": [
+          -9.8,
+          3.55,
+          0.42
+        ],
+        "launch": "eject",
+        "pylon_m": 0.24,
+        "pylonRcs_m2": 0.16,
+        "types": [
+          "f22-irst-pod",
+          "aim260",
+          "aim120d",
+          "aim120c",
+          "bru61:4xgbu39"
+        ]
       }
     ],
     "bays": [
@@ -1001,7 +1081,7 @@
         "sideL": "aim9x",
         "sideR": "aim9x"
       },
-      "air-to-air · C-7": {
+      "air-to-air \u00b7 C-7": {
         "mainL3": "aim120c",
         "mainL2": "aim120c",
         "mainL1": "aim120c",
@@ -1010,6 +1090,44 @@
         "mainR3": "aim120c",
         "sideL": "aim9x",
         "sideR": "aim9x"
+      },
+      "JATM stealth": {
+        "mainL3": "aim260",
+        "mainL2": "aim260",
+        "mainL1": "aim260",
+        "mainR1": "aim260",
+        "mainR2": "aim260",
+        "mainR3": "aim260",
+        "sideL": "aim9x",
+        "sideR": "aim9x"
+      },
+      "stealth ferry \u00b7 LDTP + IRST": {
+        "mainL3": "aim260",
+        "mainL2": "aim260",
+        "mainL1": "aim260",
+        "mainR1": "aim260",
+        "mainR2": "aim260",
+        "mainR3": "aim260",
+        "sideL": "aim9x",
+        "sideR": "aim9x",
+        "extOuterL": "f22-irst-pod",
+        "extInnerL": "f22-ldtp",
+        "extInnerR": "f22-ldtp",
+        "extOuterR": "f22-irst-pod"
+      },
+      "beast mode": {
+        "mainL3": "aim260",
+        "mainL2": "aim260",
+        "mainL1": "aim260",
+        "mainR1": "aim260",
+        "mainR2": "aim260",
+        "mainR3": "aim260",
+        "sideL": "aim9x",
+        "sideR": "aim9x",
+        "extOuterL": "aim260",
+        "extInnerL": "aim260",
+        "extInnerR": "aim260",
+        "extOuterR": "aim260"
       }
     },
     "defaultLoadout": "air-to-air",
@@ -1022,7 +1140,7 @@
       ],
       "rounds": 480
     },
-    "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the FG model's bay-door panels through the model transform; launcher layout, door times, open-bay drag and radar cross-section estimated",
+    "source": "usaf-f22 (6 AIM-120C on LAU-142 trapeze launchers in the main bay, one AIM-9 in each side bay on LAU-141, M61A2 with 480 rounds in the right wing root); bay positions from the model: the main bay as outlined in its skin (doors cut by the conversion), the AIM-9s on the side-bay launchers extended; launcher layout, door times, open-bay drag and radar cross-section estimated",
     "estimated": true
   },
   "signature": {
@@ -1041,7 +1159,7 @@
       "side": 0.35,
       "skinScale": 0.7
     },
-    "source": "open-literature estimates (frontal ≈0.0001 m²; 2-D nozzles and exhaust cooling lower the IR signature)",
+    "source": "open-literature estimates (frontal \u22480.0001 m\u00b2; 2-D nozzles and exhaust cooling lower the IR signature)",
     "estimated": true,
     "lobes": [
       {
@@ -1079,9 +1197,11 @@
     "rwr": {
       "name": "AN/ALR-94",
       "sensitivity": 2,
-      "lpiIntercept": 2.1
+      "lpiIntercept": 2.1,
+      "elLimit_deg": 80,
+      "bands": ["x", "s", "vhf"]
     },
-    "source": "AN/APG-77 AESA, low probability of intercept, ≈190 km against 1 m² (estimates 125–240 km); ALR-94 passive receiver; no IRST",
+    "source": "AN/APG-77 AESA, low probability of intercept, \u2248190 km against 1 m\u00b2 (estimates 125\u2013240 km); ALR-94 passive receiver; no IRST",
     "estimated": true
   },
   "performanceTargets": [
@@ -1112,7 +1232,7 @@
       },
       "tol": 0.15,
       "compare": "atLeast",
-      "source": "usaf-f22 (supercruise > M 1.5 without afterburner; Wikipedia quotes M 1.76–1.82)"
+      "source": "usaf-f22 (supercruise > M 1.5 without afterburner; Wikipedia quotes M 1.76\u20131.82)"
     },
     {
       "id": "climb_sl",
@@ -1126,7 +1246,7 @@
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "estimated (no reliable public figure) — report only"
+      "source": "estimated (no reliable public figure) \u2014 report only"
     },
     {
       "id": "sustained_turn",
@@ -1141,7 +1261,7 @@
         "throttle": "max"
       },
       "tol": 0.15,
-      "source": "estimated — report only"
+      "source": "estimated \u2014 report only"
     },
     {
       "id": "stall_alpha",
@@ -1152,7 +1272,7 @@
       "value": 35,
       "unit": "deg",
       "tol": 0.15,
-      "source": "estimated (est-aero) — consistency report only"
+      "source": "estimated (est-aero) \u2014 consistency report only"
     }
   ],
   "calibration": {
@@ -1163,187 +1283,49 @@
       "TR": 1.09,
       "suction": 0.89
     },
-    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder–Mead on the level-A targets (vmax_11km, supercruise); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
+    "notes": "tools/calibrate.ts (2026-10-02): bounded Nelder\u2013Mead on the level-A targets (vmax_11km, supercruise); knob ranges cd0Scale [0.85, 1.4], waveDrag [0.6, 1.6], thrustScale [0.9, 1.1], TR [1, 1.25], suction [0.3, 0.95]"
   },
   "model": {
     "path": "models/f22a.glb",
-    "license": "GPL-2.0 (FlightGear FA-22A Raptor, © 2010 Fabrizio Fracaroli; plus an ISC-style permission notice)",
-    "source": "FlightGear Aircraft-2020 Lockheed-Martin-FA-22A-Raptor.zip (sha256 e1726e41…c708)",
+    "license": "CC-BY-4.0 (\"F22 Raptor FREE\" by NLM, https://sketchfab.com/NLM-Group)",
+    "source": "https://sketchfab.com/3d-models/f22-raptor-free-2a64abf0866a405c865466c7642ca689 (glb with 2k textures, sha256 7e2e7b06\u202650ed5), converted by tools/sketchfab/f22-nlm.py",
     "transform": {
       "axes": [
-        "-x",
         "-z",
+        "x",
         "-y"
       ],
       "scale": 1,
       "offset_m": [
-        -9.46,
-        0.001,
-        -0.725
+        0,
+        0,
+        0
       ]
     },
-    "nodesFile": "data/raw/f22a-model-nodes.json",
-    "nodes": {
-      "bayMainDoor1": {
-        "node": [
-          "down-missile-bay-door-1"
-        ],
-        "hinge": [
-          [
-            -2.53,
-            -1.662,
-            1.052
-          ],
-          [
-            1.83,
-            -1.662,
-            1.052
-          ]
-        ],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": -100
-      },
-      "bayMainDoor2": {
-        "node": [
-          "down-missile-bay-door-2"
-        ],
-        "hinge": [
-          [
-            -2.539,
-            -1.592,
-            0.367
-          ],
-          [
-            1.749,
-            -1.592,
-            0.367
-          ]
-        ],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": -100
-      },
-      "bayMainDoor3": {
-        "node": [
-          "down-missile-bay-door-3"
-        ],
-        "hinge": [
-          [
-            -2.536,
-            -1.66,
-            -1.063
-          ],
-          [
-            1.833,
-            -1.66,
-            -1.063
-          ]
-        ],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": 100
-      },
-      "bayMainDoor4": {
-        "node": [
-          "down-missile-bay-door-4"
-        ],
-        "hinge": [
-          [
-            -2.555,
-            -1.593,
-            -0.358
-          ],
-          [
-            1.745,
-            -1.593,
-            -0.358
-          ]
-        ],
-        "drive": "bay:main",
-        "gain": 1,
-        "angle_deg": 100
-      },
-      "baySideUpL": {
-        "node": [
-          "L-missile-bay-door-up"
-        ],
-        "hinge": [
-          [
-            -2.388,
-            -0.805,
-            1.955
-          ],
-          [
-            1.055,
-            -0.805,
-            1.955
-          ]
-        ],
-        "drive": "bay:sideL",
-        "gain": 1,
-        "angle_deg": -120
-      },
-      "baySideDownL": {
-        "node": [
-          "L-missile-bay-door-down"
-        ],
-        "hinge": [
-          [
-            -2.388,
-            -1.4,
-            1.41
-          ],
-          [
-            1.055,
-            -1.4,
-            1.41
-          ]
-        ],
-        "drive": "bay:sideL",
-        "gain": 1,
-        "angle_deg": 120
-      },
-      "baySideUpR": {
-        "node": [
-          "R-missile-bay-door-up"
-        ],
-        "hinge": [
-          [
-            -2.388,
-            -0.805,
-            -1.955
-          ],
-          [
-            1.055,
-            -0.805,
-            -1.955
-          ]
-        ],
-        "drive": "bay:sideR",
-        "gain": 1,
-        "angle_deg": 120
-      },
-      "baySideDownR": {
-        "node": [
-          "R-missile-bay-door-down"
-        ],
-        "hinge": [
-          [
-            -2.388,
-            -1.4,
-            -1.41
-          ],
-          [
-            1.055,
-            -1.4,
-            -1.41
-          ]
-        ],
-        "drive": "bay:sideR",
-        "gain": 1,
-        "angle_deg": -120
-      }
-    }
+    "authoredPbr": true,
+    "canopy": {
+      "tint": [
+        0.8,
+        0.6,
+        0.24
+      ],
+      "source": "F-22A gold-tinted (metallised) canopy"
+    },
+    "nodesFile": "data/raw/f22a-model-nodes.json"
+  },
+  "cockpit": {
+    "stick": "side",
+    "windscreenFrame": false,
+    "panel": [
+      0.035,
+      0.037,
+      0.04
+    ],
+    "helmet": [
+      0.16,
+      0.17,
+      0.15
+    ],
+    "source": "F-22: frameless one-piece canopy, right-hand side stick, black/dark grey panels; HGU-55/P helmet (grey)"
   }
 }

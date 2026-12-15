@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "gbu38",
+  "name": "GBU-38 JDAM",
+  "kind": "bomb",
+  "mass_kg": 241,
+  "length_m": 2.35,
+  "diameter_m": 0.273,
+  "colour": "#6b7353",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.011,
+    "life_s": 105
+  },
+  "gameplay": {
+    "hitRadius_m": 19,
+    "damage": 105,
+    "charge_kg": 105
+  },
+  "carriage": {
+    "dragArea_m2": 0.042,
+    "rcs_m2": 0.32
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 18,
+    "refSpeed_ms": 250,
+    "range_m": 24000,
+    "pn": 3,
+    "cep_m": 4,
+    "insDrift_ms": 0.45,
+    "glideRatio": 2.5
+  },
+  "source": "Public figures for GBU-38 500 lb JDAM (Mk-82 body, 241 kg, GPS/INS, twin-carried on BRU-57)",
+  "estimated": true
+}

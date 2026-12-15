@@ -10,14 +10,14 @@
         32
       ]
     ],
-    "drag": 0.000072,
+    "drag": 7.2e-05,
     "turnRate_degs": 64,
     "turnLoss": 0.15,
     "response_s": 0.19,
-    "life_s": 32,
+    "life_s": 36,
     "loft_m": 500,
-    "seekRange_m": 8000,
-    "launchRange_m": 14000,
+    "seekRange_m": 8500,
+    "launchRange_m": 26000,
     "minRange_m": 300,
     "gimbal_deg": 90,
     "scan_deg": 5,
@@ -149,14 +149,14 @@
         175
       ]
     ],
-    "drag": 0.000088,
+    "drag": 8.8e-05,
     "turnRate_degs": 56,
     "turnLoss": 0.19,
     "response_s": 0.25,
-    "life_s": 26,
+    "life_s": 32,
     "loft_m": 0,
-    "seekRange_m": 5500,
-    "launchRange_m": 5000,
+    "seekRange_m": 8000,
+    "launchRange_m": 22000,
     "minRange_m": 350,
     "gimbal_deg": 45,
     "scan_deg": 5,
@@ -286,14 +286,14 @@
         28
       ]
     ],
-    "drag": 0.000076,
+    "drag": 7.6e-05,
     "turnRate_degs": 62,
     "turnLoss": 0.15,
     "response_s": 0.21,
-    "life_s": 32,
+    "life_s": 40,
     "loft_m": 450,
-    "seekRange_m": 7200,
-    "launchRange_m": 12000,
+    "seekRange_m": 7500,
+    "launchRange_m": 26000,
     "minRange_m": 300,
     "gimbal_deg": 75,
     "scan_deg": 5,
@@ -429,14 +429,14 @@
         28
       ]
     ],
-    "drag": 0.00007,
+    "drag": 7e-05,
     "turnRate_degs": 66,
     "turnLoss": 0.16,
     "response_s": 0.2,
-    "life_s": 34,
+    "life_s": 38,
     "loft_m": 500,
-    "seekRange_m": 8000,
-    "launchRange_m": 14000,
+    "seekRange_m": 8500,
+    "launchRange_m": 24000,
     "minRange_m": 300,
     "gimbal_deg": 90,
     "scan_deg": 5,
@@ -572,14 +572,14 @@
         52
       ]
     ],
-    "drag": 0.000014,
+    "drag": 1.4e-05,
     "turnRate_degs": 34,
     "turnLoss": 0.11,
     "response_s": 0.3,
-    "life_s": 80,
-    "loft_m": 1400,
-    "seekRange_m": 8500,
-    "launchRange_m": 28000,
+    "life_s": 110,
+    "loft_m": 3800,
+    "seekRange_m": 14500,
+    "launchRange_m": 105000,
     "minRange_m": 650,
     "gimbal_deg": 60,
     "scan_deg": 8,
@@ -712,14 +712,14 @@
         38
       ]
     ],
-    "drag": 0.000021,
+    "drag": 2.1e-05,
     "turnRate_degs": 38,
     "turnLoss": 0.17,
     "response_s": 0.34,
-    "life_s": 65,
-    "loft_m": 1100,
-    "seekRange_m": 7500,
-    "launchRange_m": 23000,
+    "life_s": 105,
+    "loft_m": 3200,
+    "seekRange_m": 14000,
+    "launchRange_m": 105000,
     "minRange_m": 700,
     "gimbal_deg": 50,
     "scan_deg": 8,
@@ -856,14 +856,14 @@
         110
       ]
     ],
-    "drag": 0.000013,
+    "drag": 1.3e-05,
     "turnRate_degs": 38,
     "turnLoss": 0.12,
     "response_s": 0.28,
-    "life_s": 95,
-    "loft_m": 1800,
-    "seekRange_m": 9500,
-    "launchRange_m": 34000,
+    "life_s": 155,
+    "loft_m": 5600,
+    "seekRange_m": 18000,
+    "launchRange_m": 160000,
     "minRange_m": 650,
     "gimbal_deg": 60,
     "scan_deg": 7,
@@ -1000,14 +1000,14 @@
         118
       ]
     ],
-    "drag": 0.0000108,
+    "drag": 1.08e-05,
     "turnRate_degs": 32,
     "turnLoss": 0.12,
     "response_s": 0.33,
-    "life_s": 120,
-    "loft_m": 2600,
-    "seekRange_m": 12000,
-    "launchRange_m": 44000,
+    "life_s": 185,
+    "loft_m": 7200,
+    "seekRange_m": 22000,
+    "launchRange_m": 190000,
     "minRange_m": 750,
     "gimbal_deg": 60,
     "scan_deg": 7,
@@ -1140,14 +1140,14 @@
         65
       ]
     ],
-    "drag": 0.000018,
+    "drag": 1.8e-05,
     "turnRate_degs": 28,
     "turnLoss": 0.14,
     "response_s": 0.38,
-    "life_s": 75,
-    "loft_m": 1200,
-    "seekRange_m": 45000,
-    "launchRange_m": 27000,
+    "life_s": 110,
+    "loft_m": 3000,
+    "seekRange_m": 60000,
+    "launchRange_m": 95000,
     "minRange_m": 800,
     "gimbal_deg": 50,
     "scan_deg": 8,
@@ -1155,7 +1155,7 @@
     "trackRate_degs": 28,
     "warmup_s": 0.9,
     "lock_s": 0.6,
-    "memory_s": 0.7,
+    "memory_s": 1.5,
     "rejection": 0.27,
     "imaging": false,
     "burstRadius_m": 18,
@@ -1259,12 +1259,12 @@
       "switchMargin": 1.45,
       "scanPeriod_s": 2.4,
       "scanWidth_deg": 12,
-      "emitterMemory_s": 0.7
+      "emitterMemory_s": 1.5
     },
     "telemetry": "none",
     "family": "sarh",
-    "navigation": "none",
-    "datalink": "none"
+    "navigation": "ins",
+    "datalink": "one-way"
   },
   "9m317": {
     "motor": [
@@ -1277,14 +1277,14 @@
         60
       ]
     ],
-    "drag": 0.000014,
+    "drag": 1.4e-05,
     "turnRate_degs": 32,
     "turnLoss": 0.12,
     "response_s": 0.32,
-    "life_s": 70,
+    "life_s": 75,
     "loft_m": 0,
     "seekRange_m": 45000,
-    "launchRange_m": 32000,
+    "launchRange_m": 42000,
     "minRange_m": 3000,
     "gimbal_deg": 60,
     "scan_deg": 8,
@@ -1414,14 +1414,14 @@
         55
       ]
     ],
-    "drag": 0.000026,
+    "drag": 2.6e-05,
     "turnRate_degs": 40,
     "turnLoss": 0.12,
     "response_s": 0.25,
-    "life_s": 25,
+    "life_s": 28,
     "loft_m": 0,
     "seekRange_m": 15000,
-    "launchRange_m": 10000,
+    "launchRange_m": 12000,
     "minRange_m": 1000,
     "gimbal_deg": 60,
     "scan_deg": 8,
@@ -1551,14 +1551,14 @@
         56
       ]
     ],
-    "drag": 0.0000112,
+    "drag": 1.12e-05,
     "turnRate_degs": 38,
     "turnLoss": 0.1,
     "response_s": 0.27,
-    "life_s": 110,
-    "loft_m": 2400,
-    "seekRange_m": 11500,
-    "launchRange_m": 40000,
+    "life_s": 150,
+    "loft_m": 6200,
+    "seekRange_m": 18500,
+    "launchRange_m": 160000,
     "minRange_m": 650,
     "gimbal_deg": 65,
     "scan_deg": 7,
@@ -1679,5 +1679,772 @@
     "family": "arh",
     "navigation": "gps-ins",
     "datalink": "two-way"
+  },
+  "aim260": {
+    "motor": [
+      [
+        3.4,
+        215
+      ],
+      [
+        7.5,
+        95
+      ]
+    ],
+    "drag": 1.05e-05,
+    "turnRate_degs": 42,
+    "turnLoss": 0.09,
+    "response_s": 0.22,
+    "life_s": 185,
+    "loft_m": 5800,
+    "seekRange_m": 22000,
+    "launchRange_m": 215000,
+    "minRange_m": 1100,
+    "gimbal_deg": 70,
+    "scan_deg": 7,
+    "fov_deg": 9,
+    "trackRate_degs": 42,
+    "warmup_s": 0.8,
+    "lock_s": 0.5,
+    "memory_s": 3.5,
+    "rejection": 0.77,
+    "imaging": false,
+    "burstRadius_m": 15,
+    "burstPower": 2.5,
+    "modes": [
+      "normal",
+      "boresight",
+      "datalink",
+      "hoj"
+    ],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.18,
+      "speedReference_ms": 650,
+      "speedLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.15
+        ],
+        [
+          0.75,
+          1
+        ],
+        [
+          2,
+          1.1
+        ]
+      ],
+      "altitudeLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          3000,
+          0.72
+        ],
+        [
+          8000,
+          0.43
+        ],
+        [
+          14000,
+          0.22
+        ],
+        [
+          24000,
+          0.08
+        ]
+      ],
+      "speedTurn": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.27
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "altitudeTurn": [
+        [
+          0,
+          1
+        ],
+        [
+          8000,
+          0.85
+        ],
+        [
+          18000,
+          0.66
+        ],
+        [
+          30000,
+          0.5
+        ]
+      ],
+      "boostTurnFloor": 0,
+      "prediction_s": 2.8,
+      "climbTime_s": 2,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 3.5
+    },
+    "telemetry": "status",
+    "family": "arh",
+    "navigation": "gps-ins",
+    "datalink": "two-way"
+  },
+  "pl17": {
+    "motor": [
+      [
+        4.6,
+        170
+      ],
+      [
+        10.5,
+        85
+      ]
+    ],
+    "drag": 9e-06,
+    "turnRate_degs": 26,
+    "turnLoss": 0.13,
+    "response_s": 0.34,
+    "life_s": 260,
+    "loft_m": 9000,
+    "seekRange_m": 32000,
+    "launchRange_m": 310000,
+    "minRange_m": 3200,
+    "gimbal_deg": 65,
+    "scan_deg": 7,
+    "fov_deg": 8,
+    "trackRate_degs": 30,
+    "warmup_s": 0.8,
+    "lock_s": 0.5,
+    "memory_s": 3.5,
+    "rejection": 0.76,
+    "imaging": false,
+    "burstRadius_m": 18,
+    "burstPower": 3.0,
+    "modes": [
+      "normal",
+      "boresight",
+      "datalink",
+      "hoj"
+    ],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.18,
+      "speedReference_ms": 650,
+      "speedLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.15
+        ],
+        [
+          0.75,
+          1
+        ],
+        [
+          2,
+          1.1
+        ]
+      ],
+      "altitudeLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          3000,
+          0.72
+        ],
+        [
+          8000,
+          0.43
+        ],
+        [
+          14000,
+          0.22
+        ],
+        [
+          24000,
+          0.08
+        ]
+      ],
+      "speedTurn": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.27
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "altitudeTurn": [
+        [
+          0,
+          1
+        ],
+        [
+          8000,
+          0.85
+        ],
+        [
+          18000,
+          0.66
+        ],
+        [
+          30000,
+          0.5
+        ]
+      ],
+      "boostTurnFloor": 0,
+      "prediction_s": 2.8,
+      "climbTime_s": 2,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 3.5
+    },
+    "telemetry": "status",
+    "family": "arh",
+    "navigation": "gps-ins",
+    "datalink": "two-way"
+  },
+  "r37m": {
+    "motor": [
+      [
+        4.4,
+        185
+      ],
+      [
+        10.0,
+        75
+      ]
+    ],
+    "drag": 1e-05,
+    "turnRate_degs": 22,
+    "turnLoss": 0.14,
+    "response_s": 0.36,
+    "life_s": 240,
+    "loft_m": 8500,
+    "seekRange_m": 30000,
+    "launchRange_m": 280000,
+    "minRange_m": 2800,
+    "gimbal_deg": 60,
+    "scan_deg": 7,
+    "fov_deg": 8,
+    "trackRate_degs": 28,
+    "warmup_s": 0.8,
+    "lock_s": 0.5,
+    "memory_s": 3.5,
+    "rejection": 0.72,
+    "imaging": false,
+    "burstRadius_m": 20,
+    "burstPower": 3.4,
+    "modes": [
+      "normal",
+      "boresight",
+      "datalink",
+      "hoj"
+    ],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.18,
+      "speedReference_ms": 650,
+      "speedLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.15
+        ],
+        [
+          0.75,
+          1
+        ],
+        [
+          2,
+          1.1
+        ]
+      ],
+      "altitudeLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          3000,
+          0.72
+        ],
+        [
+          8000,
+          0.43
+        ],
+        [
+          14000,
+          0.22
+        ],
+        [
+          24000,
+          0.08
+        ]
+      ],
+      "speedTurn": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.27
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "altitudeTurn": [
+        [
+          0,
+          1
+        ],
+        [
+          8000,
+          0.85
+        ],
+        [
+          18000,
+          0.66
+        ],
+        [
+          30000,
+          0.5
+        ]
+      ],
+      "boostTurnFloor": 0,
+      "prediction_s": 2.8,
+      "climbTime_s": 2,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 3.5
+    },
+    "telemetry": "status",
+    "family": "arh",
+    "navigation": "gps-ins",
+    "datalink": "two-way"
+  },
+  "r27et": {
+    "motor": [
+      [
+        3.0,
+        185
+      ],
+      [
+        7.5,
+        62
+      ]
+    ],
+    "drag": 2.4e-05,
+    "turnRate_degs": 34,
+    "turnLoss": 0.16,
+    "response_s": 0.32,
+    "life_s": 75,
+    "loft_m": 1500,
+    "seekRange_m": 26000,
+    "launchRange_m": 72000,
+    "minRange_m": 800,
+    "gimbal_deg": 55,
+    "scan_deg": 5,
+    "fov_deg": 3.5,
+    "trackRate_degs": 28,
+    "warmup_s": 1.6,
+    "lock_s": 0.65,
+    "memory_s": 0.5,
+    "rejection": 0.46,
+    "imaging": false,
+    "burstRadius_m": 14,
+    "burstPower": 2.6,
+    "modes": [
+      "normal"
+    ],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.18,
+      "speedReference_ms": 650,
+      "speedLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.15
+        ],
+        [
+          0.75,
+          1
+        ],
+        [
+          2,
+          1.1
+        ]
+      ],
+      "altitudeLoss": [
+        [
+          0,
+          1
+        ],
+        [
+          3000,
+          0.72
+        ],
+        [
+          8000,
+          0.43
+        ],
+        [
+          14000,
+          0.22
+        ],
+        [
+          24000,
+          0.08
+        ]
+      ],
+      "speedTurn": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.27
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "altitudeTurn": [
+        [
+          0,
+          1
+        ],
+        [
+          8000,
+          0.85
+        ],
+        [
+          18000,
+          0.66
+        ],
+        [
+          30000,
+          0.5
+        ]
+      ],
+      "boostTurnFloor": 1,
+      "prediction_s": 2.8,
+      "climbTime_s": 2.8,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 0.35
+    },
+    "telemetry": "none",
+    "family": "ir",
+    "navigation": "none",
+    "datalink": "none"
+  },
+  "48n6": {
+    "motor": [
+      [10.5, 225],
+      [12.0, 52]
+    ],
+    "drag": 6.5e-06,
+    "turnRate_degs": 28,
+    "turnLoss": 0.1,
+    "response_s": 0.34,
+    "life_s": 145,
+    "loft_m": 6500,
+    "seekRange_m": 35000,
+    "launchRange_m": 150000,
+    "minRange_m": 4000,
+    "gimbal_deg": 60,
+    "scan_deg": 8,
+    "fov_deg": 10,
+    "trackRate_degs": 35,
+    "warmup_s": 0.8,
+    "lock_s": 0.5,
+    "memory_s": 1.4,
+    "rejection": 0.64,
+    "imaging": false,
+    "burstRadius_m": 22,
+    "burstPower": 4.2,
+    "modes": ["normal", "datalink", "hoj"],
+    "flight": {
+      "poweredLoss": 0.85,
+      "coastLoss": 1.1,
+      "speedReference_ms": 1400,
+      "speedLoss": [[0, 1], [0.5, 1.15], [0.75, 1], [2, 1.05]],
+      "altitudeLoss": [[0, 1], [3000, 0.72], [8000, 0.43], [14000, 0.22], [24000, 0.08]],
+      "speedTurn": [[0, 0], [0.25, 0.27], [0.5, 1], [1, 1], [2, 0.5]],
+      "altitudeTurn": [[0, 1], [8000, 0.85], [18000, 0.66], [30000, 0.5]],
+      "boostTurnFloor": 0,
+      "prediction_s": 3.0,
+      "climbTime_s": 2.4,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 3.5
+    },
+    "telemetry": "status",
+    "family": "arh",
+    "navigation": "ins",
+    "datalink": "two-way"
+  },
+  "mim104": {
+    "motor": [
+      [11.5, 165]
+    ],
+    "drag": 7.5e-06,
+    "turnRate_degs": 32,
+    "turnLoss": 0.11,
+    "response_s": 0.3,
+    "life_s": 135,
+    "loft_m": 5500,
+    "seekRange_m": 32000,
+    "launchRange_m": 130000,
+    "minRange_m": 3000,
+    "gimbal_deg": 60,
+    "scan_deg": 8,
+    "fov_deg": 10,
+    "trackRate_degs": 38,
+    "warmup_s": 0.8,
+    "lock_s": 0.5,
+    "memory_s": 1.4,
+    "rejection": 0.7,
+    "imaging": false,
+    "burstRadius_m": 18,
+    "burstPower": 3.6,
+    "modes": ["normal", "datalink", "hoj"],
+    "flight": {
+      "poweredLoss": 0.86,
+      "coastLoss": 1.12,
+      "speedReference_ms": 1200,
+      "speedLoss": [[0, 1], [0.5, 1.15], [0.75, 1], [2, 1.05]],
+      "altitudeLoss": [[0, 1], [3000, 0.72], [8000, 0.43], [14000, 0.22], [24000, 0.08]],
+      "speedTurn": [[0, 0], [0.25, 0.27], [0.5, 1], [1, 1], [2, 0.5]],
+      "altitudeTurn": [[0, 1], [8000, 0.85], [18000, 0.66], [30000, 0.5]],
+      "boostTurnFloor": 0,
+      "prediction_s": 3.0,
+      "climbTime_s": 2.4,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.4,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 3.5
+    },
+    "telemetry": "status",
+    "family": "arh",
+    "navigation": "ins",
+    "datalink": "two-way"
+  },
+  "57e6": {
+    "motor": [
+      [2.4, 520]
+    ],
+    "drag": 2.6e-05,
+    "turnRate_degs": 42,
+    "turnLoss": 0.14,
+    "response_s": 0.22,
+    "life_s": 34,
+    "loft_m": 0,
+    "seekRange_m": 22000,
+    "launchRange_m": 20000,
+    "minRange_m": 1200,
+    "gimbal_deg": 60,
+    "scan_deg": 10,
+    "fov_deg": 12,
+    "trackRate_degs": 48,
+    "warmup_s": 0.5,
+    "lock_s": 0.4,
+    "memory_s": 0.6,
+    "rejection": 0.45,
+    "imaging": false,
+    "burstRadius_m": 9,
+    "burstPower": 2.6,
+    "modes": ["normal"],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.2,
+      "speedReference_ms": 950,
+      "speedLoss": [[0, 1], [0.5, 1.15], [0.75, 1], [2, 1.1]],
+      "altitudeLoss": [[0, 1], [3000, 0.72], [8000, 0.43], [14000, 0.22], [24000, 0.08]],
+      "speedTurn": [[0, 0], [0.25, 0.27], [0.5, 1], [1, 1], [2, 0.5]],
+      "altitudeTurn": [[0, 1], [8000, 0.85], [18000, 0.66], [30000, 0.5]],
+      "boostTurnFloor": 0,
+      "prediction_s": 2.4,
+      "climbTime_s": 1.8,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.0,
+      "scanWidth_deg": 12,
+      "emitterMemory_s": 0.6
+    },
+    "telemetry": "none",
+    "family": "sarh",
+    "navigation": "none",
+    "datalink": "one-way"
+  },
+  "9m342": {
+    "motor": [
+      [1.8, 300],
+      [4.2, 85]
+    ],
+    "drag": 0.00012,
+    "turnRate_degs": 36,
+    "turnLoss": 0.18,
+    "response_s": 0.24,
+    "life_s": 16,
+    "loft_m": 0,
+    "seekRange_m": 6000,
+    "launchRange_m": 6000,
+    "minRange_m": 500,
+    "gimbal_deg": 40,
+    "scan_deg": 5,
+    "fov_deg": 5,
+    "trackRate_degs": 32,
+    "warmup_s": 0.8,
+    "lock_s": 0.5,
+    "memory_s": 0.35,
+    "rejection": 0.49,
+    "imaging": false,
+    "burstRadius_m": 4.5,
+    "burstPower": 1.8,
+    "modes": ["normal"],
+    "flight": {
+      "poweredLoss": 0.9,
+      "coastLoss": 1.22,
+      "speedReference_ms": 580,
+      "speedLoss": [[0, 1], [0.5, 1.15], [0.75, 1], [2, 1.1]],
+      "altitudeLoss": [[0, 1], [3000, 0.72], [8000, 0.43], [14000, 0.22], [24000, 0.08]],
+      "speedTurn": [[0, 0], [0.25, 0.27], [0.5, 1], [1, 1], [2, 0.5]],
+      "altitudeTurn": [[0, 1], [8000, 0.85], [18000, 0.66], [30000, 0.5]],
+      "boostTurnFloor": 1,
+      "prediction_s": 2.2,
+      "climbTime_s": 1.5,
+      "terminalRangeFraction": 0.85,
+      "routeLookAhead": 1
+    },
+    "search": {
+      "capture_s": 0.1,
+      "switch_s": 0.2,
+      "switchMargin": 1.45,
+      "scanPeriod_s": 2.0,
+      "scanWidth_deg": 10,
+      "emitterMemory_s": 0.35
+    },
+    "telemetry": "none",
+    "family": "ir",
+    "navigation": "none",
+    "datalink": "none"
   }
 }

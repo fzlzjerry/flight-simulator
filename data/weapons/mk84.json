@@ -1,0 +1,26 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "mk84",
+  "name": "Mk-84 2000 lb",
+  "kind": "bomb",
+  "mass_kg": 907,
+  "length_m": 3.28,
+  "diameter_m": 0.457,
+  "colour": "#596348",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.01,
+    "life_s": 105
+  },
+  "gameplay": {
+    "hitRadius_m": 32,
+    "damage": 200,
+    "charge_kg": 440
+  },
+  "carriage": {
+    "dragArea_m2": 0.075,
+    "rcs_m2": 0.65
+  },
+  "source": "Public figures for Mk-84 2000 lb general-purpose bomb (907 kg, 429 kg Tritonal explosive)",
+  "estimated": true
+}

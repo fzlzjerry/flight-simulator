@@ -45,39 +45,39 @@
     "cd0": [
       [
         0,
-        0.42
+        0.4284
       ],
       [
         0.8,
-        0.42
+        0.4284
       ],
       [
         1,
-        0.675
+        0.6885
       ],
       [
         1.15,
-        0.75
+        0.765
       ],
       [
         1.5,
-        0.685
+        0.6987
       ],
       [
         2,
-        0.62
+        0.6324
       ],
       [
         3,
-        0.5
+        0.51
       ],
       [
         4,
-        0.42
+        0.4284
       ],
       [
         5,
-        0.399
+        0.407
       ]
     ],
     "cnAlpha_perRad": 15,
@@ -89,11 +89,11 @@
     "cmq": -60
   },
   "maxG": 40,
-  "life_s": 90,
+  "life_s": 105,
   "seeker": {
     "gimbal_deg": 50,
     "fov_deg": 10,
-    "range_m": 18000,
+    "range_m": 14000,
     "trackRate_degs": 25,
     "ccm": 0.5
   },
@@ -119,7 +119,7 @@
   },
   "envelope": {
     "rMin_m": 1500,
-    "rMax_m": 110000
+    "rMax_m": 105000
   },
   "source": "wiki-r77 (R-77-1: 190 kg, 3.71 m, 200 mm, lattice tail fins, 22 kg warhead, ≈110 km); motor, aero and seeker figures estimated",
   "estimated": true

@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "agm88g",
+  "name": "AGM-88G AARGM-ER",
+  "kind": "bomb",
+  "mass_kg": 467,
+  "length_m": 4.17,
+  "diameter_m": 0.292,
+  "colour": "#d5d8d2",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 34000,
+    "duration_s": 15
+  },
+  "fall": {
+    "drag": 0.0045,
+    "life_s": 240
+  },
+  "gameplay": {
+    "hitRadius_m": 14,
+    "damage": 95,
+    "charge_kg": 35
+  },
+  "carriage": {
+    "dragArea_m2": 0.052,
+    "rcs_m2": 0.38
+  },
+  "guidance": {
+    "type": "arm",
+    "maxAccel_ms2": 210,
+    "refSpeed_ms": 800,
+    "seekerFov_deg": 65,
+    "range_m": 180000,
+    "pn": 4.2,
+    "cep_m": 3,
+    "insDrift_ms": 0.22
+  },
+  "source": "Public figures for AGM-88G AARGM-ER (extended-range strake-body ARM sized for F-35A internal bays, MMW + anti-radiation + GPS/INS)",
+  "estimated": true
+}

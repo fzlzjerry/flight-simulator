@@ -1,0 +1,53 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "48n6",
+  "name": "48N6DM (S-400 / S-300PMU2)",
+  "seekerType": "arh",
+  "mass_kg": 1835,
+  "length_m": 7.5,
+  "diameter_m": 0.519,
+  "colour": "#d4d8cf",
+  "motor": {
+    "phases": [
+      { "thrust_N": 235000, "duration_s": 10.5, "delay_s": 0 },
+      { "thrust_N": 42000, "duration_s": 12, "delay_s": 0 }
+    ],
+    "propellant_kg": 980,
+    "smoke": "high"
+  },
+  "aero": {
+    "cd0": [[0, 0.34], [0.8, 0.34], [1, 0.54], [1.15, 0.6], [1.5, 0.52], [2, 0.44], [3, 0.36], [4, 0.31], [5, 0.28], [6, 0.26]],
+    "cnAlpha_perRad": 24,
+    "xcp_m": 3.9,
+    "cnDelta_perRad": 12,
+    "xFin_m": 1.3,
+    "finMax_deg": 22,
+    "tvc_deg": 15,
+    "cmq": -90
+  },
+  "maxG": 28,
+  "life_s": 145,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 10,
+    "range_m": 35000,
+    "trackRate_degs": 35,
+    "ccm": 0.72
+  },
+  "guidance": {
+    "pn": 4.2,
+    "loft_deg": 22,
+    "loftRange_m": 35000,
+    "datalink": true
+  },
+  "fuze": { "proximity_m": 22, "armTime_s": 1.5 },
+  "warhead": { "mass_kg": 180, "lethalRadius_m": 22 },
+  "carriage": { "dragArea_m2": 0.14, "rcs_m2": 1.4 },
+  "envelope": { "rMin_m": 4000, "rMax_m": 150000 },
+  "source": "game estimate after public figures for the 48N6DM / 48N6E3 strategic SAM (1835 kg, 7.5 m, Mach 6 class, TVM/ARH midcourse datalink, 180 kg warhead)",
+  "estimated": true,
+  "fins": {
+    "tail": { "span_m": 0.55, "rootChord_m": 0.95, "tipChord_m": 0.45, "x_m": 6.4, "count": 4 }
+  }
+}

@@ -34,7 +34,7 @@ export interface EngineSpec {
   id: string;
   pos_m: V3;
   axis: V3;
-  deck: { mil_N: number; max_N: number; throttleRatio: number; source: string };
+  deck: { mil_N: number; max_N: number; throttleRatio: number; milThrottleRatio?: number; source: string };
   spool: { timeScale?: number };
   afterburner: { lightOffDelay_s: number };
   tsfc: { dry_kgPerNs: number; ab_kgPerNs: number; machSlope?: number; thetaExp?: number; source: string };
@@ -81,6 +81,7 @@ export interface Spec {
   fcs: AircraftInput['fcs'] & { rollShaping?: { qbar: number[]; kq: number[]; alpha_deg: number[]; ka: number[] }; alphaMaxByMach?: { mach: number[]; alpha_deg: number[] } };
   gear: AircraftInput['gear'];
   model?: Omit<NonNullable<AircraftInput['model']>, 'nodes'> & { nodesFile?: string; nodes?: NonNullable<AircraftInput['model']>['nodes'] };
+  cockpit?: AircraftInput['cockpit'];
   /** procedural visual model (copied as is) */
   procedural?: AircraftInput['procedural'];
   stores?: AircraftInput['stores'];
@@ -189,21 +190,22 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
 
   // ---- engines ----
   const engTables: Record<string, TableData> = {};
-  const deckKey = (e: EngineSpec) => `${e.deck.mil_N}/${e.deck.max_N}/${all.TR ?? e.deck.throttleRatio}`;
+  const deckKey = (e: EngineSpec) => `${e.deck.mil_N}/${e.deck.max_N}/${all.TR ?? e.deck.throttleRatio}/${e.deck.milThrottleRatio ?? ''}`;
   const shared = new Set(spec.propulsion.engines.map(deckKey)).size === 1;
   const engines: AircraftInput['propulsion']['engines'] = spec.propulsion.engines.map((e) => {
     const TR = all.TR ?? e.deck.throttleRatio;
+    const milTR = e.deck.milThrottleRatio ?? TR;
     const sMil = e.deck.mil_N / (12680 * 4.4482216152605);
     const sMax = e.deck.max_N / (20000 * 4.4482216152605);
     const nm = (k: string) => (shared ? `T_${k}` : `T_${k}_${e.id}`);
     const mk = (kind: 'idle' | 'mil' | 'max', scale: number): TableData => ({
       args: ['alt_m', 'mach'],
       bp: [DECK_ALT_M, DECK_MACH],
-      data: deckTable(kind, scale, TR).map(r6),
+      data: deckTable(kind, scale, TR, milTR).map(r6),
       units: 'N',
       source: e.deck.source,
       estimated: true,
-      notes: `generic afterburning-turbofan deck: TP-1538 F100 installed-thrust shape scaled to MIL ${(e.deck.mil_N / 1000).toFixed(1)} kN / MAX ${(e.deck.max_N / 1000).toFixed(1)} kN; M>1 Mattingly lapse TR ${TR}; >50 kft ∝ δ`,
+      notes: `generic afterburning-turbofan deck: TP-1538 F100 installed-thrust shape scaled to MIL ${(e.deck.mil_N / 1000).toFixed(1)} kN / MAX ${(e.deck.max_N / 1000).toFixed(1)} kN; M>1 Mattingly lapse TR ${kind === 'mil' ? milTR : TR}; >50 kft ∝ δ`,
     });
     engTables[nm('idle')] = mk('idle', sMil);
     engTables[nm('mil')] = mk('mil', sMil);
@@ -304,6 +306,7 @@ export function buildAircraft(spec: Spec, knobs: Record<string, number> = {}): B
     fcs: fcs as AircraftInput['fcs'],
     gear: spec.gear,
     model,
+    ...(spec.cockpit ? { cockpit: spec.cockpit } : {}),
     procedural: spec.procedural,
     effects: { wingtips_m: wingtips },
     hud: { units: 'metric' },

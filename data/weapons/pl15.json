@@ -20,56 +20,56 @@
   "motor": {
     "phases": [
       {
-        "thrust_N": 30000,
-        "duration_s": 4,
+        "thrust_N": 34000,
+        "duration_s": 4.2,
         "delay_s": 0
       },
       {
-        "thrust_N": 18000,
-        "duration_s": 4,
-        "delay_s": 12
+        "thrust_N": 18500,
+        "duration_s": 4.8,
+        "delay_s": 13
       }
     ],
-    "propellant_kg": 90,
+    "propellant_kg": 92,
     "smoke": "low"
   },
   "aero": {
     "cd0": [
       [
         0,
-        0.38
+        0.3344
       ],
       [
         0.8,
-        0.38
+        0.3344
       ],
       [
         1,
-        0.612
+        0.5386
       ],
       [
         1.15,
-        0.68
+        0.5984
       ],
       [
         1.5,
-        0.62
+        0.5456
       ],
       [
         2,
-        0.56
+        0.4928
       ],
       [
         3,
-        0.45
+        0.396
       ],
       [
         4,
-        0.38
+        0.3344
       ],
       [
         5,
-        0.361
+        0.3177
       ]
     ],
     "cnAlpha_perRad": 9,
@@ -81,11 +81,11 @@
     "cmq": -60
   },
   "maxG": 40,
-  "life_s": 150,
+  "life_s": 185,
   "seeker": {
     "gimbal_deg": 60,
     "fov_deg": 10,
-    "range_m": 25000,
+    "range_m": 22000,
     "trackRate_degs": 30,
     "ccm": 0.7
   },
@@ -111,7 +111,7 @@
   },
   "envelope": {
     "rMin_m": 1500,
-    "rMax_m": 180000
+    "rMax_m": 190000
   },
   "source": "wiki-pl15 (≈4 m, 203 mm, dual-pulse motor, AESA seeker, clipped fins for internal carriage); mass, motor, aero and range (claims 200+ km, taken 180 km) estimated",
   "estimated": true

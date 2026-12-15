@@ -16,7 +16,10 @@ import { Vec3 } from '../math/vec3';
 import { Quat } from '../math/quat';
 import { SensorSuite, lineOfSight } from './Sensors';
 import { Parachute } from './Parachute';
+import { PilotPhysiology } from '../PilotPhysiology';
 import { Tanker } from './Tanker';
+import { Awacs, type AwacsType } from './Awacs';
+import { IadsNetwork } from './IadsNetwork';
 import { FlightRecorder } from './FlightRecorder';
 import type { Carrier } from '../Carrier';
 import { SamSite, SAM_SYSTEMS, type SamSystemId } from './SamSite';
@@ -134,6 +137,8 @@ export class AircraftEntity {
   readonly defense: DefensiveSystems;
   readonly gun: GunControl;
   readonly service: GroundService;
+  /** Pilot G-load physiology (stepped for AI pilots in Battlespace; F-16C receives +1 G reclined-seat bonus). */
+  readonly physiology: PilotPhysiology;
   kills = 0;
   /** a bot's pilot has left the jet (severe damage): out of the fight, the jet flies on uncontrolled until it hits */
   ejected = false;
@@ -160,6 +165,7 @@ export class AircraftEntity {
     this.defense = new DefensiveSystems(this);
     this.gun = new GunControl(this);
     this.service = new GroundService(this);
+    this.physiology = new PilotPhysiology(ac.data.id === 'f16c' ? 1.0 : 0);
     this.resync();
     this.curr.quat.rotate(new Vec3(1, 0, 0), this.sensors.lookDirection);
   }
@@ -245,6 +251,7 @@ export interface BattleSnapshot {
   scenario: ReturnType<BattleScenario['snapshot']>;
   shots: ShotRecord[];
   ground: ReturnType<GroundCombat['snapshot']>;
+  awacs?: ReturnType<Awacs['snapshot']>[];
 }
 
 /** Session debrief data. Full outcomes are shown only after an encounter, never as live seeker telemetry. */
@@ -285,7 +292,7 @@ export class Battlespace {
         return;
       }
       if (bomb.data.guidance?.type !== 'arm' || !bomb.locked) return;
-      for (const s of this.sams) if (s.parts.some((p) => p.target === bomb.locked)) s.warnArm(this, bomb.id);
+      for (const s of this.sams) if (s.parts.some((p) => p.target === bomb.locked)) s.warnArm(this, bomb.id, 0.7, bomb.pos);
     };
     return true;
   })();
@@ -297,8 +304,14 @@ export class Battlespace {
   readonly decoys: Decoy[] = [];
   /** surface-to-air missile sites (their vehicles are ground targets in `ground`) */
   readonly sams: SamSite[] = [];
+  /** Integrated Air Defense System coordinator (VHF EW cue handoff, pop-up EMCON, radar blinking) */
+  readonly iads = new IadsNetwork();
   /** air-to-air refuelling tankers (scripted racetrack flight) */
   readonly tankers: Tanker[] = [];
+  /** Airborne Warning and Control System (AWACS) combat entities (E-3, A-50, KJ-500) */
+  readonly awacs: Awacs[] = [];
+  /** When true, incompatible datalink protocols (IFDL/MADL/JIDS/Link 16/TKS-2) exchange tracks freely without an AWACS gateway. */
+  datalinkFreeBridge = false;
   /** the carrier at sea (its deck is part of the terrain through CarrierTerrain), when the mission has one */
   carrier: Carrier | null = null;
   /** attitudes and positions every 0.1 s for the 3D replay */
@@ -395,7 +408,10 @@ export class Battlespace {
     this.decoys.length = 0;
     this.chutes.length = 0;
     this.sams.length = 0;
+    this.iads.reset();
+    this.carrier = null;
     this.tankers.length = 0;
+    this.awacs.length = 0;
     this.flight.clear();
     // Pooled rounds may retain their old owner; release them when starting a different encounter.
     this.shellPool.length = this.shells.length = 0; this.gunHitTimes.clear();
@@ -413,18 +429,27 @@ export class Battlespace {
     this.history.clear();
   }
 
+  /** All airborne combat targets (fighters + targetable AWACS & Tanker airframes). Zero allocation when neither is present. */
+  airTargets(): readonly AircraftEntity[] {
+    if (this.awacs.length === 0 && this.tankers.length === 0) return this.aircraft;
+    const out: AircraftEntity[] = [...this.aircraft];
+    for (const a of this.awacs) out.push(a.asTarget);
+    for (const t of this.tankers) out.push(t.asTarget);
+    return out;
+  }
+
   /** flying aircraft of other teams */
   hostiles(team: number): AircraftEntity[] {
-    return this.aircraft.filter((e) => e.team !== team && e.alive);
+    return this.airTargets().filter((e) => e.team !== team && e.alive);
   }
 
   /** Radar receiver warnings only. IR seekers are silent; the pilot has to see their launch/trail. */
   incoming(target: AircraftEntity): Missile[] {
-    if (!target.alive || !target.ac.data.sensors?.rwr) return [];
+    if (!target.alive || !target.ac.data.sensors?.rwr || target.ac.damage.radarHealth <= 0.15) return [];
     return this.missiles.filter((m) => {
       if (m.owner.team === target.team || m.data.seekerType !== 'arh' || !m.active) return false;
       const toward = Vec3.sub(target.curr.pos, m.pos), range = toward.length();
-      if (range > 12000) return false;
+      if (range > Math.max(12000, m.profile.seekRange_m * 1.25)) return false;
       toward.scale(1 / Math.max(range, 1));
       const nose = m.quat.rotate(new Vec3(1, 0, 0));
       return nose.dot(toward) >= Math.cos(m.profile.gimbal_deg * Math.PI / 180)
@@ -488,7 +513,20 @@ export class Battlespace {
         e.ac.readState(e.curr);
         continue;
       }
-      if (!e.ac.crashed) e.ac.step(dt, e.alive ? e.controller.command(e, this, dt) : e.ac.cmd);
+      if (!e.ac.crashed) {
+        if (e.alive) {
+          e.physiology.step(e.ac.obs.nz, dt);
+          if (e.physiology.vision.gloc) {
+            e.gun.stop();
+            e.ac.step(dt, { ...e.ac.cmd, pitch: 0, roll: 0, yaw: 0, pitchByInstructor: false, alphaLimiter: true });
+          } else {
+            e.ac.step(dt, e.controller.command(e, this, dt));
+          }
+        } else {
+          e.physiology.reset();
+          e.ac.step(dt, e.ac.cmd);
+        }
+      }
       e.ac.readState(e.curr);
     }
     this.time += dt;
@@ -509,7 +547,10 @@ export class Battlespace {
     if (this.sensorClock >= Battlespace.SENSOR_DT) {
       this.sensorClock -= Battlespace.SENSOR_DT;
       this.updateSensors();
-      if (this.worldAuthority) for (const site of this.sams) site.update(this, Battlespace.SENSOR_DT);
+      if (this.worldAuthority) {
+        for (const site of this.sams) site.update(this, Battlespace.SENSOR_DT);
+        this.iads.update(this);
+      }
     }
     for (const e of this.aircraft) {
       // another machine's aircraft fires, dispenses and defends there; here its gun only draws tracers
@@ -533,10 +574,15 @@ export class Battlespace {
     for (const tanker of this.tankers) {
       if (this.worldAuthority) tanker.step(dt, this); else tanker.stepReplica(dt, this);
     }
+    if (this.worldAuthority) for (const a of this.awacs) a.step(dt);
     this.carrier?.step(dt);
     for (const shell of this.shells) shell.step(dt, this);
     for (let i = this.shells.length - 1; i >= 0; i--) if (this.shells[i].dead) { this.shellPool.push(this.shells[i]); this.shells.splice(i, 1); }
     this.ground.step(dt, this.aircraft, this.seed);
+    for (const site of this.sams) {
+      const anchor = site.parts.find((p) => p.track)?.target ?? site.parts[0]?.target;
+      if (anchor) site.curr.pos.copy(anchor.pos);
+    }
     for (const event of this.ground.events) {
       if (event.id <= this.lastGroundEvent) continue;
       this.lastGroundEvent = event.id;
@@ -564,27 +610,48 @@ export class Battlespace {
   }
 
   /** The pilot leaves (a bot's after severe damage, the player's on the eject key); the jet, idle and uncontrolled, rolls
-   * off and goes down, and the pilot comes down under a parachute. */
-  eject(e: AircraftEntity): void {
-    if (e.ejected || !e.alive) return;
+   * off and goes down, and the pilot comes down under a parachute (or fails if ejected outside the safe envelope). */
+  eject(e: AircraftEntity): Parachute | null {
+    if (e.ejected || !e.alive) return null;
     e.ejected = true;
     this.ground.clearDesignation(e.id);
     e.ac.canopyJettisoned = true;
     e.ac.cmd = { ...neutralCommand(), throttle: 0, roll: 0.35, pitch: -0.25, alphaLimiter: true };
     e.gun.stop(); e.countermeasures.stop(); e.defense.jammerRequested = false; e.weapons.cancel('');
     const up = e.curr.quat.rotate(new Vec3(0, 0, -1));
-    this.chutes.push(new Parachute(e.id, e.curr.pos, e.curr.quat.rotate(e.curr.vel), up, e.ac.world));
+    const chute = new Parachute(e.id, e.curr.pos, e.curr.quat.rotate(e.curr.vel), up, e.ac.world);
+    this.chutes.push(chute);
+    return chute;
   }
 
   /** Place a SAM site (its vehicles become ground targets on `team`); `missile` is the catalogue entry it fires. */
   /** A tanker on a racetrack from (north, east) along `heading`, at `altitude` and a true airspeed (m/s). */
-  addTanker(team: number, north: number, east: number, altitude: number, heading: number, speed = 200): Tanker {
-    const t = new Tanker(this.newWorldId(), team, north, east, altitude, heading, speed);
+  addTanker(team: number, north: number, east: number, altitude: number, heading: number, speed = 200, world?: World): Tanker {
+    const w = world ?? this.aircraft[0]?.ac.world;
+    const t = new Tanker(this.newWorldId(), team, north, east, altitude, heading, speed, 40000, w);
     this.tankers.push(t);
     return t;
   }
 
-  addSam(system: SamSystemId, team: number, north: number, east: number, heading: number, missile: MissileData, world: World): SamSite {
+  /** Place an airborne early warning aircraft (E-3, A-50, KJ-500) on a high-altitude racetrack orbit. */
+  addAwacs(
+    type: AwacsType,
+    team: number,
+    north: number,
+    east: number,
+    altitude: number,
+    heading: number,
+    world: World,
+    speed = 205,
+    leg_m = 60000,
+    callsign?: string,
+  ): Awacs {
+    const a = new Awacs(this.newWorldId(), team, type, north, east, altitude, heading, world, speed, leg_m, callsign);
+    this.awacs.push(a);
+    return a;
+  }
+
+  addSam(system: SamSystemId, team: number, north: number, east: number, heading: number, missile: MissileData | null, world: World): SamSite {
     const site = new SamSite(this.newWorldId(), team, SAM_SYSTEMS[system], missile, north, east, heading, this.ground, world);
     this.sams.push(site);
     return site;
@@ -713,7 +780,7 @@ export class Battlespace {
 
   pushEvent(event: Omit<CombatEvent, 'id' | 'time'>): void {
     if (event.kind === 'hit' && event.target !== null && !event.impactBody) {
-      const victim = this.aircraft.find((entity) => entity.id === event.target);
+      const victim = this.airTargets().find((entity) => entity.id === event.target);
       if (victim) event.impactBody = victim.curr.quat.rotateInverse(Vec3.from(event.pos).sub(victim.curr.pos)).toArray();
     }
     const e: CombatEvent = { ...event, id: this.nextEventId++, time: this.time };
@@ -740,7 +807,7 @@ export class Battlespace {
     let hit: AircraftEntity | null = null;
     const armedAt = clamp((m.ignitionDelay + m.data.fuze.armTime_s - (m.age - dt)) / dt, 0, 1);
     if (m.armed) {
-      for (const e of this.aircraft) {
+      for (const e of this.airTargets()) {
         if (!e.alive || e === m.owner) continue;
         const start = e.prev.quat.rotateInverse(Vec3.sub(m.prevPos, e.prev.pos)).add(e.ac.massModel.cg);
         const end = e.curr.quat.rotateInverse(Vec3.sub(m.pos, e.curr.pos)).add(e.ac.massModel.cg);
@@ -826,7 +893,7 @@ export class Battlespace {
   }
 
   private blast(m: Missile, fraction: number, dt: number): void {
-    for (const e of this.aircraft) {
+    for (const e of this.airTargets()) {
       if (!e.alive) continue;
       const p = Vec3.lerp(e.prev.pos, e.curr.pos, fraction);
       const delta = Vec3.sub(m.pos, p);
@@ -863,7 +930,7 @@ export class Battlespace {
   }
 
   private damageEvents(): void {
-    for (const e of this.aircraft) {
+    for (const e of this.airTargets()) {
       if (!e.alive) this.ground.clearDesignation(e.id);
       // another machine's aircraft: its owner reports its damage and its loss
       if (e.driver) continue;
@@ -874,7 +941,8 @@ export class Battlespace {
       const current = this.time - (ground?.time ?? last!.time) <= COMBAT.damage.credit_s;
       const event = { source: ground?.source ?? last!.owner.id, target: e.id, weapon: ground?.weapon ?? last!.weapon, pos: e.curr.pos.toArray(), strength: 1, modules: e.ac.damage.modules.filter((m) => m.health < 0.45).map((m) => m.id) };
       if ((!e.alive || severity === 'destroyed') && current) {
-        e.killRecorded = true; e.sensors.lock = null; e.weapons.cancel('AIRCRAFT DISABLED');
+        e.killRecorded = true;
+        if (this.aircraft.includes(e)) { e.sensors.lock = null; e.weapons.cancel('AIRCRAFT DISABLED'); }
         if (!ground && last && last.owner.team !== e.team) last.owner.kills++;
         this.pushEvent({ ...event, kind: 'kill', ejected: e.ejected && !e.ac.crashed && !e.ac.damage.destroyed });
       } else if (rank > e.damageRank && current && (severity === 'critical' || severity === 'severe')) this.pushEvent({ ...event, kind: severity });
@@ -884,6 +952,7 @@ export class Battlespace {
 
   /** every aircraft's detections, then every RWR (which needs everyone's radar state and locks) */
   updateSensors(dt = Battlespace.SENSOR_DT): void {
+    if (this.worldAuthority) for (const a of this.awacs) a.stepSensors(this, dt);
     // another machine's aircraft senses there (its radar's emissions and lock come with its state)
     for (const e of this.aircraft) if (!e.driver) e.sensors.update(this, dt);
     for (const e of this.aircraft) if (!e.driver) e.sensors.updateRwr(this);
@@ -925,6 +994,7 @@ export class Battlespace {
       shells: this.shells.map((s) => s.snapshot()),
       scenario: this.scenario.snapshot(),
       ground: this.ground.snapshot(),
+      awacs: this.awacs.map((a) => a.snapshot()),
       shots: this.shots.map((s) => ({ ...s, impacts: [...s.impacts], transitions: s.transitions.map((t) => ({ ...t })), metrics: s.metrics ? { ...s.metrics } : null })),
     };
   }

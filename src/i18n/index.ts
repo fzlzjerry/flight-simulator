@@ -106,7 +106,7 @@ export function formatRadioCall(callsign: RadioCallsign, phrase: RadioPhrase, tr
 type SourceText = { en: string; rendered: string };
 const original = new WeakMap<Node, SourceText>();
 const originalAttr = new WeakMap<Element, Map<string, SourceText>>();
-const ATTRS = ['title', 'placeholder', 'aria-label', 'aria-valuetext'];
+const ATTRS = ['title', 'placeholder', 'aria-label', 'aria-valuetext', 'label'];
 let applying = false;
 
 function translateText(node: Text): void {

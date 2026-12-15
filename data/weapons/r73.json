@@ -34,27 +34,32 @@
   "motor": {
     "phases": [
       {
-        "thrust_N": 15000,
-        "duration_s": 4.5,
+        "thrust_N": 20500,
+        "duration_s": 2.2,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 7800,
+        "duration_s": 3.4,
         "delay_s": 0
       }
     ],
-    "propellant_kg": 30,
+    "propellant_kg": 29,
     "smoke": "high"
   },
   "aero": {
     "cd0": [
       [
         0,
-        0.45
+        0.44
       ],
       [
         0.8,
-        0.45
+        0.44
       ],
       [
         1,
-        0.72
+        0.7
       ],
       [
         1.15,
@@ -62,23 +67,23 @@
       ],
       [
         1.5,
-        0.725
+        0.72
       ],
       [
         2,
-        0.65
+        0.64
       ],
       [
         3,
-        0.55
+        0.56
       ],
       [
         4,
-        0.48
+        0.52
       ],
       [
         5,
-        0.456
+        0.5
       ]
     ],
     "cnAlpha_perRad": 12,
@@ -90,7 +95,7 @@
     "cmq": -40
   },
   "maxG": 40,
-  "life_s": 40,
+  "life_s": 32,
   "seeker": {
     "gimbal_deg": 45,
     "fov_deg": 4,

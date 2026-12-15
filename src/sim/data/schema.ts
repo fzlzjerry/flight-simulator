@@ -624,10 +624,14 @@ const StoresS = z.object({
       bay: z.string().optional(),
       /** off a rail (forward), ejected downward, or swung out of a side bay on a trapeze arm first */
       launch: z.enum(['rail', 'eject', 'trapeze']),
-      /** weapon ids it can carry */
+      /** weapon ids (or `<rack>:<n>x<id>` multi-rack specs) it can carry */
       types: z.array(z.string()),
       /** drawn pylon above the store up to the wing (m), for stations the 3-D model has no pylon for */
       pylon_m: Num.optional(),
+      /** residual drag area (m²) when an external pylon remains mounted after releasing its store */
+      pylonDragArea_m2: Num.optional(),
+      /** residual radar cross-section (m²) when an external pylon remains mounted after releasing its store */
+      pylonRcs_m2: Num.optional(),
     }),
   ),
   bays: z
@@ -701,6 +705,17 @@ const SensorsS = z.object({
       lpiFactor: Num.optional(),
       /** electronic counter-countermeasures processing gain factor (1 = legacy MSA, 2–4 = modern frequency-agile AESA) */
       eccm: Num.optional(),
+      /** optional side-looking cheek AESA arrays (Su-57 N036B): extended azimuth half-angle (deg) and range scale */
+      cheekAz_deg: Num.optional(),
+      cheekRangeScale: Num.optional(),
+      /** optional low-frequency wing-root L-band / VHF anti-stealth radar array (Su-57 N036L) */
+      lBand: z.object({
+        name: z.string(),
+        range_km: Num,
+        az_deg: Num,
+        el_deg: Num.default(30),
+        band: z.enum(['s', 'vhf']).default('vhf'),
+      }).optional(),
     })
     .optional(),
   irst: z
@@ -715,7 +730,15 @@ const SensorsS = z.object({
     })
     .optional(),
   /** radar warning receiver: hears a radar out to `sensitivity` × that radar's own detection range of it (LPI: less) */
-  rwr: z.object({ name: z.string().optional(), sensitivity: Num, lpiIntercept: Num.optional() }).optional(),
+  rwr: z.object({
+    name: z.string().optional(),
+    sensitivity: Num,
+    lpiIntercept: Num.optional(),
+    /** max elevation magnitude (deg) before fuselage/wing blind cone masks emissions */
+    elLimit_deg: Num.optional(),
+    /** radar frequency bands the receiver can intercept */
+    bands: z.array(z.enum(['x', 's', 'vhf'])).optional(),
+  }).optional(),
   source: Src,
   estimated: z.boolean().optional(),
 });

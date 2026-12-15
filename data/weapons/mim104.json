@@ -1,0 +1,52 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "mim104",
+  "name": "MIM-104E (Patriot PAC-2 GEM-T)",
+  "seekerType": "arh",
+  "mass_kg": 900,
+  "length_m": 5.31,
+  "diameter_m": 0.41,
+  "colour": "#d5d9d2",
+  "motor": {
+    "phases": [
+      { "thrust_N": 125000, "duration_s": 11.5, "delay_s": 0 }
+    ],
+    "propellant_kg": 490,
+    "smoke": "high"
+  },
+  "aero": {
+    "cd0": [[0, 0.35], [0.8, 0.35], [1, 0.55], [1.15, 0.61], [1.5, 0.53], [2, 0.45], [3, 0.37], [4, 0.32], [5, 0.29]],
+    "cnAlpha_perRad": 23,
+    "xcp_m": 2.8,
+    "cnDelta_perRad": 11,
+    "xFin_m": 0.95,
+    "finMax_deg": 22,
+    "tvc_deg": 0,
+    "cmq": -85
+  },
+  "maxG": 30,
+  "life_s": 135,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 10,
+    "range_m": 32000,
+    "trackRate_degs": 38,
+    "ccm": 0.78
+  },
+  "guidance": {
+    "pn": 4.2,
+    "loft_deg": 20,
+    "loftRange_m": 30000,
+    "datalink": true
+  },
+  "fuze": { "proximity_m": 18, "armTime_s": 1.2 },
+  "warhead": { "mass_kg": 84, "lethalRadius_m": 18 },
+  "carriage": { "dragArea_m2": 0.12, "rcs_m2": 1.1 },
+  "envelope": { "rMin_m": 3000, "rMax_m": 130000 },
+  "source": "game estimate after public figures for MIM-104E Patriot PAC-2 GEM-T (900 kg, 5.31 m, Mach 4.5, track-via-missile / active terminal, 84 kg warhead)",
+  "estimated": true,
+  "fins": {
+    "tail": { "span_m": 0.46, "rootChord_m": 0.8, "tipChord_m": 0.38, "x_m": 4.4, "count": 4 }
+  }
+}

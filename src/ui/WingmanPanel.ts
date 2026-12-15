@@ -10,6 +10,9 @@ export const WINGMAN_COMMANDS: readonly { action: Action; kind: WingmanCommand; 
   { action: 'radarRange', kind: 'rejoin', label: 'Rejoin formation' }, { action: 'radarMode', kind: 'attack', label: 'Attack selected air contact' },
   { action: 'radarAcm', kind: 'cover', label: 'Cover me' }, { action: 'radarScan', kind: 'holdFire', label: 'Hold fire' }, { action: 'targetNext', kind: 'engage', label: 'Free engagement' },
   { action: 'sensorSource', kind: 'return', label: 'Return, service and rejoin' },
+  { action: 'hmd', kind: 'attackGround', label: 'Attack ground / ship target' },
+  { action: 'jammer', kind: 'sead', label: 'Suppress enemy SAMs (SEAD)' },
+  { action: 'towedDecoy', kind: 'buddyLase', label: 'Buddy-lase my ground target' },
 ];
 /** Drain all command presses so a second key in this frame cannot leak into the radar after the panel closes. */
 export function takeWingmanCommand(consume: (action: Action) => boolean): WingmanCommand | null {
@@ -17,7 +20,7 @@ export function takeWingmanCommand(consume: (action: Action) => boolean): Wingma
   for (const command of WINGMAN_COMMANDS) if (consume(command.action) && picked === null) picked = command.kind;
   return picked;
 }
-export interface WingmanRow { id: number; name: string; fuel: number | null; missiles: number | null; gun: number | null; order: WingmanOrderSnapshot | null; connected?: boolean; activity?: string }
+export interface WingmanRow { id: number; name: string; fuel: number | null; missiles: number | null; bombs?: number | null; gun: number | null; order: WingmanOrderSnapshot | null; connected?: boolean; activity?: string }
 
 /** An on-demand command card. Its numbers are routed before the radar controls while it is open. */
 export class WingmanPanel {
@@ -79,15 +82,20 @@ export class WingmanPanel {
   cycleRecipient(direction: number): void { this.recipients.cycle(this.rows.map((row) => row.id), direction); this.renderRecipients(); }
   selectAll(): void { this.recipients.reset(); this.renderRecipients(); }
   scroll(pixels: number): void { this.el.scrollTop += pixels; }
-  update(rows: readonly WingmanRow[], targetName: string | null, history: readonly RadioCall[] = [], returnAvailable = true): void {
+  update(rows: readonly WingmanRow[], targetName: string | null, history: readonly RadioCall[] = [], returnAvailable = true, groundTargetName: string | null = null): void {
     this.rows = rows;
     if (returnAvailable !== this.returnAvailable) { this.returnAvailable = returnAvailable; this.refreshKeys(); }
     if (!this.visible) return;
     this.renderRecipients();
-    const stamp = JSON.stringify([rows.map((row) => ({ ...row, fuel: row.fuel === null ? null : Math.round(row.fuel * 100) })), targetName, history.at(-1)?.id]);
+    const stamp = JSON.stringify([rows.map((row) => ({ ...row, fuel: row.fuel === null ? null : Math.round(row.fuel * 100) })), targetName, groundTargetName, history.at(-1)?.id]);
     if (stamp === this.stamp) return;
     this.stamp = stamp;
-    this.target.textContent = targetName ? `SELECTED FOR NEXT ORDER: ${targetName}` : 'NEXT ATTACK: select an identified hostile air contact first.';
+    const parts: string[] = [];
+    if (targetName) parts.push(`AIR: ${targetName}`);
+    if (groundTargetName) parts.push(`GROUND: ${groundTargetName}`);
+    this.target.textContent = parts.length
+      ? `SELECTED TARGETS · ${parts.join(' · ')}`
+      : 'NEXT ATTACK: select an identified air contact (or A/G target for strike/SEAD/lase).';
     if (!rows.length) this.roster.textContent = 'No available wingmen. Choose Wingman combat, or add Wingmen under Spawn & opponents.';
     else this.roster.replaceChildren(...rows.map((row) => {
       const block = document.createElement('p'); block.className = 'wingman-status';
@@ -97,7 +105,9 @@ export class WingmanPanel {
       }
       const order = row.order;
       const intent = WINGMAN_COMMANDS.find((command) => command.kind === order.kind)?.label.toUpperCase() ?? order.kind.toUpperCase();
-      const state = document.createElement('span'); state.textContent = `ORDER: ${intent}${row.order.targetId !== null ? ` TN${row.order.targetId}` : ''}\n${row.order.reason}${row.activity ? ` · ${row.activity}` : ''}\nFUEL ${row.fuel === null ? '—' : `${Math.round(row.fuel * 100)}%`} · MSL ${row.missiles ?? '—'} · GUN ${row.gun ?? '—'}`;
+      const bombText = row.bombs ? ` · A/G ${row.bombs}` : '';
+      const targetSuffix = order.targetId !== null && order.kind === 'attack' ? ` TN${order.targetId}` : '';
+      const state = document.createElement('span'); state.textContent = `ORDER: ${intent}${targetSuffix}\n${row.order.reason}${row.activity ? ` · ${row.activity}` : ''}\nFUEL ${row.fuel === null ? '—' : `${Math.round(row.fuel * 100)}%`} · MSL ${row.missiles ?? '—'}${bombText} · GUN ${row.gun ?? '—'}`;
       block.append(name, state); return block;
     }));
     this.radio.replaceChildren(...history.slice(-6).map((call) => { const line = document.createElement('p'); line.textContent = `${Math.floor(call.time)}s · ${call.name}: ${call.text}`; return line; }));

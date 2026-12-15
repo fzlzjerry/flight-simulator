@@ -1,0 +1,39 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh29t",
+  "name": "Kh-29T",
+  "kind": "bomb",
+  "mass_kg": 680,
+  "length_m": 3.88,
+  "diameter_m": 0.38,
+  "colour": "#d4d7d0",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 36000,
+    "duration_s": 6
+  },
+  "fall": {
+    "drag": 0.007,
+    "life_s": 70
+  },
+  "gameplay": {
+    "hitRadius_m": 26,
+    "damage": 185,
+    "charge_kg": 260,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.078,
+    "rcs_m2": 0.62
+  },
+  "guidance": {
+    "type": "tv",
+    "maxAccel_ms2": 95,
+    "refSpeed_ms": 480,
+    "seekerFov_deg": 28,
+    "range_m": 20000,
+    "pn": 3.5
+  },
+  "source": "Public figures for Russian Kh-29T heavy TV-guided air-to-surface missile (680 kg, 320 kg penetrator warhead, 20 km)",
+  "estimated": true
+}

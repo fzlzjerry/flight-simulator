@@ -96,11 +96,22 @@ describe('network datalink', () => {
     expect(silent.sensors.datalink.some((d) => d.target === bandit)).toBe(false);
   });
 
-  it('needs a datalink on both ends: the Su-27S has none', () => {
-    const { b, silent } = flight('su27');
+  it('needs a datalink on both ends (and isolates incompatible protocols without AWACS)', () => {
+    const { b, silent, mate } = flight('f16c');
+    // Remove datalink on one end → zero teammates/tracks
+    silent.ac.data.avionics = { ...silent.sensors.config, datalink: undefined };
     run(b, 4 + DATALINK_S);
     expect(silent.sensors.teammates).toHaveLength(0);
     expect(silent.sensors.datalink).toHaveLength(0);
+    // Incompatible protocols (F-16C Link 16 vs F-22A IFDL) stay isolated without AWACS or free-bridge
+    const b2 = new Battlespace();
+    const f16 = jet(b2, 'f16c', 0, 0, 0, 0);
+    const f22 = jet(b2, 'f22a', 0, 0, 3000, 0);
+    jet(b2, 'su27', 1, 35000, 0, Math.PI);
+    f16.sensors.setRadar(false); f22.sensors.setRadar(true);
+    run(b2, 4 + DATALINK_S);
+    expect(f16.sensors.teammates).toHaveLength(0);
+    expect(mate.alive).toBe(true);
   });
 });
 

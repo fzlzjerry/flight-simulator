@@ -1,0 +1,16 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "f22-irst-pod",
+  "name": "F-22 Stealth IRST Pod",
+  "kind": "equipment",
+  "role": "irst-pod",
+  "mass_kg": 145,
+  "length_m": 2.5,
+  "diameter_m": 0.34,
+  "carriage": {
+    "dragArea_m2": 0.024,
+    "rcs_m2": 0.05
+  },
+  "source": "Public figures for F-22A low-observable underwing IRST sensor pod (passive infrared tracking without radar emission)",
+  "estimated": true
+}

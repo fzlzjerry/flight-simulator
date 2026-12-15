@@ -5,6 +5,15 @@ import { Vec3 } from '../math/vec3';
 import { isa, newAtmosphereState } from '../atmosphere';
 import { sweptBox } from './Missile';
 import { COMBAT } from './tuning';
+import { clamp } from '../units';
+
+/** Transonic / supersonic projectile drag factor relative to nominal ballistic Cd. */
+function shellMachDragFactor(mach: number): number {
+  if (mach < 0.8) return 0.78;
+  if (mach < 1.05) return 0.78 + ((mach - 0.8) / 0.25) * 0.57;
+  if (mach < 1.35) return 1.35 - ((mach - 1.05) / 0.3) * 0.18;
+  return Math.max(0.88, 1.17 - (mach - 1.35) * 0.1);
+}
 
 export class Shell {
   id = 0;
@@ -31,9 +40,11 @@ export class Shell {
   }
   step(dt: number, world: Battlespace): void {
     this.prevPos.copy(this.pos); this.age += dt;
-    const density = isa(-this.pos.z, this.atmosphere).rho;
+    const atm = isa(-this.pos.z, this.atmosphere);
     const speed = this.vel.length(), radius = this.data.calibre_mm / 2000;
-    const drag = 0.5 * density * this.data.cd * Math.PI * radius * radius * speed / this.data.projectileMass_kg;
+    const mach = speed / Math.max(atm.a, 200);
+    const cd = this.data.cd * shellMachDragFactor(mach);
+    const drag = 0.5 * atm.rho * cd * Math.PI * radius * radius * speed / this.data.projectileMass_kg;
     this.vel.scale(Math.max(0, 1 - drag * dt)); this.vel.z += 9.81 * dt; this.pos.addScaled(this.vel, dt);
     let entry = Infinity, hit: AircraftEntity | null = null, partId: string | null = null;
     const distance = Vec3.sub(this.pos, this.prevPos).length(), steps = Math.max(1, Math.ceil(distance / 15));
@@ -41,7 +52,7 @@ export class Shell {
       const point = Vec3.lerp(this.prevPos, this.pos, k / steps);
       if (-point.z <= this.owner.ac.world.terrain.heightAt(point.x, point.y)) { entry = k / steps; break; }
     }
-    if (!this.cosmetic) for (const target of world.aircraft) {
+    if (!this.cosmetic) for (const target of world.airTargets()) {
       if (target === this.owner || !target.alive) continue;
       // Cheap broad phase before transforming the segment into every aircraft.
       if (Vec3.sub(target.curr.pos, this.pos).lengthSq() > (target.ac.data.geometry.length_m + distance + target.ac.obs.V * dt) ** 2) continue;
@@ -60,7 +71,10 @@ export class Shell {
       this.pos.copy(Vec3.lerp(this.prevPos, this.pos, entry)); this.dead = true;
       if (hit && partId) {
         const part = hit.ac.damage.module(partId);
-        const damage = this.data.damage * COMBAT.guns.damageScale / part.resistance;
+        // Kinetic energy impact scaling: close high-velocity hits hit harder than distant spent shells
+        const relVel = Vec3.sub(this.vel, hit.curr.quat.rotate(hit.curr.vel)).length();
+        const keScale = clamp(relVel / Math.max(this.data.muzzleVelocity_ms, 300), 0.45, 1.25);
+        const damage = this.data.damage * COMBAT.guns.damageScale * keScale / part.resistance;
         if (hit.driver) {
           // another machine's aircraft: the round's hit goes to its owner, who decides
           const local = hit.curr.quat.rotateInverse(Vec3.sub(this.pos, Vec3.lerp(hit.prev.pos, hit.curr.pos, entry))).add(hit.ac.massModel.cg);
@@ -83,6 +97,13 @@ export class GunControl {
   trigger = false;
   firing = false;
   fired = 0;
+  /** Barrel thermal load 0..1; sustained bursts overheat above 1 and cool down to 0.55 before resuming. */
+  heat = 0;
+  overheated = false;
+  /** Rotary cannon (M61 / GAU-22) barrel spin-up progress 0..1. */
+  private spinUp = 0;
+  /** Instantaneous average recoil force (N) while firing, applied at gun mount by Aircraft. */
+  recoilForce_N = 0;
   private clock = 0;
   readonly leadDirection = new Vec3();
   leadValid = false;
@@ -97,7 +118,7 @@ export class GunControl {
   private readonly aimPoint = new Vec3();
   private readonly ownVel = new Vec3();
   constructor(readonly self: AircraftEntity) {}
-  stop(): void { this.trigger = this.firing = false; this.clock = 0; }
+  stop(): void { this.trigger = this.firing = false; this.clock = 0; this.recoilForce_N = 0; this.spinUp = 0; }
   /** Multiplayer: another machine's gun, `trigger` set from its state: tracers at its rate of fire, nothing counted. */
   stepCosmetic(dt: number, world: Battlespace): void {
     const gun = this.self.ac.stores.gun;
@@ -113,8 +134,27 @@ export class GunControl {
   step(dt: number, world: Battlespace): void {
     this.lead(world.time);
     const gun = this.self.ac.stores.gun;
-    this.firing = this.trigger && this.self.alive && this.self.ac.wow === 0 && !!gun?.data && gun.rounds > 0;
-    if (!this.firing || !gun?.data) { this.clock = 0; return; }
+    const wantFire = this.trigger && this.self.alive && this.self.ac.wow === 0 && !!gun?.data && gun.rounds > 0 && !this.overheated;
+    const isRotary = !!gun?.data && gun.data.rate_rpm >= 3000;
+    if (wantFire) {
+      this.spinUp = isRotary ? Math.min(1, this.spinUp + dt / 0.08) : 1;
+    } else {
+      this.spinUp = Math.max(0, this.spinUp - dt / 0.25);
+    }
+    this.firing = wantFire && this.spinUp >= 0.99;
+    if (!this.firing || !gun?.data) {
+      this.clock = 0;
+      this.recoilForce_N = 0;
+      this.heat = Math.max(0, this.heat - dt * 0.14);
+      if (this.overheated && this.heat <= 0.55) this.overheated = false;
+      this.self.ac.gunRecoil_N = 0;
+      return;
+    }
+    this.heat = Math.min(1.05, this.heat + dt * 0.18);
+    if (this.heat >= 1) this.overheated = true;
+    // Average recoil thrust F = m * v_muzzle * rate_hz
+    this.recoilForce_N = gun.data.projectileMass_kg * gun.data.muzzleVelocity_ms * (gun.data.rate_rpm / 60);
+    this.self.ac.gunRecoil_N = this.recoilForce_N;
     this.clock -= dt;
     while (this.clock <= 0) {
       if (world.shells.length >= COMBAT.guns.maxShells || !this.self.ac.stores.consumeGunRound()) { this.clock = 0; break; }
@@ -172,5 +212,5 @@ export class GunControl {
     this.leadDirection.copy(this.aimPoint); this.leadDirection.z -= 4.905 * t * t;
     this.leadDirection.normalize(); this.leadValid = true;
   }
-  snapshot() { return { rounds: this.self.ac.stores.gun?.rounds ?? 0, firing: this.firing, fired: this.fired }; }
+  snapshot() { return { rounds: this.self.ac.stores.gun?.rounds ?? 0, firing: this.firing, fired: this.fired, heat: this.heat, overheated: this.overheated }; }
 }

@@ -50,18 +50,26 @@ export class DamageState {
     add('cockpit', 'Pilot', 'cockpit', Vec3.from(data.geometry.pilotEye_m), new Vec3(0.7, 0.4, 0.55), 0.75);
     const wing = data.geometry.planform?.surfaces.find((s) => s.kind === 'wing');
     const tail = data.geometry.planform?.surfaces.find((s) => s.kind === 'htail' || s.kind === 'canard');
+    const vtail = data.geometry.planform?.surfaces.find((s) => s.kind === 'vtail');
     for (const side of [-1, 1]) {
       const wPos = wing ? Vec3.from(wing.rootLE_m).add(new Vec3(-wing.rootChord_m * 0.55, side * B * 0.3, 0)) : cg.clone().add(new Vec3(0, side * B * 0.3, 0));
       const tPos = tail ? Vec3.from(tail.rootLE_m).add(new Vec3(-tail.rootChord_m * 0.55, side * B * 0.18, 0)) : cg.clone().add(new Vec3(-L * 0.32, side * B * 0.18, 0));
       add(side < 0 ? 'leftWing' : 'rightWing', side < 0 ? 'Left wing' : 'Right wing', 'wing', wPos, new Vec3(L * 0.085, B * 0.17, 0.22), 0.95);
       add(side < 0 ? 'leftTail' : 'rightTail', side < 0 ? 'Left stabilizer' : 'Right stabilizer', 'tail', tPos, new Vec3(L * 0.055, B * 0.09, 0.2), 0.8);
     }
+    const vPos = vtail
+      ? new Vec3(vtail.rootLE_m[0] - vtail.rootChord_m * 0.5, 0, vtail.rootLE_m[2] - vtail.span_m * 0.45)
+      : cg.clone().add(new Vec3(-L * 0.34, 0, -L * 0.08));
+    add('verticalTail', 'Vertical tail', 'tail', vPos, new Vec3(L * 0.075, vtail?.mirrored ? B * 0.14 : 0.3, vtail ? Math.max(0.4, vtail.span_m * 0.45) : L * 0.08), 0.85);
     add('controls', 'Flight controls', 'controls', cg.clone().add(new Vec3(-L * 0.1, 0, 0)), new Vec3(L * 0.075, 0.35, 0.3), 0.85);
     const tanks = data.mass.fuelTanks;
     const fuelPos = tanks.length ? Vec3.from(tanks[0].pos_m) : cg.clone();
     add('fuel', 'Fuel system', 'fuel', fuelPos, new Vec3(L * 0.1, B * 0.065, 0.5), 1.1);
     data.propulsion.engines.forEach((e, i) => add(`engine${i}`, `Engine ${i + 1}`, 'engine', Vec3.from(e.pos_m).add(new Vec3(L * 0.09, 0, 0)), new Vec3(L * 0.09, 0.55, 0.6), 0.9));
-    add('avionics', 'Avionics', 'avionics', cg.clone(), new Vec3(L * 0.04, B * 0.025, L * 0.015), 1);
+    // Place radar/avionics volume inside the nose radome ahead of the cockpit (works for both CG-datum F-16 and nose-datum jets).
+    const eye = Vec3.from(data.geometry.pilotEye_m);
+    const nosePos = new Vec3(eye.x + L * 0.11, 0, cg.z);
+    add('avionics', 'Avionics', 'avionics', nosePos, new Vec3(L * 0.06, B * 0.035, L * 0.025), 1);
   }
 
   module(id: string): DamageModule { return this.byId.get(id)!; }
@@ -89,6 +97,27 @@ export class DamageState {
   get leakRate(): number { return (1 - this.fuelSystem) ** 2 * COMBAT.damage.leak_kgs; }
   get fireFuelRate(): number { return this.modules.reduce((sum, m) => sum + m.fire * 0.7, 0); }
   get dragArea(): number { return this.hasDamage ? this.modules.reduce((sum, m) => sum + (1 - m.health) * (m.kind === 'wing' ? 0.6 : m.kind === 'avionics' ? 0 : 0.12), 0) : 0; }
+  /** Non-wing airframe drag area (m²), applied at aerodynamic reference. */
+  get bodyDragArea(): number { return this.hasDamage ? this.modules.reduce((sum, m) => sum + (m.kind === 'wing' || m.kind === 'avionics' ? 0 : (1 - m.health) * 0.12), 0) : 0; }
+  /** Wing damage drag area (m²) for left or right wing, applied at that wing's lateral lever arm to produce realistic yaw. */
+  wingDragArea(side: 'left' | 'right'): number {
+    if (!this.hasDamage) return 0;
+    const m = this.module(side === 'left' ? 'leftWing' : 'rightWing');
+    return (1 - (m.detached ? 0 : m.health)) * 0.6;
+  }
+  /** Remaining horizontal-tail/canard pitch stability & damping multiplier (1 intact → 0.25 with both surfaces lost). */
+  get pitchStabilityScale(): number {
+    if (!this.hasDamage) return 1;
+    const l = this.module('leftTail').detached ? 0 : this.health('leftTail');
+    const r = this.module('rightTail').detached ? 0 : this.health('rightTail');
+    return 0.25 + 0.375 * (l + r);
+  }
+  /** Remaining vertical-tail directional stability & damping multiplier (1 intact → 0.20 with fin lost). */
+  get yawStabilityScale(): number {
+    if (!this.hasDamage) return 1;
+    const v = this.module('verticalTail').detached ? 0 : this.health('verticalTail');
+    return 0.2 + 0.8 * v;
+  }
   get smoke(): number { return Math.max(...this.modules.map((m) => m.fire || (m.kind === 'engine' ? (1 - m.health) * 0.5 : 0))); }
   engineScale(i: number): number { return this.health(`engine${i}`) ** 1.4; }
 
@@ -100,7 +129,12 @@ export class DamageState {
     const left = /_L$/.test(id), right = /_R$/.test(id);
     if (/^(ail|flaperon|lef|levcon)/.test(id)) return hydraulic * (left ? this.leftWing : right ? this.rightWing : (this.leftWing + this.rightWing) / 2);
     if (/^(stab|elev|canard)/.test(id)) return hydraulic * (left ? this.health('leftTail') : right ? this.health('rightTail') : Math.max(this.health('leftTail'), this.health('rightTail')));
-    if (/^(rudder|vtail)/.test(id) || this.nozzleEffectors.has(id)) return hydraulic;
+    if (/^(rudder|vtail)/.test(id)) {
+      const vtail = this.module('verticalTail').detached ? 0 : this.health('verticalTail');
+      const sideTail = left ? 0.35 + 0.65 * this.health('leftTail') : right ? 0.35 + 0.65 * this.health('rightTail') : 1;
+      return hydraulic * vtail * sideTail;
+    }
+    if (this.nozzleEffectors.has(id)) return hydraulic;
     return 1;
   }
 

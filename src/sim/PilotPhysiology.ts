@@ -39,6 +39,9 @@ export class PilotPhysiology {
   private wakeLeft = 0;
   readonly vision: VisionState = { grey: 0, black: 0, red: 0, gloc: false, waking: 0 };
 
+  /** Positive-G seat recline bonus (e.g. +1.0 G for the F-16C's 30° ACES II reclined seat). */
+  constructor(public seatBonusG = 0) {}
+
   reset(): void {
     this.load = 1; this.fatigue = 0; this.blackFor = this.glocLeft = this.wakeLeft = 0;
     Object.assign(this.vision, { grey: 0, black: 0, red: 0, gloc: false, waking: 0 });
@@ -48,17 +51,18 @@ export class PilotPhysiology {
     if (dt <= 0) return this.vision;
     const tau = Math.abs(nz) > Math.abs(this.load) ? TAU_ON : TAU_OFF;
     this.load += (nz - this.load) * (1 - Math.exp(-dt / tau));
-    this.fatigue = clamp(this.fatigue + (this.load > 6 ? ((this.load - 6) * dt) / 45 : -dt / 90), 0, 1.5);
+    const b = this.seatBonusG;
+    this.fatigue = clamp(this.fatigue + (this.load > 6 + b ? ((this.load - (6 + b)) * dt) / 45 : -dt / 90), 0, 1.5);
     const f = this.fatigue, L = this.load;
     const v = this.vision;
-    v.grey = smoothstep(6.5 - f, 9 - f, L);
-    v.black = smoothstep(8.8 - f, 9.8 - f, L);
+    v.grey = smoothstep(6.5 + b - f, 9 + b - f, L);
+    v.black = smoothstep(8.8 + b - f, 9.8 + b - f, L);
     v.red = smoothstep(-1.5, -3, L);
     this.blackFor = v.black >= 0.99 ? this.blackFor + dt : 0;
     if (this.glocLeft > 0) {
       this.glocLeft -= dt;
       if (this.glocLeft <= 0) this.wakeLeft = WAKE_S;
-    } else if (this.blackFor > 2 || L > 10.2 - f) {
+    } else if (this.blackFor > 2 || L > 10.2 + b - f) {
       this.glocLeft = GLOC_S; this.blackFor = 0;
     }
     if (this.wakeLeft > 0) this.wakeLeft = Math.max(0, this.wakeLeft - dt);

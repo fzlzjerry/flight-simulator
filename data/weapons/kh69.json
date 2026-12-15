@@ -1,0 +1,41 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh69",
+  "name": "Kh-69 (Kh-59MK2)",
+  "kind": "bomb",
+  "mass_kg": 770,
+  "length_m": 4.2,
+  "diameter_m": 0.4,
+  "colour": "#666b70",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 3800,
+    "duration_s": 320
+  },
+  "fall": {
+    "drag": 0.0042,
+    "life_s": 380
+  },
+  "gameplay": {
+    "hitRadius_m": 28,
+    "damage": 185,
+    "charge_kg": 310,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.074,
+    "rcs_m2": 0.24
+  },
+  "guidance": {
+    "type": "cruise",
+    "maxAccel_ms2": 22,
+    "refSpeed_ms": 265,
+    "range_m": 240000,
+    "pn": 3.2,
+    "cep_m": 3,
+    "insDrift_ms": 0.2,
+    "cruiseAlt_m": 120
+  },
+  "source": "Public figures for Russian Kh-69 (Kh-59MK2) square-body stealth cruise missile designed for Su-57 internal bays (310 kg warhead)",
+  "estimated": true
+}

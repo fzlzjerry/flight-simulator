@@ -2,7 +2,7 @@
 import { Vec3 } from '../math/vec3';
 import type { Terrain } from '../World';
 import type { AircraftEntity } from './Battlespace';
-import { cloudTransmission } from '../CloudVisibility';
+import { opticalTransmission } from '../CloudVisibility';
 import type { GroundTarget } from './GroundCombat';
 import { sweptBox } from './Missile';
 import { seededSample } from './random';
@@ -26,8 +26,15 @@ export const ZU23_FIRE = {
   ...GROUND_FIRE, range_m: 2000, halfAzimuth_deg: 180, maxElevation_deg: 85, reaction_s: 2.5, burstRounds: 5,
   roundSpacing_s: 0.09, rest_s: 2.2, speed_ms: 970, life_s: 4, gravity: 9.81, damage: 0.08, lead_s: 0, spread_m: 26,
 } as const;
+/** 96K6 Pantsir-S1 twin 2A38M 30 mm radar/EO autocannons covering the inner 4 km zone. */
+export const PANTSIR_GUN_FIRE = {
+  ...GROUND_FIRE, range_m: 4000, halfAzimuth_deg: 180, maxElevation_deg: 85, reaction_s: 1.2, burstRounds: 6,
+  roundSpacing_s: 0.07, rest_s: 1.8, speed_ms: 960, life_s: 4.5, gravity: 9.81, damage: 0.14, lead_s: 0, spread_m: 14,
+} as const;
 type FireProfile = { readonly [K in keyof typeof GROUND_FIRE]: number } & { readonly spread_m?: number };
-const profile = (target: GroundTarget): FireProfile => (target.kind === 'aaa-gun' ? ZU23_FIRE : GROUND_FIRE);
+const profile = (target: GroundTarget): FireProfile => (
+  target.kind === 'aaa-gun' ? ZU23_FIRE : target.kind === 'sam-pantsir' ? PANTSIR_GUN_FIRE : GROUND_FIRE
+);
 
 export interface GroundFireEvent {
   kind: 'ground-fire' | 'air-hit'; source: number; target: number; pos: Vec3; damage: number;
@@ -63,12 +70,17 @@ export class GroundFire {
 
   reset(): void { this.projectiles.length = 0; this.states.clear(); this.nextProjectile = 3_000_000; }
 
+  /** Current tracked aircraft id for an AAA unit (used by radar-directed Shilka RWR), or null. */
+  trackedTargetId(target: GroundTarget): number | null {
+    return this.states.get(target)?.observation?.targetId ?? null;
+  }
+
   step(dt: number, time: number, targets: readonly GroundTarget[], aircraft: readonly AircraftEntity[], seed: number, emit: (event: GroundFireEvent) => void, hit?: GroundAirHit): void {
     for (const projectile of this.projectiles) this.advance(projectile, dt, aircraft, emit, hit);
     for (let i = this.projectiles.length - 1; i >= 0; i--) if (this.projectiles[i].dead) this.projectiles.splice(i, 1);
     for (const target of this.states.keys()) if (!targets.includes(target) || target.destroyed) this.states.delete(target);
     for (const target of targets) {
-      if ((target.kind !== 'aaa' && target.kind !== 'aaa-gun') || target.destroyed || protectedBase(target.pos)) continue;
+      if ((target.kind !== 'aaa' && target.kind !== 'aaa-gun' && target.kind !== 'sam-pantsir') || target.destroyed || protectedBase(target.pos)) continue;
       const P = profile(target);
       let state = this.states.get(target);
       if (!state) {
@@ -122,7 +134,7 @@ export class GroundFire {
       if (range > GROUND_FIRE.visibleWarning_m || range < 1) return false;
       direction.scale(1 / range);
       return direction.dot(view) > Math.cos(55 * DEG) && Vec3.sub(p.vel, velocity).dot(direction) < 0
-        && clearRay(owner.ac.world.terrain, owner.curr.pos, p.pos) && cloudTransmission(owner.ac.world.clouds, owner.curr.pos, p.pos) >= 0.35;
+        && clearRay(owner.ac.world.terrain, owner.curr.pos, p.pos) && opticalTransmission(owner.ac.world, owner.curr.pos, p.pos, 'visual') >= 0.35;
     });
   }
 
@@ -140,6 +152,8 @@ export class GroundFire {
     for (const target of aircraft) {
       if (!target.alive || target.team === source.team || target.ac.wow > 0 || target.service.active || protectedBase(target.curr.pos)) continue;
       if (!this.inArc(source, muzzle, target.curr.pos) || !clearRay(source.terrain, muzzle, target.curr.pos) || protectedSegment(muzzle, target.curr.pos) !== null) continue;
+      // Optical AAA (ZU-23-2) is blinded by fog, storms, and cloud decks; radar-directed Shilka (`aaa`) penetrates weather.
+      if (source.kind === 'aaa-gun' && opticalTransmission(target.ac.world, muzzle, target.curr.pos, 'visual') < 0.35) continue;
       const distance = Vec3.sub(target.curr.pos, muzzle).lengthSq();
       if (distance < nearest || distance === nearest && target.id < (picked?.id ?? Infinity)) { picked = target; nearest = distance; }
     }

@@ -9,7 +9,8 @@ import type { CloudCover, WeatherSettings } from '../app/weather';
 import type { OpponentChoice } from '../app/BattleView';
 import type { AiSkill } from '../control/AiPilot';
 import type { WeaponCatalog } from '../sim/data/weaponSchema';
-import { Stores, type EquipmentFit } from '../sim/stores/Stores';
+import { Stores, stationMassKg, type EquipmentFit } from '../sim/stores/Stores';
+import { isValidStoreSpec, parseStoreSpec } from '../sim/stores/racks';
 import { SCENARIOS, scenarioDefinition, type ScenarioId } from '../sim/combat/Scenario';
 import { AIRFIELDS } from '../world/runway';
 import { CAMPAIGN, hoursMinutes, nextStage, stageOpen, type CareerRecord } from '../app/career';
@@ -60,6 +61,8 @@ export interface SpawnChoice {
   /** flown as this campaign stage (CAMPAIGN index) */
   campaignStage?: number;
   flightTest?: { via: string; course?: CourseId };
+  /** When true, incompatible datalink protocols (IFDL/MADL/JIDS/Link 16/TKS-2) bridge freely without AWACS. */
+  datalinkFreeBridge?: boolean;
 }
 /** the career the menu shows (App owns it) */
 export interface CareerSource { record(): CareerRecord; reset(): void }
@@ -81,10 +84,13 @@ const keyHelp = (): [string, string][] => [
   [k('flightRetry'), 'retry the last 10 seconds of solo free flight'],
   [`${k('replay3d')} · ${k('tacticalPage')}`, '3D replay · cycle flight traces and comparison'],
   [`${k('missileView')} · ${k('nextMissileView')} · ${k('cycleView')}`, 'follow own missile / return · next own missile · return to aircraft view'],
-  [`${k('storesPage')} · ${k('jettison')}`, 'weapons & fuel inventory · press twice within 3 s while airborne to jettison external missiles'],
-  [`${k('groundMode')} · ${k('dropBomb')}`, 'air / ground weapon mode · release one bomb in A/G; 5 / ] and [ select briefed ground targets'],
-  [k('groundService'), 'ground service / cancel: stop on the base runway at idle. Refuel to the starting quantity, rearm and repair over 30 seconds; flight and mission progress stay intact'],
-  [k('wingmanMenu'), `wingman commands: ${k('panelPrevious')}/${k('panelNext')} choose a recipient, 0 all. Then 1 rejoin / 2 attack / 3 cover / 4 hold fire / 5 free engagement / 6 return, service and rejoin`],
+  [`${k('storesPage')} · ${k('jettisonTanks')} · ${k('jettison')}`, 'weapons & fuel inventory · jettison drop tanks · press twice within 3 s while airborne to jettison external stores'],
+  [`${k('masterArm')} · ${k('dogfightMode')}`, 'Master Arm SAFE / ARM · Dogfight Override (instant ACM + IR missile + cannon)'],
+  [`${k('groundMode')} · ${k('dropBomb')} · ${k('bombMode')}`, 'air / ground weapon mode · release bomb (or arm CCRP auto-release) · CCIP / CCRP bombing; 5 / ] and [ select ground targets'],
+  [`${k('harmMode')} · ${k('agRadarMode')}`, 'HARM mode (TOO / PB / SP) · A/G radar mode (RBM / GMTI / SEA)'],
+  [`${k('tgpPolarity')} · ${k('tgpZoom')} · ${k('tgpLaser')}`, 'TGP thermal polarity (WHOT / BHOT) · TGP zoom (1× / 2× / 4×) · manual laser designator'],
+  [k('groundService'), 'ground service / cancel: stop on a friendly runway or HMS Queen Elizabeth carrier deck at idle. Refuel, rearm and repair over 30 seconds; flight and mission progress stay intact'],
+  [k('wingmanMenu'), `wingman commands: ${k('panelPrevious')}/${k('panelNext')} choose a recipient, 0 all. Then 1 rejoin / 2 attack / 3 cover / 4 hold fire / 5 free engagement / 6 return & service / 7 strike ground/ship / 8 SEAD / 9 buddy-lase`],
   [k('engagementPage'), 'air contact management: observed tracks, own missiles and wingman assignments; click a contact or use left/right arrows'],
   [`${k('padlock')} (hold)`, 'track a visible aircraft with the camera; flight controls remain yours, release to return or reacquire after losing sight'],
   [`${k('gear')} · ${k('flaps')} · ${k('speedbrake')} · ${k('bays')}`, 'gear · flaps · speedbrake · weapon bays'],
@@ -108,6 +114,7 @@ const keyHelp = (): [string, string][] => [
   [`${k('pause')} · ${k('hudUnits')} · ${k('mute')}`, 'pause · HUD units · sound on/off'],
   [k('respawn'), 'respawn'],
   [actionKeys('menu'), 'this menu during a flight (another aircraft or spawn); again to go back'],
+  ['F1', 'toggle in-flight quick reference card (live key bindings)'],
   [`Wheel / ${k('zoomIn')} ${k('zoomOut')}`, 'camera distance'],
   [k('eject'), 'eject: press twice within 2 s'],
 ];
@@ -118,12 +125,64 @@ const HUD_KEY = 'flightsim.hudDisplay';
 const EFFECTS = { shadowCascades: 'Environment shadows', softParticles: 'Soft particles', localLights: 'Local dynamic lights' } as const;
 const TABS = { quick: 'Quick Fly', mission: 'Loadout & Mission', online: 'Multiplayer', settings: 'Settings' } as const;
 type MenuTab = keyof typeof TABS;
-export interface HudPreferences { highContrast: boolean; hideCockpitMfds: boolean }
+const SCENARIO_GROUPS: readonly { label: string; ids: readonly ScenarioId[] }[] = [
+  { label: 'Air-to-Air Combat', ids: ['free', 'dogfight', 'intercept', 'awacs-bvr', 'wingman-combat', 'escort', 'airspace-defense', 'border-intercept', 'custom'] },
+  { label: 'Strike & Air Defense Suppression', ids: ['sead', 'iads-sead', 'convoy-strike', 'cas', 'ground-strike', 'airfield-strike'] },
+  { label: 'Maritime & Carrier Ops', ids: ['naval-strike', 'carrier-ops'] },
+  { label: 'Flight & Combat Training', ids: ['radar-training', 'hmd-training', 'missile-training', 'gun-training', 'defense-training', 'datalink-training', 'launch-modes-training', 'awareness-training', 'ground-training', 'refuel-training'] },
+];
+const QUICK_SCENARIOS: readonly { id: ScenarioId; label: string }[] = [
+  { id: 'free', label: 'Free flight' },
+  { id: 'dogfight', label: 'Dogfight' },
+  { id: 'intercept', label: 'BVR' },
+  { id: 'awacs-bvr', label: 'AWACS BVR' },
+  { id: 'iads-sead', label: 'IADS SEAD' },
+  { id: 'naval-strike', label: 'Naval strike' },
+  { id: 'carrier-ops', label: 'Carrier ops' },
+];
+function scenarioOptionsHtml(): string {
+  const used = new Set<ScenarioId>();
+  const groups = SCENARIO_GROUPS.map((g) => {
+    const items = g.ids.flatMap((id) => {
+      const s = SCENARIOS.find((item) => item.id === id);
+      if (!s) return [];
+      used.add(id);
+      return [`<option value="${s.id}">${s.name}</option>`];
+    });
+    return items.length ? `<optgroup label="${g.label}">${items.join('')}</optgroup>` : '';
+  }).join('');
+  const rest = SCENARIOS.filter((s) => !used.has(s.id)).map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+  return groups + rest;
+}
+function aircraftMeta(a: AircraftData): string {
+  const tags: string[] = [a.origin];
+  if ((a.signature?.rcs_m2.front ?? 5) < 0.2) tags.push('Stealth');
+  if (a.sensors?.radar?.type === 'aesa') tags.push('AESA');
+  if (a.propulsion.engines.some((e) => e.tvc)) tags.push('TVC');
+  if (a.propulsion.stovl) tags.push('STOVL');
+  if (a.avionics?.targetingPod === 'internal') tags.push('EOTS');
+  if (a.fcs.limits.alphaLimiterSwitchable) tags.push(a.fcs.limits.alphaLimiterSwitchGameOnly ? 'AoA switch (game)' : 'Post-stall');
+  return tags.join(' · ');
+}
+export interface HudPreferences { highContrast: boolean; hideCockpitMfds: boolean; unifiedHud: boolean }
 type RoomRules = Pick<RoomSettings, 'mode' | 'mission' | 'weapons' | 'aircraft'>;
-function storeLabel(w: WeaponCatalog[string]): string {
+function storeSpecLabel(spec: string, catalog: WeaponCatalog): string {
+  const p = parseStoreSpec(spec);
+  const w = catalog[p.weaponId];
+  if (!w) return spec;
   if (w.kind === 'gun') return w.name;
-  const role = w.kind === 'equipment' ? w.role === 'fuel' ? 'Fuel tank' : 'ECM' : w.kind === 'bomb' ? 'Air-to-ground' : 'Air-to-air';
-  return `${w.name} · ${role} · ${w.mass_kg} kg`;
+  const role = w.kind === 'equipment'
+    ? w.role === 'fuel' ? 'Fuel tank'
+      : w.role === 'gun-pod' ? 'Gun pod'
+      : w.role === 'hts' ? 'HARM sensor'
+      : w.role === 'irst-pod' ? 'IRST pod'
+      : w.role === 'tgp' ? 'Targeting pod'
+      : 'ECM'
+    : w.kind === 'bomb' ? 'Air-to-ground' : 'Air-to-air';
+  const totalKg = Math.round((p.rack ? p.rack.mass_kg : 0) + w.mass_kg * (w.kind === 'bomb' && w.salvo ? 1 : p.count));
+  if (p.rack) return `${p.count}× ${w.name} (${p.rack.name}) · ${role} · ${totalKg} kg`;
+  if (w.kind === 'bomb' && w.salvo) return `${w.name} (${w.salvo.rounds}×) · ${role} · ${totalKg} kg`;
+  return `${w.name} · ${role} · ${totalKg} kg`;
 }
 const groundRoom = (r: RoomRules) => r.mode === 'pvp-ground' || r.mode === 'coop' && ['cas', 'sead', 'convoy-strike'].includes(r.mission);
 function roomSummary(r: RoomRules | null): string {
@@ -139,7 +198,7 @@ export class Menu {
   onStart: (c: SpawnChoice) => void = () => {};
   onReplay: () => void = () => {};
   onResume: (() => void) | null = null;
-  readonly hudPreferences: HudPreferences = { highContrast: false, hideCockpitMfds: false };
+  readonly hudPreferences: HudPreferences = { highContrast: false, hideCockpitMfds: false, unifiedHud: false };
   private roomRules: RoomRules | null = null;
   /** set by the app: the graphics section reads and changes the settings through it */
   graphics: GraphicsSource | null = null;
@@ -154,6 +213,8 @@ export class Menu {
     this.controlsSection = new ControlsSection(body, host, () => this.renderKeyHelp());
   }
   private fitAircraft = '';
+  private scenarioAutoPreset = false;
+  private scenarioAutoFuel = false;
   inspecting = false;
   private readonly fits = new Map<string, { loadout: Record<string, string>; equipment: EquipmentFit }>();
   private readonly fuelChoices = new Map<string, FuelSelection>();
@@ -165,9 +226,10 @@ export class Menu {
     const opts = aircraft
       .map(
         (a, i) => `<label class="ac"><input type="radio" name="ac" value="${a.id}" ${i === 0 ? 'checked' : ''}/>
-        <span class="name">${a.name}</span><span class="desc">${a.origin} · ${(a.propulsion.engines.length > 1 ? 'twin' : 'single')}-engine${a.propulsion.engines.some((e) => e.tvc) ? ' · TVC' : ''}${a.fcs.limits.alphaLimiterSwitchable ? ` · AoA limiter switchable${a.fcs.limits.alphaLimiterSwitchGameOnly ? ' (game)' : ''}` : ''}</span></label>`,
+        <span class="name">${a.name}</span><span class="desc">${aircraftMeta(a)}</span></label>`,
       )
       .join('');
+    const groupedScenarios = scenarioOptionsHtml();
     this.el.innerHTML = `
       <div class="panel">
         <label class="lang-select">Language / 语言 <select name="lang"><option value="en">English</option><option value="zh">中文</option></select></label>
@@ -185,6 +247,12 @@ export class Menu {
                 <span>Inspect interior</span>
               </button>
             </div>
+            <h2 class="offline-only">Quick mission</h2>
+            <div class="quick-pills offline-only" role="group" aria-label="Featured scenarios">${QUICK_SCENARIOS.map((q) => `<button type="button" data-quick-pill="${q.id}">${q.label}</button>`).join('')}</div>
+            <div class="quick-selects offline-only">
+              <label>Scenario <select data-quick-scenario>${groupedScenarios}</select></label>
+              <label>Loadout preset <select data-quick-preset></select></label>
+            </div>
             <h2 class="offline-only">Mission briefing</h2>
             <p class="hint scenario-goal offline-only"></p>
             <p class="hint campaign-briefing offline-only" hidden></p>
@@ -196,7 +264,7 @@ export class Menu {
             </details>
             <details class="debrief" hidden><summary>Encounter debrief</summary><p class="hint debrief-summary"></p><div class="debrief-rows"></div></details>
             <button class="replay-launch" type="button" hidden>Open tactical replay</button>
-            <p class="hint">Click the view after starting to capture the mouse. Esc releases it.</p>
+            <p class="hint">Click the view after starting to capture the mouse. Esc releases it · F1 opens in-flight quick help.</p>
           </div><div>
             <div class="courses offline-only">
               <h2 id="course-title">Flight challenges</h2>
@@ -227,7 +295,7 @@ export class Menu {
         <section class="cols" data-page="mission" id="flight-page-mission" role="tabpanel" aria-labelledby="flight-tab-mission" hidden>
           <div>
             <h2 class="offline-only">Encounter</h2>
-            <label class="scenario-label offline-only">Scenario <select name="scenario">${SCENARIOS.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select></label>
+            <label class="scenario-label offline-only">Scenario <select name="scenario">${groupedScenarios}</select></label>
             <p class="hint mission-config-note offline-only" hidden>Mission routes and reinforcement waves set the opponent count, starting range and behaviour. You can choose aircraft, skill, wingmen and seed.</p>
             <label class="scenario-label offline-only">Opponent skill <select name="oppSkill"><option value="rookie">Rookie — slow to react, shoots early</option><option value="regular" selected>Regular</option><option value="ace">Ace — times its defence, waits for the kill shot</option></select></label>
             <details class="encounter-options offline-only"><summary>Spawn &amp; opponents</summary>
@@ -250,6 +318,7 @@ export class Menu {
               <label>Target aspect <select name="aspect"><option value="headon">Head-on</option><option value="tail">Same heading</option><option value="crossing">Crossing</option></select></label>
               <label>Seed <input name="seed" type="number" value="1" min="1" max="999999" step="1"/></label>
             </div>
+            <label class="equipment-fit"><input type="checkbox" name="datalinkFreeBridge"/> Cross-platform datalink bridge (bypass IFDL/MADL/JIDS/Link 16/TKS-2 isolation)</label>
             </details>
             <h2>Fuel</h2>
             <div class="spawn fuel-options">
@@ -304,6 +373,7 @@ export class Menu {
             <details class="hud-options"><summary>Flight display</summary>
               <label class="equipment-fit"><input type="checkbox" name="highContrast"/> High contrast HUD</label>
               <label class="equipment-fit"><input type="checkbox" name="hideCockpitMfds"/> Hide duplicate 2D cockpit displays</label>
+              <label class="equipment-fit"><input type="checkbox" name="unifiedHud"/> Unified simplified HUD / RWR (disable US/RU/CN school symbology)</label>
             </details>
             <details class="audio-options"><summary>Sound &amp; voice</summary>
               <div class="spawn">
@@ -351,7 +421,7 @@ export class Menu {
     this.el.querySelector('.resume')!.addEventListener('click', () => this.onResume?.());
     let hud: Partial<HudPreferences> | null = null;
     try { hud = JSON.parse(localStorage.getItem(HUD_KEY) ?? 'null'); } catch { /* use defaults */ }
-    for (const id of ['highContrast', 'hideCockpitMfds'] as const) {
+    for (const id of ['highContrast', 'hideCockpitMfds', 'unifiedHud'] as const) {
       const input = this.el.querySelector<HTMLInputElement>(`[name="${id}"]`)!;
       this.hudPreferences[id] = input.checked = hud?.[id] === true;
       input.onchange = () => {
@@ -368,6 +438,7 @@ export class Menu {
     for (const name of ['audioVolume', 'voiceEnabled', 'voiceVolume', ...MIX]) this.el.querySelector(`[name="${name}"]`)!.addEventListener('change', audioChanged);
     this.el.querySelector('.audio-options')!.addEventListener('toggle', () => this.refreshAudio());
     this.el.querySelectorAll('select[name="fuel"], select[name="bingoFuel"]').forEach((el) => el.addEventListener('change', () => {
+      if ((el as HTMLSelectElement).name === 'fuel') this.scenarioAutoFuel = false;
       this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary();
     }));
     const start = (trial: boolean, course?: CourseId) => {
@@ -387,6 +458,7 @@ export class Menu {
         heading: Number(q('hdg').value),
         opponents: { count: Number(sel('opp')), type: sel('oppType'), behaviour: scenarioDefinition(scenario).training && scenario !== 'defense-training' ? 'target' : sel('oppBehaviour') as OpponentChoice['behaviour'], distance_m: Number(q('distance').value) * 1000, bearing_deg: Number(q('bearing').value), aspect: sel('aspect') as 'headon' | 'tail' | 'crossing', seed: Number(q('seed').value), skill: sel('oppSkill') as AiSkill, wingmen: Number(sel('wingmen')) },
         scenario, loadout: fit.loadout, equipment: fit.equipment, ...this.readFuelSelection(),
+        datalinkFreeBridge: this.el.querySelector<HTMLInputElement>('[name="datalinkFreeBridge"]')?.checked ?? false,
         ...(!trial && this.campaignStage !== null && CAMPAIGN[this.campaignStage]?.scenario === scenario ? { campaignStage: this.campaignStage } : {}),
       };
       const choice = trial ? soloChoice(setup, sel('flightVia'), course) : setup;
@@ -401,6 +473,25 @@ export class Menu {
       if (this.fitAircraft) this.fits.set(this.fitAircraft, this.readFit()); this.renderFit(radio.value);
     }));
     this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.addEventListener('change', () => { this.setCampaignStage(null); this.applyScenario(); });
+    this.el.querySelector<HTMLSelectElement>('[data-quick-scenario]')?.addEventListener('change', (event) => {
+      const id = (event.target as HTMLSelectElement).value;
+      const canonical = this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!;
+      canonical.value = id;
+      this.setCampaignStage(null);
+      this.applyScenario();
+    });
+    this.el.querySelectorAll<HTMLButtonElement>('[data-quick-pill]').forEach((btn) => btn.addEventListener('click', () => {
+      const canonical = this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!;
+      canonical.value = btn.dataset.quickPill!;
+      this.setCampaignStage(null);
+      this.applyScenario();
+    }));
+    this.el.querySelector<HTMLSelectElement>('[data-quick-preset]')?.addEventListener('change', (event) => {
+      const name = (event.target as HTMLSelectElement).value;
+      this.scenarioAutoPreset = false;
+      this.applyPreset(name);
+      this.updateFitSummary();
+    });
     this.el.querySelector('.career')!.addEventListener('toggle', () => this.renderCareer());
     this.el.querySelector<HTMLButtonElement>('.career-reset')!.addEventListener('click', () => {
       if (!this.career || !window.confirm('Reset the career record and the campaign?')) return;
@@ -710,7 +801,7 @@ export class Menu {
     if (Math.abs(choice.opponents.bearing_deg ?? 0) > 90) throw new Error('Opponent bearing must be between -90° and 90°.');
     if (choice.alt < 100 || choice.alt > 18000 || choice.speedKmh < 300 || choice.speedKmh > 2200) throw new Error('Altitude must be 100–18000 m and speed 300–2200 km/h.');
     if ((choice.opponents.distance_m ?? 10000) < 500 || (choice.opponents.distance_m ?? 10000) > 120000) throw new Error('Opponent distance must be 0.5–120 km.');
-    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'convoy-strike' || choice.scenario === 'cas' || choice.scenario === 'airfield-strike' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
+    const strikeMission = choice.scenario === 'sead' || choice.scenario === 'iads-sead' || choice.scenario === 'naval-strike' || choice.scenario === 'convoy-strike' || choice.scenario === 'cas' || choice.scenario === 'airfield-strike' || choice.scenario === 'refuel-training' || choice.scenario === 'carrier-ops';
     if ((choice.scenario ?? 'free') !== 'free' && !choice.scenario?.startsWith('ground-') && !strikeMission && !isAirMissionId(choice.scenario ?? '') && choice.opponents.count < 1) throw new Error('This encounter needs at least one opponent.');
     if (isAirMissionId(choice.scenario ?? '') && choice.start !== 'air') throw new Error('This timed air mission uses an air start.');
     const missiles = stores.stations.flatMap((s) => s.weapon ? [s.weapon] : []);
@@ -719,10 +810,11 @@ export class Menu {
     if (choice.scenario === 'ground-strike' && !bombs && !stores.gun) throw new Error('Ground strike needs bombs or a cannon.');
     if (choice.scenario === 'airfield-strike' && !bombs && !stores.gun) throw new Error('Northfield facility challenge needs bombs or a cannon.');
     const guided = stores.stations.flatMap((s) => s.bomb?.guidance ? [s.bomb.guidance.type] : []);
-    if (choice.scenario === 'sead' && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
+    if ((choice.scenario === 'sead' || choice.scenario === 'iads-sead') && !guided.length) throw new Error('SEAD needs anti-radiation missiles or guided bombs. Choose the SEAD preset on F-16C, Su-27S or Su-57.');
+    if (choice.scenario === 'naval-strike' && !guided.length && !bombs) throw new Error('Naval strike needs anti-ship missiles or guided bombs. Choose an anti-ship or strike preset.');
     if (choice.scenario === 'convoy-strike' && !bombs && !stores.gun) throw new Error('The convoy strike needs air-to-ground stores or a cannon.');
     if (choice.scenario === 'cas' && !bombs) throw new Error('Close air support needs air-to-ground stores: Mavericks, guided or unguided bombs.');
-    if (guided.includes('laser') && !(data.avionics?.targetingPod === 'internal' || choice.equipment?.tgp)) throw new Error('Laser-guided bombs need a targeting pod to designate.');
+    if (guided.includes('laser') && !(data.avionics?.targetingPod === 'internal' || stores.hasExternalTgp())) throw new Error('Laser-guided bombs need a targeting pod to designate.');
     if (choice.scenario === 'carrier-ops' && !data.propulsion.stovl) throw new Error('Carrier qualification is for a STOVL jet: the F-35B (the carrier has no catapult or arresting wires).');
     if (choice.scenario === 'refuel-training' && (data.avionics?.refuelling?.type ?? 'none') === 'none') throw new Error(`The ${data.name} has no air-to-air refuelling. Choose a receiver with a boom receptacle or a probe.`);
     if (choice.scenario === 'gun-training' && !stores.gun) throw new Error('Cannon training needs an aircraft with a cannon.');
@@ -750,16 +842,21 @@ export class Menu {
     this.el.querySelector<HTMLSelectElement>('select[name="bingoFuel"]')!.value = String(Math.round(fuel.bingoFuelFraction * 100));
     const fit = this.fits.get(id) ?? { loadout: stores?.loadouts[stores.defaultLoadout] ?? {}, equipment: defaultEquipment() };
     const editor = this.el.querySelector<HTMLElement>('.loadout-editor')!;
-    editor.innerHTML = `<label class="scenario-label">Preset <select name="loadoutPreset"><option value="custom">Custom</option>${Object.keys(stores?.loadouts ?? {}).map((name) => `<option value="${name}">${name}</option>`).join('')}<option value="ir-only">IR missiles</option><option value="bvr-only">Radar missiles</option><option value="gun-only">Cannon only / clean</option></select></label>
-      <div class="station-list">${(stores?.stations ?? []).map((station) => `<label><span>${station.id}<small>${station.bay ? `Bay ${station.bay}` : 'External'}</small></span><select data-station="${station.id}" aria-label="Station ${station.id}" aria-describedby="fit-delta-${station.id}"><option value="">Empty</option>${station.types.filter((type) => this.weapons[type]).map((type) => `<option value="${type}" ${fit.loadout[station.id] === type ? 'selected' : ''}>${storeLabel(this.weapons[type])}</option>`).join('')}</select><small class="station-delta" id="fit-delta-${station.id}"></small></label>`).join('')}</div>
+    const presetOptions = `<option value="custom">Custom</option>${Object.keys(stores?.loadouts ?? {}).map((name) => `<option value="${name}">${name}</option>`).join('')}<option value="ir-only">IR missiles</option><option value="bvr-only">Radar missiles</option><option value="gun-only">Cannon only / clean</option>`;
+    editor.innerHTML = `<label class="scenario-label">Preset <select name="loadoutPreset">${presetOptions}</select></label>
+      <div class="station-list">${(stores?.stations ?? []).map((station) => `<label><span>${station.id}<small>${station.bay ? `Bay ${station.bay}` : 'External'}</small></span><select data-station="${station.id}" aria-label="Station ${station.id}" aria-describedby="fit-delta-${station.id}"><option value="">Empty</option>${station.types.filter((spec) => isValidStoreSpec(spec, this.weapons)).map((spec) => `<option value="${spec}" ${fit.loadout[station.id] === spec ? 'selected' : ''}>${storeSpecLabel(spec, this.weapons)}</option>`).join('')}</select><small class="station-delta" id="fit-delta-${station.id}"></small></label>`).join('')}</div>
       ${data.avionics?.hmd === 'optional' ? `<label class="equipment-fit"><input type="checkbox" name="fitHmd" ${fit.equipment.hmd ? 'checked' : ''}/> Helmet sight retrofit (game)</label>` : ''}
       ${data.avionics?.towed ? `<label class="equipment-fit"><input type="checkbox" name="fitTowed" ${fit.equipment.towed ? 'checked' : ''}/> Towed decoy kit · 2 decoys (game)</label>` : ''}
       ${data.avionics?.targetingPod === 'pod' ? `<label class="equipment-fit"><input type="checkbox" name="fitTgp" ${fit.equipment.tgp ? 'checked' : ''}/> Targeting pod · laser designation (210 kg)</label>` : ''}
       <p class="fit-summary"></p><p class="hint fit-comparison"></p><p class="hint">Equipment capabilities are game estimates; optional fits are game modifications. External stores add weight, drag and radar reflection.</p>`;
+    const quickPreset = this.el.querySelector<HTMLSelectElement>('[data-quick-preset]');
+    if (quickPreset) quickPreset.innerHTML = presetOptions;
     editor.querySelector<HTMLSelectElement>('[name="loadoutPreset"]')!.addEventListener('change', (event) => {
+      this.scenarioAutoPreset = false;
       this.applyPreset((event.target as HTMLSelectElement).value); this.updateFitSummary();
     });
     editor.querySelectorAll('select[data-station], input').forEach((e) => e.addEventListener('change', () => {
+      this.scenarioAutoPreset = false;
       this.fits.set(id, this.readFit()); this.syncPreset(); this.updateFitSummary();
     }));
     this.syncPreset(stores?.defaultLoadout);
@@ -770,8 +867,10 @@ export class Menu {
     if (data?.loadouts[name]) return data.loadouts[name];
     if (name === 'gun-only' || !data) return {};
     return Object.fromEntries(data.stations.flatMap((s) => {
-      const item = s.types.find((id) => {
-        const w = this.weapons[id]; return w?.kind === 'missile' && (name === 'ir-only' ? w.seekerType === 'ir' : w.seekerType !== 'ir');
+      const item = s.types.find((spec) => {
+        const p = parseStoreSpec(spec);
+        if (p.rack) return false;
+        const w = this.weapons[p.weaponId]; return w?.kind === 'missile' && (name === 'ir-only' ? w.seekerType === 'ir' : w.seekerType !== 'ir');
       });
       return item ? [[s.id, item]] : [];
     }));
@@ -784,6 +883,15 @@ export class Menu {
       const p = this.presetFit(key);
       return Object.keys(fit).length === Object.keys(p).length && Object.keys(fit).every((id) => fit[id] === p[id]);
     }) ?? 'custom';
+    const quickPreset = this.el.querySelector<HTMLSelectElement>('[data-quick-preset]');
+    if (quickPreset) quickPreset.value = select.value;
+  }
+  private syncQuickMission(id: ScenarioId): void {
+    const quickSel = this.el.querySelector<HTMLSelectElement>('[data-quick-scenario]');
+    if (quickSel) quickSel.value = id;
+    this.el.querySelectorAll<HTMLButtonElement>('[data-quick-pill]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.quickPill === id));
+    });
   }
   private applyPreset(name: string): void {
     if (name === 'custom') return;
@@ -791,9 +899,10 @@ export class Menu {
     this.el.querySelectorAll<HTMLSelectElement>('[data-station]').forEach((select) => {
       select.value = map[select.dataset.station!] ?? '';
     });
-    // laser bombs come with the pod that designates for them
+    // laser bombs come with the pod that designates for them (unless an explicit TGP pod is already loaded on a station)
     const tgp = this.el.querySelector<HTMLInputElement>('[name="fitTgp"]');
-    if (tgp && Object.values(map ?? {}).some((id) => { const w = this.weapons[id]; return w?.kind === 'bomb' && w.guidance?.type === 'laser'; })) tgp.checked = true;
+    const hasStationTgp = Object.values(map ?? {}).some((spec) => { const w = this.weapons[parseStoreSpec(spec).weaponId]; return w?.kind === 'equipment' && w.role === 'tgp'; });
+    if (tgp && !hasStationTgp && Object.values(map ?? {}).some((spec) => { const w = this.weapons[parseStoreSpec(spec).weaponId]; return w?.kind === 'bomb' && w.guidance?.type === 'laser'; })) tgp.checked = true;
     this.fits.set(this.fitAircraft, this.readFit());
     this.syncPreset(name);
   }
@@ -809,10 +918,11 @@ export class Menu {
       const mass = fuelLoadSummary(data.mass, fuel.fuelFraction, stores.masses.reduce((sum, item) => sum + item.mass, 0));
       const dropFuel = stores.masses.reduce((sum, m) => sum + (m.fuel_kg ?? 0), 0);
       fuelSummary.textContent = `${Math.round(mass.fuelKg)} / ${Math.round(mass.capacityKg)} kg internal fuel${dropFuel ? ` · ${Math.round(dropFuel)} kg in drop tanks` : ''} · ${Math.round(mass.takeoffMassKg + dropFuel)} kg take-off mass · Bingo ${fuel.bingoFuelFraction ? `${Math.round(mass.capacityKg * fuel.bingoFuelFraction)} kg` : 'off'}${fuel.bingoFuelFraction > 0 && fuel.fuelFraction <= fuel.bingoFuelFraction ? ' · already at reserve' : ''}`;
-      const missiles = stores.stations.filter((s) => s.weapon).length;
+      const missiles = stores.stations.reduce((n, s) => n + (s.weapon ? Math.max(1, s.count) : 0), 0);
       const ecm = data.avionics?.jammer === 'standard' || stores.hasJammerPod();
-      const bombs = stores.stations.filter((s) => s.bomb).length;
-      summary.textContent = `${missiles} missiles${bombs ? ` · ${bombs} air-to-ground` : ''} · ${stores.gun ? `${stores.gun.rounds} cannon rounds` : 'No cannon'} · ${Math.round(stores.masses.reduce((sum, m) => sum + m.mass, 0))} kg payload\nHMD ${data.avionics?.hmd === 'standard' || fit.equipment.hmd ? 'fitted' : 'not fitted'} · MAWS ${data.avionics?.maws.range_m ? 'fitted' : 'none'} · ECM ${ecm ? 'fitted' : 'not fitted'} · TGP ${data.avionics?.targetingPod === 'internal' ? 'internal' : data.avionics?.targetingPod === 'pod' && fit.equipment.tgp ? 'fitted' : 'none'}`;
+      const bombs = stores.stations.reduce((n, s) => n + (s.bomb ? Math.max(1, s.count) : 0), 0);
+      const tgpState = data.avionics?.targetingPod === 'internal' ? 'internal' : stores.hasExternalTgp() ? 'fitted' : 'none';
+      summary.textContent = `${missiles} missiles${bombs ? ` · ${bombs} air-to-ground` : ''} · ${stores.gun ? `${stores.gun.rounds} cannon rounds` : 'No cannon'} · ${Math.round(stores.masses.reduce((sum, m) => sum + m.mass, 0))} kg payload\nHMD ${data.avionics?.hmd === 'standard' || fit.equipment.hmd ? 'fitted' : 'not fitted'} · MAWS ${data.avionics?.maws.range_m ? 'fitted' : 'none'} · ECM ${ecm ? 'fitted' : 'not fitted'} · TGP ${tgpState}`;
       const base = new Stores(data.stores, data.avionics);
       base.load(data.stores?.loadouts['air-to-air'] ?? data.stores?.loadouts[data.stores.defaultLoadout], this.weapons, defaultEquipment());
       const baseMass = fuelLoadSummary(data.mass, fuel.fuelFraction, base.masses.reduce((s, m) => s + m.mass + (m.fuel_kg ?? 0), 0)).takeoffMassKg;
@@ -823,13 +933,29 @@ export class Menu {
       comparison.textContent = `Compared with baseline air-to-air fit at the same internal fuel: ${signed(currentMass - baseMass, 0)} kg · thrust/weight ${signed((baseMass / currentMass - 1) * 100, 1)}% · simulated store drag ${relative(drag(stores) - drag(base))} · game RCS ${relative(stores.rcsAdded - base.rcsAdded)}`;
       this.el.querySelectorAll<HTMLSelectElement>('select[data-station]').forEach((select) => {
         const baseline = base.stations.find((s) => s.id === select.dataset.station)!;
-        const loadedMass = (w: typeof baseline.store) => w ? w.mass_kg + (w.kind === 'equipment' ? w.fuel_kg ?? 0 : 0) : 0;
-        const describe = (id: string) => {
-          if (id === (baseline.store?.id ?? '')) return 'Baseline fit';
-          const w = this.weapons[id], store = w?.kind === 'gun' ? null : w ?? null;
-          const kg = loadedMass(store) - loadedMass(baseline.store);
-          const delta = (key: 'dragArea_m2' | 'rcs_m2') => baseline.bay ? 0 : (store?.carriage[key] ?? 0) - (baseline.store?.carriage[key] ?? 0);
-          return `vs baseline: ${signed(kg, 0)} kg · T/W ${signed((baseMass / (baseMass + kg) - 1) * 100, 1)}% · drag ${relative(delta('dragArea_m2'))} · game RCS ${relative(delta('rcs_m2'))}`;
+        const baseSpec = baseline.rack && baseline.store ? `${baseline.rack.id}:${baseline.count}x${baseline.store.id}` : baseline.store?.id ?? '';
+        const baseStationMass = stationMassKg(baseline) + (baseline.equipment?.fuel_kg ?? 0);
+        const specStats = (spec: string) => {
+          if (!spec) return { kg: 0, drag: 0, rcs: 0 };
+          const p = parseStoreSpec(spec), w = this.weapons[p.weaponId];
+          if (!w || w.kind === 'gun') return { kg: 0, drag: 0, rcs: 0 };
+          const kg = (p.rack ? p.rack.mass_kg : 0) + w.mass_kg * (w.kind === 'bomb' && w.salvo ? 1 : p.count) + (w.kind === 'equipment' ? w.fuel_kg ?? 0 : 0);
+          const dragMult = w.kind === 'bomb' && w.salvo ? 1 : 1 + 0.55 * Math.max(0, p.count - 1);
+          const rcsMult = w.kind === 'bomb' && w.salvo ? 1 : 1 + 0.45 * Math.max(0, p.count - 1);
+          return {
+            kg,
+            drag: (p.rack ? p.rack.dragArea_m2 : 0) + w.carriage.dragArea_m2 * dragMult,
+            rcs: (p.rack ? p.rack.rcs_m2 : 0) + w.carriage.rcs_m2 * rcsMult,
+          };
+        };
+        const baseStats = specStats(baseSpec);
+        const describe = (spec: string) => {
+          if (spec === baseSpec) return 'Baseline fit';
+          const cur = specStats(spec);
+          const kg = cur.kg - baseStationMass;
+          const dDrag = baseline.bay ? 0 : cur.drag - baseStats.drag;
+          const dRcs = baseline.bay ? 0 : cur.rcs - baseStats.rcs;
+          return `vs baseline: ${signed(kg, 0)} kg · T/W ${signed((baseMass / (baseMass + kg) - 1) * 100, 1)}% · drag ${relative(dDrag)} · game RCS ${relative(dRcs)}`;
         };
         for (const option of select.options) option.title = describe(option.value);
         const caption = this.el.querySelector<HTMLElement>(`#fit-delta-${baseline.id}`)!;
@@ -839,57 +965,92 @@ export class Menu {
   }
   private applyScenario(): void {
     const id = this.el.querySelector<HTMLSelectElement>('[name="scenario"]')!.value as ScenarioId, scenario = scenarioDefinition(id);
+    this.syncQuickMission(id);
     this.updateMissionFields(id);
     this.refreshLaunchSummary();
     this.el.querySelector<HTMLElement>('.scenario-goal')!.textContent = withKeys(scenario.goal);
     const set = (name: string, value: string) => { this.el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!.value = value; };
     this.el.querySelector<HTMLDetailsElement>('.encounter-options')!.open = id === 'custom';
-    if (id === 'free' || id === 'custom') return;
+    const data = this.aircraft.find((a) => a.id === this.fitAircraft)!;
+    const restoreDefaultFuel = () => {
+      if (!this.scenarioAutoFuel) return;
+      const def = resolveFuelSelection(data.mass);
+      set('fuel', String(Math.round(def.fuelFraction * 100)));
+      this.fuelChoices.set(this.fitAircraft, this.readFuelSelection());
+      this.scenarioAutoFuel = false;
+    };
+    const restoreAirDefaultIfNeeded = (forceWhenCarryingBombs: boolean) => {
+      const defPreset = data.stores?.defaultLoadout;
+      if (!defPreset) return;
+      const carriesBombs = forceWhenCarryingBombs && Object.values(this.readFit().loadout).some((spec) => this.weapons[parseStoreSpec(spec).weaponId]?.kind === 'bomb');
+      if (this.scenarioAutoPreset || carriesBombs) {
+        this.applyPreset(defPreset);
+        this.scenarioAutoPreset = false;
+      }
+    };
+    if (id === 'custom') return;
+    if (id === 'free') {
+      restoreDefaultFuel();
+      restoreAirDefaultIfNeeded(false);
+      this.updateFitSummary();
+      return;
+    }
     set('start', 'air'); set('alt', String(scenario.altitude)); set('distance', String(scenario.distance / 1000));
     set('bearing', String(scenario.bearing)); set('aspect', scenario.aspect); set('opp', String(scenario.count));
-    set('wingmen', id === 'datalink-training' || id === 'wingman-combat' || isAirMissionId(id) ? '1' : '0');
+    set('wingmen', id === 'datalink-training' || id === 'wingman-combat' || id === 'awacs-bvr' || id === 'naval-strike' || isAirMissionId(id) ? '1' : '0');
     set('oppType', id === 'defense-training' ? 'f16c' : 'su27'); set('oppBehaviour', scenario.training && id !== 'defense-training' ? 'target' : 'combat');
-    const data = this.aircraft.find((a) => a.id === this.fitAircraft)!;
+    if (id !== 'carrier-ops' && id !== 'refuel-training') restoreDefaultFuel();
     if (id === 'ground-training' || id === 'ground-strike') {
       if (!data.stores?.loadouts['ground-attack']) {
         this.fits.set(this.fitAircraft, this.readFit());
         this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
       }
-      set('speed', '650'); set('hdg', '0'); this.applyPreset('ground-attack'); this.updateFitSummary(); return;
+      set('speed', '650'); set('hdg', '0'); this.applyPreset('ground-attack'); this.scenarioAutoPreset = true; this.updateFitSummary(); return;
     }
     if (id === 'carrier-ops') {
       if (!data.propulsion.stovl) {
         this.fits.set(this.fitAircraft, this.readFit());
         this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f35b"]')!.checked = true; this.renderFit('f35b');
+      } else {
+        restoreAirDefaultIfNeeded(false);
       }
-      set('fuel', '60'); this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
+      set('fuel', '60'); this.scenarioAutoFuel = true; this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
     }
     if (id === 'refuel-training') {
       if ((data.avionics?.refuelling?.type ?? 'none') === 'none') {
         this.fits.set(this.fitAircraft, this.readFit());
         this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
+      } else {
+        restoreAirDefaultIfNeeded(false);
       }
-      set('speed', '720'); set('hdg', '0'); set('fuel', '30'); this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
+      set('speed', '720'); set('hdg', '0'); set('fuel', '30'); this.scenarioAutoFuel = true; this.fuelChoices.set(this.fitAircraft, this.readFuelSelection()); this.updateFitSummary(); return;
     }
-    if (id === 'sead' || id === 'convoy-strike' || id === 'cas' || id === 'airfield-strike') {
+    if (id === 'sead' || id === 'iads-sead' || id === 'naval-strike' || id === 'convoy-strike' || id === 'cas' || id === 'airfield-strike') {
       // the first preset this aircraft has for the job; the F-16C's otherwise
-      const wanted = id === 'sead' ? ['SEAD'] : id === 'airfield-strike' ? ['JDAM strike', 'laser strike', 'strike', 'ground-attack'] : ['Maverick', 'laser strike', 'strike', 'JDAM strike', 'ground-attack'];
+      const wanted = id === 'sead' || id === 'iads-sead'
+        ? ['SEAD', 'SEAD · AARGM-ER', 'SEAD · LD-10']
+        : id === 'naval-strike'
+          ? ['anti-ship · Harpoon', 'anti-ship · JSM', 'anti-ship · YJ-83K', 'anti-ship · Kh-31A', 'anti-ship · Kh-35U', 'SDB II stealth', 'JDAM strike', 'strike']
+          : id === 'airfield-strike'
+            ? ['JDAM strike', 'laser strike', 'strike', 'ground-attack']
+            : ['Maverick', 'laser strike', 'strike', 'JDAM strike', 'ground-attack'];
       let preset = wanted.find((name) => data.stores?.loadouts[name]);
       if (!preset) {
         this.fits.set(this.fitAircraft, this.readFit());
         this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
         preset = wanted[0];
       }
-      set('speed', id === 'sead' ? '850' : '750'); set('hdg', '0'); this.applyPreset(preset); this.updateFitSummary(); return;
+      set('speed', id === 'sead' || id === 'iads-sead' || id === 'naval-strike' ? '850' : '750'); set('hdg', '0'); this.applyPreset(preset); this.scenarioAutoPreset = true; this.updateFitSummary(); return;
     }
     const hasIr = data.stores?.stations.some((s) => s.types.some((type) => this.weapons[type]?.kind === 'missile' && this.weapons[type].seekerType === 'ir'));
     if (id === 'gun-training' && !data.stores?.gun || id === 'hmd-training' && !hasIr) {
       this.fits.set(this.fitAircraft, this.readFit());
       this.el.querySelector<HTMLInputElement>('input[name="ac"][value="f16c"]')!.checked = true; this.renderFit('f16c');
     }
-    if (id === 'hmd-training') { const hmd = this.el.querySelector<HTMLInputElement>('[name="fitHmd"]'); if (hmd) hmd.checked = true; this.applyPreset('ir-only'); }
-    if (id === 'gun-training') this.applyPreset('gun-only');
-    if (id === 'missile-training') this.applyPreset('bvr-only');
+    if (id === 'hmd-training') { const hmd = this.el.querySelector<HTMLInputElement>('[name="fitHmd"]'); if (hmd) hmd.checked = true; this.applyPreset('ir-only'); this.scenarioAutoPreset = true; }
+    else if (id === 'gun-training') { this.applyPreset('gun-only'); this.scenarioAutoPreset = true; }
+    else if (id === 'missile-training') { this.applyPreset('bvr-only'); this.scenarioAutoPreset = true; }
+    else restoreAirDefaultIfNeeded(true);
     this.updateFitSummary();
   }
 
@@ -931,10 +1092,13 @@ export class Menu {
     choose('oppType', c.opponents.type);
     choose('oppBehaviour', c.opponents.behaviour);
     choose('scenario', c.scenario ?? 'free');
+    this.syncQuickMission(c.scenario ?? 'free');
     this.updateMissionFields(c.scenario ?? 'free');
     choose('oppSkill', c.opponents.skill ?? 'regular');
     choose('wingmen', String(c.opponents.wingmen ?? 0));
     set('distance', (c.opponents.distance_m ?? 10000) / 1000); set('bearing', c.opponents.bearing_deg ?? 0); set('seed', c.opponents.seed ?? 1); choose('aspect', c.opponents.aspect ?? 'headon');
+    const dlBridge = this.el.querySelector<HTMLInputElement>('[name="datalinkFreeBridge"]');
+    if (dlBridge) dlBridge.checked = !!c.datalinkFreeBridge;
     if (c.loadout) this.fits.set(c.id, { loadout: { ...c.loadout }, equipment: c.equipment ?? defaultEquipment() });
     const data = this.aircraft.find((a) => a.id === c.id);
     if (data) this.fuelChoices.set(c.id, resolveFuelSelection(data.mass, c));

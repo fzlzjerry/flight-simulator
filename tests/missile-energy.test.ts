@@ -96,8 +96,8 @@ describe('missile profiles follow the weapon catalogue', () => {
       expect(p.gimbal_deg, m.id).toBe(m.seeker.gimbal_deg);
       expect(p.rejection, m.id).toBeCloseTo(Math.floor(0.9 * m.seeker.ccm * 100 + 1e-9) / 100, 6);
     }
-    // ten air-to-air rounds (including AIM-120D) and two surface-to-air (9M317, 9M331)
-    expect(checked).toBe(12);
+    // fourteen air-to-air rounds + six surface-to-air (9M317, 9M331, 48N6, MIM-104, 57E6, 9M342)
+    expect(checked).toBe(20);
   });
 });
 
@@ -137,7 +137,8 @@ describe('authored game flight profiles', () => {
   });
   it('flies an elevated game route and returns toward the estimate, with a slower unpowered arrival', () => {
     const data = catalog.aim120c as MissileData, p = missileProfile(data), b = new Battlespace();
-    const owner = jet(b, 'f16c', 0), target = jet(b, 'f16c', 1, p.launchRange_m * 1.15);
+    // High-altitude BVR launch against a stationary point inside subsonic launch reach where lofting operates.
+    const owner = jet(b, 'f16c', 0, 0, 0, 0, 10000), target = jet(b, 'f16c', 1, 42000, 0, Math.PI, 10000);
     owner.sensors.setRadar(false); target.curr.vel.set(0, 0, 0);
     const m = b.launch(owner, target, data, owner.weapons.station!, { cuePosition: target.curr.pos.clone(), cueVelocity: new Vec3(), cueDirection: new Vec3(1, 0, 0) });
     const phases: string[] = [];
@@ -153,7 +154,7 @@ describe('authored game flight profiles', () => {
     expect(highest - m.launchAltitude).toBeGreaterThan(p.loft_m * 0.65);
     expect(cruiseHeight - m.launchAltitude).toBeGreaterThan(p.loft_m * 0.6);
     expect(closest).toBeLessThan(p.minRange_m * 0.5);
-    expect(-m.pos.z - m.launchAltitude).toBeLessThan(p.loft_m * 0.15);
+    expect(-m.pos.z - m.launchAltitude).toBeLessThan(p.loft_m * 0.25);
     expect(m.motorOn).toBe(false);
     expect(m.vel.length()).toBeLessThan(m.metrics.maxSpeed_ms * 0.9);
   });

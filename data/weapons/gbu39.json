@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "gbu39",
+  "name": "GBU-39 SDB I",
+  "kind": "bomb",
+  "mass_kg": 113,
+  "length_m": 1.8,
+  "diameter_m": 0.19,
+  "colour": "#6d746e",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.004,
+    "life_s": 240
+  },
+  "gameplay": {
+    "hitRadius_m": 16,
+    "damage": 95,
+    "charge_kg": 36,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.022,
+    "rcs_m2": 0.14
+  },
+  "guidance": {
+    "type": "gps",
+    "maxAccel_ms2": 22,
+    "refSpeed_ms": 230,
+    "range_m": 110000,
+    "pn": 3.2,
+    "cep_m": 2.5,
+    "insDrift_ms": 0.3,
+    "glideRatio": 11.5
+  },
+  "source": "Public figures for GBU-39/B Small Diameter Bomb I (113 kg, 1.80 m, DiamondBack folding wing, 110 km glide range, 4 per BRU-61)",
+  "estimated": true
+}

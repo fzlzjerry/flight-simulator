@@ -1,0 +1,128 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "r27et",
+  "name": "R-27ET",
+  "seekerType": "ir",
+  "mass_kg": 343,
+  "length_m": 4.5,
+  "diameter_m": 0.26,
+  "fins": {
+    "canard": {
+      "span_m": 0.16,
+      "rootChord_m": 0.42,
+      "tipChord_m": 0.14,
+      "x_m": 1.5,
+      "count": 4
+    },
+    "mid": {
+      "span_m": 0.32,
+      "rootChord_m": 0.85,
+      "tipChord_m": 0.25,
+      "x_m": 2.55,
+      "count": 4
+    },
+    "tail": {
+      "span_m": 0.22,
+      "rootChord_m": 0.34,
+      "tipChord_m": 0.18,
+      "x_m": 4.1,
+      "count": 4
+    }
+  },
+  "colour": "#eceee8",
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 42000,
+        "duration_s": 3.0,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 14500,
+        "duration_s": 7.5,
+        "delay_s": 0
+      }
+    ],
+    "propellant_kg": 118,
+    "smoke": "high"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0,
+        0.34
+      ],
+      [
+        0.8,
+        0.34
+      ],
+      [
+        1,
+        0.56
+      ],
+      [
+        1.15,
+        0.64
+      ],
+      [
+        1.5,
+        0.58
+      ],
+      [
+        2,
+        0.52
+      ],
+      [
+        3,
+        0.43
+      ],
+      [
+        4,
+        0.38
+      ]
+    ],
+    "cnAlpha_perRad": 18.0,
+    "xcp_m": 2.55,
+    "cnDelta_perRad": 7.2,
+    "xFin_m": 2.85,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -56
+  },
+  "maxG": 30,
+  "life_s": 75,
+  "seeker": {
+    "gimbal_deg": 55,
+    "fov_deg": 3.5,
+    "range_m": 26000,
+    "trackRate_degs": 28,
+    "ccm": 0.52
+  },
+  "guidance": {
+    "pn": 3.8,
+    "loft_deg": 12,
+    "loftRange_m": 24000,
+    "datalink": false,
+    "datalinkMode": "none",
+    "navigation": "none"
+  },
+  "fuze": {
+    "proximity_m": 12,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 39,
+    "lethalRadius_m": 12
+  },
+  "carriage": {
+    "dragArea_m2": 0.068,
+    "rcs_m2": 0.85
+  },
+  "envelope": {
+    "rMin_m": 800,
+    "rMax_m": 72000
+  },
+  "source": "Estimated public figures for Vympel R-27ET (343 kg, 4.50 m, extended-burn motor + 36T long-range cooled IR seeker, passive BVR threat)",
+  "estimated": true
+}

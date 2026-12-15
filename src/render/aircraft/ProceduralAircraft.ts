@@ -119,6 +119,7 @@ export function buildProceduralAircraft(data: AircraftData): { object: THREE.Obj
     nozzles(pf, mat, obj, nodes, pd?.nozzles);
   } else standIn(data, mat, obj);
   gear(data, mat, obj, nodes);
+  weaponBayDoors(data, mat, obj, nodes);
   obj.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
@@ -617,6 +618,74 @@ function gear(data: AircraftData, mat: Materials, obj: THREE.Object3D, nodes: No
     nodes[key] = nose
       ? { node: g.name, hinge: [[x, y, z], [x, y + 1, z]], drive: 'gear', gain: 1, angle_deg: 95 }
       : { node: g.name, hinge: [[x, y, z], [x + 1, y, z]], drive: 'gear', gain: 1, angle_deg: y < 0 ? -88 : 88 };
+  }
+}
+
+// ---------------------------------------------------------------- weapon bay doors (procedural stealth aircraft)
+
+function weaponBayDoors(data: AircraftData, mat: Materials, obj: THREE.Object3D, nodes: Nodes): void {
+  const stores = data.stores;
+  if (!stores?.bays?.length) return;
+  for (const bay of stores.bays) {
+    const sts = stores.stations.filter((s) => s.bay === bay.id);
+    if (!sts.length) continue;
+    let xMin = Infinity,
+      xMax = -Infinity,
+      yMin = Infinity,
+      yMax = -Infinity,
+      zMax = -Infinity;
+    for (const st of sts) {
+      const [x, y, z] = st.pos_m;
+      xMin = Math.min(xMin, x);
+      xMax = Math.max(xMax, x);
+      yMin = Math.min(yMin, y);
+      yMax = Math.max(yMax, y);
+      zMax = Math.max(zMax, z);
+    }
+    const cx = 0.5 * (xMin + xMax);
+    const cy = 0.5 * (yMin + yMax);
+    const isSide = Math.abs(cy) > 0.6 && yMax - yMin < 0.6;
+    const len = Math.max(isSide ? 2.6 : 4.2, xMax - xMin + 3.2);
+    const th = 0.035;
+    if (isSide) {
+      const side = cy < 0 ? -1 : 1;
+      const height = 0.52;
+      const yDoor = cy + side * 0.16;
+      const zHinge = zMax - height * 0.45;
+      const g = new THREE.Group();
+      g.name = `proc:bayDoor:${bay.id}`;
+      const geo = new THREE.BoxGeometry(len, th, height);
+      geo.translate(cx, yDoor, zHinge + height * 0.5);
+      g.add(new THREE.Mesh(geo, mat.panel));
+      obj.add(g);
+      nodes[`bayDoor_${bay.id}`] = {
+        node: g.name,
+        hinge: [[cx - 0.5, yDoor, zHinge], [cx + 0.5, yDoor, zHinge]],
+        drive: `bay:${bay.id}`,
+        gain: 1,
+        angle_deg: side < 0 ? 85 : -85,
+      };
+    } else {
+      const halfW = Math.max(0.55, 0.5 * (yMax - yMin) + 0.25);
+      const zDoor = zMax + 0.14;
+      for (const side of [-1, 1] as const) {
+        const tag = side < 0 ? 'L' : 'R';
+        const g = new THREE.Group();
+        g.name = `proc:bayDoor:${bay.id}:${tag}`;
+        const yHinge = cy + side * halfW;
+        const geo = new THREE.BoxGeometry(len, halfW, th);
+        geo.translate(cx, cy + side * halfW * 0.5, zDoor);
+        g.add(new THREE.Mesh(geo, mat.panel));
+        obj.add(g);
+        nodes[`bayDoor_${bay.id}_${tag}`] = {
+          node: g.name,
+          hinge: [[cx - 0.5, yHinge, zDoor], [cx + 0.5, yHinge, zDoor]],
+          drive: `bay:${bay.id}`,
+          gain: 1,
+          angle_deg: side < 0 ? 95 : -95,
+        };
+      }
+    }
   }
 }
 

@@ -69,7 +69,7 @@ export class OnlineWorld {
   startMission(session: NetSession, player: AircraftEntity): void {
     const { battle, battleView, aircraft, world } = this.host, settings = session.settings;
     this.clear();
-    battle.ground.reset(); battle.sams.length = 0; battle.tankers.length = 0;
+    battle.ground.reset(); battle.sams.length = 0; battle.tankers.length = 0; battle.awacs.length = 0; battle.iads.reset(); battle.carrier = null;
     session.missionRun++;
     const seed = 1 + session.missionRun;
     const scenario = new BattleScenario(settings.mission, seed);

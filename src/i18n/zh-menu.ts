@@ -20,6 +20,8 @@ const button = (s: string): string =>
 const SOURCES: Record<string, string> = { RADAR: '雷达', IRST: 'IRST', VISUAL: '目视', DATALINK: '数据链', RWR: 'RWR', MAWS: 'MAWS' };
 const sources = (s: string): string => s.split('/').map((x) => SOURCES[x] ?? x).join('/');
 const SERVICE_STATE: Record<string, string> = { IDLE: '待命', SERVICING: '补给中', COMPLETE: '已完成', CANCELLED: '已取消' };
+const FUEL_LEVEL: Record<string, string> = { NORMAL: '正常', BINGO: '返航油量', CRITICAL: '燃油告急', EMPTY: '燃油耗尽' };
+const REL_DIR: Record<string, string> = { unchanged: '不变', higher: '更高', lower: '更低' };
 
 export const ZH_MENU: Dictionary = {
   exact: {
@@ -36,8 +38,43 @@ export const ZH_MENU: Dictionary = {
     'single-engine': '单发',
     'twin-engine': '双发',
     'TVC': '推力矢量',
+    'Stealth': '隐身',
+    'AESA': '相控阵',
+    'STOVL': '短距垂直起降',
+    'EOTS': '内置光电瞄准',
+    'Post-stall': '过失速机动',
+    'AoA switch': '迎角解限',
     'AoA limiter switchable': '迎角限制器可切换',
     'game': '游戏',
+
+    // ---- quick mission & scenario groups ----
+    'Quick mission': '快捷任务',
+    'Featured scenarios': '精选任务',
+    'Loadout preset': '挂载预设',
+    'Air-to-Air Combat': '空战对抗',
+    'Strike & Air Defense Suppression': '对地打击与防空压制',
+    'Maritime & Carrier Ops': '海空反舰与航母起降',
+    'Flight & Combat Training': '飞行与武器训练',
+    'BVR': '超视距空战',
+    'AWACS BVR': '预警机超视距',
+    'IADS SEAD': '体系防空压制',
+    'Naval strike': '海空反舰',
+    'Carrier ops': '航母起降',
+    'Click the view after starting to capture the mouse. Esc releases it · F1 opens in-flight quick help.':
+      '开始后点击画面以捕获鼠标，按 Esc 释放 · 飞行中按 F1 打开按键速查卡。',
+    'Master Arm SAFE / ARM · Dogfight Override (instant ACM + IR missile + cannon)':
+      '武器总开关（保险 / 解保）· 格斗紧急越权（一键切 ACM + 格斗弹 + 机炮）',
+    'HARM mode (TOO / PB / SP) · A/G radar mode (RBM / GMTI / SEA)':
+      '反辐射导弹模式（TOO / PB / SP）· 对地雷达模式（RBM / GMTI / SEA）',
+    'TGP thermal polarity (WHOT / BHOT) · TGP zoom (1× / 2× / 4×) · manual laser designator':
+      '瞄准吊舱热成像极性（白热 / 黑热）· 变焦（1× / 2× / 4×）· 手动激光照射',
+    'toggle in-flight quick reference card (live key bindings)': '打开 / 关闭飞行中按键速查卡（实时显示当前键位）',
+    'weapons & fuel inventory · jettison drop tanks · press twice within 3 s while airborne to jettison external stores':
+      '武器与燃油清单 · 投弃副油箱 · 空中 3 秒内连按两次抛弃全部外挂',
+    'air / ground weapon mode · release bomb (or arm CCRP auto-release) · CCIP / CCRP bombing; 5 / ] and [ select ground targets':
+      '空 / 地模式 · 投放炸弹（或待命 CCRP 自动投弹）· 切换 CCIP / CCRP；5 / ] / [ 选择地面目标',
+    'ground service / cancel: stop on a friendly runway or HMS Queen Elizabeth carrier deck at idle. Refuel, rearm and repair over 30 seconds; flight and mission progress stay intact':
+      '地勤 / 舰面补给或取消：在友方跑道或伊丽莎白女王级航母甲板停稳并收至慢车，30 秒内完成加油、补弹与维修，不中断任务进度',
 
     // ---- encounter ----
     'Encounter': '对局',
@@ -85,6 +122,14 @@ export const ZH_MENU: Dictionary = {
     'Weapons & equipment': '武器与设备',
     'Preset': '预设',
     'Custom': '自定义',
+    'Baseline fit': '基准配置',
+    'Air-to-air': '空空',
+    'Air-to-ground': '对地',
+    'Fuel tank': '副油箱',
+    'Gun pod': '机炮吊舱',
+    'HARM sensor': '反辐射传感器',
+    'IRST pod': '红外搜索吊舱',
+    'Targeting pod': '目标指示吊舱',
     'air-to-air': '空对空',
     'ground-attack': '对地攻击',
     'standard': '标准',
@@ -119,6 +164,15 @@ export const ZH_MENU: Dictionary = {
 
     // ---- key reference ----
     'Flight & combat controls': '飞行与战斗操作',
+    'Unified simplified HUD / RWR (disable US/RU/CN school symbology)': '统一简化 HUD / RWR 界面（关闭美/俄/中三流派专属符号）',
+    'Master arm SAFE / ARM': '武器总开关（保险 SAFE / 解保 ARM）',
+    'Dogfight override (ACM + IR + gun)': '格斗超控模式（一键 ACM + 格斗弹 + 机炮）',
+    'Bomb delivery mode (CCIP / CCRP)': '炸弹投放模式（CCIP / CCRP）',
+    'HARM mode (TOO / PB / SP)': '反辐射导弹模式（TOO / PB / SP）',
+    'A/G radar mode (RBM / GMTI / SEA)': '对地雷达模式（RBM / GMTI / SEA）',
+    'TGP / EOTS polarity (WHOT / BHOT)': '吊舱热成像极性（白热 WHOT / 黑热 BHOT）',
+    'TGP / EOTS zoom (WIDE / NARR / Z4)': '吊舱视场倍率（广角 / 窄角 / 8×）',
+    'TGP / EOTS laser designate on / off': '吊舱激光照射开关（支持友机协同照射）',
     'Rebind keys and set up a gamepad or joystick under Controls.': '可在“控制设置”中重新绑定按键，并设置手柄或摇杆。',
     'Controls': '控制设置',
     'Mouse': '鼠标',
@@ -406,6 +460,10 @@ export const ZH_MENU: Dictionary = {
     'Panel: next': '面板：下一项',
     'Ground service': '地勤补给',
     'Pause': '暂停',
+    'Cruise time scale (1× / 2× / 4×)': '巡航时间倍率（1× / 2× / 4×）',
+    '3D replay': '3D 回放',
+    'Photo mode': '拍照模式',
+    'Join room': '加入房间',
     'Respawn': '重生',
     'Menu': '菜单',
     'Sound on / off': '声音开 / 关',
@@ -522,6 +580,7 @@ export const ZH_MENU: Dictionary = {
     'STATE': '状态',
     'Mouse wheel scrolls this panel.': '鼠标滚轮可滚动此面板。',
     'MISSILE SELECTION': '导弹选择',
+    'NO BOMB SELECTED': '未选择炸弹',
     'NO BOMBS': '无炸弹',
     'QUEUED': '待发射',
     'FITTED': '已安装',
@@ -578,6 +637,8 @@ export const ZH_MENU: Dictionary = {
       keys('鼠标瞄准：按住按键时由该键接管其轴，鼠标继续瞄准（$1 会让瞄准点随机头一起移动）')],
     [/^wingman commands: (.+?) choose a recipient, 0 all\. Then 1 rejoin \/ 2 attack \/ 3 cover \/ 4 hold fire \/ 5 free engagement \/ 6 return, service and rejoin$/,
       keys('僚机指令：$1 选择接收者，0 为全体。然后 1 归队 / 2 攻击 / 3 掩护 / 4 停火 / 5 自由交战 / 6 返航补给后归队')],
+    [/^wingman commands: (.+?) choose a recipient, 0 all\. Then 1 rejoin \/ 2 attack \/ 3 cover \/ 4 hold fire \/ 5 free engagement \/ 6 return & service \/ 7 strike ground\/ship \/ 8 SEAD \/ 9 buddy-lase$/,
+      keys('僚机指令：$1 选择接收者，0 为全体。然后 1 归队 / 2 攻击 / 3 掩护 / 4 停火 / 5 自由交战 / 6 返航补给 / 7 攻击对地与舰艇 / 8 压制防空 / 9 激光协同照射')],
     [/^launch after LOCK \(a tap; the first (.+?) also prepares\)\. ARH uses TWS\/STT; SARH needs STT until impact\.$/,
       keys('获得锁定（LOCK）后发射（轻按；首次按 $1 同时完成准备）。ARH 可用 TWS/STT；SARH 须保持 STT 直至命中。')],
     [/^helmet sight on\/off \(hold (.+?) to look without turning\)$/, keys('头盔瞄准具开 / 关（按住 $1 可环视而不转向）')],
@@ -617,6 +678,10 @@ export const ZH_MENU: Dictionary = {
     [/^(\d+) \/ (\d+) kg internal fuel$/, '机内燃油 $1 / $2 kg'],
     [/^(\d+) kg take-off mass$/, '起飞重量 $1 kg'],
     [/^Bingo (\d+) kg$/, '返航油量 $1 kg'],
+    [/^Compared with baseline air-to-air fit at the same internal fuel: ([+-]\d+) kg · thrust\/weight ([+-][\d.]+)% · simulated store drag (unchanged|higher|lower) · game RCS (unchanged|higher|lower)$/,
+      (m) => `与同油量基准制空配置对比：${m[1]} kg · 推重比 ${m[2]}% · 外挂阻力${REL_DIR[m[3]]} · 雷达反射${REL_DIR[m[4]]}`],
+    [/^vs baseline: ([+-]\d+) kg · T\/W ([+-][\d.]+)% · drag (unchanged|higher|lower) · game RCS (unchanged|higher|lower)$/,
+      (m) => `较基准：${m[1]} kg · 推重比 ${m[2]}% · 阻力${REL_DIR[m[3]]} · RCS ${REL_DIR[m[4]]}`],
     [/^(\d+)% capacity$/, '容量的 $1%'],
     [/^Auto — keeps up with the display \(now (.+)\)$/, '自动 — 随显示器调整（当前 $1）'],
     [/^(Reload the page to apply the anti-aliasing \/ bloom change\. )?(Desktop app: every key reaches the game, fullscreen is optional \(Ctrl\+⌘F\)\. |Fullscreen locks the keyboard so ⌘W \(radar cue up\) reaches the game — outside it the browser closes the tab; hold Esc to leave fullscreen\. )([\d.]+)× draws every device pixel\. A monitor in a scaled \("looks like"\) mode may show fewer pixels than that: on a 3440×1440 panel, 1× is already full detail, and higher only costs frame rate\.$/,
@@ -665,8 +730,8 @@ export const ZH_MENU: Dictionary = {
 
     // ---- stores panel ----
     [/^WEAPONS & FUEL · (.+) CLOSE$/, keys('武器与燃油 · $1 关闭')],
-    [/^FUEL ([\d.,'\u2019\u00a0\u202f]+) \/ ([\d.,'\u2019\u00a0\u202f]+) kg · (\d+)%\nGROSS ([\d.,'\u2019\u00a0\u202f]+) kg · BINGO ([\d.,'\u2019\u00a0\u202f]+) kg\n(.+)$/,
-      (m, tr) => `燃油 ${m[1]} / ${m[2]} kg · ${m[3]}%\n总重 ${m[4]} kg · 返航油量 ${m[5]} kg\n${tr(m[6])}`],
+    [/^FUEL ([\d.,'\u2019\u00a0\u202f]+) \/ ([\d.,'\u2019\u00a0\u202f]+) kg · (\d+)%(?: · (NORMAL|BINGO|CRITICAL|EMPTY))?\n(?:INTERNAL ([\d.,'\u2019\u00a0\u202f]+) kg · EXTERNAL ([\d.,'\u2019\u00a0\u202f]+) kg\n)?GROSS ([\d.,'\u2019\u00a0\u202f]+) kg · BINGO ([\d.,'\u2019\u00a0\u202f]+) kg\n(.+)$/,
+      (m, tr) => `燃油 ${m[1]} / ${m[2]} kg · ${m[3]}%${m[4] ? ` · ${FUEL_LEVEL[m[4]] ?? m[4]}` : ''}\n${m[5] !== undefined ? `机内 ${m[5]} kg · 外挂 ${m[6]} kg\n` : ''}总重 ${m[7]} kg · 返航油量 ${m[8]} kg\n${tr(m[9])}`],
     [/^NEXT BOMB (\S+)$/, '下一枚炸弹 $1'],
     [/^(.*)\n(EXT|INT (\d+)%)((?: · [\d.]+ kg)?)$/, (m, tr) => `${tr(m[1])}\n${m[2] === 'EXT' ? '外挂' : `弹舱 ${m[3]}%`}${m[4]}`],
     [/^MISSILES (\d+) · BOMBS (\d+) · (?:GUN (\d+) \/ (\d+)|NO CANNON) · FLR (\d+) · CHAFF (\d+)$/,
@@ -679,6 +744,8 @@ export const ZH_MENU: Dictionary = {
     [/^GROUND SERVICE · (\d+)s REMAINING$/, '地勤补给 · 剩余 $1 s'],
     [/^(.+?) selects missile type · (.+?) air\/ground mode · (.+?) drops the next bomb in A\/G · (.+?) bay doors\. (.+?) twice within 3s drops external ordnance; internal stores and equipment stay aboard\.$/,
       keys('$1 选择导弹类型 · $2 空 / 地模式 · $3 在 A/G 模式下投放下一枚炸弹 · $4 弹舱门。3 秒内按两次 $5 抛弃外挂弹药；内挂物与设备保留在机上。')],
+    [/^(.+?) selects missile type · (.+?) air\/ground mode · (.+?) drops the next bomb in A\/G · (.+?) bay doors\. (.+?) drops fuel tanks; (.+?) twice within 3s jettisons external missiles, bombs and fuel tanks; internal stores, pods and gun ammunition stay aboard\.$/,
+      keys('$1 选择导弹类型 · $2 空 / 地模式 · $3 在 A/G 模式下投放下一枚炸弹 · $4 弹舱门。$5 投弃副油箱；3 秒内按两次 $6 抛弃全部外挂导弹、炸弹与副油箱；内挂物、吊舱与机炮弹药保留在机上。')],
 
     // ---- battle replay ----
     [/^horizontal span ≈([\d.]+) km$/, '水平跨度 ≈$1 km'],

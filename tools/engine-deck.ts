@@ -44,8 +44,11 @@ export function mattinglyLapse(alt: number, M: number, k: number, TR: number): n
   return t0 <= TR ? d0 : d0 * Math.max(0, 1 - (k * (t0 - TR)) / t0);
 }
 
-/** Thrust table data (N, C order [alt][mach]) for one power setting. */
-export function deckTable(kind: 'idle' | 'mil' | 'max', scale: number, TR: number): number[] {
+/** Thrust table data (N, C order [alt][mach]) for one power setting.
+ * `milTR` separates dry-MIL supersonic thermal lapse from wet-MAX `TR`: conventional non-supercruise turbofans
+ * have fixed turbine-inlet temperature in MIL (`milTR ≈ 0.90–0.94`), whereas dedicated supercruise cores
+ * (F119, WS-15, AL-51F1) sustain higher dry `milTR` (`≈ 1.07–1.12`). */
+export function deckTable(kind: 'idle' | 'mil' | 'max', scale: number, TR: number, milTR = TR): number[] {
   const src = kind === 'idle' ? F100_IDLE : kind === 'mil' ? F100_MIL : F100_MAX;
   const out: number[] = [];
   const base = (ia: number, im: number) => src[im][ia] * scale * LBF; // ia ≤ 5, im ≤ 5
@@ -59,7 +62,12 @@ export function deckTable(kind: 'idle' | 'mil' | 'max', scale: number, TR: numbe
       else if (kind === 'idle') v = base(altIdx, 5) + ((M - 1) * (base(altIdx, 5) - base(altIdx, 4))) / 0.2;
       else {
         const k = kind === 'mil' ? 3.8 : 3.5;
-        v = (base(altIdx, 5) * mattinglyLapse(altM, M, k, TR)) / mattinglyLapse(altM, 1.0, k, TR);
+        const trUse = kind === 'mil' ? Math.max(milTR, 0.96) : TR;
+        const denom = mattinglyLapse(altM, 1.0, k, trUse);
+        const lapse = denom > 1e-6 ? mattinglyLapse(altM, M, k, trUse) / denom : 0;
+        // Non-supercruise dry turbofans (milTR < 1.0) lose net thrust rapidly above M 1.0 as compressor exit temperature rises
+        const dryDecay = kind === 'mil' && milTR < 1.0 ? Math.exp(-28 * (1.0 - milTR) * (M - 1.0)) : 1.0;
+        v = base(altIdx, 5) * lapse * dryDecay;
       }
       if (ia > 5) v *= isa(DECK_ALT_M[ia]).delta / isa(DECK_ALT_M[5]).delta; // isothermal stratosphere: ∝ pressure
       out.push(v);

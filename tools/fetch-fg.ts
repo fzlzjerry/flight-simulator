@@ -62,6 +62,7 @@ const SOURCES: Record<string, Source> = {
       '/Models/*.ac',
       '/Models/*.xml',
       '/Models/*.png',
+      '/Models/Armament/',
       '/Models/Effects/glass/canopy2.png', // canopy glass texture referenced by f16.ac
       '/Systems/jsb-metrics.xml',
       '/Systems/jsb-mass-50.xml',

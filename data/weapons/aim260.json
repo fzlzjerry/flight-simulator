@@ -1,0 +1,130 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "aim260",
+  "name": "AIM-260A JATM",
+  "seekerType": "arh",
+  "mass_kg": 180,
+  "length_m": 3.66,
+  "diameter_m": 0.178,
+  "fins": {
+    "tail": {
+      "span_m": 0.13,
+      "rootChord_m": 0.34,
+      "tipChord_m": 0.16,
+      "x_m": 3.28,
+      "count": 4
+    }
+  },
+  "colour": "#e6e8ea",
+  "bands": [
+    {
+      "from_m": 0.95,
+      "to_m": 1.02,
+      "colour": "#d7b21f"
+    },
+    {
+      "from_m": 1.4,
+      "to_m": 1.48,
+      "colour": "#7a4a26"
+    }
+  ],
+  "motor": {
+    "phases": [
+      {
+        "thrust_N": 29500,
+        "duration_s": 3.4,
+        "delay_s": 0
+      },
+      {
+        "thrust_N": 11500,
+        "duration_s": 7.5,
+        "delay_s": 28
+      }
+    ],
+    "propellant_kg": 74,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [
+      [
+        0,
+        0.27
+      ],
+      [
+        0.8,
+        0.27
+      ],
+      [
+        1,
+        0.45
+      ],
+      [
+        1.15,
+        0.5
+      ],
+      [
+        1.5,
+        0.46
+      ],
+      [
+        2,
+        0.41
+      ],
+      [
+        3,
+        0.33
+      ],
+      [
+        4,
+        0.28
+      ],
+      [
+        5,
+        0.26
+      ]
+    ],
+    "cnAlpha_perRad": 17.5,
+    "xcp_m": 2.02,
+    "cnDelta_perRad": 8.0,
+    "xFin_m": 3.45,
+    "finMax_deg": 24,
+    "tvc_deg": 0,
+    "cmq": -65
+  },
+  "maxG": 45,
+  "life_s": 185,
+  "seeker": {
+    "gimbal_deg": 70,
+    "fov_deg": 9,
+    "range_m": 22000,
+    "trackRate_degs": 42,
+    "ccm": 0.86
+  },
+  "guidance": {
+    "pn": 4.4,
+    "loft_deg": 26,
+    "loftRange_m": 35000,
+    "datalink": true,
+    "datalinkMode": "two-way",
+    "navigation": "gps-ins"
+  },
+  "fuze": {
+    "proximity_m": 11,
+    "armTime_s": 1.0
+  },
+  "warhead": {
+    "mass_kg": 18,
+    "lethalRadius_m": 11
+  },
+  "carriage": {
+    "dragArea_m2": 0.028,
+    "rcs_m2": 0.45
+  },
+  "envelope": {
+    "rMin_m": 1200,
+    "rMax_m": 215000
+  },
+  "source": "Estimated public figures for AIM-260A JATM (AMRAAM-sized for F-22/F-35 internal bays, dual-pulse high-energy motor, two-way datalink, 200+ km envelope)",
+  "estimated": true
+}

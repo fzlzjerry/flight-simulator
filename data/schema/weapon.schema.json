@@ -508,7 +508,11 @@
           "type": "string",
           "enum": [
             "jammer",
-            "fuel"
+            "fuel",
+            "gun-pod",
+            "hts",
+            "irst-pod",
+            "tgp"
           ]
         },
         "mass_kg": {
@@ -547,6 +551,38 @@
         "limit_g": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "jettisonWithPylon": {
+          "type": "boolean"
+        },
+        "gun": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "rounds": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "rounds"
+          ]
+        },
+        "ecm": {
+          "type": "object",
+          "properties": {
+            "power": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "drfm": {
+              "type": "boolean"
+            }
+          }
         },
         "source": {
           "type": "string"
@@ -616,7 +652,10 @@
                 "gps",
                 "laser",
                 "arm",
-                "tv"
+                "tv",
+                "tri-mode",
+                "antiship",
+                "cruise"
               ]
             },
             "maxAccel_ms2": {
@@ -651,6 +690,10 @@
             "glideRatio": {
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "cruiseAlt_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
             }
           },
           "required": [
@@ -676,6 +719,59 @@
             "thrust_N",
             "duration_s"
           ]
+        },
+        "salvo": {
+          "type": "object",
+          "properties": {
+            "rounds": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "cooldown_s": {
+              "default": 0.14,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "spread_mrad": {
+              "default": 8,
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "rounds"
+          ]
+        },
+        "cluster": {
+          "type": "object",
+          "properties": {
+            "submunitions": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "patternRadius_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "subCharge_kg": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "antiArmor": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "submunitions",
+            "patternRadius_m",
+            "subCharge_kg"
+          ]
+        },
+        "rocket": {
+          "type": "boolean"
         },
         "fall": {
           "type": "object",

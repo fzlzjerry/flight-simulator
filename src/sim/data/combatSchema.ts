@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 /** Gameplay equipment, deliberately separate from measured airframe/aerodynamic data. */
+export const DatalinkProtocolS = z.enum(['ifdl', 'madl', 'jids', 'link16', 'tks2']);
+export type DatalinkProtocol = z.infer<typeof DatalinkProtocolS>;
 export const RadarModeS = z.enum(['src', 'pd', 'tws', 'acm', 'vertical', 'hmd', 'vs']);
 export type RadarMode = z.infer<typeof RadarModeS>;
 export const CombatSystemsS = z.object({
@@ -42,7 +44,26 @@ export const CombatSystemsS = z.object({
   /** air-to-air refuelling: a boom receptacle or a probe (its tip, body frame m, extended), or none */
   refuelling: z.object({ type: z.enum(['boom', 'probe', 'none']), pos_m: z.tuple([z.number(), z.number(), z.number()]) }).optional(),
   /** network datalink (absent = none): teammates' positions and the hostiles their radar/IRST hold, within range_km */
-  datalink: z.object({ name: z.string(), range_km: z.number().positive() }).optional(),
+  datalink: z.object({
+    name: z.string(),
+    range_km: z.number().positive(),
+    protocol: DatalinkProtocolS.default('link16'),
+    lpi: z.boolean().default(false),
+  }).optional(),
+  /** 360° spherical electro-optical Distributed Aperture System (F-35 AN/AAQ-37 DAS, J-20 EODAS) */
+  das: z.object({
+    name: z.string(),
+    range_km: z.number().positive(),
+    trackAir: z.boolean().default(true),
+  }).optional(),
+  /** Directional Infrared Countermeasures laser dazzler turret (Su-57 101KS-O) */
+  dircm: z.object({
+    name: z.string(),
+    range_m: z.number().positive(),
+    jamRate: z.number().min(0).max(1),
+  }).optional(),
+  /** Laser Warning Receiver (detects hostile TGP/IRST rangefinder or DIRCM laser illumination) */
+  lwr: z.boolean().default(false),
   countermeasures: z.object({ flares: z.number().int().nonnegative(), chaff: z.number().int().nonnegative() }),
   source: z.string(),
   estimated: z.literal(true),
@@ -52,6 +73,6 @@ export type CombatSystems = z.infer<typeof CombatSystemsS>;
 export const BASIC_COMBAT_SYSTEMS: CombatSystems = {
   radar: { modes: ['pd', 'tws', 'acm', 'vertical', 'hmd'], sweep_s: 2.4, beam_deg: 8, searchElevation_deg: 24, memory_s: 3, acquire_s: 0.3, supportChannels: 2, minRange_m: 150 },
   hmd: 'none', hmdLimit_deg: 0, maws: { range_m: 0, coverage_deg: 0, dwell_s: 0.3 },
-  jammer: 'none', towed: false, targetingPod: 'none', countermeasures: { flares: 36, chaff: 36 },
+  jammer: 'none', towed: false, targetingPod: 'none', lwr: false, countermeasures: { flares: 36, chaff: 36 },
   source: 'Generic game equipment fallback', estimated: true,
 };

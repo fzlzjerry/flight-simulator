@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "yj83k",
+  "name": "YJ-83K",
+  "kind": "bomb",
+  "mass_kg": 715,
+  "length_m": 5.14,
+  "diameter_m": 0.36,
+  "colour": "#dde0e2",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 3600,
+    "duration_s": 250
+  },
+  "fall": {
+    "drag": 0.0044,
+    "life_s": 310
+  },
+  "gameplay": {
+    "hitRadius_m": 24,
+    "damage": 170,
+    "charge_kg": 190,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.076,
+    "rcs_m2": 0.64
+  },
+  "guidance": {
+    "type": "antiship",
+    "maxAccel_ms2": 34,
+    "refSpeed_ms": 270,
+    "seekerFov_deg": 45,
+    "range_m": 180000,
+    "pn": 3.4,
+    "cruiseAlt_m": 35
+  },
+  "source": "Public figures for Chinese YJ-83K air-launched sea-skimming anti-ship missile (715 kg, 190 kg warhead)",
+  "estimated": true
+}

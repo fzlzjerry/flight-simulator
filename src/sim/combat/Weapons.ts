@@ -1,5 +1,6 @@
 import type { AircraftEntity, Battlespace } from './Battlespace';
-import type { JettisonedWeapon, Station } from '../stores/Stores';
+import { stationMassKg, type JettisonMode, type JettisonedWeapon, type Station } from '../stores/Stores';
+import type { RackId } from '../stores/racks';
 import { Quat } from '../math/quat';
 import { Vec3 } from '../math/vec3';
 import { clamp, DEG } from '../units';
@@ -55,6 +56,9 @@ export interface WeaponStationStatus {
   bay: string | null;
   bayOpen: number | null;
   mass_kg: number;
+  count: number;
+  rackId: RackId | null;
+  pylonMounted: boolean;
   launch: Station['launch'];
 }
 
@@ -74,6 +78,8 @@ export class WeaponControl {
   private activeFor = 0;
   private closeBay: { id: string; left: number } | null = null;
   private preparationBay: string | null = null;
+  /** J-20 signature closed-door trapeze rail: once the side bay opens and swings the PL-10 out, the door closes behind the rail. */
+  private trapezeExtendedBay: string | null = null;
   currentSolution: LaunchSolution = this.emptySolution('SEEKER OFF', null);
   message = '';
   messageFor = 0;
@@ -94,42 +100,72 @@ export class WeaponControl {
   }
   get station(): Station | null {
     const stations = this.self.ac.stores.stations;
-    return (this.selectedId ? stations.find((s) => s.weapon?.id === this.selectedId) : null) ?? stations.find((s) => s.weapon !== null) ?? null;
+    const typeId = (this.selectedId && stations.some((s) => s.weapon?.id === this.selectedId))
+      ? this.selectedId
+      : stations.find((s) => s.weapon !== null)?.weapon?.id ?? null;
+    if (!typeId) return null;
+    const candidates = stations.filter((s) => s.weapon?.id === typeId);
+    if (candidates.length <= 1) return candidates[0] ?? null;
+    // SMS balanced alternating release: outboard-first when symmetric (ignoring mm-scale model offset),
+    // exact opposite side to restore lateral CG when asymmetric.
+    let lateralMoment = 0;
+    for (const s of stations) {
+      const m = stationMassKg(s);
+      if (m > 0) lateralMoment += m * s.pos.y;
+    }
+    const absMoment = Math.abs(lateralMoment);
+    if (absMoment < 25) return candidates[0];
+    let best = candidates[0], bestResidual = Infinity;
+    for (const s of candidates) {
+      const residual = Math.abs(lateralMoment - s.weapon!.mass_kg * s.pos.y);
+      if (residual < bestResidual - 1e-4) { bestResidual = residual; best = s; }
+    }
+    return bestResidual < absMoment ? best : candidates[0];
   }
   get count(): number {
     const id = this.station?.weapon?.id;
-    return id ? this.self.ac.stores.stations.filter((s) => s.weapon?.id === id).length : 0;
+    return id ? this.self.ac.stores.stations.reduce((sum, s) => sum + (s.weapon?.id === id ? Math.max(1, s.count) : 0), 0) : 0;
   }
   /** Own-aircraft inventory, in the stable station order from the aircraft data. No mutable store references escape. */
   stationStatus(): readonly WeaponStationStatus[] {
     const stores = this.self.ac.stores, selected = this.station;
     return stores.stations.map((station) => ({
-      id: station.id, storeId: station.store?.id ?? null, name: station.store?.name ?? 'Empty', kind: station.store?.kind ?? 'empty',
+      id: station.id, storeId: station.store?.id ?? null, name: station.store?.name ?? (station.rack ? `${station.rack.name} (Empty)` : 'Empty'),
+      kind: station.store?.kind ?? 'empty',
       external: station.bay === null, selected: station === selected, pending: station === this.pending?.station,
       bay: station.bay, bayOpen: station.bay === null ? null : stores.bays.find((bay) => bay.id === station.bay)?.open ?? 0,
-      mass_kg: station.store?.mass_kg ?? 0, launch: station.launch,
+      mass_kg: stationMassKg(station), count: station.count, rackId: station.rack?.id ?? null, pylonMounted: station.pylonMounted,
+      launch: station.launch,
     }));
   }
 
   /** Cancels the attack before removing stores, so a queued release can never launch a jettisoned missile. */
-  jettisonExternal(): JettisonResult {
+  jettisonExternal(mode: JettisonMode = 'all', world?: Battlespace): JettisonResult {
     const stores = this.self.ac.stores;
     const refuse = (reason: Exclude<JettisonResult['reason'], 'released'>, message: string): JettisonResult => {
       this.notify(message); return { count: 0, mass_kg: 0, items: [], reason, message };
     };
     if (!this.self.alive) return refuse('disabled', 'JETTISON UNAVAILABLE — AIRCRAFT DISABLED');
     if (this.self.ac.wow > 0) return refuse('ground', 'JETTISON INHIBITED — ON GROUND');
-    if (!stores.jettisonableExternalStores().length) return refuse('empty', 'NO JETTISONABLE EXTERNAL STORES');
+    if (!stores.jettisonableExternalStores(mode).length) {
+      const label = mode === 'tanks' ? 'DROP TANKS' : mode === 'a2g' ? 'A/G STORES' : 'EXTERNAL STORES';
+      return refuse('empty', `NO JETTISONABLE ${label}`);
+    }
     const previousType = this.station?.weapon?.id;
+    const cgBefore = this.self.ac.massModel.cg.clone();
     this.cancel(''); this.disableSeeker();
     if (this.closeBay) { stores.setBay(this.closeBay.id, false); this.closeBay = null; }
-    const items = stores.jettisonExternalWeapons();
+    const items = stores.jettisonExternalWeapons(mode);
     this.self.ac.massModel.setStores(stores.masses);
+    if (world) {
+      for (const item of items) world.ground.addDebris(this.self, item, cgBefore);
+    }
     this.selectedId = previousType && this.types.includes(previousType) ? previousType : this.types[0] ?? null;
     this.normalForSelectedWeapon();
     this.currentSolution = this.emptySolution(this.station ? 'SEEKER OFF' : 'NO MISSILES');
     const mass_kg = items.reduce((sum, item) => sum + item.mass_kg, 0);
-    const message = `JETTISONED ${items.length} EXTERNAL STORES`;
+    const label = mode === 'tanks' ? 'DROP TANKS' : mode === 'a2g' ? 'A/G STORES' : 'EXTERNAL STORES';
+    const message = `JETTISONED ${items.length} ${label}`;
     this.notify(message);
     return { count: items.length, mass_kg, items, reason: 'released', message };
   }
@@ -189,7 +225,9 @@ export class WeaponControl {
   }
   private disableSeeker(): void {
     if (this.preparationBay) this.self.ac.stores.setBay(this.preparationBay, false);
+    if (this.trapezeExtendedBay) this.self.ac.stores.setBay(this.trapezeExtendedBay, false);
     this.preparationBay = null;
+    this.trapezeExtendedBay = null;
     this.seekerOn = false; this.armedId = null; this.acquired = null; this.lockProgress = this.warmup = this.activeFor = 0;
     this.seekerDirection.set(1, 0, 0);
   }
@@ -220,7 +258,7 @@ export class WeaponControl {
     } else if (mode === 'datalink') {
       id = designatedId ?? target?.id ?? sensors.selectedId;
       if (id === null) return no('TEAM TRACK REQUIRED');
-      target = world.aircraft.find((e) => e.id === id) ?? null;
+      target = world.airTargets().find((e) => e.id === id) ?? null;
       support = sensors.guidanceSupport(id, true);
       if (!support) return no('TEAM CUE EXPIRED');
       position = support.position.clone().addScaled(support.velocity, support.age); velocity = support.velocity.clone();
@@ -235,7 +273,7 @@ export class WeaponControl {
         position = linkSupport.position.clone().addScaled(linkSupport.velocity, linkSupport.age);
         velocity = linkSupport.velocity.clone();
         id = linkSupport.targetId;
-        target = world.aircraft.find((e) => e.id === id) ?? null;
+        target = world.airTargets().find((e) => e.id === id) ?? null;
         direction = Vec3.sub(position, self.curr.pos).normalize();
         source = linkSupport.kind === 'datalink' ? 'datalink' : 'radar';
         support = linkSupport;
@@ -250,7 +288,7 @@ export class WeaponControl {
         position = linkSupport.position.clone().addScaled(linkSupport.velocity, linkSupport.age);
         velocity = linkSupport.velocity.clone();
         id = linkSupport.targetId;
-        target = world.aircraft.find((e) => e.id === id) ?? null;
+        target = world.airTargets().find((e) => e.id === id) ?? null;
         direction = Vec3.sub(position, self.curr.pos).normalize();
         source = 'datalink';
         support = linkSupport;
@@ -259,12 +297,13 @@ export class WeaponControl {
       const searchDirection = this.seekerOn && station === this.station ? self.curr.quat.rotate(this.seekerDirection) : direction;
       if (w.seekerType === 'ir' && station.bay) {
         const bay = self.ac.stores.bays.find((b) => b.id === station.bay);
-        if (bay && (bay.want === 0 || bay.open < 0.99)) return no('OPEN BAY FOR IR ACQUISITION');
+        const extendedOutside = this.trapezeExtendedBay === station.bay && station.launch === 'trapeze';
+        if (bay && !extendedOutside && (bay.want === 0 || bay.open < 0.99)) return no('OPEN BAY FOR IR ACQUISITION');
       }
       if (!target) {
         if (w.seekerType !== 'ir') target = sensors.source === 'radar' ? sensors.lock ?? sensors.selected?.target : undefined;
         else {
-          const candidates = world.aircraft.filter((e) => e !== self && e.alive).map((e) => {
+          const candidates = world.airTargets().filter((e) => e !== self && e.alive).map((e) => {
             const v = Vec3.sub(e.curr.pos, self.curr.pos), range = v.length(); v.scale(1 / Math.max(range, 1));
             return { e, range, dot: searchDirection.dot(v), noseDot: nose.dot(v) };
           }).filter((t) => t.range <= seekerRange(w, p, t.e, self.curr.pos)
@@ -274,7 +313,7 @@ export class WeaponControl {
           target = candidates[0]?.e;
         }
       }
-      if (!target || !target.alive || !world.aircraft.includes(target)) return no(w.seekerType === 'ir' ? 'SEEKER SEARCH' : 'RADAR LOCK REQUIRED');
+      if (!target || !target.alive || !world.airTargets().includes(target)) return no(w.seekerType === 'ir' ? 'SEEKER SEARCH' : 'RADAR LOCK REQUIRED');
       id = target.id; support = sensors.guidanceSupport(id);
       if (w.seekerType !== 'ir' && (!support || sensors.source !== 'radar')) return no('RADAR LOCK REQUIRED');
       if (w.seekerType === 'sarh' && support?.kind !== 'stt') return no('STT ILLUMINATION REQUIRED');
@@ -298,7 +337,7 @@ export class WeaponControl {
       range = Vec3.sub(position, self.curr.pos).length();
       if (range < p.minRange_m) return no('TOO CLOSE');
       if (!lineOfSight(self.ac, self.curr.pos, position)) return no('TERRAIN MASKED');
-      const zone = launchZone(w, -(self.curr.pos.z + position.z) / 2, self.ac.obs.V, velocity.dot(direction), velocity.length(), station.launch !== 'rail');
+      const zone = launchZone(w, -(self.curr.pos.z + position.z) / 2, self.ac.obs.V, velocity.dot(direction), velocity.length(), station.launch === 'eject');
       const offBore = clamp(1 - offAxis / 150, 0.4, 1); rMax = zone.rMax * offBore; rNe = zone.rNe * offBore;
     }
     const marginal = range > rMax && rMax > 0;
@@ -343,13 +382,14 @@ export class WeaponControl {
       this.notify(s.reason); world.recordRejectedLaunch(this.self, s.station?.weapon?.id ?? 'none', s.reason); return false;
     }
     const bay = this.self.ac.stores.bays.find((b) => b.id === s.station!.bay);
-    const autoBay = bay && (bay.want === 0 || this.preparationBay === bay.id) ? bay.id : null;
-    if (bay) this.self.ac.stores.setBay(bay.id, true);
+    const extendedOutside = this.trapezeExtendedBay === s.station.bay && s.station.launch === 'trapeze';
+    const autoBay = bay && !extendedOutside && (bay.want === 0 || this.preparationBay === bay.id) ? bay.id : null;
+    if (bay && !extendedOutside) this.self.ac.stores.setBay(bay.id, true);
     const latchedCue = this.launchMode === 'loal' && s.cueDirection
       ? { direction: s.cueDirection.clone(), position: s.cuePosition?.clone() ?? null, velocity: s.cueVelocity?.clone() ?? null, source: s.source ?? 'hmd' }
       : undefined;
     this.pending = { station: s.station, target: s.target, designatedId: s.designatedId, mode: this.launchMode, elapsed: 0, autoBay, latchedCue };
-    this.notify(bay && bay.open < 1 ? 'OPENING BAY' : 'LAUNCH QUEUED'); return true;
+    this.notify(bay && !extendedOutside && bay.open < 1 ? 'OPENING BAY' : 'LAUNCH QUEUED'); return true;
   }
   cancel(reason: string): void {
     if (this.pending?.autoBay) this.self.ac.stores.setBay(this.pending.autoBay, false);
@@ -360,6 +400,16 @@ export class WeaponControl {
     const weapon = this.station?.weapon;
     if (this.seekerOn && (!weapon || weapon.id !== this.armedId || !this.self.alive)) this.disableSeeker();
     if (this.seekerOn && weapon) {
+      // J-20 side bay closed-door trapeze: once the bay opens completely, latch the rail outside and close the door for stealth.
+      const st = this.station;
+      if (this.self.ac.data.id === 'j20' && st?.launch === 'trapeze' && st.bay && this.launchMode === 'normal' && this.trapezeExtendedBay !== st.bay) {
+        const sideBay = this.self.ac.stores.bays.find((b) => b.id === st.bay);
+        if (sideBay && sideBay.open >= 0.99) {
+          this.trapezeExtendedBay = st.bay;
+          this.preparationBay = null;
+          this.self.ac.stores.setBay(st.bay, false);
+        }
+      }
       const profile = missileProfile(weapon);
       this.activeFor += dt; this.warmup = Math.min(1, this.warmup + dt / profile.warmup_s);
       if (this.activeFor > COMBAT.guidance.seekerTimeout_s) { this.cancel('SEEKER TIMEOUT'); this.disableSeeker(); }
@@ -394,7 +444,8 @@ export class WeaponControl {
     const useLatched = !solution.ready && pending.mode === 'loal' && !!pending.latchedCue && this.self.alive && this.self.ac.wow === 0 && this.self.ac.obs.agl >= 20;
     if ((!solution.ready && !useLatched) || pending.elapsed > COMBAT.launch.queueTimeout_s) { this.cancel(solution.ready ? 'LAUNCH CANCELLED' : solution.reason); return; }
     const bay = this.self.ac.stores.bays.find((b) => b.id === pending.station.bay);
-    if (bay && (bay.want === 0 || bay.open < 0.99)) { if (bay.want === 0) this.cancel('LAUNCH CANCELLED'); return; }
+    const extendedOutside = this.trapezeExtendedBay === pending.station.bay && pending.station.launch === 'trapeze';
+    if (bay && !extendedOutside && (bay.want === 0 || bay.open < 0.99)) { if (bay.want === 0) this.cancel('LAUNCH CANCELLED'); return; }
     const weaponReleased = this.self.ac.releaseStore(pending.station.id);
     if (weaponReleased) {
       const loalUseLatched = pending.mode === 'loal' && pending.designatedId === null && !!pending.latchedCue;

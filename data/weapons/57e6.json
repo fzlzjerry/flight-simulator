@@ -1,0 +1,52 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "kind": "missile",
+  "id": "57e6",
+  "name": "57E6M (Pantsir-S1)",
+  "seekerType": "sarh",
+  "mass_kg": 74.5,
+  "length_m": 3.16,
+  "diameter_m": 0.17,
+  "colour": "#b9bfb2",
+  "motor": {
+    "phases": [
+      { "thrust_N": 42000, "duration_s": 2.4, "delay_s": 0 }
+    ],
+    "propellant_kg": 38,
+    "smoke": "low"
+  },
+  "aero": {
+    "cd0": [[0, 0.38], [0.8, 0.38], [1, 0.62], [1.15, 0.68], [1.5, 0.58], [2, 0.49], [3, 0.41], [4, 0.36]],
+    "cnAlpha_perRad": 22,
+    "xcp_m": 1.65,
+    "cnDelta_perRad": 10,
+    "xFin_m": 0.65,
+    "finMax_deg": 20,
+    "tvc_deg": 0,
+    "cmq": -80
+  },
+  "maxG": 32,
+  "life_s": 34,
+  "seeker": {
+    "gimbal_deg": 60,
+    "fov_deg": 12,
+    "range_m": 22000,
+    "trackRate_degs": 48,
+    "ccm": 0.5
+  },
+  "guidance": {
+    "pn": 4,
+    "loft_deg": 0,
+    "loftRange_m": 999999,
+    "datalink": true
+  },
+  "fuze": { "proximity_m": 9, "armTime_s": 0.5 },
+  "warhead": { "mass_kg": 20, "lethalRadius_m": 9 },
+  "carriage": { "dragArea_m2": 0.05, "rcs_m2": 0.4 },
+  "envelope": { "rMin_m": 1200, "rMax_m": 20000 },
+  "source": "game estimate after public figures for 57E6M Pantsir-S1 bi-calibre hypervelocity command-guided SAM (~Mach 3.8 peak, 20 km reach, 20 kg warhead)",
+  "estimated": true,
+  "fins": {
+    "tail": { "span_m": 0.22, "rootChord_m": 0.32, "tipChord_m": 0.16, "x_m": 2.7, "count": 4 }
+  }
+}

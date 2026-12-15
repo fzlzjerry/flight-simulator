@@ -1,0 +1,20 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "gpu9a",
+  "name": "GPU-9/A 25mm Gun Pod",
+  "kind": "equipment",
+  "role": "gun-pod",
+  "mass_kg": 331,
+  "length_m": 3.1,
+  "diameter_m": 0.48,
+  "carriage": {
+    "dragArea_m2": 0.042,
+    "rcs_m2": 0.08
+  },
+  "gun": {
+    "type": "gau22",
+    "rounds": 220
+  },
+  "source": "Public figures for F-35B/C centerline low-observable GPU-9/A 25 mm GAU-22/A gun pod (~331 kg pod + 220 rounds)",
+  "estimated": true
+}

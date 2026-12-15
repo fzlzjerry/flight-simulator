@@ -1,0 +1,19 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "f22-ldtp",
+  "name": "F-22 LDTP 600 gal Stealth Tank",
+  "kind": "equipment",
+  "role": "fuel",
+  "mass_kg": 195,
+  "length_m": 5.74,
+  "diameter_m": 0.68,
+  "carriage": {
+    "dragArea_m2": 0.048,
+    "rcs_m2": 0.12
+  },
+  "fuel_kg": 1815,
+  "limit_g": 7.0,
+  "jettisonWithPylon": true,
+  "source": "Public figures for F-22A Low-Drag Tank and Pylon (LDTP) faceted 600 US gal stealth tank (~1815 kg JP-8); jettisons with pylon to restore full stealth",
+  "estimated": true
+}

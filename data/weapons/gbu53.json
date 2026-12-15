@@ -1,0 +1,38 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "gbu53",
+  "name": "GBU-53 StormBreaker",
+  "kind": "bomb",
+  "mass_kg": 93,
+  "length_m": 1.76,
+  "diameter_m": 0.18,
+  "colour": "#5f6870",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.004,
+    "life_s": 240
+  },
+  "gameplay": {
+    "hitRadius_m": 16,
+    "damage": 100,
+    "charge_kg": 40,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.021,
+    "rcs_m2": 0.12
+  },
+  "guidance": {
+    "type": "tri-mode",
+    "maxAccel_ms2": 26,
+    "refSpeed_ms": 230,
+    "seekerFov_deg": 45,
+    "range_m": 110000,
+    "pn": 3.5,
+    "cep_m": 1.5,
+    "insDrift_ms": 0.25,
+    "glideRatio": 11.0
+  },
+  "source": "Public figures for Raytheon GBU-53/B StormBreaker SDB II (93 kg, 1.76 m, tri-mode MMW radar / IIR / SAL seeker tracks moving armor in all weather, 4 per BRU-61)",
+  "estimated": true
+}

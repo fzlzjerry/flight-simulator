@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "hydra70",
+  "name": "LAU-131 Hydra 70",
+  "kind": "bomb",
+  "mass_kg": 110,
+  "length_m": 1.76,
+  "diameter_m": 0.25,
+  "colour": "#787d7a",
+  "shape": "missile",
+  "rocket": true,
+  "salvo": {
+    "rounds": 7,
+    "cooldown_s": 0.14,
+    "spread_mrad": 9
+  },
+  "motor": {
+    "thrust_N": 6100,
+    "duration_s": 1.1
+  },
+  "fall": {
+    "drag": 0.035,
+    "life_s": 28
+  },
+  "gameplay": {
+    "hitRadius_m": 9,
+    "damage": 45,
+    "charge_kg": 4.5,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.048,
+    "rcs_m2": 0.36
+  },
+  "source": "Public figures for LAU-131/LAU-68 7-tube 70 mm Hydra-70 rocket pod (M247 HEDP / M151 HE rockets)",
+  "estimated": true
+}

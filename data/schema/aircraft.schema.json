@@ -2915,6 +2915,12 @@
               },
               "pylon_m": {
                 "type": "number"
+              },
+              "pylonDragArea_m2": {
+                "type": "number"
+              },
+              "pylonRcs_m2": {
+                "type": "number"
               }
             },
             "required": [
@@ -3185,6 +3191,43 @@
             },
             "eccm": {
               "type": "number"
+            },
+            "cheekAz_deg": {
+              "type": "number"
+            },
+            "cheekRangeScale": {
+              "type": "number"
+            },
+            "lBand": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "range_km": {
+                  "type": "number"
+                },
+                "az_deg": {
+                  "type": "number"
+                },
+                "el_deg": {
+                  "default": 30,
+                  "type": "number"
+                },
+                "band": {
+                  "default": "vhf",
+                  "type": "string",
+                  "enum": [
+                    "s",
+                    "vhf"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "range_km",
+                "az_deg"
+              ]
             }
           },
           "required": [
@@ -3235,6 +3278,20 @@
             },
             "lpiIntercept": {
               "type": "number"
+            },
+            "elLimit_deg": {
+              "type": "number"
+            },
+            "bands": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "x",
+                  "s",
+                  "vhf"
+                ]
+              }
             }
           },
           "required": [
@@ -3509,12 +3566,73 @@
             "range_km": {
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "protocol": {
+              "default": "link16",
+              "type": "string",
+              "enum": [
+                "ifdl",
+                "madl",
+                "jids",
+                "link16",
+                "tks2"
+              ]
+            },
+            "lpi": {
+              "default": false,
+              "type": "boolean"
             }
           },
           "required": [
             "name",
             "range_km"
           ]
+        },
+        "das": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "range_km": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "trackAir": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "range_km"
+          ]
+        },
+        "dircm": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "range_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "jamRate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "name",
+            "range_m",
+            "jamRate"
+          ]
+        },
+        "lwr": {
+          "default": false,
+          "type": "boolean"
         },
         "countermeasures": {
           "type": "object",

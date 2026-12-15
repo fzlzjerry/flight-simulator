@@ -13,7 +13,8 @@ import type { Dictionary, Replacement } from './types';
 // What `actionKey` writes: a modifier prefix (⌘⌥⌃⇧ on a Mac, Ctrl+/Alt+/Win+/Shift+ elsewhere), then a named key
 // (Space, Tab, Enter, Esc, Shift, PgUp, Num Enter, left ⌘…), a function key, one letter/digit or one symbol; a mouse
 // button. Several keys are joined with " / ". A single upper-case letter only (so words like "NO" are never keys).
-const KEY1 = String.raw`(?:(?:[⌘⌥⌃⇧]|(?:Ctrl|Alt|Win|Shift)\+)*(?:(?:left|right|middle) (?:mouse|⌘|Win)|mouse \d|Num Enter|[A-Z][a-z][A-Za-z0-9]*|F\d{1,2}|[A-Z0-9]|[^\sA-Za-z0-9]))`;
+const NAMED_KEY = String.raw`(?:Space|Tab|Enter|Esc|Shift|Alt|Ctrl|Meta|Win|Cmd|PgUp|PgDn|Home|End|Up|Down|Left|Right|Backspace|Delete|Del|Ins|Insert|CapsLock|Arrow[A-Z][a-z]+)`;
+const KEY1 = String.raw`(?:(?:[⌘⌥⌃⇧]|(?:Ctrl|Alt|Win|Shift)\+)*(?:(?:left|right|middle) (?:mouse|⌘|Win)|mouse \d|Num Enter|${NAMED_KEY}|F\d{1,2}|[A-Z0-9]|[^\sA-Za-z0-9]))`;
 const KEY = `(${KEY1}(?: / ${KEY1})*)`;
 const key = (k: string): string => k.replace(/left mouse/g, '鼠标左键').replace(/right mouse/g, '鼠标右键').replace(/middle mouse/g, '鼠标中键');
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -37,6 +38,7 @@ const KEY_PHRASES: Record<string, string> = {
   'WINGMEN': '僚机',
   'AIR CONTACTS': '空中目标',
   'GROUND SERVICE': '地勤补给',
+  'MODE': '模式',
   'CANCEL': '取消',
   'retry': '重试',
   'setup': '设置',
@@ -72,6 +74,7 @@ const MISSILE_STATUS: Record<string, string> = {
   'MIDCOURSE': '中段制导',
   'EMITTER CUE': '辐射源引导',
   'AUTO HOJ': '自动追踪干扰',
+  'ACTIVE (EST)': '主动(估算)',
   'ACTIVE TRACK': '主动跟踪',
   'ACTIVE MEMORY': '主动记忆',
   'ACTIVE LOST': '主动丢失',
@@ -97,6 +100,13 @@ const VIEW: Record<string, string> = { CHASE: '追尾', COCKPIT: '座舱', FLYBY
 const SENSOR: Record<string, string> = { RADAR: '雷达', IRST: 'IRST', DATALINK: '数据链', EMITTER: '辐射源' };
 const TOW_STATE: Record<string, string> = { 'NOT FITTED': '未配备', DEPLOYING: '释放中', ACTIVE: '工作中', STOWED: '收起', EMPTY: '耗尽' };
 const GEAR_UNIT: Record<string, string> = { nose: '前起落架', left: '左主起落架', right: '右主起落架' };
+const JETTISON_KINDS: Record<string, string> = {
+  'EXTERNAL ORDNANCE': '外挂',
+  'DROP TANKS': '副油箱',
+  'BOMBS': '炸弹',
+  'RACKS': '挂架',
+  'MISSILES': '导弹',
+};
 
 export const ZH_HUD: Dictionary = {
   exact: {
@@ -121,6 +131,8 @@ export const ZH_HUD: Dictionary = {
     'G LIMIT': '过载限制',
     'STALL': '失速',
     'PAUSED': '已暂停',
+    'MASTER ARM SAFE': '武器总开关保险',
+    'SHOOT': '射击',
     'click to capture the mouse': '点击以捕获鼠标',
 
     // ---- crash / ejection ----
@@ -293,10 +305,27 @@ export const ZH_HUD: Dictionary = {
     'CANNOT SERVICE THIS AIRCRAFT': '无法为该飞机补给',
     'LAND ON BASE RUNWAY': '在基地跑道着陆',
     'WHEELS MUST BE ON THE RUNWAY': '机轮须在跑道上',
+    'WHEELS MUST BE ON THE DECK': '机轮须在航母甲板上',
+    'ENEMY CARRIER — SERVICE UNAVAILABLE': '敌方航母 — 无法补给',
     'STOP THE AIRCRAFT': '停稳飞机',
     'THROTTLE TO IDLE': '油门收至慢车',
     'RELEASE WEAPON CONTROLS': '松开武器按键',
     'ON BASE RUNWAY': '位于基地跑道',
+    'Click a display, or outside it to steer · F1 Quick controls': '点击座舱显示器操作，或点击画面外操控飞行 · 按 F1 查看快捷键',
+    'Click to capture the mouse · F1 Quick controls': '点击画面以捕获鼠标 · 按 F1 查看快捷键',
+    'F1 HELP': 'F1 快捷键',
+    'ARM WEAPONS': '解除武器保险',
+    'DOGFIGHT': '格斗模式',
+    'EXIT': '退出',
+    'DROP': '投弹',
+    'LASER': '激光',
+    'PARK': '停机刹',
+    'SERVICE': '补给',
+    'FLAPS': '襟翼',
+    'GUN': '机炮',
+    'IR MISSILE': '格斗弹',
+    'WINGMAN': '僚机',
+    'ON CARRIER DECK': '位于航母甲板',
     'IDLE': '慢车',
     'STOPPED': '已停稳',
     'GROUND SERVICE ALREADY IN PROGRESS': '地勤补给已在进行',
@@ -312,6 +341,7 @@ export const ZH_HUD: Dictionary = {
     'AIR-TO-AIR MODE': '空对空模式',
     'CLOSE THE COMMAND OR CONTACT PANEL BEFORE FIRING': '开火前请先关闭指令或目标面板',
     'NO EXTERNAL ORDNANCE TO JETTISON': '无可抛弃的外挂',
+    'NO EXTERNAL STORES TO JETTISON': '无可抛弃的外挂',
     'DROP EXTERNAL ORDNANCE': '抛弃外挂',
     'SELECTED WINGMAN IS UNAVAILABLE': '所选僚机不可用',
     'NO AVAILABLE WINGMEN': '无可用僚机',
@@ -342,6 +372,9 @@ export const ZH_HUD: Dictionary = {
     'SITUATION': '态势',
     'CLOSE': '关闭',
     'EXPAND SA': '展开态势图',
+    'SOURCE': '来源',
+    'STATUS': '状态',
+    'HOSTILE': '敌方',
     'RADAR SILENT': '雷达静默',
     'NO DL': '无 DL',
     'NO DATALINK': '无数据链',
@@ -358,7 +391,10 @@ export const ZH_HUD: Dictionary = {
     // ---- a key and what it does ----
     keyPhrase,
     [new RegExp(`^${KEY} AGAIN TO EJECT$`), (m) => `再按 ${key(m[1])} 弹射`],
-    [new RegExp(`^${KEY} AGAIN WITHIN (\\d+)s: DROP EXTERNAL ORDNANCE$`), (m) => `${m[2]} 秒内再按 ${key(m[1])}：抛弃外挂`],
+    [new RegExp(`^${KEY} AGAIN WITHIN (\\d+)s: DROP (.+)$`), (m) => {
+      const what = m[3].split(' / ').map((part) => JETTISON_KINDS[part] ?? part).join(' / ');
+      return `${m[2]} 秒内再按 ${key(m[1])}：抛弃${what}`;
+    }],
     [new RegExp(`^(?:press )?${KEY} to respawn$`), (m) => `按 ${key(m[1])} 重生`],
     [new RegExp(`^HOLD ${KEY} TARGET VIEW$`), (m) => `按住 ${key(m[1])} 目视追踪`],
     [new RegExp(`^${KEY} may be released$`), (m) => `可松开 ${key(m[1])}`],

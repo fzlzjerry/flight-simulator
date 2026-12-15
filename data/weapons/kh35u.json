@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh35u",
+  "name": "Kh-35U",
+  "kind": "bomb",
+  "mass_kg": 550,
+  "length_m": 3.85,
+  "diameter_m": 0.42,
+  "colour": "#cfd4d0",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 3200,
+    "duration_s": 260
+  },
+  "fall": {
+    "drag": 0.0044,
+    "life_s": 320
+  },
+  "gameplay": {
+    "hitRadius_m": 22,
+    "damage": 160,
+    "charge_kg": 145,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.072,
+    "rcs_m2": 0.62
+  },
+  "guidance": {
+    "type": "antiship",
+    "maxAccel_ms2": 32,
+    "refSpeed_ms": 250,
+    "seekerFov_deg": 45,
+    "range_m": 220000,
+    "pn": 3.4,
+    "cruiseAlt_m": 30
+  },
+  "source": "Public figures for Russian Kh-35U subsonic turbofan sea-skimming anti-ship missile (550 kg, 145 kg warhead, active radar)",
+  "estimated": true
+}

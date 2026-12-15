@@ -7,7 +7,7 @@ import { clamp } from '../units';
 import { irToward, rcsToward } from './signature';
 import { COMBAT } from './tuning';
 import { irAtmosphericFactor, lineOfSight } from './Sensors';
-import { cloudTransmission } from '../CloudVisibility';
+import { opticalTransmission } from '../CloudVisibility';
 import { DEG } from '../units';
 
 export interface SeekerCandidate {
@@ -92,7 +92,7 @@ export function radarSignal(target: AircraftEntity, from: Vec3): number {
 
 export function seekerRange(w: MissileData, p: MissileProfile, target: AircraftEntity, from: Vec3): number {
   if (w.seekerType === 'ir') {
-    const cloudTx = cloudTransmission(target.ac.world.clouds, from, target.curr.pos);
+    const cloudTx = opticalTransmission(target.ac.world, from, target.curr.pos, 'ir');
     if (cloudTx < 0.15) return 0;
     const los = Vec3.sub(target.curr.pos, from);
     const dist = Math.max(los.length(), 1);

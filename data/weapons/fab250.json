@@ -1,0 +1,26 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "fab250",
+  "name": "FAB-250M-62",
+  "kind": "bomb",
+  "mass_kg": 250,
+  "length_m": 1.92,
+  "diameter_m": 0.3,
+  "colour": "#5f685e",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.013,
+    "life_s": 95
+  },
+  "gameplay": {
+    "hitRadius_m": 19,
+    "damage": 105,
+    "charge_kg": 108
+  },
+  "carriage": {
+    "dragArea_m2": 0.044,
+    "rcs_m2": 0.34
+  },
+  "source": "Public figures for Soviet/Russian FAB-250M-62 250 kg low-drag general-purpose bomb",
+  "estimated": true
+}

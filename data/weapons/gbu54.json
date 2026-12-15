@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "gbu54",
+  "name": "GBU-54 LJDAM",
+  "kind": "bomb",
+  "mass_kg": 247,
+  "length_m": 2.35,
+  "diameter_m": 0.273,
+  "colour": "#666f56",
+  "shape": "bomb",
+  "fall": {
+    "drag": 0.011,
+    "life_s": 105
+  },
+  "gameplay": {
+    "hitRadius_m": 19,
+    "damage": 110,
+    "charge_kg": 105
+  },
+  "carriage": {
+    "dragArea_m2": 0.043,
+    "rcs_m2": 0.33
+  },
+  "guidance": {
+    "type": "tri-mode",
+    "maxAccel_ms2": 24,
+    "refSpeed_ms": 250,
+    "seekerFov_deg": 40,
+    "range_m": 24000,
+    "pn": 3.4,
+    "cep_m": 2,
+    "insDrift_ms": 0.4,
+    "glideRatio": 2.5
+  },
+  "source": "Public figures for GBU-54 Laser JDAM (500 lb Mk-82 body with DSU-38 laser seeker + GPS/INS for stationary and moving targets)",
+  "estimated": true
+}

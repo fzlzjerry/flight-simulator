@@ -200,7 +200,7 @@ describe('briefed ground targets and damage', () => {
       { aircraft: 'f35b', preset: 'JDAM strike', expected: 'gbu32' },
       { aircraft: 'f35b', preset: 'laser strike', expected: 'gbu12' },
       { aircraft: 'j20', preset: 'strike', expected: 'ls6' },
-      { aircraft: 'su57', preset: 'SEAD', expected: 'kh31p', radar: true },
+      { aircraft: 'su57', preset: 'SEAD', expected: 'kh58ushk', radar: true },
       { aircraft: 'su57', preset: 'strike', expected: 'kab500s' },
     ];
     for (const c of cases) {

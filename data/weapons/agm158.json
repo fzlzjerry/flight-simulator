@@ -1,0 +1,41 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "agm158",
+  "name": "AGM-158A JASSM",
+  "kind": "bomb",
+  "mass_kg": 1020,
+  "length_m": 4.27,
+  "diameter_m": 0.45,
+  "colour": "#4c5156",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 4200,
+    "duration_s": 360
+  },
+  "fall": {
+    "drag": 0.004,
+    "life_s": 420
+  },
+  "gameplay": {
+    "hitRadius_m": 32,
+    "damage": 210,
+    "charge_kg": 450,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.088,
+    "rcs_m2": 0.22
+  },
+  "guidance": {
+    "type": "cruise",
+    "maxAccel_ms2": 22,
+    "refSpeed_ms": 270,
+    "range_m": 260000,
+    "pn": 3.2,
+    "cep_m": 2.5,
+    "insDrift_ms": 0.18,
+    "cruiseAlt_m": 140
+  },
+  "source": "Public figures for AGM-158A JASSM stealth cruise missile (1020 kg, 450 kg WDU-42/B penetrator, terrain-following turbojet cruise)",
+  "estimated": true
+}

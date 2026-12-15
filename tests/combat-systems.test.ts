@@ -205,8 +205,8 @@ describe('gun sight', () => {
 describe('defensive equipment', () => {
   it('respects separate inventories and stops an exhausted periodic program', () => {
     const b = new Battlespace(), own = jet(b, 'f16c', 0), cm = own.countermeasures;
-    const chaff = cm.chaff; cm.mode = 'flare'; cm.trigger(b); expect(cm.chaff).toBe(chaff); expect(cm.flares).toBe(34);
-    run(b, 0.5); cm.program = 'burst'; cm.trigger(b); run(b, 1); expect(cm.flares).toBe(28);
+    const chaff = cm.chaff, flares0 = cm.flares; cm.mode = 'flare'; cm.trigger(b); expect(cm.chaff).toBe(chaff); expect(cm.flares).toBe(flares0 - 2);
+    run(b, 0.5); cm.program = 'burst'; cm.trigger(b); run(b, 1); expect(cm.flares).toBe(flares0 - 8);
     cm.program = 'periodic'; cm.flares = 0; cm.trigger(b); run(b, 0.1); expect(cm.periodic).toBe(false);
   });
   it('MAWS detects a rear IR approach; an unequipped jet does not receive that warning', () => {

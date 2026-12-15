@@ -23,7 +23,8 @@ const argVal = (k: string, d: number) => {
   const i = args.indexOf(k);
   return i >= 0 ? Number(args[i + 1]) : d;
 };
-const TR = argVal('--tr', 1.07); // Mattingly throttle ratio for the M>1 thrust extension (calibration knob)
+const DEFAULT_TR = 1.07; // Mattingly throttle ratio for the M>1 wet-AB thrust extension (calibration knob)
+const DEFAULT_MIL_TR = 0.90; // F110-GE-129 dry MIL thermal lapse (non-supercruise BPR 0.76 turbofan)
 
 const load = (n: string) =>
   readFileSync(`${RAW}/${n}.dat`, 'utf8')
@@ -79,7 +80,7 @@ class Grid {
 }
 const grid = (name: string, bp: number[][]) => new Grid(bp, reorder(load(name), bp.map((b) => b.length)));
 
-const round = (x: number, d = 6) => Number(x.toFixed(d));
+const round = (x: number, d = 6) => Number(x.toFixed(d)) + 0;
 const T = (args_: string[], bp: number[][], data: number[], source: string, extra: Partial<TableData> = {}): TableData => ({
   args: args_,
   bp,
@@ -328,24 +329,26 @@ const sMil = 17155 / 14670,
   sMax = 29500 / 23830;
 const ALT_M = DECK_ALT_M;
 const MACH = DECK_MACH;
-const thrustTable = (kind: 'idle' | 'mil' | 'max', scale: number) => deckTable(kind, scale, TR);
-const engTables: Record<string, TableData> = {
-  T_idle: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('idle', 1), 'nasa-tp1538-engine', {
-    estimated: false,
-    units: 'N',
-    notes: 'TP-1538 Table VI idle thrust (installed F100-PW-200); M>1 linear extension and >50 kft ∝ δ are estimated.',
-  }),
-  T_mil: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('mil', sMil), 'nasa-tp1538-engine', {
-    estimated: true,
-    units: 'N',
-    notes: `TP-1538 MIL table shape scaled ×${sMil.toFixed(4)} (F110-GE-129/F100-PW-200 ratings). M>1: Mattingly mixed-flow turbofan lapse (θ-break TR=${TR}); >50 kft ∝ δ.`,
-  }),
-  T_max: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('max', sMax), 'nasa-tp1538-engine', {
-    estimated: true,
-    units: 'N',
-    notes: `TP-1538 MAX table shape scaled ×${sMax.toFixed(4)}. M>1: Mattingly lapse (TR=${TR}); >50 kft ∝ δ.`,
-  }),
-};
+function buildEngineTables(tr: number): Record<string, TableData> {
+  const thrustTable = (kind: 'idle' | 'mil' | 'max', scale: number) => deckTable(kind, scale, tr, DEFAULT_MIL_TR);
+  return {
+    T_idle: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('idle', 1), 'nasa-tp1538-engine', {
+      estimated: false,
+      units: 'N',
+      notes: 'TP-1538 Table VI idle thrust (installed F100-PW-200); M>1 linear extension and >50 kft ∝ δ are estimated.',
+    }),
+    T_mil: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('mil', sMil), 'nasa-tp1538-engine', {
+      estimated: true,
+      units: 'N',
+      notes: `TP-1538 MIL table shape scaled ×${sMil.toFixed(4)} (F110-GE-129/F100-PW-200 ratings). M>1: Mattingly dry-MIL lapse (θ-break TR=${DEFAULT_MIL_TR}); >50 kft ∝ δ.`,
+    }),
+    T_max: T(['alt_m', 'mach'], [ALT_M, MACH], thrustTable('max', sMax), 'nasa-tp1538-engine', {
+      estimated: true,
+      units: 'N',
+      notes: `TP-1538 MAX table shape scaled ×${sMax.toFixed(4)}. M>1: Mattingly lapse (TR=${tr}); >50 kft ∝ δ.`,
+    }),
+  };
+}
 
 // ---------------- mass properties ----------------
 // Body frame: origin = FlightGear model origin; x fwd, y right, z down.  FG (x aft, y right, z up) → (−x, y, −z).
@@ -380,6 +383,8 @@ const v3 = (v: Vec3): [number, number, number] => [round(v.x, 4), round(v.y, 4),
 const fg = (x: number, y: number, z: number): [number, number, number] => [round(-x, 4), round(y, 4), round(-z, 4)];
 
 // ---------------- assemble ----------------
+export function buildF16Aircraft(tr = DEFAULT_TR): AircraftInput {
+const engTables = buildEngineTables(tr);
 const aircraft: AircraftInput = {
   $schema: '../schema/aircraft.schema.json',
   id: 'f16c',
@@ -559,8 +564,24 @@ const aircraft: AircraftInput = {
     license: 'GPL-2.0-or-later (FlightGear F-16, Erik Hofman et al.)',
     source: 'https://github.com/NikolaiVChr/f16',
     transform: { axes: ['-x', '-z', '-y'], scale: 1, offset_m: [0, 0, 0] },
+    paint: {
+      albedoScale: 0.39,
+      roughness: 0.55,
+      source: 'the texture averages linear reflectance 0.645 (near white); the F-16 greys FS 36118 / 36270 / 36375 are about 0.09 / 0.24 / 0.38 — 0.25 overall',
+    },
+    canopy: {
+      tint: [0.82, 0.64, 0.32],
+      source: 'F-16C Block 40/50: gold-tinted (indium-tin-oxide coated) canopy',
+    },
     // node map produced by tools/convert-fg.ts (hinges from the FlightGear XML animations), reviewed
     nodes: JSON.parse(readFileSync('data/raw/f16c-model-nodes.json', 'utf8')),
+  },
+  cockpit: {
+    stick: 'side',
+    windscreenFrame: false,
+    panel: [0.06, 0.065, 0.07],
+    helmet: [0.16, 0.17, 0.15],
+    source: 'F-16: one-piece bubble canopy without a forward bow, right-hand side stick, FS 36231 dark grey cockpit; HGU-55/P helmet (grey) with JHMCS',
   },
   effects: { wingtips_m: [fg(1.59433, -4.75, 0.0), fg(1.59433, 4.75, 0.0)] },
   hud: { units: 'metric' },
@@ -586,7 +607,7 @@ const aircraft: AircraftInput = {
     estimated: true,
   },
   signature: {"rcs_m2": {"front": 1.2, "side": 6, "rear": 3, "top": 10, "bottom": 10}, "bandFactor": {"x": 1, "s": 1.05, "vhf": 1.1}, "ir": {"mil": 1.0, "idle": 0.25, "ab": 6, "front": 0.15, "side": 0.5, "skinScale": 1.0}, "source": "open-literature estimates (frontal ≈1.2 m² clean; side and planform aspects larger)", "estimated": true},
-  sensors: {"radar": {"name": "AN/APG-68(V)9", "type": "msa", "band": "x", "range_km": 72, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 30, "tracks": 10, "lpi": false, "lpiFactor": 1.0, "eccm": 1.25}, "rwr": {"name": "AN/ALR-56M", "sensitivity": 1.5, "lpiIntercept": 1.0}, "source": "mechanically scanned pulse-Doppler radar, ≈72 km against 1 m² (open-literature estimate); no IRST", "estimated": true},
+  sensors: {"radar": {"name": "AN/APG-68(V)9", "type": "msa", "band": "x", "range_km": 72, "refRcs_m2": 1, "az_deg": 60, "el_deg": 60, "notch_ms": 30, "tracks": 10, "lpi": false, "lpiFactor": 1.0, "eccm": 1.25}, "rwr": {"name": "AN/ALR-56M", "sensitivity": 1.5, "lpiIntercept": 1.0, "elLimit_deg": 55, "bands": ["x", "s"]}, "source": "mechanically scanned pulse-Doppler radar, ≈72 km against 1 m² (open-literature estimate); no IRST", "estimated": true},
   performanceTargets: [
     { id: 'vmax_sl', metric: 'vmaxLevel', level: 'A', alt_m: 0, value: 1.2, unit: 'mach', condition: { fuelFraction: 0.5, throttle: 'max' }, tol: 0.15, source: 'wiki-f16 (Mach 1.2 / 800 kt at sea level)' },
     { id: 'vmax_11km', metric: 'vmaxLevel', level: 'A', alt_m: 11000, value: 2.0, unit: 'mach', condition: { fuelFraction: 0.5, throttle: 'max' }, tol: 0.15, source: 'wiki-f16 (Mach 2.05 at 40 000 ft clean) — 11 km taken as Mach 2.0' },
@@ -599,12 +620,26 @@ const aircraft: AircraftInput = {
   calibration: { knobs: { thrustScale: 1, waveDrag: 1 }, notes: 'F-16 low-speed NASA data is not calibrated; only estimated parts (wave drag, M>1 thrust lapse TR) may be tuned.', tool: 'tools/calibrate.ts' },
 };
 
-// validate & write
-const parsed = AircraftS.parse(applyCombatData(aircraft));
-// add pmax schedule tables used by the FCS (aero.tables namespace)
-parsed.aero.tables.f16_pmax_qbar = T(['qbar'], [[0, 2000, 5000, 10000, 20000]], [0.3, 0.45, 0.7, 0.9, 1.0], 'est-fcs', { estimated: true, notes: 'roll-rate command authority vs dynamic pressure' });
-parsed.aero.tables.f16_pmax_alpha = T(['alpha_deg'], [[0, 10, 15, 20, 25, 30]], [1, 1, 0.8, 0.55, 0.35, 0.25], 'est-fcs', { estimated: true, notes: 'F-16 roll-rate limiting with AoA (TP-1538 App. A schedule shape)' });
-parsed.sources.push({ id: 'est-fcs', title: 'Estimated FCS schedules (shape from TP-1538 App. A)' });
-writeFileSync('data/aircraft/f16c.json', formatAircraftJson(parsed));
-console.log(`wrote data/aircraft/f16c.json: ${Object.keys(parsed.aero.tables).length} aero tables, ref mass ${mRef.toFixed(1)} kg, TR=${TR}`);
-console.log('cgEmpty', v3(cgEmpty), 'Iempty', parsed.mass.inertiaEmpty_kgm2);
+  // validate & assemble
+  const parsed = AircraftS.parse(applyCombatData({
+    ...aircraft,
+    aero: {
+      ...aircraft.aero,
+      tables: {
+        ...aircraft.aero.tables,
+        f16_pmax_qbar: T(['qbar'], [[0, 2000, 5000, 10000, 20000]], [0.3, 0.45, 0.7, 0.9, 1.0], 'est-fcs', { estimated: true, notes: 'roll-rate command authority vs dynamic pressure' }),
+        f16_pmax_alpha: T(['alpha_deg'], [[0, 10, 15, 20, 25, 30]], [1, 1, 0.8, 0.55, 0.35, 0.25], 'est-fcs', { estimated: true, notes: 'F-16 roll-rate limiting with AoA (TP-1538 App. A schedule shape)' }),
+      },
+    },
+    sources: [...aircraft.sources, { id: 'est-fcs', title: 'Estimated FCS schedules (shape from TP-1538 App. A)' }],
+  }));
+  return parsed;
+}
+
+if (process.argv[1] && process.argv[1].endsWith('import-f16-nasa.ts')) {
+  const TR = argVal('--tr', DEFAULT_TR);
+  const parsed = buildF16Aircraft(TR);
+  writeFileSync('data/aircraft/f16c.json', formatAircraftJson(parsed));
+  console.log(`wrote data/aircraft/f16c.json: ${Object.keys(parsed.aero.tables).length} aero tables, ref mass ${mRef.toFixed(1)} kg, TR=${TR}`);
+  console.log('cgEmpty', v3(cgEmpty), 'Iempty', parsed.mass.inertiaEmpty_kgm2);
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "agm84",
+  "name": "AGM-84D Harpoon",
+  "kind": "bomb",
+  "mass_kg": 519,
+  "length_m": 3.85,
+  "diameter_m": 0.34,
+  "colour": "#d5d8dc",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 2950,
+    "duration_s": 240
+  },
+  "fall": {
+    "drag": 0.0045,
+    "life_s": 300
+  },
+  "gameplay": {
+    "hitRadius_m": 24,
+    "damage": 170,
+    "charge_kg": 221,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.068,
+    "rcs_m2": 0.65
+  },
+  "guidance": {
+    "type": "antiship",
+    "maxAccel_ms2": 32,
+    "refSpeed_ms": 240,
+    "seekerFov_deg": 45,
+    "range_m": 125000,
+    "pn": 3.4,
+    "cruiseAlt_m": 35
+  },
+  "source": "Public figures for Boeing AGM-84D Harpoon sea-skimming anti-ship missile (519 kg, 221 kg warhead, active radar terminal)",
+  "estimated": true
+}

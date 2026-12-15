@@ -1,0 +1,41 @@
+{
+  "$schema": "../schema/weapon.schema.json",
+  "id": "kh38m",
+  "name": "Kh-38MLE",
+  "kind": "bomb",
+  "mass_kg": 520,
+  "length_m": 4.2,
+  "diameter_m": 0.31,
+  "colour": "#cfd3ce",
+  "shape": "missile",
+  "motor": {
+    "thrust_N": 32000,
+    "duration_s": 8
+  },
+  "fall": {
+    "drag": 0.006,
+    "life_s": 95
+  },
+  "gameplay": {
+    "hitRadius_m": 22,
+    "damage": 150,
+    "charge_kg": 180,
+    "warhead": "shaped"
+  },
+  "carriage": {
+    "dragArea_m2": 0.058,
+    "rcs_m2": 0.48
+  },
+  "guidance": {
+    "type": "tri-mode",
+    "maxAccel_ms2": 140,
+    "refSpeed_ms": 620,
+    "seekerFov_deg": 45,
+    "range_m": 40000,
+    "pn": 3.6,
+    "cep_m": 2.5,
+    "insDrift_ms": 0.3
+  },
+  "source": "Public figures for Russian Kh-38M supersonic modular tactical air-to-surface missile (520 kg, 250 kg warhead, Mach 2.2, 40 km)",
+  "estimated": true
+}
